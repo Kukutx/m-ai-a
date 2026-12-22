@@ -32,7 +32,8 @@ import { listMcpServers } from "../mcp/servers.js";
 import { listConnections } from "../models/connections.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { modelKey, type ModelRegistry } from "../models/registry.js";
-import { auxAlias } from "../runs/assist.js";
+import { auxAlias, helperModels } from "../runs/assist.js";
+import { officialSearchAlias } from "../runs/officialSearch.js";
 import { ANSWER_MAX_OUTPUT_TOKENS } from "../runs/executor.js";
 import { templateById } from "../templates/assistants.js";
 import { FEED_KEEP_DAYS } from "../suggestions/feed.js";
@@ -217,6 +218,7 @@ export async function contexts(
       sources: sources.filter((x) => a.source_ids.includes(x.id)).map(readinessSource),
       languageModel: models.hasLanguageModel(a.model_alias),
       writers,
+      ...(officialOn(a) ? { officialSearch: officialSearchState(configured, a.model_alias) } : {}),
       writerKeys: [...new Set(configured.writers(a.model_alias).map((m) => m.key))].sort(),
       firstModel: named(models.firstModel(a.model_alias)),
       connections: writers.flatMap((m) => (m.connected && conns.has(m.id) ? [conns.get(m.id)!.conn] : [])),
@@ -320,6 +322,7 @@ function contextOf(
     sources: ReadinessContext["sources"];
     languageModel: boolean;
     writers: ReadinessContext["writers"];
+    officialSearch?: ReadinessContext["officialSearch"];
     writerKeys: string[];
     firstModel: ReadinessContext["firstModel"];
     connections: ReadinessContext["connections"];
@@ -392,6 +395,7 @@ function contextOf(
     sources: x.sources,
     languageModel: x.languageModel,
     writers: x.writers,
+    ...(x.officialSearch ? { officialSearch: x.officialSearch } : {}),
     writerKeys: x.writerKeys,
     firstModel: x.firstModel,
     connections: x.connections,
@@ -453,18 +457,28 @@ export function feedOf(sources: readonly Pick<SourceRow, "id" | "name" | "type" 
 const filled = (text: string | null | undefined) => !!text?.trim();
 
 /**
- * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
- * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
- * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
- * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there.
+ * Whether an assistant's search of official websites can run, as the answers decide it (officialSearchAlias), on the
+ * models as configured (`models.asConfigured()`): a model paused or down after failures does not open the item.
  */
+export function officialSearchState(models: ModelRegistry, alias: string): NonNullable<ReadinessContext["officialSearch"]> {
+  if (models.dataLimit(alias) !== "external") return "private";
+  const aux = auxAlias(models, alias);
+  return officialSearchAlias(helperModels(models, alias, aux), alias, aux) ? "ready" : "no_search_model";
+}
+
 /** The assistant searches official websites (1.0.50): on, with websites listed (as the answers offer the tool). */
 export function officialOn(a: AssistantRow): boolean {
   const o = officialSourcesOf(a);
   return o.enabled && o.domains.length > 0;
 }
 
+/**
+ * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
+ * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
+ * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
+ * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
+ * verified-answer items there.
+ */
 export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);
   const messages = Object.fromEntries(Object.entries(a.handoff.messages ?? {}).filter(([, m]) => filled(m)));
@@ -476,6 +490,7 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
     ["placeholder", filled(a.placeholder), (v) => holds(v.placeholder)],
     ["disclaimer", filled(a.disclaimer), (v) => holds(v.disclaimer)],
     ["handoffLabel", handoff && filled(a.handoff.label), (v) => holds(v.handoffLabel)],
+    ["handoffUrlLabel", handoff && !!a.handoff.url && filled(a.handoff.urlLabel), (v) => holds(v.handoffUrlLabel)],
     ["teamName", handoff && filled(a.handoff.agentName), (v) => holds(v.teamName)],
     ["refusalMessage", !translatesItself(guardrailsOf(a).refusalMessage, "guardrailRefusal"), (v) => holds(v.refusalMessage)],
     ["handoffMessage", handoff && !translatesItself(a.handoff.message, "handoff"), (_, l) => Object.hasOwn(messages, l)],
@@ -489,12 +504,32 @@ export function assistantVersions(a: AssistantRow, suggests: (language: string) 
 }
 
 /** The main texts of a widget a version may have its own of, in the console's order (addresses are not texts). */
-const WIDGET_TEXTS = ["launcherLabel", "teaser", "subtitle", "intro", "suggestionsTitle", "linksTitle", "notice", "links", "signInMessage"] as const satisfies readonly (keyof WidgetTextVersion)[];
+const WIDGET_TEXTS = [
+  "launcherLabel",
+  "teaser",
+  "subtitle",
+  "intro",
+  "suggestionsTitle",
+  "linksTitle",
+  "notice",
+  "links",
+  "signInMessage",
+  "keepAskQuestion",
+  "keepAskText",
+  "keepAskYes",
+  "keepAskNo",
+  "keepAskReplaces",
+] as const satisfies readonly (keyof WidgetTextVersion)[];
 
-/** The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in visitors. */
+/**
+ * The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in
+ * visitors, the texts of the question at the first close only while visitors are asked.
+ */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
   const texts = widgetTextsOf(w);
   const t = w.theme;
+  const f = w.features as Partial<WidgetRow["features"]> | undefined;
+  const asks = f?.storage === "session" && f.keep === true && f.keepAsk === true;
   const main: Record<(typeof WIDGET_TEXTS)[number], boolean> = {
     launcherLabel: filled(t.launcherLabel),
     teaser: filled(t.teaser),
@@ -505,6 +540,11 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     notice: filled(t.notice),
     links: (t.links?.length ?? 0) > 0,
     signInMessage: w.access === "signed-in" && filled(w.sign_in_message),
+    keepAskQuestion: asks && filled(t.keepAskQuestion),
+    keepAskText: asks && filled(t.keepAskText),
+    keepAskYes: asks && filled(t.keepAskYes),
+    keepAskNo: asks && filled(t.keepAskNo),
+    keepAskReplaces: asks && filled(t.keepAskReplaces),
   };
   return Object.fromEntries(
     Object.keys(texts)

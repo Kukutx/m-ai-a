@@ -1,12 +1,37 @@
 import { z } from "zod";
-import { OutputMarking, Region } from "@m-ai-a/protocol";
+import { OutputMarking, Region, isServerImagePath } from "@m-ai-a/protocol";
 import { LANGUAGES, type Language } from "./i18n/languages/index.js";
-import { readModelsFile } from "./models/registry.js";
+import { bedrockRuleProblems, defaultModelsFile, readModelsFile } from "./models/registry.js";
 import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
 
 const bool = z
   .enum(["true", "false", "1", "0", "yes", "no"])
   .transform((v) => v === "true" || v === "1" || v === "yes");
+
+/**
+ * An https:// address with a host that parses (a port out of range, a bad host or `https:///x` refused here, by name),
+ * without a user name or password (published to every site; browsers do not load such pictures) and not on port 0.
+ */
+function httpsAddress(v: string): boolean {
+  if (!/^https:\/\/[^/\s]\S*$/.test(v)) return false;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" && url.hostname !== "" && !url.username && !url.password && url.port !== "0";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A picture of the installation's mascot (WIDGET_MASCOT_*): an https:// address, or an address on this server that
+ * starts with / (such as /immagini/mascot-256.png, published by the reverse proxy as the sign-in page's images are).
+ */
+const MascotPicture = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((v) => httpsAddress(v) || isServerImagePath(v), "must be an https:// address or an address on this server that starts with /")
+  .optional();
 
 /** The longest a worker waits for a background job unless JOB_MAX_RUN_MS says otherwise (6 hours). */
 export const JOB_MAX_RUN_MS_DEFAULT = 6 * 3_600_000;
@@ -45,7 +70,8 @@ const EnvSchema = z.object({
   /**
    * Former SECRET_KEY values, separated by whitespace, while rotating: stored
    * secrets they encrypted still decrypt and session tokens they signed stay
-   * valid. Run `rotate-secrets`, then remove them.
+   * valid. Run `rotate-secrets`, then remove them when it says: once sessions
+   * have expired, or up to 8 days later where channel erasures are kept.
    */
   SECRET_KEY_PREVIOUS: z
     .string()
@@ -153,6 +179,12 @@ const EnvSchema = z.object({
   RATE_LIMIT_RUNS_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   RATE_LIMIT_RUNS_PER_HOUR_IP: z.coerce.number().int().min(1).default(3000),
   RATE_LIMIT_SESSIONS_PER_HOUR_IP: z.coerce.number().int().min(1).default(1500),
+  /**
+   * Anonymous sessions per widget per client IP over the last hour (1.0.55): with the question at the first close each
+   * conversation starts under a new anonymous id, and so with fresh limits per visitor; this caps how often one address
+   * can do so on one widget, besides RATE_LIMIT_SESSIONS_PER_HOUR_IP.
+   */
+  RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: z.coerce.number().int().min(1).default(600),
   /** Default daily model-token budget per widget (0 = unlimited). */
   DEFAULT_DAILY_TOKEN_BUDGET: z.coerce.number().int().min(0).default(2_000_000),
   /** Answers generated at once in this process; more wait in a queue of RUN_QUEUE_MAX, then get 429. */
@@ -176,9 +208,17 @@ const EnvSchema = z.object({
    * visitor and 3 contacts per conversation per hour): each one notifies the team and writes a summary with a model.
    */
   CONTACTS_PER_HOUR_IP: z.coerce.number().int().min(1).default(20),
+  /**
+   * Per widget per client IP (1.0.55), besides the limits per visitor, which a new anonymous id starts afresh: requests
+   * for a person per hour (10 per visitor), messages to a person per minute (30 per visitor).
+   */
+  HANDOFFS_PER_HOUR_IP: z.coerce.number().int().min(1).default(30),
+  MESSAGES_PER_MINUTE_IP: z.coerce.number().int().min(1).default(120),
   /** Visitor uploads: per client IP per hour, bytes per visitor per day, bytes stored per tenant. */
   UPLOADS_PER_HOUR_IP: z.coerce.number().int().min(1).default(60),
   UPLOAD_BYTES_PER_DAY_SUBJECT: z.coerce.number().int().min(1).default(50 * 1024 * 1024),
+  /** Bytes per widget per client IP per day (1.0.55), besides the bytes per visitor. */
+  UPLOAD_BYTES_PER_DAY_IP: z.coerce.number().int().min(1).default(500 * 1024 * 1024),
   /**
    * 5 GiB by default (1.0.50; 0 before): a safety net so one site's visitors cannot fill the server's disk. The capacity
    * report warns at CAPACITY_ALERT_STORAGE_PERCENT of it. 0 = no cap.
@@ -249,6 +289,31 @@ const EnvSchema = z.object({
     .max(320)
     .refine((v) => /^[^\r\n<>@]*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$|^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v), "an e-mail address, optionally with a name: Assistant console <no-reply@example.com>")
     .optional(),
+  /**
+   * Alerts on the computers of the people who answer requests, also while the console is closed (1.0.55): through the
+   * browsers' push services (Web Push), for each person who turns them on on a computer. false: only while a console
+   * tab is open.
+   */
+  WEB_PUSH: bool.default(true),
+  /**
+   * The server's key pair for the push services (VAPID), both or neither, in the base64url form that
+   * `npx web-push generate-vapid-keys` prints. A secret (the private one): keep it with SECRET_KEY. Unset: a pair is
+   * made at the first start and kept in the database, encrypted with SECRET_KEY. A changed pair ends the alerts of
+   * every computer until its person opens the console there again.
+   */
+  WEB_PUSH_PUBLIC_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{87}$/, "a P-256 public key in base64url (87 characters)").optional(),
+  WEB_PUSH_PRIVATE_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/, "a P-256 private key in base64url (43 characters)").optional(),
+  /** Who to contact about this server's alerts, for the push services: a mailto: or https: address. Unset: PUBLIC_BASE_URL when https, else MAIL_FROM's address. */
+  WEB_PUSH_SUBJECT: z.string().trim().regex(/^(?:mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/, "a mailto: or https: address").optional(),
+  /**
+   * Push services besides the browsers' own (Chrome, Edge, Firefox, Safari), comma-separated; `host:port` for a port
+   * other than 443. In production alerts go only by https:// to those hosts; outside production any address is taken.
+   */
+  WEB_PUSH_HOSTS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((h) => h.trim().toLowerCase().replace(/:0*443$/, "")).filter(Boolean))
+    .pipe(z.array(z.string().regex(/^[a-z0-9.-]+(?::\d{1,5})?$/, "host names, comma-separated (e.g. push.example.com)"))),
   /** Allow ingestion from private/loopback addresses (development only). */
   INGEST_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
@@ -297,6 +362,28 @@ const EnvSchema = z.object({
   SERVE_WIDGET: bool.default(true),
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
+  /**
+   * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
+   * whose `it/novita.md` gives the update notice. Default: the `guide` folder beside the server's `dist` (the image's
+   * /app/guide, the installation packages' app/guide), else the repository's docs/guide.
+   */
+  GUIDE_DIR: z.string().optional(),
+  /**
+   * Written answers of the console's help per organisation per day (UTC), besides 20 questions per person per minute:
+   * each one is a call to the organisation's own model connection. Past it the help shows the guide's parts only.
+   */
+  HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
+  /**
+   * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
+   * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
+   * the mark beside the answers, the character above the greeting. Each optional; unset = that place shows the
+   * widget's own picture, else none (docs/configuration.md).
+   */
+  WIDGET_MASCOT_BUTTON: MascotPicture,
+  WIDGET_MASCOT_BUTTON_MOVING: MascotPicture,
+  WIDGET_MASCOT_HEADER: MascotPicture,
+  WIDGET_MASCOT_MESSAGE: MascotPicture,
+  WIDGET_MASCOT_WELCOME: MascotPicture,
   /**
    * Enables the platform API (`/v1/platform/*`: create, suspend and delete
    * tenants) for this bearer token. Unset = the platform API does not exist.
@@ -428,8 +515,14 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
     const batch = set.EMBEDDINGS_BASE_URL ? embeddingsBatchWarning(cfg.EMBEDDINGS_BATCH_SIZE, "EMBEDDINGS_BATCH_SIZE") : null;
     if (batch) warnings.push(batch);
     if (set.RERANK_API_KEY && !set.RERANK_BASE_URL) warnings.push("RERANK_API_KEY is set without RERANK_BASE_URL and is ignored");
+    // AWS Bedrock's address rules, as for a model connected in the console: the reason, never the key. The variables
+    // have no address for Claude: AWS Bedrock is connected in the console or in a models file.
+    for (const p of bedrockRuleProblems(defaultModelsFile(cfg))) {
+      errors.push(`the model ${p.at.replace(/^deployments\[\d+\] \((.*)\)$/, "$1")} from environment variables: ${p.text}. Connect AWS Bedrock in the console or in a models file (MODELS_CONFIG)`);
+    }
   }
 
+  if (!cfg.WEB_PUSH_PUBLIC_KEY !== !cfg.WEB_PUSH_PRIVATE_KEY) errors.push("Set WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together, or neither (a pair is then made and kept in the database)");
   if (cfg.SMTP_URL && !cfg.MAIL_FROM) errors.push("SMTP_URL is set but MAIL_FROM is not: set both to send console e-mails, or neither");
   if (!cfg.SMTP_URL && cfg.MAIL_FROM) errors.push("MAIL_FROM is set but SMTP_URL is not: set both to send console e-mails, or neither");
 

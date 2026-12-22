@@ -7,7 +7,7 @@ import type { Logger } from "pino";
 import type { Sql } from "../db/pool.js";
 import { answerLanguagesOf, styleOf, type AssistantRow, type ConversationRow } from "../db/store.js";
 import { chooseLanguage, englishName } from "../i18n/answerLanguages.js";
-import { listedLanguages } from "./runLanguage.js";
+import { listedLanguages, withoutServerLines } from "./runLanguage.js";
 import { retrieve } from "../knowledge/retrieve.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { latestLanguage, messages as texts } from "../i18n/messages.js";
@@ -101,7 +101,9 @@ export async function draftReply(
 
   const style = styleOf(a);
   const who = (m: (typeof messages)[number]) => (m.role === "user" ? "Visitor" : m.author_name ? `Team (${m.author_name})` : "Assistant (AI)");
-  const transcript = messages.map((m) => `${who(m)}: ${clip(m.content, 1500)}`).join("\n\n");
+  // The AI's answers without the lines the server added to them (the language note, «Official text in …»).
+  const said = (m: (typeof messages)[number]) => (m.role === "assistant" && !m.author_name ? withoutServerLines(m.content) : m.content);
+  const transcript = messages.map((m) => `${who(m)}: ${clip(said(m), 1500)}`).join("\n\n");
   const docs = passages
     .map((d, i) => `<document index="${i + 1}" title="${d.title.replace(/"/g, "'")}"${d.verified ? ' verified="true"' : ""}>\n${clip(d.content, 1500)}\n</document>`)
     .join("\n");

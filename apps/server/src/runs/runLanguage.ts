@@ -9,6 +9,7 @@ import { answerLanguagesOf, widgetAnswerLanguages, type WidgetRow } from "../db/
 import { chooseLanguage, englishName, type LanguageChoice, type LanguagePlace } from "../i18n/answerLanguages.js";
 import { detectLanguage, statedLanguage, textLanguage, visitorLanguage, type VisitorLanguage } from "../i18n/messages.js";
 import { answersOnlyInText, officialInText } from "../i18n/phrases.js";
+import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { SourcePassage } from "../models/types.js";
 import type { AnswerIn } from "./answerIn.js";
 
@@ -54,6 +55,21 @@ export async function runLanguage(
 
 /** The note as it opens an answer: in italics, before a blank line. */
 export const noteLead = (note: string): string => `_${note}_\n\n`;
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A text of every language as a pattern: `{refs}` stands for citation numbers, another placeholder for words on one line. */
+const anyLanguage = (key: "answersOnlyIn" | "officialIn") =>
+  Object.values(LANGUAGE_FILES)
+    .map((f) => escaped(f.messages[key]).replace(/\\\{refs\\\}/g, "(?:\\[\\d+\\])+").replace(/\\\{\w+\\\}/g, "[^_\\n]+?"))
+    .join("|");
+const NOTE_LEAD = new RegExp(`^_(?:${anyLanguage("answersOnlyIn")})_\\n\\n`, "u");
+const OFFICIAL_LINES = new RegExp(`(?:\\n\\n_(?:${anyLanguage("officialIn")})_)+$`, "u");
+
+/**
+ * An earlier answer as the model reads it again: without the lines the server added to it (the note it opened with,
+ * the «Official text in …» lines under it), so the model neither writes them itself nor explains them.
+ */
+export const withoutServerLines = (answer: string): string => answer.replace(NOTE_LEAD, "").replace(OFFICIAL_LINES, "");
 
 /** The note was given in this conversation: it is not given again. */
 export async function languageNoteGiven(sql: Tx, tenantId: string, conversationId: string): Promise<void> {

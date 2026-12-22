@@ -39,7 +39,8 @@ export const seesSite = (actor: Pick<Actor, "widgetScope">, widgetId: string): b
 
 const SECURITY = new Set(["keys", "settings", "users", "sso", "audit-log"]);
 const ANALYTICS = new Set(["insights", "usage", "overview", "capacity"]);
-const ANY = new Set(["me", "logout", "session"]);
+// The console's help (the user guide and its assistant) reads nothing of the organisation: every role.
+const ANY = new Set(["me", "logout", "session", "help"]);
 
 /**
  * Permission needed for `method path` (OpenAPI `{id}` or Hono `:id` style, with
@@ -50,6 +51,8 @@ export function routePermission(method: string, path: string): Permission | null
   const segs = rel.split("/").filter(Boolean);
   const first = segs[0] ?? "";
   const read = method.toUpperCase() === "GET";
+  // Alerts on a computer (1.0.55) are for those who answer requests; reading their state is for everyone.
+  if (first === "me" && segs[1] === "alerts" && !read) return "conversations:reply";
   if (ANY.has(first)) return null;
   if (SECURITY.has(first)) return "security:manage";
   // Starting a topic analysis spends model tokens; it finds articles to write, like knowledge work.
@@ -58,7 +61,8 @@ export function routePermission(method: string, path: string): Permission | null
   if (first === "conversations") {
     if (segs[1] === "export") return "conversations:export";
     if (read) return "conversations:read";
-    if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve") return "conversations:reply";
+    // Moving a request to another group (1.0.55) is part of answering it.
+    if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve" || segs[2] === "transfer") return "conversations:reply";
     // Withdrawing a reply kept for a person on a channel (1.0.52) is part of replying.
     if (segs[2] === "channel") return "conversations:reply";
     return "conversations:delete";

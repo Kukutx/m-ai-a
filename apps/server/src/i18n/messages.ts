@@ -46,6 +46,7 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
     "Ho passato la conversazione al nostro team. Ti risponderemo il prima possibile.",
     "Ho passato questa conversazione al nostro team. Qualcuno ti risponderà il prima possibile.",
     "Ho passato questa conversazione al nostro team.",
+    "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     "Ho inoltrato la tua richiesta a un operatore.",
     "已将对话转给我们的团队，我们会尽快回复你。",
     "已将你的请求转给工作人员，我们会尽快回复你。",
@@ -60,22 +61,22 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
   guardrailRefusal: [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ],
+  guardrailSupport: [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ],
 };
 
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
-/** A built-in default in any language or wording (the templates' fallback texts included). */
-/** A built-in text in a language's other form of address (1.0.55: the Italian «Lei» texts), in any language. */
-const addressedTexts = (key: DefaultTextKey): string[] =>
-  LANGUAGES.flatMap((l) => {
-    const forms: LanguageAddress = LANGUAGE_FILES[l].address;
-    return [forms.formal?.[key], forms.informal?.[key]];
-  }).filter((t): t is string => typeof t === "string");
+/**
+ * A built-in default in any language or wording (the templates' fallback texts included): only texts that shipped as
+ * defaults. A language's text in another form of address is not one: a team that wrote the same words keeps them.
+ */
 const isBuiltIn = (text: string, key: DefaultTextKey) =>
   LANGUAGES.some((l) => MESSAGES[l][key] === text) ||
-  addressedTexts(key).includes(text) ||
   (EARLIER[key]?.includes(text) ?? false) ||
   (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
 
@@ -107,7 +108,7 @@ export function localizedDefault(stored: string, language: string | null | undef
  * of them; the console reads the same list (GET /v1/admin/defaults `selfTranslating`).
  */
 export function selfTranslatingTexts(key: DefaultTextKey): string[] {
-  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...addressedTexts(key), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
+  const builtIn = [...LANGUAGES.map((l) => MESSAGES[l][key]), ...(EARLIER[key] ?? []), ...(key !== "guardrailSupport" ? TEMPLATE_DEFAULTS[key] : [])];
   const templates = TEMPLATE_TEXTS.filter((g) => g.key === key).flatMap((g) => [...Object.values(g.own), ...g.earlier]);
   return [...new Set([...builtIn, ...templates].filter((t): t is string => !!t))].sort();
 }
@@ -159,7 +160,13 @@ export function messages(language: string | null | undefined, address?: AddressF
   if (!address || address === "default" || address === forms.default || !forms[address]) return MESSAGES[l];
   const key = `${l}:${address}`;
   let texts = ADDRESSED.get(key);
-  if (!texts) ADDRESSED.set(key, (texts = { ...MESSAGES[l], ...forms[address] }));
+  if (!texts) {
+    const own = forms[address]!;
+    const base = MESSAGES[l];
+    // A channel's lines change one by one (1.0.55): the others stay the language's usual ones.
+    const channel = { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } };
+    ADDRESSED.set(key, (texts = { ...base, ...own, channel }));
+  }
   return texts;
 }
 
@@ -803,17 +810,32 @@ export interface AssistantTexts {
 /** The assistant texts the server chooses for a visitor itself, by the language they write in. */
 export type ServerChosenText = "handoff" | "refusalMessage" | "supportMessage" | "teamName";
 
+/** Option labels whose wording changed (1.0.55), each with its earlier wording: a person may type either. */
+const LABEL_WORDINGS: string[][] = [
+  [MESSAGES.it.handoffCard.yes, "Sì, parla con un operatore"],
+  [MESSAGES.it.handoffCard.no, "No, continua con l'assistente"],
+];
+
+/** An option label's wordings: itself and, when its wording changed, the other one (an option stored before the change too). */
+export const labelWordings = (label: string): string[] => LABEL_WORDINGS.find((g) => g.includes(label)) ?? [label];
+
+/** The built-in text each of these is a version of, if any. */
+const BUILT_IN_OF: Partial<Record<ServerChosenText, DefaultTextKey>> = { handoff: "handoff", refusalMessage: "guardrailRefusal", supportMessage: "guardrailSupport" };
+
 /**
  * The version an admin wrote of one of these texts in the language the visitor writes in (`visitor.found`), or
  * null: none in that language, or that language is the one the main texts are written in (the main text is used).
- * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`.
+ * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`. A version that is a
+ * product text (a built-in default or a template's, in an earlier wording too, copied as shown in the console)
+ * comes in its current wording in a language the server has texts for (1.0.55); any other as written.
  */
 export function ownVersion(a: AssistantTexts, key: ServerChosenText, visitor: Pick<VisitorLanguage, "found">): string | null {
   const language = baseLanguage(visitor.found);
   if (!language || language === a.main_language) return null;
-  if (key === "handoff") return textInLanguage(a.handoff.messages, language);
-  const text = inLanguage(a.texts, language)?.[key];
-  return typeof text === "string" ? text.trim() || null : null;
+  const saved = key === "handoff" ? textInLanguage(a.handoff.messages, language) : inLanguage(a.texts, language)?.[key];
+  const text = typeof saved === "string" ? saved.trim() || null : null;
+  const builtIn = BUILT_IN_OF[key];
+  return text && builtIn && isLanguage(language) && translatesItself(text, builtIn) ? localizedDefault(text, language, builtIn) : text;
 }
 
 /**

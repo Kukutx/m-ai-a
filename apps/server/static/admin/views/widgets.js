@@ -3,8 +3,9 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -137,7 +138,7 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
 }
 
 /**
@@ -270,7 +271,7 @@ function pauseDialog(w, canAdd = false) {
           id,
         );
     const dlg = modal(
-      w.paused ? tx("Change what visitors see") : tx("Pause {0}", w.name),
+      w.paused ? tx("Change what visitors see") : tx("Pause the widget"),
       h(
         "div",
         { class: "confirm" },
@@ -278,6 +279,7 @@ function pauseDialog(w, canAdd = false) {
         h("fieldset", { class: "field" }, h("legend", { text: tx("What visitors see") }), h("div", { class: "choices" }, options)),
         h("div", { class: "row end", style: "margin-top:18px" }, cancel, act),
       ),
+      { subtitle: w.name },
     );
     if (intro) dlg.setAttribute("aria-describedby", id);
     dlg.classList.add("narrow");
@@ -410,7 +412,7 @@ async function showSnippet(w, signal) {
   const { html } = await readItem(`/widgets/${w.id}/snippet`, ...gone(w));
   if (signal?.aborted) return;
   modal(
-    tx("Embed {0}", w.name),
+    tx("Embed"),
     h(
       "div",
       {},
@@ -424,10 +426,11 @@ async function showSnippet(w, signal) {
         { style: "margin-top:14px" },
         disclosure(
           tx("For developers"),
-          h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
+          h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded, mascot), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
         ),
       ),
     ),
+    { subtitle: w.name },
   );
 }
 
@@ -449,6 +452,7 @@ const PRESETS = () => [
   ["institutional", tx("Institutional")],
   ["minimal", tx("Minimal")],
   ["rounded", tx("Rounded")],
+  ["mascot", tx("Mascot")],
 ];
 
 /** Icons of a start-screen link (LinkIcon); "" = none chosen, the widget shows the generic link icon. */
@@ -803,10 +807,13 @@ const iconChoice = (t) => (t.icon === "brand" ? "brand" : t.iconUrl ? "url" : (t
 
 /**
  * Icon choice, contrast warnings for the accent colour and a preview of the button and the header,
- * kept in step with the form. `value()` gives the theme's icon and iconUrl to save.
+ * kept in step with the form. `value()` gives the theme's icon and iconUrl to save. `mascot`: the installation's
+ * mascot pictures (settings' serverDefaults, 1.0.55), which the Mascot style shows where the widget sets none.
  */
-function widgetLook(f, t, assistantsList) {
+function widgetLook(f, t, assistantsList, mascot = null) {
   const logo = currentBrand().logo;
+  // The picture fields' examples, which the installation's mascot pictures replace while the Mascot style is chosen.
+  const examples = new Map([f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl].map((el) => [el, el.placeholder]));
   const ratio = (n) => new Intl.NumberFormat(LANG, { maximumFractionDigits: 1 }).format(n);
   const id = () => `widget-hint-${++hintIds}`;
   // Short notes beside the colour (the chat stays readable by itself): what the chat does, with a darker shade in one
@@ -871,13 +878,27 @@ function widgetLook(f, t, assistantsList) {
     const accent = f.accent.value;
     const preset = f.preset.value;
     const mode = f.mode.value;
-    // The colours the widget will use: the Institutional style darkens the accent only where neither white nor dark text reaches 4.5:1.
-    const used = preset === "institutional" && look ? look.accessibleAccent(accent) : accent;
+    // The Mascot style (1.0.55): the installation's pictures where the widget sets none of its own, as the widget shows
+    // them; the empty fields say which.
+    const m = preset === "mascot" ? (mascot ?? {}) : {};
+    for (const [el, url] of [
+      [f.headerIconUrl, m.header],
+      [f.messageIconUrl, m.message],
+      [f.welcomeImageUrl, m.welcome],
+    ]) {
+      el.placeholder = url || examples.get(el);
+      if (url) el.dataset.placeholder = "default";
+      else delete el.dataset.placeholder;
+    }
+    // The colours the widget will use: the Institutional and Mascot styles darken the accent only where neither white nor
+    // dark text reaches 4.5:1 (their header is in it).
+    const solid = preset === "institutional" || preset === "mascot";
+    const used = solid && look ? look.accessibleAccent(accent) : accent;
     const text = look ? look.contrastText(used) : contrast(used, "#ffffff") >= 4.5 ? "#ffffff" : "#000000";
 
     // White text on the accent is the same ratio as the accent on the white panel.
     const onWhite = contrast(accent, WIDGET_BG.light);
-    textWarn.hidden = preset === "institutional" || onWhite >= 4.5;
+    textWarn.hidden = solid || onWhite >= 4.5;
     textText.textContent = tx("White text on this color reaches only {0}:1, so the chat writes dark text on it.", ratio(onWhite));
     // Dark theme: text in the accent is made lighter by the widget; outlines and highlights need 3:1 (WCAG non-text contrast).
     const onDark = contrast(used, WIDGET_BG.dark);
@@ -893,15 +914,20 @@ function widgetLook(f, t, assistantsList) {
     f.iconUrl.required = choice === "url";
     // A moving image stands in for a still one only.
     movingField.hidden = choice !== "url" && choice !== "brand";
-    const header = !!f.headerIconUrl.value.trim();
-    const answers = !!f.messageIconUrl.value.trim();
+    const headerUrl = f.headerIconUrl.value.trim() || m.header || "";
+    const answersUrl = f.messageIconUrl.value.trim() || m.message || "";
+    const welcomeUrl = f.welcomeImageUrl.value.trim() || m.welcome || "";
+    const header = !!headerUrl;
+    const answers = !!answersUrl;
     // The start screen's picture belongs to the welcome page only.
     const hero = f.welcomeStyle.value === "hero";
     welcomeField.hidden = !hero;
-    const greeting = hero && !!f.welcomeImageUrl.value.trim();
+    const greeting = hero && !!welcomeUrl;
     // Said only for an image the preview cannot show: one on another site (the console loads only its own), or one that fails.
     const framed = () => (caption.hidden = false);
-    caption.hidden = ![choice === "url" && f.iconUrl.value, header && f.headerIconUrl.value, answers && f.messageIconUrl.value, greeting && f.welcomeImageUrl.value].some(
+    // The mascot's own button picture where the icon chosen draws none (a built-in icon, or the logo without one).
+    const mascotButton = !!m.button && !(choice === "url" || (choice === "brand" && logo));
+    caption.hidden = ![choice === "url" && f.iconUrl.value, mascotButton && m.button, header && headerUrl, answers && answersUrl, greeting && welcomeUrl].some(
       (url) => url && !ownImage(url),
     );
     brandNote.hidden = choice !== "brand";
@@ -913,10 +939,10 @@ function widgetLook(f, t, assistantsList) {
     else f.icon.removeAttribute("aria-describedby");
 
     // Preview: the header avatar and the floating button, drawn as the widget draws them.
-    const image = (choice === "brand" && logo) || choice === "url";
+    const image = (choice === "brand" && logo) || choice === "url" || mascotButton;
     const picture = (size) => {
       // The logo, or an image at an address on the console's own server; one elsewhere is a frame (below).
-      const src = choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
+      const src = mascotButton ? ownImage(m.button) : choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
       if (src) {
         // A logo that is not square shows whole inside the ring, its corners on the inner circle, as in the widget.
         const img = h("img", { src, alt: "", width: size, height: size });
@@ -926,14 +952,14 @@ function widgetLook(f, t, assistantsList) {
           img.style.setProperty("--wl-fit", (1 / Math.hypot(1, m)).toFixed(3));
         };
         // An image at an address that does not load is a frame; the logo is drawn as before.
-        if (choice === "url")
+        if (choice === "url" || mascotButton)
           img.onerror = () => {
             img.replaceWith(glyph("wl-icon"));
             framed();
           };
         return img;
       }
-      if (choice === "url") return glyph("wl-icon");
+      if (choice === "url" || mascotButton) return glyph("wl-icon");
       const span = h("span", { class: "wl-icon" });
       // Unknown names (and "brand" without a logo) are the chat bubble in the widget too.
       span.innerHTML = look?.iconSvg(choice, size) ?? "";
@@ -949,7 +975,11 @@ function widgetLook(f, t, assistantsList) {
     const label = look ? look.shortLabel(rawLabel) : rawLabel.trim();
     const name = assistantsList.find((a) => a.id === f.assistantId.value)?.name || tx("Assistant");
     // The button's style: without one, a pill with the button text, else round. A pill or a bubble without text shows the built-in name.
-    const style = f.launcherStyle.value || (label ? "pill" : "icon");
+    // With the Mascot style, a picture on the button: that picture with the text beside it, 64 px (as the widget draws it).
+    const pictured = preset === "mascot" && !!image;
+    f.launcherStyle.options[0].textContent = pictured ? tx("As in the style") : tx("Round or pill");
+    f.launcherSize.options[0].textContent = pictured ? tx("As in the style") : tx("Standard (56 px)");
+    const style = f.launcherStyle.value || (pictured ? "avatar-capsule" : label ? "pill" : "icon");
     // What the button text does, and the shape, for the style chosen (a picture is always round).
     const picturing = style === "avatar" || style === "avatar-capsule";
     shapeField.hidden = picturing;
@@ -969,13 +999,13 @@ function widgetLook(f, t, assistantsList) {
       style === "avatar-capsule" ? h("span", { class: "wl-disc" }, picture(iconSize)) : picture(iconSize),
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
-    stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || 56}px`;
+    stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || (pictured ? 64 : 56)}px`;
     const parts = [
       h(
         "div",
-        { class: `wl-head${mode === "dark" ? " dark" : ""}${preset === "institutional" ? " solid" : ""}` },
+        { class: `wl-head${mode === "dark" ? " dark" : ""}${solid ? " solid" : ""}` },
         header
-          ? addressImage(f.headerIconUrl.value, "wl-avatar img own", framed)
+          ? addressImage(headerUrl, "wl-avatar img own", framed)
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
         // The name on up to two lines, as the chat's own header shows it.
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
@@ -988,7 +1018,7 @@ function widgetLook(f, t, assistantsList) {
     stage.replaceChildren(...parts.filter(Boolean));
 
     function answerIcon() {
-      return f.messageAvatar.value === "hide" ? null : answers ? addressImage(f.messageIconUrl.value, "wl-answer-icon", framed) : h("span", { class: "wl-answer-icon" }, picture(16));
+      return f.messageAvatar.value === "hide" ? null : answers ? addressImage(answersUrl, "wl-answer-icon", framed) : h("span", { class: "wl-answer-icon" }, picture(16));
     }
     function bubbleStart() {
       const avatar = answerIcon();
@@ -1005,7 +1035,7 @@ function widgetLook(f, t, assistantsList) {
         h(
           "div",
           { class: "wl-hero" },
-          greeting ? addressImage(f.welcomeImageUrl.value, "wl-welcome", framed) : null,
+          greeting ? addressImage(welcomeUrl, "wl-welcome", framed) : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),
@@ -1013,6 +1043,30 @@ function widgetLook(f, t, assistantsList) {
       ];
     }
   }
+  // Choosing the Mascot style starts the chat on the welcome page, where its character shows (it can be changed back).
+  // Leaving the style puts back the start it replaced, unless the start was chosen by hand meanwhile: trying the style
+  // saves no start nobody chose.
+  let startBefore = null;
+  let switching = false;
+  const setStart = (value) => {
+    switching = true;
+    f.welcomeStyle.value = value;
+    f.welcomeStyle.dispatchEvent(new Event("change", { bubbles: true }));
+    switching = false;
+  };
+  f.welcomeStyle.addEventListener("change", () => {
+    if (!switching) startBefore = null;
+  });
+  f.preset.addEventListener("change", () => {
+    if (f.preset.value !== "mascot") {
+      if (startBefore !== null) setStart(startBefore);
+      startBefore = null;
+      return;
+    }
+    if (f.welcomeStyle.value === "hero" || !(f.welcomeImageUrl.value.trim() || mascot?.welcome)) return;
+    startBefore = f.welcomeStyle.value;
+    setStart("hero");
+  });
   for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
   for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);
   update();
@@ -1064,6 +1118,29 @@ function widgetLook(f, t, assistantsList) {
   };
 }
 
+/**
+ * The texts of the question at the first close (1.0.55), in the widget's language, folded: most keep the built-in ones.
+ * Their versions in other languages are under the texts for visitors.
+ */
+function keepAskTexts(f) {
+  const fold = h(
+    "details",
+    { class: "fm-more" },
+    h("summary", {}, h("span", { text: tx("Texts of the question") })),
+    h(
+      "div",
+      { class: "fm-more-body" },
+      field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
+      field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
+      h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
+    ),
+  );
+  fold.addEventListener("invalid", () => (fold.open = true), true);
+  return fold;
+}
+
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 
@@ -1091,6 +1168,10 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       });
     };
     const signedIn = () => f.access.value === "signed-in";
+    // The question at the first close (1.0.55): its texts matter only while visitors are asked.
+    const asks = () => f.storage.value === "session" && f.keep.checked && f.keepAsk.checked;
+    const askText = (key, label, max, area = false) =>
+      text(key, label, f[key], { max, area, builtIn: BUILT_IN(), counts: () => asks() && !!f[key].value.trim() });
     const fields = {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
@@ -1103,6 +1184,11 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
+      keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
+      keepAskText: askText("keepAskText", tx("Line under the question"), 300, true),
+      keepAskYes: askText("keepAskYes", tx("Yes button"), 40),
+      keepAskNo: askText("keepAskNo", tx("No button"), 40),
+      keepAskReplaces: askText("keepAskReplaces", tx("Line when it replaces the conversation kept before"), 140),
     };
     // Links: the version's list replaces the main one; empty, the main links are shown.
     const linkHint = h("span", {});
@@ -1119,6 +1205,15 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       },
     };
     const signIn = row(fields.signInUrl.el, fields.signInMessage.el);
+    const keepAsk = h(
+      "fieldset",
+      { class: "fm-group" },
+      h("legend", { text: tx("Question at the first close") }),
+      fields.keepAskQuestion.el,
+      fields.keepAskText.el,
+      row(fields.keepAskYes.el, fields.keepAskNo.el),
+      fields.keepAskReplaces.el,
+    );
     return {
       el: [
         row(fields.launcherLabel.el, fields.teaser.el),
@@ -1129,6 +1224,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         fields.privacyUrl.el,
         linkList.el,
         signIn,
+        keepAsk,
       ],
       missing: () => Object.values(fields).filter((x) => x.missing()).length,
       onScreen: () => showsWidgetTexts(versionValue(s, fields)),
@@ -1136,6 +1232,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         for (const x of Object.values(fields)) x.refresh(lang);
         // As in the main texts: the sign-in texts matter only for a widget for signed-in people.
         signIn.hidden = !signedIn();
+        keepAsk.hidden = !asks();
       },
       value: () => versionValue(s, fields),
     };
@@ -1176,7 +1273,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const shared = settings ? (settings.dailyTokenBudget ?? settings.serverDefaults?.dailyTokenBudget ?? null) : undefined;
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
-    assistantId: h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name }))),
+    assistantId: namesSelect(h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name })))),
     // Not marked optional: it may be saved empty, but the chat then shows nowhere (a warning under it says so).
     origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3, "data-optional-unmarked": "empty: the chat shows on no site" }),
     access: choice([["everyone", tx("All visitors")], ["signed-in", tx("Only people signed in to the site")]], w?.access ?? "everyone"),
@@ -1284,16 +1381,35 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
+    keepAsk: h("input", { type: "checkbox", checked: w?.features.keepAsk === true }),
+    // Its texts (1.0.55); empty: the built-in ones, in the visitor's language (the placeholders).
+    keepAskQuestion: h("input", { value: t.keepAskQuestion ?? "", maxlength: 140, placeholder: tx("Keep this conversation on this device for {n} days?") }),
+    keepAskText: h("textarea", { value: t.keepAskText ?? "", maxlength: 300, rows: 2, placeholder: tx("Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.") }),
+    keepAskYes: h("input", { value: t.keepAskYes ?? "", maxlength: 40, placeholder: tx("Yes, keep it") }),
+    keepAskNo: h("input", { value: t.keepAskNo ?? "", maxlength: 40, placeholder: tx("No") }),
+    keepAskReplaces: h("input", { value: t.keepAskReplaces ?? "", maxlength: 140, placeholder: tx("It replaces the conversation kept here before.") }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
     contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
+    // Larger text and answers read aloud (1.0.55): until saved, they follow the style (on with Institutional).
+    largerText: h("input", { type: "checkbox", checked: w?.features.largerText ?? w?.theme.preset === "institutional" }),
+    readAloud: h("input", { type: "checkbox", checked: w?.features.readAloud ?? w?.theme.preset === "institutional" }),
   };
+  // Not saved yet and not changed here: they follow the style chosen in this window, and a save leaves them unsaved, so
+  // on the site they keep following the style it shows (its data-preset, else this one).
+  const aidChanged = { largerText: false, readAloud: false };
+  for (const k of ["largerText", "readAloud"]) {
+    if (w?.features[k] !== undefined) continue;
+    f[k].addEventListener("change", () => (aidChanged[k] = true));
+    f.preset.addEventListener("change", () => aidChanged[k] || (f[k].checked = f.preset.value === "institutional"));
+  }
+  const aidValue = (k) => (w?.features[k] !== undefined || aidChanged[k] ? f[k].checked : undefined);
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
   f.assistantId.value = w?.assistantId ?? assistantsList[0]?.id;
-  const look = widgetLook(f, t, assistantsList);
+  const look = widgetLook(f, t, assistantsList, settings?.serverDefaults?.mascot ?? null);
   // What the hint message does, for how the hint shows.
   const teaserHelp = h("span");
   const helpTeaser = () => {
@@ -1360,14 +1476,35 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     narrow(keepDaysField),
   );
+  // The question at the first close (1.0.55): only with keeping on. With "Ask whether to continue" too, a visitor who
+  // closed without choosing is asked a second time at the next open: said under it, not refused.
+  const askTwice = note(tx("With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open."));
+  const askTexts = keepAskTexts(f);
+  const keepAskBox = h(
+    "div",
+    { style: "display:grid;gap:var(--space-4);min-width:0" },
+    tick(
+      f.keepAsk,
+      tx("Ask when the chat is closed"),
+      tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+    ),
+    askTwice,
+    askTexts,
+  );
+  keepBox.append(keepAskBox);
   const syncKeep = () => {
     keepBox.hidden = f.storage.value !== "session";
-    keepDaysField.hidden = !f.keep.checked;
+    keepDaysField.hidden = keepAskBox.hidden = !f.keep.checked;
+    askTexts.hidden = !f.keepAsk.checked;
+    askTwice.hidden = !f.keepAsk.checked || f.resumeConversation.value !== "ask";
     // A hidden field never blocks saving.
     f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
   };
   f.storage.addEventListener("change", syncKeep);
   f.keep.addEventListener("change", syncKeep);
+  f.keepAsk.addEventListener("change", syncKeep);
+  f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
@@ -1382,7 +1519,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => (f.locale.value || installationLanguage() || "en").split("-")[0]);
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1505,6 +1642,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             privacyUrl: textOrNull(f.privacyUrl),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
+            keepAskQuestion: textOrNull(f.keepAskQuestion),
+            keepAskText: textOrNull(f.keepAskText),
+            keepAskYes: textOrNull(f.keepAskYes),
+            keepAskNo: textOrNull(f.keepAskNo),
+            keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
           answerLanguages: answerLanguages.value(),
@@ -1522,11 +1664,14 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keep: f.keep.checked,
             // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
             keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
+            keepAsk: f.keepAsk.checked,
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
+            largerText: aidValue("largerText"),
+            readAloud: aidValue("readAloud"),
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1540,6 +1685,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
+          if (w) toast(tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()));
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1564,7 +1710,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       }),
     },
     cats.el,
-    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null),
+    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null, null, { create: !w }),
   );
   // Tab names, counts and the notes follow the form.
   const sync = () => {
@@ -1594,7 +1740,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
-  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
+  const dlg = modal(w ? (canWrite ? tx("Edit widget") : tx("Widget")) : tx("New widget"), form, { full: true, subtitle: w?.name ?? null });
   return { showNotice, showField };
 }
 
@@ -1677,7 +1823,12 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           null,
           null,
-          field(tx("Style"), f.preset, tx("Fonts, shapes and layout of the chat."), tx("Institutional: for public administration sites, with the look of Bootstrap Italia and the site's own brand color.")),
+          field(
+            tx("Style"),
+            f.preset,
+            tx("Fonts, shapes and layout of the chat."),
+            `${tx("Institutional: for public administration sites, with the look of Bootstrap Italia and the site's own brand color.")} ${tx("Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.")}`,
+          ),
           row(accentField, field(tx("Theme"), f.mode)),
           narrow(
             field(
@@ -1795,6 +1946,17 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           tick(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the chat."), tx("Help lists the knowledge as articles visitors can browse, search and read.")),
           narrow(field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
         ),
+        group(
+          tx("Reading aids"),
+          tx("On to begin with for the Institutional style."),
+          tick(f.largerText, tx("Larger text (A+)"), tx("Visitors choose the text size in the chat's menu."), tx("Normal, large or extra large, kept on their device for their next visits.")),
+          tick(
+            f.readAloud,
+            tx("Read answers aloud"),
+            tx("A speaker button under each answer reads it with a voice of the visitor's device."),
+            tx("The text is not sent anywhere. Where the device has no voice for the chat's language, the button does not show."),
+          ),
+        ),
         advanced(
           group(
             null,
@@ -1897,11 +2059,11 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
       ),
       disclosure(
         tx("For developers"),
-        h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
+        h("p", { class: "small muted", text: tx("Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded, mascot), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).") }),
       ),
     );
   } catch (err) {

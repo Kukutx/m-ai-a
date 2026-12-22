@@ -23,7 +23,8 @@ publicBaseUrl: "https://assistant.example.com"
 # (External Secrets, Sealed Secrets, Vault...): set existingSecret and leave
 # `secrets` empty. Keys are environment variable names, for example
 # SECRET_KEY, DATABASE_URL, ANTHROPIC_API_KEY, OPENAI_API_KEY,
-# EMBEDDINGS_API_KEY, METRICS_TOKEN, PLATFORM_ADMIN_TOKEN, SECRET_KEY_PREVIOUS.
+# EMBEDDINGS_API_KEY, METRICS_TOKEN, PLATFORM_ADMIN_TOKEN, SECRET_KEY_PREVIOUS,
+# WEB_PUSH_PRIVATE_KEY (with WEB_PUSH_PUBLIC_KEY among the plain variables).
 existingSecret: ""
 secrets: {}
 #  SECRET_KEY: "at-least-32-random-characters..."

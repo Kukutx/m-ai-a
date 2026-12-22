@@ -44,14 +44,14 @@ function dateOf(language: Language, at: Date, timeZone: string): string {
 }
 
 /**
- * When the team is back (`at`, for nextAvailable) or replies start (`from`, for handoffRecorded), as a phrase of
- * the language: "domani alle 9:00", "a partire da lunedì 14 dicembre alle 9:00". `now` decides the kind (whenKind).
+ * When the team is back, for nextAvailable and handoffRecorded, as a phrase of the language: "domani alle 9:00",
+ * "lunedì 14 dicembre alle 9:00". `now` decides the kind (whenKind).
  */
-export function whenText(language: string | null | undefined, at: Date, now: Date, timeZone: string, form: "at" | "from"): string {
+export function whenText(language: string | null | undefined, at: Date, now: Date, timeZone: string): string {
   const l = languageFor(language);
   const w = messages(l).when;
   const { time, one } = clock(l, at, timeZone);
-  const texts: WhenTexts = one ? { ...w[form], ...(form === "at" ? w.atOne : w.fromOne) } : w[form];
+  const texts: WhenTexts = one ? { ...w.at, ...w.atOne } : w.at;
   const weekday = new Intl.DateTimeFormat(localeFor(l), { weekday: "long", timeZone }).format(at);
   return fill(texts[whenKind(at, now, timeZone)], { time, weekday, date: dateOf(l, at, timeZone) });
 }

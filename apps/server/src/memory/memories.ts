@@ -111,17 +111,17 @@ const forgetDef: ToolDef = {
   },
 };
 
-/** The user's memories for one run: the prompt block and the two tools. */
+/** The user's memories for one run: the prompt block and the two tools, whose step is titled `p.title` (the answer's language). */
 export function memorySession(
   sql: Sql,
-  p: { tenantId: string; subjectId: string; conversationId: string; redact: boolean; rows: MemoryRow[] },
+  p: { tenantId: string; subjectId: string; conversationId: string; redact: boolean; rows: MemoryRow[]; title: string },
 ): { facts: ModelText[]; tools: RunTool[] } {
   // The model refers to facts by number; ids stay server-side.
   const numbered = new Map<number, string>(p.rows.map((r, i) => [i + 1, r.id]));
   let next = p.rows.length + 1;
   const remember: RunTool = {
     def: rememberDef,
-    title: "Saving to memory",
+    title: p.title,
     kind: "builtin",
     confirm: false,
     run: async (input) => {
@@ -136,7 +136,7 @@ export function memorySession(
   };
   const forget: RunTool = {
     def: forgetDef,
-    title: "Updating memory",
+    title: p.title,
     kind: "builtin",
     confirm: false,
     run: async (input) => {
