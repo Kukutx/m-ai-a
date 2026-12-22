@@ -463,7 +463,9 @@ test("Tools and Edit clicked while the server is slow open one dialog, the one a
     // A dialog that needs no read opens while the tools are read (Remove asks first): Tools opens nothing over it.
     const slowTools = await hold(page, tools);
     await row.getByRole("button", { name: "Tools", exact: true }).click();
-    await row.getByRole("button", { name: "Remove" }).click();
+    // Remove is under «⋯» (1.0.56), as Delete in Knowledge.
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
     const asked = page.getByRole("dialog", { name: 'Remove MCP server "Help desk"?' });
     await expect(asked).toBeVisible();
     await answer(page, slowTools, tools);

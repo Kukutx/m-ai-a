@@ -121,6 +121,38 @@ export const address = (text) =>
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
+/**
+ * The names in a table's cell: up to three in full; of a longer list the first two and a button with how many more
+ * («+10»), which shows them all and back, so a row stays a row. `draw` makes the text shown (such as `address`); each
+ * name keeps its own direction.
+ */
+export function fewNames(names, draw = (text) => text) {
+  const list = (some) => some.flatMap((name, i) => [...(i ? [", "] : []), h("bdi", {}, draw(name))]);
+  if (names.length <= 3) return list(names);
+  const cell = h("span", {});
+  const more = h("button", { class: "more-names", type: "button", onclick: () => show(more.getAttribute("aria-expanded") !== "true") });
+  const show = (all) => {
+    more.setAttribute("aria-expanded", String(all));
+    more.title = all ? "" : names.slice(2).join(", ");
+    more.replaceChildren(...(all ? [tx("Show less")] : [`+${names.length - 2}`, srOnly(` ${tx("Show all")}`)]));
+    const focused = document.activeElement === more;
+    // All of them take the width the column had: the two first stay under them, unseen, and it is they who give it
+    // (admin.css .names-all, .names-room), so no column moves.
+    if (all) cell.replaceChildren(h("span", { class: "names-all" }, list(names), " ", more), h("span", { class: "names-room", "aria-hidden": "true" }, list(names.slice(0, 2)), ` +${names.length - 2}`));
+    else cell.replaceChildren(...list(names.slice(0, 2)), " ", more);
+    if (focused) more.focus({ preventScroll: true });
+  };
+  show(false);
+  return [cell];
+}
+/** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
+ * the page has its figures. */
+export function periodPick(days, pick) {
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
+  return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -491,7 +523,7 @@ const REASONS = {
   country: (f) => tx("{0}: choose a country from the list.", f),
   range_empty: () => tx("The end of the period must come after its start."),
   hours_time: (f) => tx("{0}: write a time such as 09:00 (24-hour clock).", f),
-  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.", f),
+  hours_order: (f) => tx("{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 24:00 and start the next day at 00:00.", f),
   hours_overlap: (f) => tx("{0}: overlaps another range of the same day.", f),
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
@@ -585,6 +617,8 @@ function issueText(d, label) {
   }
 }
 
+/** An error the browser threw at the console's own code, not one written for the person (those are plain Errors). */
+export const isFault = (err) => [TypeError, ReferenceError, RangeError, SyntaxError].some((kind) => err instanceof kind) && !err.field;
 /** The server too busy for a request: it says so itself, or what stands in front of it refused it (lib/busy.js), without a code of its own. */
 export const serverBusy = (err) => err instanceof ApiError && (err.code ? err.code === "busy" : err.status === 503 || err.status === 508);
 
@@ -593,7 +627,11 @@ export const serverBusy = (err) => err instanceof ApiError && (err.code ? err.co
  * text (English, technical) when the sentence had to be a generic one.
  */
 function errorParts(err, form) {
-  if (!(err instanceof ApiError)) return { text: err?.message ?? String(err), fields: [], technical: null };
+  if (!(err instanceof ApiError)) {
+    // A fault of the console itself says what broke in code: a plain sentence, and its own words folded away.
+    if (isFault(err)) return { text: tx("This part of the console did not work. Reload the page; if it keeps happening, tell whoever runs the server."), fields: [], technical: `${err.name}: ${err.message}` };
+    return { text: err?.message ?? String(err), fields: [], technical: null };
+  }
   const texts = ERROR_TEXTS();
   const d = err.details;
   const raw = [err.message, d && typeof d === "object" ? JSON.stringify(d) : d].filter(Boolean).join("\n");
@@ -667,7 +705,7 @@ export const technicalDetails = (text) =>
   text
     ? h(
         "details",
-        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        { class: "fm-more fm-more-inline small" },
         h("summary", {}, h("span", { text: tx("Technical details") })),
         h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
       )
@@ -1424,13 +1462,19 @@ let dialogMessages = 0;
 let rowMenus = 0;
 
 /**
+ * How wide the page is: the window without the room of its scrollbar, which admin.css keeps on every page. innerWidth
+ * counts that room, and so does clientWidth where a page is too short to scroll.
+ */
+export const pageWidth = () => document.documentElement.getBoundingClientRect().width;
+
+/**
  * Where a menu goes by its button, always whole on the screen and 8 px from its edges, as Floating UI's flip and shift
  * do: under the button (above it when only there it fits), its end on the button's end, or its start on the button's
  * start when that leaves it whole (a button near the start of a phone's screen), else moved just inside the edge.
  * `r`: the button's box; the menu is open (fixed, in the top layer) so it has its size.
  */
 export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
-  const w = innerWidth;
+  const w = pageWidth();
   const hgt = innerHeight;
   const m = menu.getBoundingClientRect();
   const rtl = getComputedStyle(menu).direction === "rtl";
@@ -1450,7 +1494,7 @@ export function placeMenu(menu, r, { gap = 4, edge = 8 } = {}) {
  * first as before. The menu is a popover in the top layer, by its button, so a card that scrolls sideways never cuts it.
  * The arrow keys, Home and End move between its items; Escape, Tab or a click elsewhere closes it, and the focus goes back
  * to «⋯». An item closes the menu before it runs, so the confirmation it opens gives the focus back to «⋯» too.
- * `items`: { label, run, danger }, null ones left out; `run` gets the «⋯» button. Null when no item is left.
+ * `items`: { label, glyph, run, danger }, null ones left out (`glyph`: the icon the same action has in a row); `run` gets the «⋯» button. Null when no item is left.
  */
 /**
  * On a phone, where a table is a list of cards (table.stacked), a row shows its name, its status and its actions; what
@@ -1471,22 +1515,13 @@ export function rowMenu(label, items) {
 }
 
 /**
- * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
- * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
- * Escape. `short`: a shorter word to show on a large screen (a part of `text`, so who speaks what they read reaches it);
- * `text` is then the name there too, on hover and on focus. What deletes or revokes keeps its word (a plain `btn danger`,
- * or an item of rowMenu). `props` as h()'s: onclick, disabled, data-…
+ * One action of a list's row (1.0.56): its icon (ICONS) on every screen, as Gmail's and Linear's lists have them, named by
+ * its word; the word shows over it under the pointer and on keyboard focus (lib/tip.js). The same action has the same icon
+ * on every page (consoleIconNames.test.ts); one that no icon says by itself goes behind «⋯» with its word (rowMenu). `danger`:
+ * it deletes or revokes: red once pointed at, and it asks first. `props` as h()'s: onclick, disabled, data-…
  */
-export function rowAction(glyph, text, { class: cls = "", short = null, ...props } = {}) {
-  const name = h("span", { class: "row-act-name", text });
-  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name, short ? h("span", { class: "row-act-short", "aria-hidden": "true", text: short }) : null);
-  // The browser's own tip, as on «⋯»; none where the whole text is in view.
-  button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
-  button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
-  // On focus the word opens towards the middle of the window, so it is never cut at its edge.
-  button.addEventListener("focus", () => button.classList.toggle("row-act-start", button.getBoundingClientRect().left < innerWidth / 2));
-  button.addEventListener("blur", () => button.classList.remove("row-act-quiet"));
-  return button;
+export function rowAction(glyph, text, { class: cls = "", danger = false, ...props } = {}) {
+  return h("button", { type: "button", ...props, class: `btn row-act${danger ? " danger" : ""} ${cls}`.trim() }, icon(glyph), h("span", { class: "row-act-name", text }));
 }
 
 /**
@@ -1499,12 +1534,12 @@ export function menuButton(label, items, { text = null, head = null } = {}) {
   const id = `row-menu-${++rowMenus}`;
   const trigger = text
     ? h("button", { class: "btn menu-btn", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", text })
-    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
-  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", text: it.label, onclick: () => {
+    : h("button", { class: "btn icon-btn row-more", type: "button", popovertarget: id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": label, "data-tip": tx("More actions") }, icon("more"));
+  const entries = list.map((it) => h("button", { class: `row-menu-item${it.danger ? " danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", onclick: () => {
     trigger.focus();
     menu.hidePopover();
     it.run(trigger);
-  } }));
+  } }, it.glyph ? icon(it.glyph) : null, h("span", { text: it.label })));
   // A line before the first risky item, when safer ones come before it.
   const firstDanger = list.findIndex((it) => it.danger);
   const kids = entries.flatMap((el, i) => (i > 0 && i === firstDanger ? [h("div", { class: "row-menu-sep", role: "separator" }), el] : [el]));
@@ -2104,6 +2139,8 @@ const ICONS = {
   robot: MENU_ICONS.assistants,
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
   close: "M6 6l12 12M18 6L6 18",
+  // What a thing was before: a clock turned back. The menu's «audit» is the activity log's page.
+  history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
   // Alerts on this computer (1.0.55): on and off.
   bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
   belloff: "M8.7 3A6 6 0 0 1 18 8c0 2.2.3 3.8.6 5M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
@@ -2113,6 +2150,7 @@ const ICONS = {
   chevron: "M7 14l5-5 5 5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
+  up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
   // What a row's actions do (rowAction).
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
@@ -2122,8 +2160,13 @@ const ICONS = {
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
   play: "M7 4.5v15l12-7.5z",
+  trash: "M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",
   pause: "M8.5 5v14M15.5 5v14",
   send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
+  // A bubble with lines (what it answers), and with a plus (a question to suggest).
+  answers: "M4 5h16v11H9.5L5 20v-4H4zM8 9h8M8 12h5",
+  suggest: "M4 5h16v11H9.5L5 20v-4H4zM12 7.5v6M9 10.5h6",
+  open: "M5 12h14M13 6l6 6-6 6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   plus: "M12 5v14M5 12h14",
   copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
@@ -2133,6 +2176,7 @@ const ICONS = {
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
   lock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 8 0v2.5",
+  unlock: "M7 10.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 10.5V8a4 4 0 0 1 7.8-1.3",
   mail: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 7l8.5 6 8.5-6",
   shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
