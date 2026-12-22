@@ -45,13 +45,13 @@ export function supportCard() {
   /** The rule's form as last drawn: kept, with its focus, while it holds changes not saved. */
   let policy = null;
   // Never rejects: a failure, an answer this card cannot read included, shows on the card.
-  const load = async () => {
+  const load = async (savedAt = null) => {
     try {
       const [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
       if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
       // replaceChildren() would print a left-out part (null) as text.
       const kept = policy?.dataset.dirty ? policy : null;
-      policy = view.available ? (kept ?? policyForm(view, load)) : null;
+      policy = view.available ? (kept ?? policyForm(view, load, savedAt)) : null;
       const parts = present(draw(view, history.items, load, policy));
       const focused = kept?.contains(document.activeElement) ? document.activeElement : null;
       card.hidden = false;
@@ -163,7 +163,7 @@ function providerFacts(p) {
   return h("dl", { class: "small" }, rows.flatMap(([label, value]) => [h("dt", { text: label }), h("dd", { dir: "auto", text: value })]));
 }
 
-function policyForm(v, reload) {
+function policyForm(v, reload, savedAt = null) {
   const decide = ownerInPerson();
   const mode = h(
     "select",
@@ -192,7 +192,8 @@ function policyForm(v, reload) {
             await api("PATCH", "/support", { mode: mode.value, ...(mode.value === "standing_configuration" ? { standingMonths: Number(months.value) } : {}) });
             saved();
             bar.saved();
-            await reload();
+            // Drawn again with what the server has: it still says when it was saved.
+            await reload(new Date());
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -206,7 +207,7 @@ function policyForm(v, reload) {
     ),
     monthsField,
   );
-  const bar = decide ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  const bar = decide ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
   if (bar) form.append(bar.el);
   const saved = guardUnsaved(form);
   return form;

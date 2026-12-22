@@ -1,6 +1,6 @@
 // What a person does while an answer is still on its way (1.0.56): a list filtered anew, a search left waiting, a rule
 // changed again while it is saved.
-import { expect, openPage, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, signIn, signInAs, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
 
@@ -31,6 +31,30 @@ test("audit log: «Load more» right after a change of the filter adds nothing u
   await expect(rows).toHaveCount(1);
   // One request for the new filter, none for «more» of the old one.
   expect(asked.filter((x) => !x.startsWith("|"))).toHaveLength(1);
+});
+
+test("audit log: after a filter that could not be read, «Load more» reads that filter's entries in place of the old ones", async ({ page }) => {
+  allowConsoleError(page, /status of 503 .*\/v1\/admin\/audit-log/);
+  const entry = (n, action) => ({ id: `made-${n}`, at: new Date(Date.now() - n * 60_000).toISOString(), action, status: 200, actor: { type: "key", id: "made", name: `Actor ${n}` }, target: { type: "source", id: `made-${n}` } });
+  let fails = true;
+  await page.route(/\/v1\/admin\/audit-log\?/, async (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    if (!q.get("action")) return route.fulfill({ json: { items: [entry(1, "keys.create"), entry(2, "keys.create")], nextCursor: "older" } });
+    if (fails) return route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "later", requestId: "r" } } });
+    return route.fulfill({ json: { items: [entry(10, "sources.create")], nextCursor: null } });
+  });
+  await signIn(page);
+  await openPage(page, "audit");
+  const rows = shown(page).locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  const kind = shown(page).locator("label.check select").first();
+  await kind.selectOption(await kind.locator("option").evaluateAll((all) => all.find((o) => o.value).value));
+  await expect(shown(page).getByRole("alert")).toBeVisible();
+  fails = false;
+  await shown(page).getByRole("button", { name: "Load more" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Actor 10");
+  await expect(shown(page).getByRole("alert")).toHaveCount(0);
 });
 
 test("conversations: a search still waiting does not bring back who went to another page", async ({ page }) => {

@@ -189,7 +189,13 @@ export async function conversations(main) {
     { class: "cv-filters", id: "cv-filters" },
     ...sourceSelects(src, f, go, { channels: true }),
     period,
-    f.query ? h("button", { class: "btn ghost", type: "button", text: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) }) : null,
+    // Always there, unseen while nothing is on (admin.css .cv-clear): a mark on a wide screen, words in the phone's panel.
+    h(
+      "button",
+      { class: `btn ghost cv-clear${f.query ? "" : " idle"}`, type: "button", title: tx("Clear filters"), onclick: () => go({ site: "", assistant: "", q: "" }) },
+      h("span", { class: "cv-clear-x", "aria-hidden": "true", text: "×" }),
+      h("span", { class: "cv-clear-text", text: tx("Clear filters") }),
+    ),
   );
   const filtersOn = () => [f.site, f.assistant, period.value].filter(Boolean).length;
   const filtersButton = h("button", {
@@ -216,7 +222,6 @@ export async function conversations(main) {
       search,
       filtersButton,
       filtersBox,
-      status,
       canExport
         ? [
             h("span", { class: "cv-gap", style: "flex:1" }),
@@ -253,7 +258,8 @@ export async function conversations(main) {
       "div",
       { class: "card" },
       h("table", { class: "stacked fit cv-list", "data-wrap": "2" }, headRow([tx("Conversation"), tx("Channel"), tx("Messages"), tx("Last activity"), ""]), table, h("tbody", {}, empty)),
-      more,
+      // How many of the loaded ones the period shows, beside the button that loads more: over the list it pushed it down.
+      h("div", { class: "cv-foot" }, more, status),
     ),
   );
 }

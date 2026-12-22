@@ -1123,7 +1123,8 @@ test("a new assistant offers no change note", async ({ page }) => {
 // where the actions are words, Pause and Resume are as wide as each other, so Edit and Embed stand in line in every row.
 test("the widgets list keeps each address whole and its rows' actions in line, paused or not", async ({ page, request }) => {
   const stamp = Date.now() % 100000;
-  const origins = ["http://localhost:20580", "http://localhost:3000", "http://localhost:5173", "http://localhost:8080"];
+  // Three: a longer list shows two and how many more (ui.js fewNames).
+  const origins = ["http://localhost:20580", "http://localhost:3000", "http://localhost:5173"];
   test.setTimeout(60_000);
   const own = await ownAssistant(request);
   const running = await own.widget({ name: `Indirizzi e2e ${stamp}`, allowedOrigins: origins });
@@ -1280,6 +1281,8 @@ test("the readiness check from the widget editor opens the field to fix in the s
     await expect(editor).toBeVisible();
     await expect(editor.getByRole("textbox", { name: /^Privacy notice/ })).toBeFocused();
     expect(await typed.inputValue()).toBe(`${w.name} cambiato`);
+    // The page took ?open= out of its address when it opened the editor; the link did not go to another one.
+    expect(new URL(page.url()).hash).toBe("#/widgets");
   } finally {
     await own.done();
   }
@@ -1301,6 +1304,8 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     await expect.poll(async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).name).toBe(`${w.name} rinominato`);
     const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
     expect(after.theme.aiNotice).toBe("off");
+    // The list reads its widgets again after a save: not once this one is deleted.
+    await page.goto("about:blank");
   } finally {
     await own.done();
   }

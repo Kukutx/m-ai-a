@@ -311,6 +311,11 @@ label.check.parts > code{overflow-wrap:anywhere}
 .badge{display:inline-block;padding:1px 8px;border-radius:var(--radius-pill);font-size:.75rem;font-weight:500;background:var(--code);color:var(--muted);white-space:nowrap}
 /* Two in a row never touch; a box that spaces its parts itself (a flex row) does so without this. */
 :is(td,li,p,h1,h2,h3,.chain-name)>.badge:has(+.badge){margin-inline-end:6px}
+/* Nor when the second goes to the next line: each keeps 4 px under it, which a row of a table takes from its own space. */
+:is(td,li,p,h1,h2,h3,.chain-name):has(>.badge+.badge)>.badge:is(.badge){margin-bottom:4px}
+@media (min-width:761px){td:has(>.badge+.badge):not(:has(>select)){padding-bottom:calc(var(--space-3) - 4px)}}
+/* On a phone a pill may take two lines, so it cannot grow upwards over the one before. */
+@media (max-width:760px){:is(td,li,p,h1,h2,h3,.chain-name)>.badge+.badge:is(.badge){margin-top:0}}
 /* A state beside the name it speaks of. */
 td>strong+.badge{margin-inline-start:2px}
 .badge.ok{color:var(--ok);background:var(--ok-soft)}
@@ -450,6 +455,11 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
    formats behind «Export» (views/conversations.js), and a row leaves the visitor's inner id to the conversation's detail. */
 .cv-filters{display:contents}
 .cv-filters-btn,.cv-export-menu{display:none}
+/* «Clear filters» keeps its place while there is nothing to clear, so the list does not move when a filter is chosen. */
+.cv-clear.idle{visibility:hidden}
+.cv-foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
+.cv-foot>[aria-live]:not(:empty){padding-block:var(--space-2)}
+@media (min-width:601px){.cv-clear{padding-inline:10px}.cv-clear-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media (max-width:600px){
   .cv-toolbar>input[type=search]{flex:1 1 100%;max-width:none}
   .cv-filters-btn,.cv-export-menu{display:inline-flex}
@@ -459,10 +469,17 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
   .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
   .cv-filters.open{display:flex}
   .cv-filters>select,.cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
-  .cv-toolbar>[aria-live]{order:2;flex:1 1 100%}
-  .cv-toolbar>[aria-live]:empty{display:none}
+  .cv-clear.idle,.cv-clear-x{display:none}
   .cv-toolbar>.cv-gap,.cv-export{display:none!important}
   .cv-id{display:none}
+}
+/* The activity log: who did it and what was changed may be a long address, which breaks in its column instead of pushing
+   the last one under the actions. */
+.au-dates{display:inline-flex;flex-wrap:wrap;gap:var(--space-2) var(--space-3)}
+.au-list>tbody>tr>td:is(:nth-child(3),:nth-child(4)){overflow-wrap:anywhere}
+@media (min-width:761px){
+  .au-dates{flex-wrap:nowrap}
+  .au-list>tbody>tr>td:nth-child(4){min-width:min(9rem,16cqi)}
 }
 /* Rows an import left out. */
 .notice.skipped p{margin:0}
@@ -826,9 +843,18 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .chart-scale>span{line-height:0}
 .chart-plot{position:relative;min-height:150px}
 .chart{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-/* As tall as its card: a long list in the card beside it leaves no hole under the days. */
+/* As tall as its card, which grows with the list in the card beside it up to a height that still reads as a chart; a
+   sentence in its place (no conversations) takes less. */
 .split>.card:has(>.chart-wrap){display:flex;flex-direction:column}
 .split>.card>.chart-wrap{flex:1 1 auto;grid-template-rows:minmax(0,1fr) auto}
+@media (min-width:901px){
+  .split>.card:first-child{max-height:12rem;min-height:min-content}
+  .split>.card:has(>.chart-wrap){max-height:min(28rem,80vh)}
+  /* Seven things to look at or more: across the page in columns, under the chart, with no empty half beside them. */
+  .split:has(.attention>:nth-child(7)){grid-template-columns:minmax(0,1fr)}
+  .split .attention:has(>:nth-child(7)){display:block;columns:24rem;column-gap:var(--space-6)}
+  .split .attention:has(>:nth-child(7))>li{grid-template-columns:2.25rem minmax(0,1fr);column-gap:var(--space-2);break-inside:avoid;padding-bottom:10px}
+}
 .chart .bar{fill:var(--accent)}
 .chart .hit{fill:transparent}
 .chart .col{outline:none}
@@ -836,7 +862,11 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .chart .axis{stroke:var(--border-strong)}
 .chart-ticks{grid-column:2;position:relative;height:1lh}
 .chart-ticks>span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-@container (max-width:420px){.chart-ticks>span:nth-last-child(even){display:none}}
+/* By the size of the text: fewer dates where they would run into each other. */
+@container (max-width:26.25rem){.chart-ticks>span:nth-last-child(even){display:none}}
+@container (max-width:13rem){.chart-ticks>span{display:none}.chart-ticks>span:nth-last-child(3n+1){display:block}}
+/* A contrast theme drops the tint of the column with the focus: a line around it there. */
+@media (forced-colors:active){.chart .col:focus-visible .hit{stroke:Highlight;stroke-width:2;vector-effect:non-scaling-stroke}}
 .chart-tip{position:absolute;top:0;color:var(--fg);width:max-content;max-width:min(260px,100%);background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-lg);padding:6px 10px;font-size:.78125rem;pointer-events:none;white-space:normal}
 /* Each line's number in a column of its own: a long text wraps beside it, not under it. */
 .attention{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px var(--space-2)}
@@ -914,6 +944,8 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:.6875rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
   /* The name a row starts with is its card's title: it needs no «Name» over it. */
   table.stacked>tbody>tr>td:first-child:has(>strong:first-child)::before{content:none!important}
+  /* Every value starts where the name does: the space between columns (below, narrow cards) is for columns. */
+  table.stacked:has(td.row)>tbody>tr>td{padding-inline:0}
   /* As far from its card's top and bottom as from its sides. */
   .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child{padding-top:0}
   .card>table.stacked:not(.cv-list):last-child>tbody>tr:last-child{padding-bottom:0}
@@ -936,8 +968,12 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 /* As tall with a state beside the title as without one, so the rows are one height. */
 .cv-title{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-bottom:2px}
 .cv-title>*{min-width:0}
-@media (min-width:601px){.cv-title{min-height:calc(1.05rem + 4px)}}
-@media (max-width:600px){
+@media (min-width:761px){
+  .cv-title{min-height:calc(1.05rem + 4px)}
+  /* A long title leaves the channel's name its room. */
+  table.cv-list>tbody>tr>td:nth-child(2){min-width:min(11rem,18cqi)}
+}
+@media (max-width:760px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
   table.stacked.cv-list>tbody>tr>td{padding:0}
   table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:52px}
@@ -951,6 +987,13 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list>tbody>tr>td:nth-child(2):empty+td::before{content:none}
   table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
   table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
+  /* Large text: the channel on a line of its own, else the count and the date leave it none. */
+  @container (max-width:15rem){
+    table.stacked.cv-list>tbody>tr:not([hidden]){grid-template-columns:max-content minmax(0,1fr)}
+    table.stacked.cv-list>tbody>tr>td:nth-child(2){grid-column:1/-1}
+    table.stacked.cv-list>tbody>tr>td:is(:nth-child(3),:nth-child(4)){grid-row:3}
+    table.stacked.cv-list>tbody>tr>td[data-label]:nth-child(3)::before{content:none}
+  }
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 /* Confirmation and error dialogs */
@@ -1314,7 +1357,7 @@ tbody tr td{transition:background-color .1s}
   /* The e-mail to the office puts its words beside its two fields, not above them with the card's right half empty. */
   #handoff-mail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);grid-template-rows:auto auto auto 1fr;column-gap:var(--space-5);align-items:start}
   #handoff-mail>:not(form){grid-column:1}
-  #handoff-mail>form{grid-column:2;grid-row:1/-1}
+  .page .content #handoff-mail>form{grid-column:2;grid-row:1/-1;max-width:none}
   /* A form in a card lays out its fields in columns of a form field's width (26rem at least), as many as the card holds,
      read row by row; texts, groups of choices and the buttons go across. Settings and My account keep their own
      columns of cards, each a form's width. */
@@ -1380,6 +1423,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 /* How many more names a cell has (ui.js fewNames): as tall as the text, so its row stays as high as the others. */
 .more-names{position:relative;font:inherit;color:var(--accent);background:none;border:0;padding:0 2px;cursor:pointer}
 .more-names:hover{text-decoration:underline;text-underline-offset:3px}
+.names-all{display:block;width:0;min-width:100%;overflow-wrap:anywhere}
+.names-room{display:block;height:0;overflow:hidden;visibility:hidden}
 @media (pointer:coarse){.more-names::after{content:"";position:absolute;inset:-12px -10px}}
 .correct-slot{display:inline-flex}
 .gaps-done{margin-top:var(--space-4);border-top:1px solid var(--border);padding-top:var(--space-3)}
@@ -1430,6 +1475,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 .tm-choice>legend{grid-column:1/-1;padding:0}
 .tm-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
 .tm-period .help-text{flex-basis:100%}
+/* The «?» with its words, never alone on a line. */
+.tm-period-name{display:inline-flex;align-items:center;gap:6px}
 .tm-period .period{margin:0}
 /* A group's topics, under its text: they wrap in its column and do not widen it. */
 /* The topics take a few lines rather than the room of the other columns. */

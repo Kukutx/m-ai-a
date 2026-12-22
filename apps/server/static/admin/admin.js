@@ -10,7 +10,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, currentPage, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -36,12 +36,15 @@ async function route() {
   // Signed out (a late refresh, say): the sign-in page stays as it is.
   if (!me) return;
   const seq = ++routeSeq;
-  let name = currentPage();
-  // No such page, or not one for this person: their first page opens instead.
-  if (!VIEWS[name] || !allowed(VIEWS[name].perm)) name = Object.keys(VIEWS).find((id) => allowed(VIEWS[id].perm));
+  const address = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+  const asked = address || "overview";
+  const known = Object.hasOwn(VIEWS, asked) && allowed(VIEWS[asked].perm);
+  const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
   const view = VIEWS[name];
-  // The address then says so (none at all too): the menu marks it and the page's own style reads it.
-  if (view && location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] !== name) history.replaceState(history.state, "", `#/${name}`);
+  // An address without a page (none, an old one, or one not for this person): it becomes that of the page shown, which the
+  // menu marks and the page's own style reads.
+  // The first page's own address without its name keeps what follows (the days: #/?days=30).
+  if (view && address !== name) history.replaceState(history.state, "", `#/${name}${address ? "" : location.hash.replace(/^#?\/?/, "")}`);
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
   });

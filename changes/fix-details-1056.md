@@ -2,7 +2,7 @@
 
 - **Tables of the console**: the values, pills, choices and actions of a row stand on one line; no vertical line before the
   actions where nothing scrolls under them, and the line under the column names is the same from end to end; every table
-  starts and ends at the same place in its card; two pills in a row never touch.
+  starts and ends at the same place in its card; two pills never touch, side by side or one above the other.
 - **The focus ring** shows for who moves with the keys only: it no longer appears on the last thing clicked when a key that
   moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space, Escape and a letter that chooses in a list bring it back.
   In a contrast theme fields and rows with the focus have a ring too (they had none, only a shadow the theme removes).
@@ -15,18 +15,25 @@
   before the earlier one, not under its last row; on a phone the two filters are as wide as the page.
 - **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
   its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
-- **Conversations**: the state of a request stands on the line of the title (it hung lower), and every row is one height.
+- **Conversations**: the state of a request stands on the line of the title (it hung lower), and the rows with and without
+  one have one height. «Clear filters» has its place whether or not a filter is on, so the list no longer moves down when
+  one is chosen; between a phone and a laptop the title, the channel and the date start on one line.
 - **Long lists in a row** (an assistant's sources, a widget's sites, the people of a group) show the first two names and how
-  many more («+10»), so a row stays a row; a press on the number shows them all, and hides them again.
+  many more («+10»), so a row stays a row; a press on the number shows them all, and hides them again, without moving the
+  columns.
 - **While an answer is on its way**: in the audit log «Load more» right after a change of the filter no longer puts the new
-  entries under the old ones; in Conversations a search still waiting does not bring back who left the page.
+  entries under the old ones, nor does a filter that fails leave the button of the old one; in Conversations a search still waiting does not bring back who left the page.
 - **What the provider can see**: an approval in advance can be renewed for the same number of months, and a number changed
   while the last one is saved stays.
-- **Large text on a phone**: the periods, the lists to choose from, the fields and the long buttons stay inside the page.
+- **Large text on a phone**: the periods, the lists to choose from, the fields, the opening hours and the long buttons stay
+  inside the page, and the words of a tick box or a choice on two lines no longer print over each other.
 - **Browsers**: the console needs Chrome or Edge 117, Firefox 128 or Safari 17, or later (the guides now say so), and tells
   who opens it with an older one on the sign-in page.
 - **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
   «Needs attention» stand in a column of their own.
+- **The title of every page** stands at one place (Overview, My account and Quick replies had it 18 pixels higher).
+- **Groups**: after another word is chosen for them, the page's title and the browser's tab have it too; a long address stays
+  inside the window that chooses the people.
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
 - **Nothing moves sideways** when a page becomes longer than the window, nor from one page to another: the scroll bar keeps
   its room. The mark of a
@@ -42,7 +49,9 @@
 - **Fields, lists and buttons side by side have one height** (they differed by one or two pixels), a form's bar ends its
   card with the card's own space, and a picture's button stands level with the field beside it.
 - **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two
-  ends and lines without a number), and fills its card when the list beside it is long.
+  ends and lines without a number). It is as tall as the list beside it, up to a height that is easy to read; a longer
+  list goes across the page, under the chart, and without conversations the card is as short as its sentence. What needs
+  attention says in words what is wrong with a source or a connected tool (the server's own words are under «Technical details»).
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
   On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's
@@ -69,7 +78,9 @@
   toccano più.
 - **I gruppi sono in una tabella** come gli altri elenchi: stato, persone e orari a colpo d'occhio, le azioni in un menu.
 - **Analisi** più ordinata: due colonne sugli schermi grandi, la data sotto ogni domanda, le azioni su una sola riga.
-- **Il grafico della Panoramica** ha i numeri accanto alle linee e ogni data sotto la sua barra.
+- **Il grafico della Panoramica** ha i numeri accanto alle linee e ogni data sotto la sua barra, e resta di un'altezza
+  comoda da leggere anche accanto a un elenco lungo.
+- **Conversazioni**: l'elenco non si sposta più quando si sceglie un filtro.
 - **Il contorno intorno all'ultimo pulsante premuto** compare solo a chi usa la tastiera.
 - **Browser**: la console richiede Chrome o Edge 117, Firefox 128 o Safari 17, o versioni successive; con uno più vecchio
   la pagina di accesso lo dice.

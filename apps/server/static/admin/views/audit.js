@@ -51,7 +51,7 @@ export async function auditLog(main) {
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
   const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
-  const card = h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
+  const card = h("div", { class: "card" }, h("table", { class: "stacked au-list" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
@@ -122,13 +122,17 @@ export async function auditLog(main) {
 
   /** From a change of the filter until the entries it finds are there. */
   let renewing = false;
+  /** The filter changed and its entries could not be read: the list still shows the ones before. */
+  let stale = false;
   /** Loads the first page again (reset) or the next one; an answer to an older request is dropped. */
   const load = async (reset) => {
     // The next entries of a list whose filter just changed would come under the old ones.
     if (!reset && renewing) return;
+    reset ||= stale;
     const mine = ++seq;
     if (reset) {
       renewing = true;
+      stale = true;
       cursor = null;
     }
     const p = query();
@@ -147,6 +151,7 @@ export async function auditLog(main) {
       if (mine !== seq) return;
       status.replaceChildren();
       if (reset) table.replaceChildren();
+      stale = false;
       table.querySelector("tr.empty")?.remove();
       table.append(...page.items.map(row));
       cursor = page.nextCursor;
@@ -181,8 +186,8 @@ export async function auditLog(main) {
       "div",
       { class: "row", style: "margin-bottom:12px;flex-wrap:wrap" },
       h("label", { class: "check" }, tx("What was changed"), kind),
-      h("label", { class: "check" }, tx("From"), from),
-      h("label", { class: "check" }, tx("To"), to),
+      // The two ends of one period: on a narrow window they go to the next line together.
+      h("span", { class: "au-dates" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
       filter,
     ),
     status,

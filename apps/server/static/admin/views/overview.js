@@ -42,12 +42,13 @@ export async function overview(main) {
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
-  const [notReady, toApprove] = allowed("config:read")
+  const [notReady, servers] = allowed("config:read")
     ? await Promise.all([
         api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready), () => []),
-        api("GET", "/mcp-servers").then((list) => list.filter((x) => x.enabled && x.pendingTools > 0), () => []),
+        api("GET", "/mcp-servers").catch(() => []),
       ])
     : [[], []];
+  const toApprove = servers.filter((x) => x.enabled && x.pendingTools > 0);
   const { current: cur, previous: prev } = ov;
   const rate = (n, d) => (d ? n / d : null);
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
@@ -234,7 +235,7 @@ function roundedTop(x, base, w, hgt, r) {
 }
 
 function attentionCard(a, days, notReady = [], toApprove = []) {
-  const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? h("div", { class: "small muted clamp", text: detail }) : null);
+  const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? (typeof detail === "string" ? h("div", { class: "small muted clamp", text: detail }) : h("div", { class: "small muted" }, detail)) : null);
   const rows = [
     a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, plural(a.waitingHandoffs, tx("visitor waiting for a person"), tx("visitors waiting for a person")), "#/inbox") : null,
     // The questions and answers themselves are in Insights only for roles that read conversations: others get the count.

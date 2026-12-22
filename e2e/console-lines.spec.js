@@ -69,7 +69,8 @@ const wrong = (page) =>
       if (!shown(pill) || !shown(before)) continue;
       const a = before.getBoundingClientRect();
       const b = pill.getBoundingClientRect();
-      if (Math.abs(a.top - b.top) < 2 && b.left - a.right < 5) out.push(`two pills ${(b.left - a.right).toFixed(1)} px apart: ${before.textContent} ${pill.textContent}`);
+      const [beside, under] = [b.left - a.right, b.top - a.bottom];
+      if (Math.abs(a.top - b.top) < 2 ? beside < 5 : under < 3) out.push(`two pills ${(Math.abs(a.top - b.top) < 2 ? beside : under).toFixed(1)} px apart: ${before.textContent} ${pill.textContent}`);
     }
     return out;
   });
@@ -95,6 +96,81 @@ for (const width of [1024, 1526, 1920, 2576]) {
     }
   });
 }
+
+test("pills that go to the next line do not touch the ones above, on a laptop and on a phone", async ({ page }) => {
+  await page.route(/\/v1\/admin\/webhooks$/, async (route) => {
+    const hook = { id: "whk_pills", url: "https://hooks.example.com/pills", description: "", enabled: true, events: ["handoff.requested", "conversation.created", "audit.recorded"], createdAt: new Date().toISOString() };
+    await route.fulfill({ json: [hook] });
+  });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "webhooks");
+  const pills = page.locator("section.page:not(.pending) tbody td .badge+.badge");
+  await expect(pills).toHaveCount(2);
+  let lower = 0;
+  for (const width of [1526, 1024, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    lower += await pills.evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().top > 5).length);
+    expect((await wrong(page)).filter((x) => x.startsWith("two pills")), `${width} px`).toEqual([]);
+  }
+  // Some did go to the next line.
+  expect(lower).toBeGreaterThan(0);
+});
+
+test("the title of every page stands at one place, with the frame around the console and without", async ({ page }) => {
+  let frame = false;
+  await page.route(/\/v1\/admin\/me(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, brand: { ...me.brand, frame: frame ? { enabled: true, footerText: "Example" } : null } } });
+  });
+  for (frame of [false, true]) {
+    await page.setViewportSize({ width: 1526, height: 790 });
+    await signIn(page);
+    await expect(page.locator("html[data-console-frame]")).toHaveCount(frame ? 1 : 0);
+    const seen = {};
+    for (const view of ["overview", "inbox", "knowledge", "teams", "settings", "account", "replies"]) {
+      await page.evaluate((to) => (location.hash = `#/${to}`), view);
+      const title = page.locator(`section.page:not(.pending)[data-route^="#/${view}"] #page-title`);
+      for (const [width, height] of [[1526, 790], [1366, 768], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await expect(title).toBeVisible();
+        await page.evaluate(() => window.scrollTo(0, 0));
+        ((seen[width] ??= {})[Math.round(await title.evaluate((el) => el.getBoundingClientRect().top))] ??= []).push(view);
+      }
+    }
+    for (const [width, places] of Object.entries(seen)) expect(Object.keys(places), `${width} px, frame ${frame}: ${JSON.stringify(places)}`).toHaveLength(1);
+  }
+});
+
+test("on a phone with a text twice as large a tick box's or a choice's words on two lines do not print over each other", async ({ page, request }) => {
+  const undo = await fill(request);
+  try {
+    await signIn(page, { lang: "it" });
+    let two = 0;
+    for (const view of ["settings", "teams"]) {
+      await page.setViewportSize({ width: 1366, height: 844 });
+      await openPage(page, view);
+      await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+      await page.setViewportSize({ width: 390, height: 844 });
+      const lines = await page.locator("section.page:not(.pending) .fm-check-label>span").evaluateAll((all) =>
+        all
+          .filter((el) => el.checkVisibility())
+          .map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const tops = [...new Set([...range.getClientRects()].map((r) => Math.round(r.top)))].sort((a, b) => a - b);
+            return { words: el.textContent.slice(0, 30), apart: tops.length > 1 ? Math.min(...tops.slice(1).map((t, i) => t - tops[i]).filter((d) => d > 8)) : null, size: parseFloat(getComputedStyle(el).fontSize) };
+          })
+          .filter((x) => x.apart !== null),
+      );
+      two += lines.length;
+      expect(lines.filter((x) => x.apart < x.size * 1.2), view).toEqual([]);
+    }
+    expect(two).toBeGreaterThan(0);
+  } finally {
+    await undo();
+  }
+});
 
 test("fields, lists and buttons have one height on every page, a table's actions theirs", async ({ page, request }) => {
   const undo = await fill(request);
@@ -376,9 +452,12 @@ test("an assistant with many sources stays a row: two names and how many more, w
   const long = page.locator("section.page:not(.pending) tbody tr").first().locator("td[data-label='Knowledge sources']");
   await expect(long).not.toContainText(names[11]);
   expect((await long.boundingBox()).height).toBeLessThan(75);
-  // With the keys as with the pointer or a finger; the focus stays on it.
+  // With the keys as with the pointer or a finger; the focus stays on it, and no column moves.
+  const columns = () => page.locator("section.page:not(.pending) thead th").evaluateAll((all) => all.map((th) => Math.round(th.getBoundingClientRect().width)));
+  const before = await columns();
   await long.getByRole("button", { name: "+10 Show all" }).press("Enter");
   await expect(long).toContainText(names.join(", "));
+  expect(await columns()).toEqual(before);
   await expect(long.getByRole("button", { name: "Show less" })).toBeFocused();
   await long.getByRole("button", { name: "Show less" }).press("Enter");
   await expect(long).not.toContainText(names[2]);
@@ -386,14 +465,48 @@ test("an assistant with many sources stays a row: two names and how many more, w
   await expect(cell("Three sources")).toHaveText(names.slice(0, 3).join(", "));
 });
 
-test("a conversation's state stands on the line of its title, and the rows with and without one are one height", async ({ page }) => {
-  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+/** Two conversations of the seeded widget, one with a request that ended, and more to load. */
+const twoConversations = (page) =>
+  page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
     const at = new Date().toISOString();
-    const row = (id, more) => ({ ...(json.items?.[0] ?? {}), id, title: `Good morning ${id}`, messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: `anon:${id}`, subjectKind: "anonymous", channel: null, handoffRequestedAt: null, handoffEnded: null, ...more });
-    await route.fulfill({ response, json: { ...json, items: [row("conv_made_1"), row("conv_made_2", { handoffRequestedAt: at, handoffEnded: "resolved" })] } });
+    const row = (id, more) => ({ ...(json.items?.[0] ?? {}), id, widgetId: seed().widgetId, assistantId: null, title: `Good morning ${id}`, messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: `anon:${id}`, subjectKind: "anonymous", channel: null, handoffRequestedAt: null, handoffEnded: null, ...more });
+    await route.fulfill({ response, json: { ...json, items: [row("conv_made_1"), row("conv_made_2", { handoffRequestedAt: at, handoffEnded: "resolved" })], nextCursor: "older" } });
   });
+
+test("conversations: a filter moves neither the list nor the export, and in a narrow window every line starts with the title", async ({ page }) => {
+  await twoConversations(page);
+  await signIn(page, { lang: "it" });
+  const main = page.locator("section.page:not(.pending)");
+  await openPage(page, "conversations");
+  const places = () => main.evaluate((el) => [".card", ".cv-export"].map((css) => el.querySelector(css).getBoundingClientRect()).flatMap((r) => [Math.round(r.left), Math.round(r.top)]));
+  for (const width of [1526, 1920, 1366]) {
+    await page.setViewportSize({ width, height: 790 });
+    const period = main.getByRole("combobox", { name: "Ultima attività" });
+    const before = await places();
+    await period.selectOption("30");
+    await expect(main.getByText(/^Conversazioni mostrate: 2 su 2/)).toBeVisible();
+    expect(await places(), `${width} px, a period`).toEqual(before);
+    await period.selectOption("");
+    // A search in the address, with «Clear filters» for it.
+    await page.evaluate(() => (location.hash = "#/conversations?q=morning"));
+    await expect(main.getByRole("button", { name: "Azzera filtri" })).toBeVisible();
+    expect(await places(), `${width} px, a search`).toEqual(before);
+    await main.getByRole("button", { name: "Azzera filtri" }).click();
+    await expect(main.getByRole("button", { name: "Azzera filtri" })).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 700, height: 900 });
+  const at = await main.locator("tbody tr", { hasText: "conv_made_1" }).evaluate((tr) => {
+    const left = (el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left); };
+    return { over: getComputedStyle(tr.cells[0], "::before").content, title: left(tr.querySelector(".cell-btn .clamp")), channel: Math.round(tr.cells[1].firstElementChild.getBoundingClientRect().left) };
+  });
+  expect(at.over).toBe("none");
+  expect(Math.abs(at.channel - at.title), JSON.stringify(at)).toBeLessThanOrEqual(1);
+});
+
+test("a conversation's state stands on the line of its title, and the rows with and without one are one height", async ({ page }) => {
+  await twoConversations(page);
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
   await openPage(page, "conversations");
@@ -409,6 +522,8 @@ test("a conversation's state stands on the line of its title, and the rows with 
   // Without the line under a row: the last one has none.
   const [plain, stated] = await rows.evaluateAll((all) => all.map((tr) => tr.cells[0].clientHeight));
   expect(Math.abs(plain - stated)).toBeLessThan(0.6);
+  // The title, the channel and the numbers of a row stand on one line.
+  expect(await wrong(page)).toEqual([]);
 });
 
 test("with a text twice as large no name of a figure is cut", async ({ page }) => {
@@ -426,6 +541,12 @@ test("with a text twice as large no name of a figure is cut", async ({ page }) =
 
 test("on a phone in Italian with a text twice as large the periods, the lists to choose from, the fields and the long buttons stay inside the page", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
+  // Two channels, one with a long name: Insights has its list to choose from, wider than the page if nothing holds it.
+  await page.route(/\/v1\/admin\/widgets$/, async (route) => {
+    const response = await route.fetch();
+    const all = await response.json();
+    await route.fulfill({ response, json: [...all, { ...all[0], id: "wgt_long_name", name: "The portal of the services for the public of the whole area, with its news" }] });
+  });
   await signIn(page, { lang: "it" });
   await page.addStyleTag({ content: "html{font-size:200%!important}" });
   for (const view of ["overview", "insights", "settings", "audit"]) {
@@ -440,6 +561,17 @@ test("on a phone in Italian with a text twice as large the periods, the lists to
     await expect.poll(past, view).toEqual([]);
     // Nor is a figure's name cut in its tile: two to a row only where the words fit.
     expect(await page.locator("section.page:not(.pending) .grid>.stat").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), view).toEqual([]);
+    // Nor broken inside a word.
+    const broken = await page.locator("section.page:not(.pending) .grid>.stat .k").evaluateAll((all) =>
+      all.flatMap((el) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).flatMap((n) => [...n.textContent.matchAll(/\p{L}+/gu)].filter((word) => {
+        const range = document.createRange();
+        range.setStart(n, word.index);
+        range.setEnd(n, word.index + word[0].length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+      }).map((word) => word[0]))),
+    );
+    expect(broken, view).toEqual([]);
+    if (view === "insights") expect(await page.locator("section.page:not(.pending) .source-filters>select").count()).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.getBoundingClientRect().width), view).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1366, height: 768 });
   }
@@ -450,7 +582,7 @@ test("a browser without what the pages are drawn with is told so on the sign-in 
   await expect(page.locator(".login input").first()).toBeVisible();
   const old = (p) => p.locator(".login .notice", { hasText: "This browser is too old for the console" });
   await expect(old(page)).toHaveCount(0);
-  for (const without of [() => delete HTMLElement.prototype.popover, () => (CSS.supports = (need) => !need.includes("subgrid"))]) {
+  for (const without of [() => delete HTMLElement.prototype.popover, () => delete window.CSSPropertyRule, () => (CSS.supports = (need) => !need.includes("subgrid"))]) {
     const other = await context.newPage();
     await other.addInitScript(without);
     await other.goto("/admin/");
