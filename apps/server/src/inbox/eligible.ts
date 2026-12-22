@@ -34,12 +34,13 @@ export function eligible(sql: Tx, u: "u", site: string | Fragment | null, permis
 /**
  * Nobody of the request's group may answer it (no members, or none left who may on its site): the request is then
  * everybody's, in the alerts (alertedOf) and in the Inbox of one's own groups (conversationWhere). A condition on `c`, a
- * request or a pair of group and site: its tenant_id, widget_id and team_id.
+ * request or a pair of group and site: its tenant_id, widget_id and team_id. What it takes from `c` is all in WHERE, so
+ * PostgreSQL can answer it for many pairs at once (an anti-join) and not pair by pair.
  */
 export const nobodyInGroup = (sql: Tx): Fragment =>
   sql`NOT EXISTS (
-    SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
-    WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id` as Fragment)})` as Fragment;
+    SELECT 1 FROM team_members m JOIN console_users u ON u.id = m.user_id
+    WHERE m.tenant_id = c.tenant_id AND m.team_id = c.team_id AND u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id` as Fragment)})` as Fragment;
 
 /**
  * The console users who may answer a request of `conv` (eligible), by id. `team`: only that group's members among them;
