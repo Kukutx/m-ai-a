@@ -208,6 +208,7 @@ export const telegram: ChannelAdapter = {
     if (!token) return;
     await callProvider(conn, apiUrl(conn.settings, token, "sendChatAction"), { method: "POST", json: { chat_id: chatOf(address), action: "typing" } }, signal);
   },
+  pressesUntimed: true,
   // An inline keyboard stays on its message: once one of its options is pressed it comes off, so it cannot be pressed again.
   // A group's address is its chat and the person: «chat:person».
   shared: (address) => address.includes(":"),

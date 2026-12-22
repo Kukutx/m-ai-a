@@ -98,6 +98,7 @@ export default {
         mediaFailed: "The file could not be received. You can send photos and PDF, Word or text documents up to 10 MB.",
         exportWords: ["export", "export my data", "copy of my data"],
         eraseWords: ["delete my data", "erase my data"],
+        noWords: ["no", "nope", "don't delete", "do not delete"],
         exportHeader: "A copy of your conversations in this chat from the last {days} days ({count} messages):",
         exportNone: "There are no conversations kept for this contact.",
         exportRecent: "These are the {count} most recent messages.",

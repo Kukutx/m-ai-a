@@ -101,6 +101,7 @@ export default {
         mediaFailed: "Não foi possível receber o ficheiro. Pode enviar fotos e documentos PDF, Word ou de texto até 10 MB.",
         exportWords: ["exportar", "exportar os meus dados", "cópia dos meus dados"],
         eraseWords: ["apagar os meus dados", "eliminar os meus dados"],
+        noWords: ["não", "nao"],
         exportHeader: "Cópia das suas conversas neste chat dos últimos {days} dias ({count} mensagens):",
         exportNone: "Não há conversas guardadas para este contacto.",
         exportRecent: "São as {count} mensagens mais recentes.",

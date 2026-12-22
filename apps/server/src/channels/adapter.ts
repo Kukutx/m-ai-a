@@ -60,7 +60,7 @@ export interface InboundMessage {
   name: string | null;
   kind: InboundKind;
   text: string | null;
-  /** When the person sent it, by the provider's clock. */
+  /** When the person sent it, by the provider's clock; when it arrived for a press the provider gives no time (`pressesUntimed`). */
   sentAt: Date;
   /** The language of the person's app, when the provider says it (Telegram's language_code): as a browser's language. */
   locale?: string | null | undefined;
@@ -160,6 +160,8 @@ export interface ChannelAdapter {
   typing?(conn: Connection, address: string, signal: AbortSignal, replyTo?: string | null): Promise<void>;
   /** How often the sign is shown again while the answer is written (ms; default 4,500: Telegram shows it for 5 s). */
   readonly typingRepeatMs?: number;
+  /** The provider gives a pressed option no time of its own (Telegram): its `sentAt` is when it arrived (1.0.56). */
+  readonly pressesUntimed?: boolean;
   /** Take the buttons off a message once the person pressed one, so old options cannot be pressed again (1.0.55). */
   clearChoices?(conn: Connection, address: string, messageId: string, signal: AbortSignal): Promise<void>;
   /**
