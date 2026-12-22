@@ -457,19 +457,20 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     });
   }
 
-  it("with two servers: the one that took the chat over sends each text once, and the late failure of the first changes nothing", async () => {
+  it("with two servers: the one that took the chat over sends each text once, and the late failure of the first changes nothing", { timeout: 60_000 }, async () => {
     const P = "+390000002";
-    two = await open(60_000);
     const went = onFirst(P, "refused", async () => {
       // The first server's hold on the chat runs out while its call hangs; the second sends all the answer.
       const t = await thread(P);
-      await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 5000, "the hold to run out");
+      await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 10_000, "the hold to run out");
+      // Started only now: a server that runs hears of the answer too, and may take the chat before the first.
+      two = await open(60_000);
       two.channels!.wake(t.id);
-      await until(async () => sentTo(P).length >= 3, 5000, "the second server's texts");
+      await until(async () => sentTo(P).length >= 3, 20_000, "the second server's texts");
       await two.channels!.idle();
     });
     await play(P, "a question");
-    await until(async () => sentTo(P).length >= 3, 10_000, "the answer");
+    await until(async () => sentTo(P).length >= 3, 40_000, "the answer");
     await one.channels!.idle();
     await sleep(300);
     expect(went()).toBe("refused");
