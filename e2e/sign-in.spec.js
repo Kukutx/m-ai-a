@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, fromSources, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 const PW = "a quiet bookshelf in the corner";
 // The waiting count the console reads in the background (once the inbox's stream opens, and at each change): a test that
@@ -193,13 +193,14 @@ test("after Sign out, a refresh that was waiting does not draw a page over the s
 test("when the ways to sign in cannot be loaded, it says so and offers to try again", async ({ page }) => {
   allowConsoleError(page, /auth\/methods|ERR_FAILED/);
   await english(page);
-  let calls = 0;
-  // The first answer fails; the next one offers passwords (as once someone has one).
+  let up = false;
+  // No answer, also when the page asks again by itself; then one that offers passwords (as once someone has one).
   await page.route("**/auth/methods", (route) =>
-    calls++ === 0 ? route.abort() : route.fulfill({ json: { sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: false }, keyFirst: false } }),
+    !up ? route.abort() : route.fulfill({ json: { sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: false }, keyFirst: false } }),
   );
   await page.goto("/admin/");
-  await expect(page.getByText("The ways to sign in could not be loaded. Check the connection and try again.")).toBeVisible();
+  await expect(page.getByText("The ways to sign in could not be loaded. Check the connection and try again.")).toBeVisible({ timeout: 15_000 });
+  up = true;
   // The key stays where it usually is: folded.
   await expect(page.locator('.login input[name="adminKey"]')).toBeHidden();
   await page.getByRole("button", { name: "Try again" }).click();
@@ -208,6 +209,7 @@ test("when the ways to sign in cannot be loaded, it says so and offers to try ag
 });
 
 test("after a recovery code, says how many are left; Sign in again asks the same person's password and code in its dialog", async ({ page, request, baseURL }) => {
+  await fromSources(page);
   const p = await withTotp(request, baseURL);
   await passwordSignIn(page, p.email);
   await page.getByRole("button", { name: "Use a recovery code" }).click();
@@ -364,6 +366,7 @@ test("Sign in again after a key session asks for the key alone, with nothing str
 });
 
 test("a late 401 for a request sent before Sign in again keeps the new session", async ({ page, request, baseURL }) => {
+  await fromSources(page);
   test.setTimeout(120_000);
   allowConsoleError(page, /status of 401/);
   const p = await withTotp(request, baseURL);

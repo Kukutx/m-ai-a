@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
+import { metrics } from "../lib/metrics.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { signedInBodyLimit } from "./bodyLimits.js";
-import { adminAuth, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
+import { adminAuth, DATABASE_BUSY_RETRY_SECONDS, databaseRoom, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
@@ -53,7 +55,8 @@ import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from 
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
-import { themedPage } from "./consolePage.js";
+import { resolveConsoleBundle, serveConsoleBundle } from "./consoleBundle.js";
+import { allowInlineScripts, themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir, widgetCacheControl } from "./static.js";
 import { demoSitesPayload, findDemoGallery, type InstalledSite, withInstalled } from "../templates/gallery.js";
@@ -108,7 +111,7 @@ export function resolveWidgetDir(configured: string | undefined): string {
 }
 export const CONSOLE_DIR = join(here, "..", "..", "static");
 
-/** The classic console's page rule. */
+/** The classic console's rule. Its page adds the hashes of the scripts written in it (consolePage.ts allowInlineScripts). */
 export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** The consoles' frame stylesheet of @m-ai-a/tokens (one for both consoles), or null without the package. */
@@ -213,6 +216,14 @@ export function createApp(s: Services): Hono<AppEnv> {
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server was busy with a change at the same moment, and this change was not made: start this step again", requestId, details: { reason: "retry" } } };
       return c.json(body, 503);
     }
+    if (statementStopped(err)) {
+      // Rolled back: the server's normal "busy, try again" answer instead of an internal error.
+      metrics.rejected.inc({ reason: "database_statement" });
+      s.log.warn({ requestId, route: c.req.routePath }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
+      c.header("Retry-After", String(DATABASE_BUSY_RETRY_SECONDS));
+      const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server is busy: try again in a moment", requestId } };
+      return c.json(body, 503);
+    }
     if (unstorableTextError(err)) {
       // A safety net: request text is checked before it reaches the database.
       s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "text the database cannot store was refused");
@@ -267,6 +278,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     if (c.req.path.startsWith("/v1/channels/")) return channelLimit(c, next);
     return publicBodyLimit(c, next);
   });
+  for (const p of ["/v1/*", "/auth/*", "/mcp"]) app.use(p, databaseRoom(s));
   const chatAuth = sessionAuth(s, widgets);
   for (const p of VISITOR_SESSION_PATHS) {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
@@ -309,8 +321,13 @@ export function createApp(s: Services): Hono<AppEnv> {
 
   if (s.cfg.SERVE_CONSOLE) {
     const serveConsole = serveDir({ root: CONSOLE_DIR, cacheControl: () => "no-cache", headers: { "content-security-policy": CONSOLE_CSP } });
+    // The built server gives the console in a few files (consoleBundle.ts), unless CONSOLE_BUNDLE is off.
+    const bundleDir = resolveConsoleBundle(s.cfg.CONSOLE_BUNDLE, s.log);
+    const serveBundle = bundleDir ? serveConsoleBundle(bundleDir, { "content-security-policy": CONSOLE_CSP }) : null;
     // The console's page carries the installation's theme (consolePage.ts).
-    const consolePage = themedPage(join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), { "content-security-policy": CONSOLE_CSP });
+    const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), (html) => ({
+      "content-security-policy": allowInlineScripts(CONSOLE_CSP, html),
+    }));
     // The fonts a theme names, from the tokens package: a browser downloads one only when the theme's stack uses it.
     const fontsDir = resolveFontsDir();
     if (!fontsDir) s.log.warn("the fonts of @m-ai-a/tokens were not found (/admin/fonts/ answers 404)");
@@ -341,6 +358,8 @@ export function createApp(s: Services): Hono<AppEnv> {
     app.get("/admin/*", async (c) => {
       const rel = c.req.path.slice("/admin/".length) || "index.html";
       if (rel === "index.html") return (await consolePage(c)) ?? c.notFound();
+      const bundled = await serveBundle?.(c, rel);
+      if (bundled) return bundled;
       return (await serveConsole(c, `admin/${rel}`)) ?? c.notFound();
     });
     // The demo page embeds the widget like a third-party site would, on the console's origin: its own rule (DEMO_CSP).

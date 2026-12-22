@@ -99,6 +99,26 @@ export const test = base.extend({
 });
 export { expect };
 
+const CONSOLE = join(import.meta.dirname, "..", "apps", "server", "static", "admin");
+/** The page's tags of its stylesheets and of its module, each on a line of its own. */
+const ownFile = (line) => /^<(?:link rel="stylesheet"|script type="module") /.test(line);
+/**
+ * The classic console of this page (and of its context) from its source files instead of the bundle the built server
+ * gives (CONSOLE_BUNDLE), for a test that reaches one of the page's modules with import("/admin/…"): next to the
+ * bundle that would be a second copy of the module, with a state of its own. Call it before the console is opened.
+ */
+export async function fromSources(page) {
+  const sources = readFileSync(join(CONSOLE, "index.html"), "utf8").split("\n").filter(ownFile);
+  await page.context().route((url) => url.pathname === "/admin/", async (route) => {
+    const res = await route.fetch();
+    const lines = (await res.text()).split("\n");
+    // The scripts written in the page (its retry, theme.js) stay: the server allows those by their hashes.
+    const rest = lines.filter((line) => !ownFile(line));
+    rest.splice(lines.findIndex(ownFile), 0, ...sources);
+    await route.fulfill({ response: res, body: rest.join("\n") });
+  });
+}
+
 /**
  * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
  * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. The app opens pages
@@ -366,8 +386,11 @@ export async function openCategory(page, name) {
  */
 export const consolePages = () => {
   const src = join(import.meta.dirname, "..", "apps", "console", "src");
-  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: \w+, perm: /g)].map(([, id]) => ({
+  const pages = [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
     id,
     built: existsSync(join(src, "pages", id, "page.ts")),
   }));
+  // A menu written another way would leave the tests with nothing to look at, and green.
+  if (pages.length < 15) throw new Error(`consolePages: only ${pages.length} pages found in apps/console/src/shell/nav.ts`);
+  return pages;
 };

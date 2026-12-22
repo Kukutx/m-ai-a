@@ -133,7 +133,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage, given?: boolean): H
       ...(d.team !== undefined ? { teamId: d.team } : {}),
     };
     d.chat
-      .withAck(id, () => d.chat.human.sent(() => d.client.handoffContact(id, fields)))
+      .withAck(id, () => d.chat.human.sent(id, () => d.client.handoffContact(id, fields)))
       .then((r) => {
         // Says where the answer will go (XC-26): the e-mail address, else the phone number left.
         closed(t.contactFormSent.replace("{contact}", body.email || body.phone));

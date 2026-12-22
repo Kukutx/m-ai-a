@@ -16,21 +16,29 @@
   .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
 }
-.side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+/* The mark keeps its size up to text of 125 % and then grows with it, as the menu's width does. */
+.side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
 /* «Console di amministrazione» is on one line beside the larger mark; with larger text, or longer words, it goes on below. */
 .side .brand small{font-size:var(--text-2xs)}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
+.mobilebar .icon{width:max(18px,.9rem);height:max(18px,.9rem)}
 .side .brand .brand-text{padding-top:0}
 .nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{gap:1px;margin-top:var(--space-2)}
 .nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
 .nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
-.nav-item>.icon{color:var(--icon)}
+.nav-item>.icon{width:1.125rem;height:1.125rem;color:var(--icon)}
 .nav-item:hover{background:var(--menu-hover);color:var(--ink)}
 .nav-item:hover>.icon{color:var(--fg)}
 .nav-item[aria-current="page"]{background:var(--menu-chosen);color:var(--active-fg)}
 .nav-item[aria-current="page"]>.icon{color:inherit}
-.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
+/* A contrast theme drops the tints: there the page open now is filled with its highlight colour, as in the new console. */
+@media (forced-colors:active){
+  .nav-item[aria-current="page"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .nav-item[aria-current="page"]:focus-visible{outline-color:HighlightText;outline-offset:-4px}
+  .nav-item[aria-current="page"]>.nav-count{background:HighlightText;color:Highlight}
+}
+.nav-count{min-width:1.125rem;padding:0 .375rem;font-size:var(--text-2xs);line-height:1.125rem;font-weight:600}
 /* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}

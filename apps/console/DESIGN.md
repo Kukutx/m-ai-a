@@ -180,7 +180,14 @@ organisation if it works with any accent; the contrast test runs every pair with
   (`consoleShape.focus`, 2 px today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at
   50 %, is about 2.3:1 on white. Text fields, text areas and selects show focus as shadcn draws it: their border turns
   the `ring` colour (the part that reaches 3:1) and the halo (`focus.halo`, the ring colour at 50 %) grows around it.
+  A Windows contrast theme drops shadows and repaints borders, so there every control, fields included, gets the line,
+  in the theme's own `Highlight` (`e2e/console-next-contrast.spec.js`).
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
+- **A Windows contrast theme** drops fills and the brand's colours too. What a fill says is said there with the theme's
+  own colours and a shape: what is on, pressed, chosen or open is filled with `Highlight`, a switch shows its knob, a
+  button that is not plain text has a border, as have a tooltip and the box of a chart's day, a bar is a frame filled
+  as far as its share goes, and a chart's second line is dashed, with its mark in the legend
+  (`packages/ui/src/styles.css`, same test). A new control whose state is only a fill or a colour needs the same.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
   laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
@@ -289,6 +296,8 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   `DialogContent`: the scroll padding finds it with `has-[>[data-slot=dialog-footer]]`, and its margins assume the
   dialog's `gap-4` and `p-6`. A footer inside a `<form>` would lose the scroll padding and overlap the last field:
   keep it after the form and link its submit button with `form="…"`.
+- On a phone every window with a form or a list takes the whole screen (`DialogContent size="reader"`); only a
+  confirmation and a one-field form (an upload) stay cards in the middle.
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.

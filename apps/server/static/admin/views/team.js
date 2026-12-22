@@ -1,4 +1,5 @@
 // ------------------------------------------------------------------ team and sign-in
+import { registering } from "../lib/alerts.js";
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
@@ -6,6 +7,7 @@ import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
+import { providerFlagField, withProviderFlag } from "./ssoProviderFlag.js";
 
 const ROLES = [
   ["owner", tx("Owner: everything, including other owners")],
@@ -184,12 +186,30 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   ];
 }
 
+/**
+ * Whether alerts reach a person with the console closed (1.0.56), for who may answer requests and has signed in. With
+ * `joining`, their computer registering now, it is not said before that ends, and read again then.
+ */
+function alertsLine(u, joining) {
+  if (u.alertsOn === undefined) return null;
+  const line = h("div", { class: "small muted", style: "min-width:8em" });
+  const say = (on) => (line.textContent = on ? tx("Alerts with the console closed: on") : tx("Alerts with the console closed: off"));
+  if (!joining) say(u.alertsOn);
+  else
+    void joining
+      .then(() => api("GET", "/users"))
+      .then((users) => say(users.find((x) => x.id === u.id)?.alertsOn), () => {});
+  return line;
+}
+
 async function backToRow(id) {
   await route();
   document.querySelector(`section.page:not(.pending) tr[data-user="${id}"]`)?.focus();
 }
 
 export async function team(main) {
+  // This computer registering for alerts with a new sign-in: the line of the person signed in waits for it.
+  const joining = registering();
   const [users, sso, methods, settings, widgets] = await Promise.all([
     api("GET", "/users"),
     api("GET", "/sso"),
@@ -256,6 +276,7 @@ export async function team(main) {
           { "data-label": tx("Status") },
           u.disabled ? h("span", { class: "badge bad", text: tx("disabled") }) : u.lastLoginAt ? h("span", { class: "badge ok", text: tx("active") }) : h("span", { class: "badge warn", text: tx("invited") }),
           u.signInHeld ? [h("span", { class: "badge warn", text: tx("sign-in held") }), h("div", { class: "small muted", text: tx("Unlock lets them try again at once.") })] : null,
+          alertsLine(u, self && !u.alertsOn ? joining : null),
         ),
         h(
           "td",
@@ -462,14 +483,15 @@ function ssoCard(sso, { passwords }) {
         busySubmit(e, async () => {
           const newSecret = !!clientSecret.value;
           try {
-            await api("PUT", "/sso", {
+            const body = {
               enabled: enabled.checked,
               issuer: issuer.value.trim(),
               clientId: clientId.value.trim(),
               ...(newSecret ? { clientSecret: clientSecret.value } : {}),
               allowedDomains: csv(domains.value),
               autoProvisionRole: auto.value || null,
-            });
+            };
+            await api("PUT", "/sso", withProviderFlag(body, form));
             // The secret box shows empty once saved (stored, never shown): that is how the form now starts. One typed
             // while it saved is not the one saved: it stays, unsaved.
             if (!changedWhileSaving(form, clientSecret)) clientSecret.value = "";
@@ -498,6 +520,7 @@ function ssoCard(sso, { passwords }) {
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
+    providerFlagField(sso),
     check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
   );
   const remove =

@@ -27,6 +27,7 @@ import {
   connectionError,
   connectionLocation,
   getConnection,
+  heldToRead,
   listConnections,
   listProviderModels,
   outsidePrivate,
@@ -138,6 +139,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
         "A `region` set holds for its address and model: a change of `baseUrl` or `model` goes back to the default for the new address, unless it sets another `region` too; `region: null` goes back to the default. " +
         "`expectedProvider` and `expectedBaseUrl`, as read, make the change hold only while the connection still calls them, checked under the lock the save takes: " +
         "otherwise a 409 with `details.reason: \"destination_changed\"` and the current `provider` and `baseUrl`, and nothing is saved (1.0.55). Send them with a new `apiKey`: it then goes only where it was given for. " +
+        "A change of `apiKey` without them, that sets no provider or address itself, is held to the ones the connection had when the request arrived (the same 409 when another save moves it before this one is written); a move saved before the request is seen only with them (1.0.56). " +
         "`expectedApiKeyVersion` (`apiKeyVersion` as read) holds it to the key it was read with: 409 `key_changed` once another key, or none, is stored. " +
         "`expectedTrustedPrivate` (`trustedPrivate` as read), with `trustedPrivate: true`: 409 `approval_changed` when the approval stored is another (1.0.55). " +
         "A change that gives the approval (`trustedPrivate: true` where the connection would not keep it otherwise) must send `expectedApiKeyVersion` and `expectedTrustedPrivate`, as read: without them, a 400 with `details[].reason: \"key_version_required\"` or `\"approval_read_required\"` at the missing field; until 1.0.54 such a change saved (1.0.55). " +
@@ -173,7 +175,7 @@ export function adminModelRoutes(app: Hono<AppEnv>, s: Services): void {
       const placement = body.provider !== undefined || body.baseUrl !== undefined || body.aliases !== undefined || body.trustedPrivate !== undefined;
       if (placement && privateProblem(next, deps.allowPrivate)) throw outsidePrivate();
       try {
-        const row = await updateConnection(deps, tid(c), current.id, body);
+        const row = await updateConnection(deps, tid(c), current.id, heldToRead(current, body));
         if (!row) throw notFound("model connection");
         await s.connections.refresh();
         return c.json(toModelConnection(row, deps.allowPrivate, deps.key, s.cfg.MODEL_EXPIRY_WARNING_DAYS, "UTC", await hostingCountry(sql)));

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { configWarnings, type Config } from "./config.js";
 import { SessionSigner } from "./auth/session.js";
-import { createSql, type Sql } from "./db/pool.js";
+import { createSql, databaseProbe, type Sql } from "./db/pool.js";
 import { onUnreadableValue } from "./db/store.js";
 import { setDefaultLanguage } from "./i18n/messages.js";
 import { setPrivacyReviewMode } from "./readiness/checks.js";
@@ -46,8 +46,9 @@ export function serverVersion(): string {
  * instances' streams first (for up to 5 seconds, then their connection closes), then the pool closes
  * (in up to 5 seconds): 10 seconds at most, when the database does not answer.
  */
-export async function closeDatabase(s: Pick<Services, "bus" | "sql">): Promise<void> {
+export async function closeDatabase(s: Pick<Services, "bus" | "sql"> & Partial<Pick<Services, "readiness">>): Promise<void> {
   await s.bus.close();
+  await s.readiness?.close();
   await s.sql.end({ timeout: 5 });
 }
 
@@ -57,7 +58,8 @@ export function createServices(
   overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader; inputTimeoutMs?: number } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
-  const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX);
+  const limits = { statementTimeoutMs: cfg.DATABASE_STATEMENT_TIMEOUT_MS };
+  const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX, limits);
   for (const w of configWarnings(cfg)) log.warn(w);
   // The installation's language: the last fallback of every text (one per process).
   setDefaultLanguage(cfg.DEFAULT_LANGUAGE);
@@ -105,7 +107,7 @@ export function createServices(
   // Model calls outside runs are counted per hour for the usage export (runs keep their own).
   models.setUsageListener(usageMeter(sql, log));
   // Run events are announced on a connection of their own (see RunEventBus), opened with the first.
-  const bus = new RunEventBus(sql, { announcer: overrides.announcer ?? (() => createSql(cfg.DATABASE_URL, 1)) });
+  const bus = new RunEventBus(sql, { announcer: overrides.announcer ?? (() => createSql(cfg.DATABASE_URL, 1, limits)) });
   // SECRET_KEY rotation: older keys still decrypt stored secrets and verify session tokens.
   const secretsKey = keyring(
     deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"),
@@ -116,6 +118,8 @@ export function createServices(
     cfg,
     version: serverVersion(),
     sql,
+    // /readyz asks the database on a connection of its own, with the pool's address (the tests' too).
+    readiness: databaseProbe(sql, cfg.READYZ_TIMEOUT_MS),
     log,
     models,
     connections: new ConnectionSync({ sql, key: secretsKey, allowPrivate: cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS, firstTokenTimeoutMs: cfg.MODEL_FIRST_TOKEN_TIMEOUT_MS, stallTimeoutMs: cfg.MODEL_STALL_TIMEOUT_MS }, models, log),
