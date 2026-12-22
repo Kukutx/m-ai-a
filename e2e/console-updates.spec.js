@@ -107,7 +107,7 @@ test("Settings, Updates: the nightly update is off, says what it needs, and keep
   await card.locator("select[name=nightTimeZone]").selectOption("Europe/Rome");
   await expectAccessible(page, { include: "section.set-updates" });
   await card.getByRole("button", { name: "Salva" }).click();
-  await expect(card).toContainText("Salvato.");
+  await expect(card.getByRole("status").filter({ hasText: /^Salvato alle / })).toBeVisible();
   // No update script has asked this test server: nothing would be updated, and the card says so.
   await expect(card).toContainText("Lo script di aggiornamento del server non ha ancora chiesto nulla");
   await page.reload();
@@ -118,5 +118,5 @@ test("Settings, Updates: the nightly update is off, says what it needs, and keep
   // Back off: the setting is the installation's, shared by the other specs.
   await card.getByRole("checkbox", { name: "Aggiorna automaticamente di notte" }).uncheck();
   await card.getByRole("button", { name: "Salva" }).click();
-  await expect(card).toContainText("Salvato.");
+  await expect(card.getByRole("status").filter({ hasText: /^Salvato alle / })).toBeVisible();
 });

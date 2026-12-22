@@ -97,6 +97,8 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .who .role{font-size:.75rem;color:var(--muted)}
 .account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
+/* A value longer than its list ends in «…» before the arrow. */
+select{text-overflow:ellipsis}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
 .account-menu .btn{justify-content:flex-start;padding:6px 8px}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 8px 0;font-size:.75rem}

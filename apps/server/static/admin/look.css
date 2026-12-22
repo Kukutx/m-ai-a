@@ -263,7 +263,9 @@ fieldset.box{min-width:0}
 td.row{--row-action-h:calc(.8125rem * 1.35 + 8px + 2 * var(--control-border));--row-action-top:max(6px,calc(var(--space-3) + var(--text-sm) * .75 - var(--row-action-h) / 2))}
 @media (pointer:coarse){td.row{--row-action-h:44px}}
 td.row>*{vertical-align:top}
-@media (min-width:761px){td.row{padding-top:var(--row-action-top)}}
+/* As much under them as over them, the actions' own margin counted (4 px, for a second line of them): a row's text is in
+   its middle. */
+@media (min-width:761px){td.row,table:has(td .status-line) td.row{padding-block:var(--row-action-top) calc(var(--row-action-top) - 4px)}}
 @media (max-width:760px){table:not(.stacked) td.row{padding-top:var(--row-action-top)}}
 /* A list's dates never break, at any width: «17/12/2026, 18:47» keeps one line and its column is as wide as it, so the
    column's name fits above it when no wider («Ultima attività»); a longer name («Ultimo aggiornamento») may take two
@@ -283,7 +285,9 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .card-col.level>.card:nth-last-child(1 of :not([hidden])){flex:1 0 auto}
   /* A card with a form alone on its row: what it is on the left, its fields across the rest, so no half of it is empty. */
   .card-split{display:grid;grid-template-columns:minmax(20rem,1fr) minmax(0,2fr);column-gap:var(--space-6);align-items:start}
-  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule)){max-width:none}
+  /* Two fields side by side at most, the one alone before them as wide as both. */
+  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule)){max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule))>*{grid-column:1/-1}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
   /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs

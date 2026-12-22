@@ -124,11 +124,11 @@ test("the focus ring: none on a click, nor when a key that moves nothing goes do
   await signIn(page);
   await openPage(page, "assistants");
   const button = page.locator("section.page:not(.pending) .btn.primary").first();
-  /** Whether the element with the focus shows a ring: an outline or the ring's shadow. */
+  /** Whether the element with the focus shows a ring: an outline that has a colour. */
   const ring = () =>
     page.evaluate(() => {
       const style = getComputedStyle(document.activeElement);
-      return parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none";
+      return parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none" && !/^(transparent|rgba\(.*, 0\))$/.test(style.outlineColor);
     });
   // Pressed and let go elsewhere: the button has the focus and nothing opens.
   const box = await button.boundingBox();
@@ -225,7 +225,7 @@ test("no page shows code: a function, an object or a missing value written as te
       const text = await page.locator("section.page:not(.pending)").evaluate((el) =>
         [...el.querySelectorAll("*")]
           .filter((x) => !x.matches("pre,code,textarea,pre *,code *") && x.checkVisibility())
-          .flatMap((x) => [...x.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent.trim()).concat(x.getAttribute("aria-label") ?? "", x.title ?? ""))
+          .flatMap((x) => [...x.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent.trim()).concat(x.getAttribute("aria-label") ?? "", x.getAttribute("title") ?? ""))
           .filter((t) => /=>|\[object |\bundefined\b|\bnull(null)*\b|\bNaN\b/.test(t)),
       );
       found.push(...text.map((t) => `${view}: ${t}`));
