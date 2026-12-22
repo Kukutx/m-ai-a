@@ -56,6 +56,7 @@ const NAMED = {
   "alerts.device-off": tx("Alerts turned off for a computer"),
   "alerts.test-sent": tx("Test alert sent"),
   "tenant.create": tx("Organization created"),
+  "search-glossary.upsert": tx("Search glossary saved"),
   // Who asked the console's help and when: the question is not kept.
   "help.asked": tx("Question asked in Help"),
   // Quick replies: the ready-made ones for a public office, the greeting when taking over, their order.

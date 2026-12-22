@@ -63,7 +63,7 @@ import { answerOnce, testLocale } from "../../runs/answer.js";
 import { metrics } from "../../lib/metrics.js";
 import { listTemplates, templateById } from "../../templates/assistants.js";
 import { forgetSector, sectorFromTemplate } from "../../lib/sector.js";
-import { defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
+import { DETECTABLE_LANGUAGES, defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
 import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
 import { getAttachmentData, attachmentResponse } from "../../attachments/attachments.js";
@@ -201,7 +201,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   // ------------------------------------------------------------------ defaults
   route(app, {
       method: "get", path: "/v1/admin/defaults", tag: A, summary: "What new widgets and assistants start with on this installation",
-      description: "The installation's language (DEFAULT_LANGUAGE), the languages the widget has an interface for (each by its own name), a new assistant's texts in the installation's language, the refusal and handoff messages that reach each visitor in their language by themselves, and for each form of address the languages whose built-in texts change with it.",
+      description: "The installation's language (DEFAULT_LANGUAGE), the languages the widget has an interface for (each by its own name), the languages a question is recognised in (`detectable`, for a search glossary group), a new assistant's texts in the installation's language, the refusal and handoff messages that reach each visitor in their language by themselves, and for each form of address the languages whose built-in texts change with it.",
       auth: "admin", response: { status: 200, schema: AdminDefaults },
     },
     async (c) => {
@@ -213,6 +213,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         assistant: { greeting: own.greeting, disclaimer: own.disclaimer },
         selfTranslating: { refusal: selfTranslatingTexts("guardrailRefusal"), handoff: selfTranslatingTexts("handoff") },
         address: addressLanguages(),
+        detectable: [...DETECTABLE_LANGUAGES].sort(),
       } satisfies AdminDefaults);
     });
 

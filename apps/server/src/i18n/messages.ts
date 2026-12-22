@@ -640,6 +640,18 @@ const SCRIPTS: [RegExp, string][] = [
   [/\p{Script=Lao}/gu, "lo"],
 ];
 
+/** Every language textLanguage can name (a search glossary group's language must be one of them, or none). */
+export const DETECTABLE_LANGUAGES: ReadonlySet<string> = new Set([
+  ...Object.keys(LATIN_ROWS),
+  ...Object.keys(CYRILLIC_ROWS),
+  ...SCRIPTS.map(([, code]) => code),
+  "ur",
+  "fa",
+  "zh",
+  "ja",
+  "ko",
+]);
+
 /** Arabic script: Urdu and Persian have letters of their own. */
 function arabicScript(text: string): string {
   if (/[ٹڈڑںے]/.test(text)) return "ur";

@@ -783,6 +783,12 @@ export const SearchResponse = z.object({
 });
 export type SearchResponse = z.infer<typeof SearchResponse>;
 
+/** The admin's test search: as an answer gets them, a passage only the search glossary finds marked (1.0.55). */
+export const AdminSearchResponse = z.object({
+  results: z.array(Citation.extend({ glossary: z.boolean().optional() })),
+});
+export type AdminSearchResponse = z.infer<typeof AdminSearchResponse>;
+
 // ---------------------------------------------------------------------------
 // Help center (the knowledge as articles a visitor can browse)
 // ---------------------------------------------------------------------------
