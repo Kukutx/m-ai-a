@@ -1290,7 +1290,13 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         const crafted = await visitor("main", "Buongiorno");
         await req("POST", `/v1/conversations/${crafted.conv}/handoff`, { token: crafted.token, body: { proposalId: offer.messageId } });
         expect(await teamOf(crafted.conv)).toBeNull();
+        // Nor a contact this visitor leaves without a group, which goes by the latest offer of their own conversation.
+        await contactForm("main", true);
+        const left = await visitor("main", "Buongiorno");
+        await contact(left.token, left.conv, { email: "visitatore@example.org" });
+        expect(await teamOf(left.conv)).toBeNull();
       } finally {
+        await contactForm("main", false);
         await admin("DELETE", `/teams/${theirs.id}`, undefined, 204, otherKey);
       }
     });

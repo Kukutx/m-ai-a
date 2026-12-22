@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **The card marks a group as suggested only when it clearly fits.** One word of a group's sentence, or the model's choice alone, was enough in 1.0.55, and the mark was at times on the wrong group. Now nothing is marked unless one group clearly fits, by the rule the automatic choice uses; the groups some word points to are listed first, unmarked. With only a sentence on each group marks are rarer than before: add topics to get them back.
+- **The card marks a group as suggested only when it clearly fits.** One word of a group's sentence, or the model's choice alone, was enough in 1.0.55, and the mark was at times on the wrong group. Now nothing is marked unless one group clearly fits, by the rule the automatic choice uses; the groups some word points to are listed first, unmarked. With only a sentence on each group marks are rarer than before: add topics to get them back. The names on the card stand in the middle of their buttons.
 
 ## Per i clienti
 
@@ -26,4 +26,4 @@
 
 ### Modifiche
 
-- **«Consigliato» compare solo quando l'ufficio è chiaramente quello giusto.** Prima bastava una parola in comune e a volte il segno era sull'ufficio sbagliato. Ora, se non è chiaro, nessun ufficio è segnato e i più probabili sono in cima all'elenco. Aggiungere gli argomenti agli uffici rende il suggerimento più frequente.
+- **«Consigliato» compare solo quando l'ufficio è chiaramente quello giusto.** Prima bastava una parola in comune e a volte il segno era sull'ufficio sbagliato. Ora, se non è chiaro, nessun ufficio è segnato e i più probabili sono in cima all'elenco. Aggiungere gli argomenti agli uffici rende il suggerimento più frequente. I nomi nell'elenco sono ora al centro del pulsante in altezza.
