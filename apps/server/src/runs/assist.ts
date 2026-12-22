@@ -182,6 +182,11 @@ interface Asked {
   named: string[];
   /** Words inside a condition ("senza SPID", "se smarrisco la tessera"): they never name another service. */
   conditions: string[];
+  /**
+   * A condition opened by "who" with no preposition before it ("E chi non ha la carta?"): it may also ask who does
+   * something with a thing ("E chi può avere la carta d'identità?"), so another page titled by its words says nothing.
+   */
+  loose: boolean;
   /** The kinds of thing it asks for (ATTRIBUTE_WORDS), without `other`. */
   kinds: Set<string>;
   language: string | null;
@@ -233,6 +238,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
   let condition = false;
   // Only "and", articles and prepositions besides its subject ("E per il passaporto?", "And passports?").
   let bare = true;
+  let loose = false;
   const said = searchTokens(question);
   for (const [i, token] of said.entries()) {
     const plain = stripAccents(token);
@@ -258,6 +264,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     // "who" not as the first word opens a qualifier ("E chi non ha la carta?", "E per chi ha l'ISEE basso?", "And
     // for those who work?"); as the first word it asks ("Chi può chiederla?").
     if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && last !== "") {
+      if (!ANY_OPENER.has(last)) loose = true;
       condition = true;
       bare = false;
       phrase = null;
@@ -300,7 +307,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
   // A bare one names all its words; another, those of its noun phrases, and who it is for wherever it stands
   // ("Quanto pagano i pensionati?").
   const named = bare ? subject : subject.filter((w) => phrases.some((x) => x.includes(w)) || isGroup(w));
-  return { subject: [...new Set([...subject, ...cjk])], named: [...new Set([...named, ...cjk])], conditions: [...new Set(conditions)], kinds, language };
+  return { subject: [...new Set([...subject, ...cjk])], named: [...new Set([...named, ...cjk])], conditions: [...new Set(conditions)], kinds, language, loose };
 }
 
 /** The words of a question that name a subject (askedIn). */
@@ -619,8 +626,9 @@ export async function turnPassages(
   // A thing it names that no passage of the earlier service has is one the site has no page for («costo passaporto?»,
   // «E se smarrisco la tessera elettorale?» after the identity card): nothing, with a model too.
   // What it names inside a condition too: never another service, and nothing when the service lacks it.
+  // After a "who" that may ask («E chi può avere la carta d'identità?»), only the earlier service's passages count.
   const things = rewritten ? [] : ownSubject([...written.named, ...written.conditions]).filter((w) => !isGroup(w));
-  const pool = [...found, ...topicPassages, ...own].filter((x) => (x.verified ? fits(x) : ofIt(x) || aboutWords(things)(x)));
+  const pool = [...found, ...topicPassages, ...own].filter((x) => (x.verified ? fits(x) : ofIt(x) || (!written.loose && aboutWords(things)(x))));
   if (things.some((w) => !pool.some((x) => has(x, w)))) {
     // A verified answer of its own search does not say of which service it is («Come chiedo il rimborso?» of the
     // canteen, after the TARI); a page titled by the thing would have taken it there already.

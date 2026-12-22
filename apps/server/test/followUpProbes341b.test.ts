@@ -103,12 +103,13 @@ const CASES: FollowUpCase[] = [
 ];
 
 /**
- * Right, not only not wrong: a heading names only by its head («Vedi anche: IMU», «Documenti › Passaporto»), a «who»
- * after «e» opens a qualifier («E chi non ha la carta d'identità?»), «a falta de» opens a condition like «sin».
+ * Right, not only not wrong: a heading names only by its head («Vedi anche: IMU», «Documenti › Passaporto»), «a falta de»
+ * opens a condition like «sin». W1–W3 («E chi non ha la carta d'identità?») get nothing, a miss: a «who» after «e» may
+ * also ask («E chi può avere la carta d'identità?»), so the canteen's pages count only when they name the card.
  */
 const RIGHT = new Set([
   "H1-vediancheimu.it", "H2-docpass.it", "H4-correlati-ztl.it", "H6-seealso.en", "H7-siehe.de", "H8-voiraussi.fr", "H9-vertambien.es",
-  "W1-chinonha.it", "W2-celuiqui.fr", "W3-quemnaotem.pt", "C4-afalta.es", "S1-switch-tessera.it", "S2-switch-permit.en",
+  "C4-afalta.es", "S1-switch-tessera.it", "S2-switch-permit.en",
 ]);
 
 describe("follow-up probes of the second review of #341", () => {
