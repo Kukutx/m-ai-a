@@ -135,7 +135,8 @@ function teamForm(t, list, onSaved) {
   const name = h("input", { name: "name", required: true, maxlength: 60, value: t?.name ?? "", dir: "auto" });
   const description = h("textarea", { name: "description", rows: 2, maxlength: 200, dir: "auto" });
   description.value = t?.description ?? "";
-  const topics = h("textarea", { name: "topics", rows: 4, dir: "auto" });
+  // As tall as the topics there are, up to ten.
+  const topics = h("textarea", { name: "topics", rows: Math.min(10, Math.max(4, (t?.topics.length ?? 0) + 1)), dir: "auto" });
   topics.value = (t?.topics ?? []).join("\n");
   const people = list.people ?? [];
   const boxes = people.map((p) => h("input", { type: "checkbox", value: p.id, checked: !!t?.memberIds.includes(p.id) }));

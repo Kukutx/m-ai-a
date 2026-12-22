@@ -1268,13 +1268,16 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 .tm-topics{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
 .tm-topics>li:not(.tm-rest){max-width:100%;padding:2px 9px;border-radius:var(--radius-pill);background:var(--code);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
 .tm-topics>li[hidden]{display:none}
-.tm-more{padding:2px 8px;font-size:.8125rem}
+.btn.tm-more{padding:2px 8px;font-size:.8125rem;color:var(--accent)}
 .tm-list{container-type:inline-size}
 @container (min-width:64rem){
-  .rp-item.tm-item{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 11rem auto;column-gap:20px}
+  .rp-item.tm-item{grid-template:auto auto 1fr/minmax(0,1fr) minmax(0,1.2fr) 11rem auto;column-gap:20px}
   .tm-item>*{grid-column:1}
+  .tm-item>:not(.tm-topics,.tm-count,.rp-tools){align-self:start}
   .tm-item>.tm-topics{grid-column:2;grid-row:1/span 3}
   .tm-item>.tm-count{grid-column:3;grid-row:1/span 3}
   .rp-item.tm-item>.rp-tools{grid-column:4;grid-row:1/span 3}
 }
+/* On a phone «?» stays beside the words it explains, not alone under the days. */
+@media (max-width:600px){.tm-days{order:1}.tm-period>.help-text{order:2}}
 @media (hover:none){.tm-days .btn,.tm-more{min-height:44px}.tm-choice label.check{min-height:44px;align-items:center}}

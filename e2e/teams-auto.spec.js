@@ -1,4 +1,4 @@
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
@@ -47,6 +47,7 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   const topics = dialog.getByRole("textbox", { name: "Argomenti (facoltativi)" });
   await topics.fill("carta d'identità\ninformazioni");
   expect.soft(await audit(dialog)).toEqual([]);
+  allowConsoleError(page, /status of 400 .*\/v1\/admin\/teams/);
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("«informazioni» va bene per ogni richiesta: indicare un argomento, es. carta d'identità.");
   await expect(topics).toBeFocused();
@@ -210,10 +211,11 @@ test("on a phone 390 px wide with the text at 125 % the card, the notice's butto
     for (const b of await card.getByRole("button").all()) await inside(b, card);
     expect(await fitsWidth(visitor)).toBe(true);
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Opened from the menu, which a narrow window folds away.
     await signIn(page, { lang: "it" });
-    await larger(page);
     await openPage(page, "teams");
+    await larger(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("radio", { name: /^Automatico, per argomento/ })).toBeChecked();
     await expect(page.getByRole("list", { name: "Argomenti" }).first()).toBeVisible();
     expect(await fitsWidth(page)).toBe(true);

@@ -24,13 +24,30 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { redactPii } from "../src/lib/pii.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import { handoffToolFor } from "../src/runs/tools.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { HANDOFF_TOOL, handoffToolFor } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.example.org/contatti", label: null };
 const NO_CONTACTS = { url: null, phone: null, email: null };
+
+/** A model that only keeps what it was asked. */
+class Capture implements ChatModel {
+  readonly id = "capture";
+  readonly provider = "test";
+  readonly model = "capture";
+  requests: ChatRequest[] = [];
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    this.requests.push(req);
+    yield { type: "text", text: "Risposta." };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
 
 describe("the groups an assistant may offer (no database, 1.0.56)", () => {
   it("every group unless limited to some, none with an empty list, none while it does not ask first", () => {
@@ -77,6 +94,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
   const people: Record<"tributi" | "anagrafe" | "viewer", { id: string; token: string }> = {} as never;
   const sites: Record<string, string> = {};
   const log = createLogger("silent");
+  const capture = new Capture();
 
   const req = (method: string, path: string, opts: { token?: string; body?: unknown; origin?: string | null } = {}) =>
     app.request(path, {
@@ -153,6 +171,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     // Many requests for a person from one address: the per-address limit (1.0.55) is not what these tests check.
     const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", DEFAULT_LANGUAGE: "it", HANDOFFS_PER_HOUR_IP: "10000" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } });
+    models.register(capture, ["capture"]);
     s = createServices(c, { sql, log, models });
     await s.bus.listen();
     app = createApp(s);
@@ -1198,6 +1217,27 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const before = await visitor("direct", "Devo rifare la carta d'identità");
       await handoff(before.token, before.conv, {});
       expect(await teamOf(before.conv)).toBeNull();
+    });
+
+    it("the model reads the groups of an assistant that does not ask first only with the setting on: else its tool is as without groups", async () => {
+      const a = await admin("POST", "/assistants", { name: "Assistente diretto", mainLanguage: "it", modelAlias: "capture", followUps: false, queryRewrite: false, handoff: { ...HANDOFF, confirm: false } }, 201);
+      sites.modello = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito diretto", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget.id;
+      const tool = async () => {
+        const token = await session("modello");
+        capture.requests = [];
+        await ask(token, await conversation(token), "Quali documenti servono per il passaporto?");
+        return capture.requests.flatMap((r) => r.tools ?? []).find((t) => t.name === HANDOFF_TOOL)!;
+      };
+      const auto = await tool();
+      expect((auto.parameters as any).properties.team.enum).toEqual(["Tributi", "Anagrafe"]);
+      expect((auto.parameters as any).properties.team.description).toContain("Tributi: Tasse comunali (TARI, IMU); Anagrafe: Certificati (carta d'identità, residenza).");
+      await choose("visitor");
+      const chosen = await tool();
+      await removeTeams();
+      const without = await tool();
+      expect(without.name).toBe(HANDOFF_TOOL);
+      expect(chosen).toEqual(without);
+      expect(without.parameters).not.toHaveProperty("properties.team");
     });
 
     it("never a group outside the assistant's limit, by its words, by a later choice or by hand; none left: the general queue", async () => {
