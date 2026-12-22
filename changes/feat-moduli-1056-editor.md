@@ -45,9 +45,13 @@
 ### Fixes
 
 - **The start-screen links and the privacy acknowledgement on laptops, tablets and phones.** Four fields of a link
-  stand in a line only where each text field gets 200 px; narrower, two a line, each with its own label, instead of
-  column headings that ran into each other on an upright iPad and were hidden on a phone.
-- **A long knowledge source name stays beside its tick box on a phone.**
+  stand in a line only where each text field gets 200 px; narrower, two a line, each with its own label and «×»
+  level with the boxes, while each field keeps about 195 px; one a line on an upright iPad and a phone. Before, column
+  headings ran into each other on an upright iPad and were hidden on a phone.
+- **A long knowledge source name stays beside its tick box on a phone**, and an assistant's lists of tick boxes
+  (sources, actions, playbooks, MCP servers) have their boxes on the same edge as the editor's other ticks.
+- **What a tick opens under it** (the privacy acknowledgement's languages and options) starts where the tick's text does,
+  a little apart from its hint; on a phone it takes the whole width.
 - **The answer to Save in the widget and assistant editors** takes at most about a third of the window and scrolls,
   with the keyboard too, as in the console's other dialogs.
 - **Nothing past a phone's width in «What visitors see now»**, and «(z-index)» no longer breaks at its hyphen.
