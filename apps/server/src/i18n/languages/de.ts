@@ -40,6 +40,12 @@ export default {
     lawStep: "Gesetzestext wird gelesen",
     lawNotRead: "Den geltenden Text des Gesetzes, auf das sich ein Teil der Antwort stützte, konnte ich nicht lesen; diesen Teil habe ich weggelassen.",
     lawNotReadLink: "Der Artikel ist hier nachzulesen: {link}",
+    listTotals: {
+      title: "Listen der Website",
+      intro: "Wie viele Einträge jede Liste der Website jetzt hat, gezählt nach den veröffentlichten Einträgen:",
+      current: "davon {count} laufend oder ab heute geplant",
+      atLeast: "mindestens {count}",
+    },
     quotesModeNotice: "Im Moment antworte ich mit Auszügen aus den Seiten der Website, ohne sie zusammenzufassen.",
     handoffCard: {
       question: "Möchten Sie mit einer Person sprechen?",

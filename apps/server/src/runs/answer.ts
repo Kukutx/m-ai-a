@@ -10,6 +10,7 @@ import { guardrailsOf, lawSourcesOf, mainLanguageOf, officialSourcesOf, styleOf,
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
+import { addListTotals, listTotals, totalsPassage } from "../knowledge/listings.js";
 import { queryTokens } from "../knowledge/tokenize.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
@@ -106,7 +107,13 @@ function eventDays(e: Pick<SourcePassage, "eventStart" | "eventEnd">, now: Promp
 export function knowledgeSearch(
   sources: SourcePassage[],
   find: (q: string, exclude: string[]) => Promise<SourcePassage[]>,
-  opts: { max?: number; now?: PromptClock; period?: (p: SearchPeriod) => Promise<PeriodEvents> } = {},
+  opts: {
+    max?: number;
+    now?: PromptClock;
+    period?: (p: SearchPeriod) => Promise<PeriodEvents>;
+    /** The totals of the site's lists, added to a search for how many there are (listTotalsFor). */
+    totals?: () => Promise<Omit<SourcePassage, "index"> | null>;
+  } = {},
 ) {
   const max = opts.max ?? 30;
   const seen = new Set(sources.map((x) => `${x.documentId}:${x.content.slice(0, 200)}`));
@@ -199,8 +206,18 @@ export function knowledgeSearch(
   };
   return async (q: string, period?: SearchPeriod | null): Promise<{ text: string; fresh: SourcePassage[] }> => {
     if (period && opts.period) return byPeriod(q, period, opts.period);
-    return byWords(q);
+    const found = await byWords(q);
+    // A search for how many there are also gets the totals of the site's lists, once per answer (knowledge/listings.ts).
+    const lists = opts.totals && sources.length < max ? await addListTotals(sources, [q], opts.totals) : null;
+    if (!lists) return found;
+    const fresh = [...found.fresh, lists];
+    return { text: sourcesBlock(fresh, opts.now), fresh };
   };
+}
+
+/** The totals of the site's lists for one answer, in the site's language (knowledge/listings.ts). */
+export function listTotalsFor(sql: Sql, scope: { tenantId: string; sourceIds: string[]; access: string[] }, a: Pick<AssistantRow, "main_language">, now: PromptClock) {
+  return async () => totalsPassage(await listTotals(sql, scope, todayOf(now)), messages(mainLanguageOf(a)).listTotals);
 }
 
 /**
@@ -260,6 +277,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const lastUser = [...history].reverse().find((t) => t.role === "user")?.content;
   /** The text the search used: answers that only quote passages judge them against it. */
   let searched: string = question;
+  /** What asked for the search (the question and its rewrite), when the sources were searched: a «how many» among them adds the lists' totals. */
+  let asked: string[] = [];
   const [blocked, sources] = await Promise.all([
     checkQuestion({ ...deps, models: helpers }, { alias: aux, question, previous: lastUser, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken } }),
     (async () => {
@@ -269,6 +288,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       // history as a run reads it.
       const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log, forModel: deps.models.hasLanguageModel(a.model_alias) });
       searched = quotesQueryOf(turn, q, question);
+      asked = [question, q];
       return turn.sources;
     })(),
   ]);
@@ -276,7 +296,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
 
   const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, null) };
   const period = (r: SearchPeriod) => eventsInRange(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, r);
-  const search = knowledgeSearch(sources, find, { now, period });
+  const totals = listTotalsFor(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, a, now);
+  await addListTotals(sources, asked, totals);
+  const search = knowledgeSearch(sources, find, { now, period, totals });
   const open = pageOpener(sources, (ref, part) => indexedPage(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, ref, { part }), { now });
   const canUseTools = deps.models.hasLanguageModel(a.model_alias);
   // Playbooks only read text, so they run here too (evaluations test them).

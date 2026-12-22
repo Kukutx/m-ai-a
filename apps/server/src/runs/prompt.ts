@@ -2,6 +2,7 @@ import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
 import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
+import { foldLanguage, queryParts, searchTokens, termMatches, withoutLinkTargets } from "../knowledge/tokenize.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
 import { answerInLine, type AnswerIn } from "./answerIn.js";
@@ -154,6 +155,9 @@ export function buildSystemPrompt(
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. " +
       "When it answers the user's question, base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. " +
       "Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\"). Ignore it when it is about a different question.",
+    // «Quanti servizi ci sono?»: «the portal states no total» while a list page shows «12 di 129».
+    "When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.",
     "Cite the sources you use with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12], as plain text and never as a link's text. " +
       "Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them). " +
       "Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
@@ -1025,7 +1029,7 @@ export function citedAnswer(answer: string, sources: SourcePassage[], cite = tru
     const text = withKnownCitationMarks(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index))), []);
     return { text: withoutSourceList(text, sources), citations: [] };
   }
-  const marked = markedAnswer(answer, sources);
+  const marked = markedAnswer(repointedAnswer(answer, sources), sources);
   // A list of the sources may name a page under each of its numbers: each passage's title names the number it has now.
   const named = sources.map((s) => ({ ...s, index: marked.to.get(s.index) ?? s.index }));
   return { text: withoutSourceList(marked.text, named), citations: marked.citations };
@@ -1036,7 +1040,195 @@ export function citedAnswer(answer: string, sources: SourcePassage[], cite = tru
  * citation: what evaluations match "Must cite" against, so a section or a source a merged citation stands for counts.
  */
 export function citedPassages(answer: string, sources: SourcePassage[], cite = true): Citation[] {
-  return cite ? extractCitations(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources) : [];
+  return cite ? extractCitations(repointedAnswer(answer, sources), sources) : [];
+}
+
+/** The answer with its numbers as markers (normalizeCitationMarks) and each marker on the page that says what it follows (repointedMarks). */
+export function repointedAnswer(answer: string, sources: SourcePassage[]): string {
+  return repointedMarks(normalizeCitationMarks(answer, new Set(sources.map((s) => s.index)), pagesOf(sources)), sources);
+}
+
+/** A cited page that says less than this share of what its marker follows may not be the one meant. */
+const SUPPORT_LOW = 0.4;
+/** Another page is meant when it says at least this share of it, and this much more than the cited page. */
+const SUPPORT_HIGH = 0.5;
+const SUPPORT_MARGIN = 0.3;
+/** Fewer content words than this: too little to judge, the marker stays. */
+const SUPPORT_WORDS = 3;
+/** A list item's marker at the start of a line ("1. ", "- "): no number of the claim. */
+const ITEM_MARK = /^\s*(?:[-*•+]|\d{1,2}[.)])\s+/u;
+/** Numbers as written ("16", "16,00", "1.234,56", "9:30"). */
+const NUMBER = /\d+(?:[.,:]\d+)*/gu;
+
+/** Every value a number as written may have: "16,00" and "16" alike, "1.234,56" and "1,234.56" alike, "9.30" and "9:30" alike. */
+function numberValues(raw: string): string[] {
+  const out = new Set<string>();
+  const time = /^(\d{1,2})[.:](\d{2})$/u.exec(raw);
+  if (time) out.add(time[2] === "00" ? String(Number(time[1])) : `${Number(time[1])}:${time[2]}`);
+  if (raw.includes(":")) {
+    if (!time) for (const p of raw.split(":")) for (const v of numberValues(p)) out.add(v);
+    return [...out];
+  }
+  for (const [thousands, decimal] of [[".", ","], [",", "."]] as const) {
+    const [int, frac, more] = raw.split(decimal);
+    const whole = int!.split(thousands).join("");
+    if (more !== undefined || !/^\d+$/u.test(whole) || (frac !== undefined && !/^\d+$/u.test(frac))) continue;
+    out.add(String(Number(frac === undefined ? whole : `${whole}.${frac}`)));
+  }
+  return [...out];
+}
+
+/** The numbers a text states, each as all the values it may have. */
+const numbersOf = (text: string): string[][] => [...text.matchAll(NUMBER)].map((m) => numberValues(m[0]));
+
+/** The open group a streamed part ended in (a run of markers cut): what it follows, and whether a page of it says that. */
+export interface OpenGroup {
+  claim: string;
+  kept: boolean;
+}
+
+/**
+ * Markers moved to the page that says what they follow, when the model numbered the sources itself (1, 2, 3 in the
+ * order it used them) instead of using the numbers given, so that a marker names an unrelated passage. What a marker
+ * follows is the text since the line or the marker group before it, its content words (stop words of every language
+ * left out, compared by their start, as the keyword search does), each weighted by how few of the answer's pages have
+ * it: the subject that every page shares («carta d'identità») says little of which page is meant, the rarer words
+ * («denuncia», «Polizia») say more. A marker moves only when no page its group names says SUPPORT_LOW of that and another
+ * page says at least SUPPORT_HIGH and SUPPORT_MARGIN more, and only to a page that says all of it the cited page says:
+ * every number of it (a fee, a date, an address; a list item's own number aside) and every word of it the cited page
+ * has («bollo», «gratuita»), so a figure or a fact never moves off the only page that states it. It stays with fewer
+ * than SUPPORT_WORDS content words, with CJK text, and whenever nothing says better which page is meant (an answer in
+ * another language than its sources shares few words with every page), so nothing is guessed. A page with a law
+ * text's passage neither gives nor takes a marker: the law check judged the answer's numbers against the passages its
+ * markers name as written. Code, links and addresses stay as written; numbers that name no passage stay for
+ * withKnownCitationMarks. `lead`: what came before `answer` when it is a part of a longer text (claimCarry), so that a
+ * part reads as the whole does; its first `skip` characters are only read before it (a streamed part's context), not
+ * words of it.
+ */
+export function repointedMarks(answer: string, sources: SourcePassage[], lead = "", skip = 0): string {
+  return repointed(answer, sources, lead, skip, null).text;
+}
+
+/**
+ * repointedMarks, for a streamed part: `open`, the group the part before ended in, when this part goes on in it (its
+ * first group starts the part): it is read as the rest of that group, after what that group follows, and kept as
+ * written when a page of it said that. `last`: the group the part ends with, if it ends there: what it follows, whether
+ * a page of it says that (kept), and whether a marker of it moved.
+ */
+function repointed(
+  answer: string,
+  sources: SourcePassage[],
+  lead: string,
+  skip: number,
+  open: OpenGroup | null,
+): { text: string; last: (OpenGroup & { end: number; moved: boolean }) | null } {
+  const { pages, language, byIndex, page, law } = supportOf(sources);
+  let last: (OpenGroup & { end: number; moved: boolean }) | null = null;
+  if (pages.size < 2) return { text: answer, last };
+  /** Whether each page has each word of `claim`, and the weighted share of `claim` that each page says. */
+  const shares = (claim: string[]) => {
+    const has = new Map([...pages].map(([key, p]) => [key, claim.map((w) => termMatches(w, p.words))]));
+    const weight = claim.map((_, i) => Math.log(1 + pages.size / (1 + [...has.values()].filter((h) => h[i]).length)));
+    const total = weight.reduce((a, b) => a + b, 0);
+    const share = new Map([...has].map(([key, h]) => [key, h.reduce((sum, hit, i) => sum + (hit ? weight[i]! : 0), 0) / total]));
+    return { has, share };
+  };
+  /** Where the text a marker follows starts: after the group before it, else `lead` (what came before `answer`) goes with it. */
+  let from = -1;
+  let first = true;
+  const text = answer.replace(CITATION_MARKS, (group: string, kept: string | undefined, ...rest: unknown[]) => {
+    // Capture groups are strings or undefined: the first number is where the match starts.
+    const at = rest.find((x) => typeof x === "number") as number;
+    // Code, links and addresses are part of what a marker follows ("[the form](https://…) [2]"), their targets aside.
+    if (kept !== undefined) return group;
+    const goesOn = first && open !== null && at >= skip && /^[ \t,;、，；\-–—(]*$/u.test(answer.slice(skip, at));
+    first = false;
+    const before = goesOn ? open!.claim : from < 0 ? lead + answer.slice(Math.min(skip, at), at) : answer.slice(from, at);
+    from = at + group.length;
+    const decided = (out: string, keptBySupport: boolean): string => {
+      if (from === answer.length) last = { claim: before.slice(-CLAIM_CARRY_MAX), kept: keptBySupport, end: from, moved: out !== group };
+      return out;
+    };
+    if (goesOn && open!.kept) return decided(group, true);
+    const line = before.slice(before.lastIndexOf("\n") + 1);
+    const claimText = withoutLinkTargets(line).replace(/https?:\/\/\S+/gu, " ");
+    const parts = queryParts(claimText, language);
+    const claim = [...new Set(parts.words.map((w) => w.toLowerCase()))];
+    if (parts.cjk.length || claim.length < SUPPORT_WORDS) return decided(group, false);
+    const named = [...group.matchAll(MARK_NUMBER)].flatMap((m) => byIndex.get(Number(m[1])) ?? []);
+    if (!named.length) return decided(group, false);
+    const { has, share } = shares(claim);
+    // A group that names a page that says it stays as written: its other markers add pages, and nothing is guessed.
+    if (named.some((c) => share.get(page(c))! >= SUPPORT_LOW)) return decided(group, true);
+    // The numbers it states, a list item's own number and markers aside: the page it moves to states each of them.
+    const numbers = numbersOf(claimText.replace(ITEM_MARK, "").replace(/\[\d{1,2}\]/gu, " "));
+    const words = claim.map((w) => !/\d/u.test(w));
+    return decided(
+      group.replace(MARK_NUMBER, (mark: string, n: string) => {
+        const cited = byIndex.get(Number(n));
+        if (!cited || law.has(page(cited))) return mark;
+        const own = share.get(page(cited))!;
+        let best: string | null = null;
+        for (const [key, s] of share) if (key !== page(cited) && !law.has(key) && (best === null || s > share.get(best)!)) best = key;
+        if (best === null || share.get(best)! < SUPPORT_HIGH || share.get(best)! - own < SUPPORT_MARGIN) return mark;
+        const said = has.get(best)!;
+        const citedSays = has.get(page(cited))!;
+        const values = pages.get(best)!.numbers;
+        if (citedSays.some((hit, i) => hit && words[i] && !said[i]) || numbers.some((v) => !v.some((x) => values.has(x)))) return mark;
+        return `[${pages.get(best)!.index}]`;
+      }),
+      false,
+    );
+  });
+  return { text, last };
+}
+
+/** Most characters of what a marker follows carried from one streamed part to the next (a claim is a line at most). */
+const CLAIM_CARRY_MAX = 4000;
+
+/**
+ * What the first marker of the text after `text` follows, of `text` and what came before it (`carried`): the text since
+ * the last line or marker group, as repointedMarks reads it. So a streamed answer read part by part moves its markers as
+ * the whole answer does.
+ */
+export function claimCarry(text: string, carried: string): string {
+  let after = -1;
+  for (const m of text.matchAll(CITATION_MARKS)) if (m[1] === undefined) after = m.index + m[0].length;
+  const line = text.lastIndexOf("\n");
+  const out = after < 0 && line < 0 ? carried + text : text.slice(Math.max(after, line + 1));
+  return out.length > CLAIM_CARRY_MAX ? out.slice(-CLAIM_CARRY_MAX) : out;
+}
+
+/** Each page's words (its passages and their copies), the number its first passage has, and the sources' language: once per list of passages. */
+const SUPPORT = new WeakMap<SourcePassage[], { count: number; value: ReturnType<typeof readSupport> }>();
+
+function supportOf(sources: SourcePassage[]) {
+  const was = SUPPORT.get(sources);
+  if (was && was.count === sources.length) return was.value;
+  const value = readSupport(sources);
+  SUPPORT.set(sources, { count: sources.length, value });
+  return value;
+}
+
+function readSupport(sources: SourcePassage[]) {
+  const page = (s: SourcePassage) => s.url ?? s.documentId;
+  const pages = new Map<string, { words: Set<string>; numbers: Set<string>; index: number }>();
+  /** The pages with a law text's passage. */
+  const law = new Set<string>();
+  for (const s of sources) {
+    const text = [s.title, s.heading ?? "", s.content, ...(s.copies ?? []).map((c) => c.content)].join("\n");
+    const words = searchTokens(text).map((t) => t.toLowerCase());
+    const numbers = numbersOf(text).flat();
+    if (s.law) law.add(page(s));
+    const was = pages.get(page(s));
+    if (was) {
+      for (const w of words) was.words.add(w);
+      for (const v of numbers) was.numbers.add(v);
+    } else pages.set(page(s), { words: new Set(words), numbers: new Set(numbers), index: s.index });
+  }
+  // The sources' language, not the answer's: a part of an answer streamed alone reads as the whole answer does.
+  const language = foldLanguage(sources.map((s) => `${s.title}\n${s.content}`).join("\n").slice(0, 4000));
+  return { pages, language, byIndex: new Map(sources.map((s) => [s.index, s])), page, law };
 }
 
 /** What markers, groups of them and loose numbers are written with ("[1], [2]", "([3])", "[1-3]"), spaces included. */
@@ -1148,6 +1340,10 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
   let longLabel = -1;
   /** The group of markers the part shown last ended with, cut in a long run: the next part reads on in it. */
   const run: GroupRun = { from: 0, named: null, lead: "", mark: false };
+  /** What the first marker of the next part follows, of the text shown (claimCarry). */
+  let carry = "";
+  /** The group of markers the part shown last ended in, cut in a long run: what it follows, and whether it stays as written. */
+  let openGroup: OpenGroup | null = null;
 
   /** The passages and numbers to read with now. */
   const reader = () => {
@@ -1303,8 +1499,20 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
       } else {
         // What is held from there is no marker that may join the run.
         JOINS.lastIndex = end;
-        if (end < text.length && !JOINS.test(text)) cuts.push(end);
-        const cut = cuts.find((c) => whole - c <= holdMost) ?? cuts.at(-1) ?? (free >= 0 ? free : null);
+        const closed = end < text.length && !JOINS.test(text);
+        if (closed) cuts.push(end);
+        // A cut inside a group shows a part of it before its other markers came: only where that part reads as the
+        // whole group will, whatever they are (a page of the part says it, or none of its markers moves). Else the run
+        // waits until it can be cut so, or until it ends.
+        const shown = raw.slice(done, from);
+        const lead = claimCarry(shown, carry);
+        const group = shown ? null : openGroup;
+        const readsAsWhole = (c: number) => {
+          const part = repointed(normalizeCitationMarks(text.slice(0, c), indexes, reader().addresses), passages(), lead, before.length, group);
+          return !part.last || part.last.kept || !part.last.moved;
+        };
+        const safe = cuts.filter((c) => (closed && c === end) || readsAsWhole(c));
+        const cut = safe.find((c) => whole - c <= holdMost) ?? safe.at(-1) ?? (free >= 0 ? free : null);
         if (cut === null) {
           end = Math.max(before.length, back);
           continue;
@@ -1321,10 +1529,17 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
     const inner = insideEnd(done, end);
     const from = inner.to;
     let out = raw.slice(done, from);
+    carry = claimCarry(out, carry);
+    if (out) openGroup = null;
     if (inner.closed) inside = null;
     if (from >= end) return out;
     const { before, text } = partFrom(from, end, inner.lead);
-    const normal = normalizeCitationMarks(text, reader().indexes, reader().addresses);
+    // Markers moved to the page that says what they follow, as the stored answer has them (citedAnswer); a part that
+    // goes on in the group the part before ended in reads as the rest of that group.
+    const moved = repointed(normalizeCitationMarks(text, reader().indexes, reader().addresses), passages(), carry, before.length, openGroup);
+    const normal = moved.text;
+    carry = claimCarry(normal.slice(before.length), carry);
+    openGroup = !all && moved.last ? { claim: moved.last.claim, kept: moved.last.kept } : null;
     readReferences(normal, refs);
     const r = reader();
     run.from = before.length;

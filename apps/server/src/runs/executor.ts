@@ -16,7 +16,8 @@ import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type Tool
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
-import { INVALID_PERIOD, knowledgeSearch, periodOf, type SearchPeriod } from "./answer.js";
+import { INVALID_PERIOD, knowledgeSearch, listTotalsFor, periodOf, type SearchPeriod } from "./answer.js";
+import { addListTotals, withoutListTotals } from "../knowledge/listings.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
@@ -71,7 +72,7 @@ import { contactNamesIn } from "../i18n/versions.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
-import { unansweredAnswer } from "../insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
   id: string;
@@ -868,24 +869,27 @@ export class RunExecutor {
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
+      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
+      // «How many are there?»: the totals of the site's lists, counted now (knowledge/listings.ts).
+      const totals = listTotalsFor(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, a, now);
+      if (turn) await timeInto(timings, "retrievalMs", () => addListTotals(sources, [visitor.question, query], totals));
       const blocked: GuardrailVerdict | null = await guard;
       if (blocked) {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
-        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
-        await send("retrieval.completed", { sources: sources.map(shownCitation) });
+        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
       }
 
-      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
       const period = (r: SearchPeriod) =>
         timeInto(timings, "retrievalMs", () => eventsInRange(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, r));
-      const search = knowledgeSearch(sources, retrieveFor, { now, period });
+      const search = knowledgeSearch(sources, retrieveFor, { now, period, totals });
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(shownCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
       };
@@ -895,8 +899,8 @@ export class RunExecutor {
       const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(shownCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
       };
@@ -934,8 +938,8 @@ export class RunExecutor {
             now,
             visitor: job.subject,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(shownCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -966,8 +970,8 @@ export class RunExecutor {
             language,
             now,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(shownCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -1223,15 +1227,18 @@ export class RunExecutor {
       const proposalOnly = !!offer.proposal && !text.trim();
       // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
       const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
+      // The lists' totals are added for «how many», whatever the search found: not a passage found for the question.
+      const found = withoutListTotals(sources).length;
       const unanswered = !proposalOnly && unansweredAnswer({
-        passages: sources.length,
-        earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
+        passages: found,
+        earlier: Math.min(turn?.earlierOnly ?? 0, found),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
+        courtesy: onlyCourtesy(visitor.question),
       });
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
@@ -1247,7 +1254,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(text), sources, signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(text), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });
@@ -1280,7 +1287,7 @@ export class RunExecutor {
         question: { id: job.userMessage.id, content: job.userMessage.content },
         answer,
         tools: toolLog,
-        sourceCount: sources.length,
+        sourceCount: withoutListTotals(sources).length,
         deploymentId,
         usage: total,
         guardrail,

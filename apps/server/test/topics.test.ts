@@ -66,11 +66,15 @@ class AnalystModel implements ChatModel {
       const lines = [...text.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), q: m[2]!.toLowerCase() }));
       const refunds = lines.filter((l) => l.q.includes("refund")).map((l) => l.n);
       const login = lines.filter((l) => l.q.includes("password") || l.q.includes("log in")).map((l) => l.n);
+      const batman = lines.filter((l) => l.q.includes("batman")).map((l) => l.n);
       // Number 999 does not exist and must be ignored; unlisted questions land in "Other".
-      yield { type: "text", text: `Here you go:\n{"topics":[{"name":"Refunds","questions":[${refunds.join(",")},999]},{"name":"Login problems","questions":[${login.join(",")}]}]}` };
+      const more = batman.length ? `,{"name":"Batman","questions":[${batman.join(",")}]}` : "";
+      yield { type: "text", text: `Here you go:\n{"topics":[{"name":"Refunds","questions":[${refunds.join(",")},999]},{"name":"Login problems","questions":[${login.join(",")}]}${more}]}` };
     } else if (req.system.includes("help articles")) {
       this.prompts.push(text);
-      yield { type: "text", text: '{"action":"write","title":"How refunds work","outline":["Who can get a refund","How long it takes"]}' };
+      // A topic outside what the organisation does gets no article, even with a title the model filled in.
+      if (/batman/i.test(text)) yield { type: "text", text: '{"action":"none","title":"Chi è Batman","outline":["Origini del personaggio"]}' };
+      else yield { type: "text", text: '{"action":"write","title":"How refunds work","outline":["Who can get a refund","How long it takes"]}' };
     } else {
       yield { type: "text", text: "An answer." };
     }
@@ -180,6 +184,8 @@ describe.skipIf(!DB)("topics (postgres)", () => {
     expect(r.summary).toMatchObject({ conversations: 6, questions: 6 });
     // The questions went to the model as data, deduplicated.
     expect(model.prompts[0]!.match(/are refunds possible/gi)).toHaveLength(1);
+    // The suggestion is judged against what the organisation's sources are about.
+    expect(model.prompts.find((p) => p.includes("<topic>Login problems</topic>"))).toContain("<scope>\n- Docs\n</scope>");
 
     const list = await admin("GET", "/insights/topics", undefined, 200);
     expect(list.items[0].id).toBe(started.id);
@@ -220,6 +226,17 @@ describe.skipIf(!DB)("topics (postgres)", () => {
     await sql`UPDATE topic_reports SET status = 'completed' WHERE id = ${next.id}`;
     await failTopicReport(sql, next.id, STOPPED_ERROR);
     expect(await admin("GET", `/insights/topics/${next.id}`, undefined, 200)).toMatchObject({ status: "completed", error: null });
+  });
+
+  it("suggests no article for a topic outside what the organisation does", async () => {
+    await ask("Chi è Batman?");
+    await ask("chi è batman veramente?");
+    const started = await admin("POST", "/insights/topics", { days: 7 }, 202);
+    await drain();
+    const r = await admin("GET", `/insights/topics/${started.id}`, undefined, 200);
+    const batman = r.topics.find((t: { name: string }) => t.name === "Batman");
+    expect(batman).toMatchObject({ unanswered: 2, problemRate: 1, suggestion: null });
+    expect(r.topics.find((t: { name: string }) => t.name === "Login problems")).toMatchObject({ suggestion: { action: "write" } });
   });
 
   describe("two attempts of one analysis at once (one left behind at JOB_MAX_RUN_MS)", () => {
