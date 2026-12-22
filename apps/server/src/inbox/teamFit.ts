@@ -7,9 +7,11 @@
  *   only put the likelier groups first on the card;
  * - the visitor's newest message with a subject decides alone. A subject no group has is a question, never the group of
  *   the subject before;
- * - a text that denies, leaves something aside or looks back (fitWords.ts) is a question, and so is one about two groups,
+ * - a text that denies, leaves something aside or looks back (fitWords.ts) is a question, also where it is not clear what
+ *   such a word governs, and so is one about two groups,
  *   one too long to be about one thing, and one in a language whose denials are not known;
- * - what stands after «davanti a», «dopo» is a place or a time, not the subject.
+ * - what stands after «davanti a», «dopo» is a place or a time, not the subject;
+ * - a topic with a word of those in it («nulla osta», «PAS», «NIE») is read before them.
  *
  * Words are compared as the answers compare them (knowledge/relevance.ts sameWord, without compounds): without accents,
  * singular and plural, never by how a word starts («residenza» is not «residente», «tari» is not «tariffa»). Each word is
@@ -19,7 +21,7 @@ import { textLanguage } from "../i18n/messages.js";
 import { numberForms } from "../knowledge/relevance.js";
 import { isTopicWord, searchTokens, stripAccents } from "../knowledge/tokenize.js";
 import { asksForAPersonWord, isAboutWord, isRequestWord } from "../runs/personRequest.js";
-import { doubtfulWithoutSpaces, knowsLanguage, phraseAt } from "./fitWords.js";
+import { doubtfulWithoutSpaces, hasCue, isEveryday, knowsLanguage, mayBeAName, phraseAt, withNe } from "./fitWords.js";
 
 /** What is read of a group to tell whether a request is its own. */
 export interface TeamSubject {
@@ -74,12 +76,12 @@ const ABOUT_IT = new Set("dei degli dello delle dell dos das".split(" "));
 /** Not between asking and the office's name («parlare con voi per i tributi»). */
 const ABOUT_ANYWHERE = new Set("about regarding riguardo uber sobre per for pour fur para".split(" "));
 
-/** Each word of a text, in lower case and without accents. */
-const wordsOf = (text: string): string[] => (/^[\w\s'",.()/&-]*$/.test(text) ? (text.toLowerCase().match(/[a-z0-9]+/g) ?? []) : searchTokens(text).map(stripAccents));
+/** Each word of a text, in lower case and without accents, «ß» as «ss». */
+const wordsOf = (text: string): string[] => (/^[\w\s'",.()/&-]*$/.test(text) ? (text.toLowerCase().match(/[a-z0-9]+/g) ?? []) : searchTokens(text).map((w) => stripAccents(w).replaceAll("ß", "ss")));
 const isSubjectWord = (w: string): boolean => isTopicWord(w) && !asksForAPersonWord(w);
 
 /** The subject's words of a topic: none when it says nothing by itself («informazioni»), so it would never be found. */
-export const topicWords = (topic: string): string[] => [...subjectOf(topic)];
+export const topicWords = (topic: string): string[] => [...topicOf(topic).words];
 
 /** The words of topics, names and sentences seen lately: they change rarely, and a hundred on each group are read again at every request. */
 const SUBJECTS_KEPT = 20_000;
@@ -92,6 +94,44 @@ function subjectOf(text: string): readonly string[] {
     subjects.set(text, words);
   }
   return words;
+}
+
+interface Topic {
+  words: readonly string[];
+  /** All its words, when one of them may also deny, leave aside or look back («nulla osta»): looked for before those. */
+  first: readonly string[] | null;
+  /** The same in a language without spaces («不用品»). */
+  whole: string | null;
+}
+const topicsSeen = new Map<string, Topic>();
+function topicOf(text: string): Topic {
+  let topic = topicsSeen.get(text);
+  if (!topic) {
+    const all = wordsOf(text);
+    const words = all.filter(isSubjectWord);
+    // «PAS» is a stop word of another language: a short word in capitals is a name.
+    const name = !words.length && all.length === 1 && /^\s*\p{Lu}{2,4}\s*$/u.test(text) && mayBeAName(all[0]!) && !isRequestWord(all[0]!) && !asksForAPersonWord(all[0]!);
+    topic = { words: name ? all : words, first: name || (words.length && hasCue(all)) ? all : null, whole: doubtfulWithoutSpaces(text) ? text.trim() : null };
+    if (topicsSeen.size >= SUBJECTS_KEPT) topicsSeen.clear();
+    topicsSeen.set(text, topic);
+  }
+  return topic;
+}
+
+/** The topics of these groups to look for before anything else: by their first word, and those without spaces. */
+interface First {
+  by: Map<string, (readonly string[])[]>;
+  whole: string[];
+}
+function topicsFirst(teams: readonly TeamSubject[]): First {
+  const found: First = { by: new Map(), whole: [] };
+  for (const t of teams)
+    for (const topic of t.topics) {
+      const { first, whole } = topicOf(topic);
+      if (first) found.by.get(first[0]!)?.push(first) ?? found.by.set(first[0]!, [first]);
+      if (whole) found.whole.push(whole);
+    }
+  return found;
 }
 
 /** A visitor's message, as it is read. */
@@ -114,25 +154,37 @@ interface Message {
 /** The forms a topic may write a word in, the word itself first; «buca» for «buche» too. */
 const formsOf = (word: string): string[] => [word, ...numberForms(word, 2)];
 
-function read(text: string): Message {
+function read(text: string, { by: first, whole }: First): Message {
   // To a whole word: half a word may be another one.
   const cut = text.length > CHARACTERS_READ ? text.slice(0, CHARACTERS_READ).replace(/\S*$/u, "") : text;
   const language = textLanguage(cut);
-  const m: Message = { at: new Map(), aside: new Map(), last: -1, words: [], ends: new Set(), doubt: cut !== text || doubtfulWithoutSpaces(cut) || (language !== null && !knowsLanguage(language)), denies: false, language };
+  const m: Message = { at: new Map(), aside: new Map(), last: -1, words: [], ends: new Set(), doubt: cut !== text || doubtfulWithoutSpaces(whole.reduce((t, topic) => t.replaceAll(topic, " "), cut)) || (language !== null && !knowsLanguage(language)), denies: false, language };
   const add = (map: Map<string, number[]>, word: string, place: number) => {
     for (const form of formsOf(word)) map.get(form)?.push(place) ?? map.set(form, [place]);
   };
   // Places count only words with a subject («carta d'identità» is two together), with a gap between sentences.
   let place = 0;
-  for (const sentence of cut.split(/[.!?;\n。！？；]+/u)) {
-    const first = m.words.length;
+  /** Which of its words are a subject. */
+  const subjects = new Set<number>();
+  /** Which belong to a topic read first; `perhaps`: a topic of one word that is an everyday one in the text's language (PAS in a French text), or may be. */
+  const topical = new Set<number>();
+  const perhaps = new Set<number>();
+  for (const sentence of withNe(cut, language).split(/[.!?;\n。！？；]+/u)) {
+    const start = m.words.length;
     let own = -1;
     for (const clause of sentence.split(/[,:()\u2013\u2014、，：]+/u)) {
       const from = m.words.length;
       m.words.push(...wordsOf(clause));
       const words = m.words;
       m.ends.add(words.length);
+      for (let i = from; first.size && i < words.length; i++)
+        for (const topic of first.get(words[i]!) ?? []) {
+          if (!topic.every((w, k) => words[i + k] === w)) continue;
+          if (topic.length > 1 || (language ? !isEveryday(topic[0]!, language) : inCapitals(topic[0]!, clause, cut))) topic.forEach((_, k) => topical.add(i + k));
+          else perhaps.add(i);
+        }
       for (let i = from; i < words.length; i++) {
+        if (topical.has(i)) continue;
         const denial = phraseAt("deny", words, i, language);
         if (denial) {
           m.denies = true;
@@ -146,22 +198,54 @@ function read(text: string): Message {
     let hidden = 0;
     let empty = 0;
     let beside = 0;
-    for (let i = first; i < m.words.length; i++) {
+    for (let i = start; i < m.words.length; i++) {
       const word = m.words[i]!;
+      if (perhaps.has(i)) add(m.aside, word, place);
+      if (topical.has(i)) {
+        if (!isSubjectWord(word) && !first.get(word)?.some((topic) => topic.length === 1)) continue;
+        add(i < beside ? m.aside : m.at, word, place);
+        subjects.add(i);
+        if (own < 0) own = place;
+        place++;
+        continue;
+      }
       hidden = Math.max(hidden, i + phraseAt("fixed", m.words, i, language), i + phraseAt("deny", m.words, i, language));
       empty = Math.max(empty, i + phraseAt("empty", m.words, i, language));
       const cue = phraseAt("beside", m.words, i, language);
       if (cue) beside = i + cue + 3;
       if (i < hidden || !isSubjectWord(word)) continue;
       add(i < beside && !cue ? m.aside : m.at, word, place);
-      if (own < 0 && !cue && !isRequestWord(word) && i >= empty) own = place;
+      if (!cue && !isRequestWord(word) && i >= empty) {
+        subjects.add(i);
+        if (own < 0) own = place;
+      }
       place++;
     }
     if (own >= 0) m.last = own;
     place += 10;
   }
-  if (m.words.length > WORDS_READ) m.doubt = true;
+  if (m.words.length > WORDS_READ || turnsAway(m, subjects, topical)) m.doubt = true;
   return m;
+}
+
+/** Whether a word stands in capitals in a clause of a text that is not all in capitals. */
+const inCapitals = (word: string, clause: string, text: string): boolean => /\p{Ll}/u.test(text) && (clause.match(/\p{Lu}{2,}/gu) ?? []).some((w) => stripAccents(w.toLowerCase()) === word);
+
+/** Whether thanks or a «now» turn away from the subject: thanks for it, or either between it and the asking for a person. */
+function turnsAway({ words, ends, language }: Message, subjects: ReadonlySet<number>, topical: ReadonlySet<number>): boolean {
+  if (!subjects.size) return false;
+  const [first] = subjects;
+  // The next word that is a subject or asks for a person: in the message, and in the same clause.
+  let next: "subject" | "asks" | null = null;
+  let near: "subject" | "asks" | null = null;
+  for (let i = words.length - 1; i >= 0; i--) {
+    if (ends.has(i + 1)) near = null;
+    const thanks = !topical.has(i) && phraseAt("thanks", words, i, language) > 0;
+    if (thanks || (!topical.has(i) && phraseAt("now", words, i, language))) {
+      if ((first! < i && next === "asks") || (thanks && near === "subject")) return true;
+    } else if (asksForAPersonWord(words[i]!) || subjects.has(i)) next = near = subjects.has(i) ? "subject" : "asks";
+  }
+  return false;
 }
 
 /** Whether a denial only says that something does not work or did not come: such a word close after it, or before it («funktioniert nicht»). */
@@ -241,7 +325,7 @@ function named(teams: readonly TeamSubject[], m: Message): Named[] {
   const all: Named[] = [];
   for (const t of teams) {
     for (const topic of t.topics) {
-      const words = subjectOf(topic);
+      const { words } = topicOf(topic);
       const place = holds(m.at, words);
       if (place >= 0) all.push({ id: t.id, by: "topic", topic, words, place });
     }
@@ -263,7 +347,7 @@ function shownBy(teams: readonly TeamSubject[], m: Message): Pick<TeamFit, "team
 /** Whether a word of another group's name or sentence stands right beside the topic: «residenza per anziani», «anziani» being in another group's sentence. */
 function touched(teams: readonly TeamSubject[], m: Message, topic: Named): boolean {
   const own = teams.find((t) => t.id === topic.id)!;
-  const mine = new Set([own.name, own.description, topic.topic!].flatMap((text) => subjectOf(text)).flatMap(formsOf));
+  const mine = new Set([...subjectOf(own.name), ...subjectOf(own.description), ...topic.words].flatMap(formsOf));
   const near = (w: string) => !OFFICE.has(w) && !mine.has(w) && m.at.get(w)?.some((x) => x >= topic.place - 1 && x <= topic.place + topic.words.length);
   return teams.some((t) => t !== own && [t.name, t.description].some((text) => subjectOf(text).some(near)));
 }
@@ -296,7 +380,7 @@ function hinted(teams: readonly TeamSubject[], messages: readonly Message[]): st
   for (const t of teams) {
     const points = messages.map(() => 0);
     for (const topic of t.topics) {
-      const words = subjectOf(topic);
+      const { words } = topicOf(topic);
       let bits = 0;
       for (const w of words) bits |= part(w);
       if (bits) messages.forEach((m, i) => bits & (1 << i) && points[i]! < 1000 && (points[i] = holds(m.at, words) >= 0 ? 1000 : 100));
@@ -329,7 +413,8 @@ const suffixes = (w: string): string[] => (w.length < 9 || !/^[a-z]+$/.test(w) ?
  */
 export function fitTeam(teams: readonly TeamSubject[], said: Said, choice?: string | null): TeamFit {
   const known = choice && teams.some((t) => t.id === choice) ? choice : null;
-  const messages = [...said.now, ...said.before.slice(0, MESSAGES_READ)].map(read);
+  const first = topicsFirst(teams);
+  const messages = [...said.now, ...said.before.slice(0, MESSAGES_READ)].map((text) => read(text, first));
   let found: Pick<TeamFit, "team" | "by" | "topic"> | null = null;
   for (const m of messages) {
     found = shownBy(teams, m);
