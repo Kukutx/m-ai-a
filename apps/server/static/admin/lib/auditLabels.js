@@ -75,6 +75,7 @@ const NAMED = {
   "examples.create": tx("Ready-made quick replies added"),
   "greeting.upsert": `${tx("Greeting when taking over")}: ${tx("save")}`,
   "order.upsert": tx("Quick replies put in order"),
+  "reminders.upsert": `${tx("E-mail reminder")}: ${tx("save")}`,
   "import-file.create": `${tx("Verified answer")}: ${tx("import")}`,
   "import.create": `${tx("Verified answer")}: ${tx("import")}`,
   "models.create": `${tx("AI model")}: ${tx("list models")}`,

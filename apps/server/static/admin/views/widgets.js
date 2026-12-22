@@ -12,7 +12,7 @@ import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
-import { answerLanguagesField, baseLanguage } from "../lib/answerLanguages.js";
+import { answerLanguagesField, mainLanguage } from "../lib/answerLanguages.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -1520,8 +1520,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
   // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
-  // language field, or the installation's for "Browser language"); none is guessed when the installation's is unknown.
-  const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => baseLanguage(f.locale.value || installationLanguage()));
+  // language field's, else the installation's); none is guessed when the installation's is unknown.
+  const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => mainLanguage(f.locale.value, installationLanguage()));
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
   const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];

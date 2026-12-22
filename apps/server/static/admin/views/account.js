@@ -10,6 +10,7 @@ import { check, field, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
 import { alertsPanel, answers } from "../lib/alerts.js";
+import { reminderSwitch } from "../lib/reminders.js";
 
 /** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
 const codeOnly = (sec) => !!sec.totp && !!cookieSession();
@@ -31,6 +32,8 @@ export async function account(main) {
   main.append(visitorNameCard());
   // Alerts on this computer (1.0.55), for people who answer requests.
   if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this computer") }), alertsPanel()));
+  // The e-mail reminder is the person's, wherever they sign in (shown only where the server sends e-mail).
+  if (answers()) main.append(reminderSwitch({ card: true }));
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(sec), factorCard(sec));
   } else {

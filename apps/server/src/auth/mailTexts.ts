@@ -29,7 +29,8 @@ export type MailKind =
   | ({ kind: "factor-removed"; organisation: string; email: string; factor: "totp" | "passkey" } & At)
   | ({ kind: "recovery-used"; organisation: string; email: string; left: number } & At)
   | ({ kind: "factor-reset"; organisation: string; email: string; by: string } & At)
-  | ({ kind: "passwords-off"; organisation: string } & At);
+  | ({ kind: "passwords-off"; organisation: string } & At)
+  | { kind: "waiting"; organisation: string; requests: { site: string; since: Date }[]; url: string; zone: string };
 
 /** A notice before the organization's time zone is looked up: the same, without `zone`. */
 export type MailNotice = MailKind extends infer K ? (K extends At ? Omit<K, "zone"> : K) : never;
@@ -53,6 +54,14 @@ export function browserFamily(ua: string | null | undefined): string {
   return [browser, system].filter(Boolean).join(", ") || "?";
 }
 
+/** Requests listed in one reminder, one per line: the site's name and since when, in the organization's zone (never anything
+ * the person wrote); the rest are counted ("and N more"), the link opens them all. */
+export const WAITING_LINES = 20;
+const waitingLines = (p: Extract<MailKind, { kind: "waiting" }>, since: string, more: (n: number) => string) =>
+  [
+    ...p.requests.slice(0, WAITING_LINES).map((r) => `- ${r.site.replace(/\s+/g, " ").trim()}: ${since} ${zonedTime(r.since, p.zone)}`),
+    ...(p.requests.length > WAITING_LINES ? [`- ${more(p.requests.length - WAITING_LINES)}`] : []),
+  ].join("\n");
 const browserOf = (ua: string) => browserFamily(ua);
 
 const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, { kind: K }>) => [string, string] }> = {
@@ -97,6 +106,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `Passwords are off: ${p.organisation} console`,
       `Single sign-on is set up for ${p.organisation}, so signing in to the console with a password was turned off on ${zonedTime(p.at, p.zone)}. Everyone signs in with single sign-on. An owner can turn passwords back on in Team and sign-in.`,
     ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `A request is waiting: ${p.organisation} console` : `${p.requests.length} requests are waiting: ${p.organisation} console`,
+      `${p.requests.length === 1 ? "A request for a person is waiting, nobody has taken it yet and you have not opened it:" : "Requests for a person are waiting, nobody has taken them yet and you have not opened them:"}\n${waitingLines(p, "waiting since", (n) => `and ${n} more`)}\n\nOpen the Inbox:\n${p.url}\n\nYou get this e-mail because you turned on the e-mail reminder in the ${p.organisation} console. You can turn it off in My account.`,
+    ],
   },
   it: {
     invite: (p) => [
@@ -139,6 +152,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
       `Password disattivate: console di ${p.organisation}`,
       `Per ${p.organisation} è configurato il single sign-on, perciò l'accesso alla console con la password è stato disattivato il ${zonedTime(p.at, p.zone)}. Tutti accedono con il single sign-on. Un proprietario può riattivare le password in Utenti e accesso.`,
     ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `Una richiesta in attesa: console di ${p.organisation}` : `${p.requests.length} richieste in attesa: console di ${p.organisation}`,
+      `${p.requests.length === 1 ? "Una richiesta di parlare con una persona è in attesa, nessuno l'ha ancora presa in carico e tu non l'hai aperta:" : "Alcune richieste di parlare con una persona sono in attesa, nessuno le ha ancora prese in carico e tu non le hai aperte:"}\n${waitingLines(p, "in attesa dal", (n) => `e altre ${n}`)}\n\nApri Richieste all'operatore:\n${p.url}\n\nRicevi questa e-mail perché nella console di ${p.organisation} hai attivato il promemoria via e-mail. Puoi disattivarlo in Il mio account.`,
+    ],
   },
   zh: {
     invite: (p) => [
@@ -180,6 +197,10 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     "passwords-off": (p) => [
       `密码登录已关闭：${p.organisation} 控制台`,
       `${p.organisation} 已设置单点登录，因此已于 ${zonedTime(p.at, p.zone)} 关闭使用密码登录控制台。所有人均使用单点登录。所有者可以在“用户与登录”中重新开启密码登录。`,
+    ],
+    waiting: (p) => [
+      p.requests.length === 1 ? `有一个请求在等待：${p.organisation} 控制台` : `有 ${p.requests.length} 个请求在等待：${p.organisation} 控制台`,
+      `${p.requests.length === 1 ? "有一个转人工请求在等待，还没有人接管，你也还没有打开它：" : "有几个转人工请求在等待，还没有人接管，你也还没有打开它们："}\n${waitingLines(p, "等待开始于", (n) => `另有 ${n} 个`)}\n\n打开收件箱：\n${p.url}\n\n你收到此邮件，是因为你在 ${p.organisation} 控制台开启了邮件提醒。你可以在“我的账户”中关闭它。`,
     ],
   },
 };

@@ -80,6 +80,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/me",
   // Whether alerts on this computer apply (1.0.55): `answers` false for a viewer; turning them on needs the reply right.
   "GET /v1/admin/me/alerts",
+  // Whether the e-mail reminder applies (1.0.55): `answers` false for a viewer; turning it on needs the reply right.
+  "GET /v1/admin/me/reminders",
   "GET /v1/admin/me/security",
   // A support session's own banner (its role is viewer): the customer's name, the operator, the scope and the end; no visitors' words.
   "GET /v1/admin/me/support-session",

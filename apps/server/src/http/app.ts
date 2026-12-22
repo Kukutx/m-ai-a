@@ -20,6 +20,7 @@ import { secondFactorRoutes } from "./routes/secondFactor.js";
 import { inboxRoutes } from "./routes/inbox.js";
 import { mailReplyRoutes } from "./routes/mailReply.js";
 import { operatorAlertRoutes } from "./routes/operatorAlerts.js";
+import { operatorReminderRoutes } from "./routes/operatorReminders.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
@@ -84,6 +85,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   consoleSessionRoutes(app, s);
   // Before the inbox: its stream's path would be read as a conversation's id.
   operatorAlertRoutes(app, s);
+  operatorReminderRoutes(app, s);
   inboxRoutes(app, s);
   mailReplyRoutes(app, s);
   channelRoutes(app, s);

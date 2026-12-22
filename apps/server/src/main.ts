@@ -15,6 +15,7 @@ import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
 import { deliverOperatorEscalation } from "./inbox/escalation.js";
+import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
@@ -163,6 +164,8 @@ const timers = [
   maintenance("tenant-lifecycle", 5 * 60_000, lifecycleRound(s)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
+  // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.
+  ...(remindersAvailable(cfg, s.mailer) ? [maintenance("operator-reminders", 30_000, () => sendReminders({ sql, mailer: s.mailer, log, cfg }))] : []),
 ];
 
 if (!cfg.METRICS_TOKEN && cfg.NODE_ENV === "production") {

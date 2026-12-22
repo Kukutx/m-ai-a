@@ -16,6 +16,13 @@ export function baseLanguage(locale) {
   return /^[a-z]{2,3}$/.test(code) ? code : null;
 }
 
+/**
+ * A widget's main language as the server reads it (answerLanguagesProblem): its language field's language, else the
+ * installation's (also for "Browser language" and for a stored value that is no language tag, such as "auto"). Null
+ * only when neither can be read (the installation's language did not load).
+ */
+export const mainLanguage = (locale, installation) => baseLanguage(locale) ?? baseLanguage(installation);
+
 let groups = 0;
 
 /**

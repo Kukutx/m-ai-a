@@ -33,6 +33,29 @@ describe("audit naming and redaction", () => {
     expect(a("POST", "/v1/sessions")).toBeNull();
   });
 
+  it("leaves out of the log only these admin requests that are not reads", async () => {
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    try {
+      const unaudited = new Set<string>();
+      for (const r of createApp(s).routes) {
+        if (!r.path.startsWith("/v1/admin/") || r.method === "ALL" || r.method === "GET") continue;
+        if (!auditAction(r.method, r.path)) unaudited.add(`${r.method} ${r.path}`);
+      }
+      expect([...unaudited].sort()).toEqual(
+        [
+          "POST /v1/admin/help/search",
+          "POST /v1/admin/me/reads",
+          "POST /v1/admin/me/whats-new/seen",
+          "POST /v1/admin/session/confirm",
+          "POST /v1/admin/session/keep-alive",
+        ].sort(),
+      );
+    } finally {
+      await s.sql.end({ timeout: 1 });
+    }
+  });
+
   it("redacts secrets and shortens long values", () => {
     const out = redactForAudit({
       name: "orders",
