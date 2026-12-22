@@ -631,6 +631,7 @@
 "Query rewriting": "查询改写",
 "Question": "问题",
 "Questions": "问题",
+"Times asked": "次数",
 "Questions your knowledge does not answer: write or fix these documents.": "知识库无法回答的问题：请撰写或修改这些文档。",
 "Questions refused and answers replaced by the assistants' guardrails.": "被助手防护规则拒绝的问题和被替换的回答。",
 "Positive / negative ratings": "好评 / 差评",

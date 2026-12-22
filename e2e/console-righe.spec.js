@@ -184,3 +184,22 @@ test("Operator hours: a day's «Add a range» is a «+» below 90rem, named with
   expect(how.word).toBe("absolute");
   expect(how.width).toBeLessThanOrEqual(48);
 });
+
+test("Analytics' top questions: «Add» under the heading «Suggested questions», its name whole; a «+» below 90rem", async ({ page }) => {
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    const topQuestions = Array.from({ length: 5 }, (_, i) => ({ question: `What are the registry office's hours, case ${i + 1}?`, count: 5 - i }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), topQuestions } });
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await signIn(page);
+  await openPage(page, "insights");
+  const card = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Top questions" }) });
+  await expect(card.locator("thead th")).toHaveText(["Question", "Times asked", "Suggested questions"]);
+  const add = card.getByRole("button", { name: "Add to suggested questions" });
+  await expect(add).toHaveCount(5);
+  await expect(add.first()).toHaveText("Add");
+  expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: true, icon: false });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: false, icon: true });
+});

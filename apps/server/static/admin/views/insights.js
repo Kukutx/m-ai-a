@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
-import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
@@ -31,14 +31,15 @@ export async function insights(main) {
   const question = (text) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }));
   /** A button that opens a dialog after loading: pressed once, failures shown. */
   // A row's action: its icon on a small screen, its word on a large one (rowAction), as on every list.
-  const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
-  const list = (title, hint, rows, empty) =>
+  // `props`: an `aria-label` that says in full what a short word shows (the column's heading says the rest).
+  const act = (glyph, label, open, props = {}) => rowAction(glyph, label, { ...props, onclick: safely(open) });
+  const list = (title, hint, rows, empty, head = null) =>
     h(
       "div",
       { class: "card" },
       h("h2", { text: title }),
       hint ? (hint instanceof Node ? hint : h("p", { class: "muted small", text: hint })) : null,
-      rows.length ? h("table", { class: "stacked" }, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
+      rows.length ? h("table", { class: "stacked" }, head, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
   main.append(...present(
     h(
@@ -157,11 +158,13 @@ function quoteLists(ins, { list, question, act }) {
           {},
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-          // Shown to visitors only once a person adds it, masked, and rewrites it if needed.
-          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
+          // Shown to visitors only once a person adds it, masked, and rewrites it if needed. «Add» under the heading
+          // «Suggested questions», said once for the twenty rows; its name says it whole.
+          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add"), () => addSuggestionDialog(maskedText(q.question)), { "aria-label": tx("Add to suggested questions") })) : null,
         ),
       ),
       tx("No questions yet."),
+      headRow(tx("Question"), tx("Times asked"), allowed("config:write") ? [tx("Suggested questions")] : []),
     ),
   ];
 }
