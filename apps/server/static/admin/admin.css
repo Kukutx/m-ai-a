@@ -1133,6 +1133,10 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
+/* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
+   the status instead of a column of its own, so the list does not scroll sideways. */
+.ks-when{display:none}
+@media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
 td.row .btn.row-more{padding:4px 6px}
 /* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
 td.row .btn.row-more>.icon{margin-block:-1px}

@@ -81,7 +81,7 @@ export async function knowledge(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked fit" },
+            { class: "stacked fit ks-list" },
             headRow(tx("Source"), tx("Access"), tx("Status"), tx("Documents"), tx("Last update"), ""),
             h(
               "tbody",
@@ -101,7 +101,7 @@ export async function knowledge(main) {
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access"), "data-detail": "" }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
+                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
                     { "data-label": tx("Documents"), "data-detail": "" },
@@ -787,6 +787,13 @@ async function glossaryCard() {
     form,
   );
   return card;
+}
+
+/** The last update under a source's status, in a narrow card on a tablet or a small laptop (admin.css .ks-when), where
+ *  its own column is left out; the date keeps one line, as in that column. */
+function lastUpdate(at) {
+  const [before, after = ""] = tx("Last update: {0}", "\u0001").split("\u0001");
+  return h("div", { class: "small muted ks-when" }, before, h("span", { style: "white-space:nowrap", text: fmtDate(at) }), after);
 }
 
 /** Sources filled from the console or the API, never crawled. */

@@ -661,7 +661,7 @@ test("Knowledge, Upload files: the files' results in the dialog's body under the
 test.describe("on a tablet, upright and sideways", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
-  test("Knowledge: the main action, Edit and «⋯» with Upload and Sync; no list scrolls sideways", async ({ page, request }) => {
+  test("Knowledge: the main action, Edit and «⋯» with Upload and Sync, the last update under the status; no list scrolls sideways", async ({ page, request }) => {
     const made = [
       `/actions/${(await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `tablet_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests" } })).json()).id}`,
       `/mcp-servers/${(await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `tab${stamp().slice(-6)}`, title: "Tablet desk", url: "http://127.0.0.1:9/mcp" } })).json()).id}`,
@@ -687,6 +687,12 @@ test.describe("on a tablet, upright and sideways", () => {
         await source.getByRole("button", { name: /^More actions for / }).click();
         await expect(page.getByRole("menuitem").last()).toHaveText("Delete");
         await page.keyboard.press("Escape");
+        // The last update under the status, not a column of its own; the date on one line.
+        await expect(shownPage(page).locator("table.ks-list thead th").nth(4)).toBeHidden();
+        const updated = shownPage(page).locator("tbody tr:has(.ks-when) td:nth-child(3) .ks-when").first();
+        await expect(updated).toBeVisible();
+        await expect(updated).toHaveText(/^Last update: /);
+        expect(await updated.locator("span").evaluate((el) => el.getClientRects().length), `${width} px`).toBe(1);
         for (const view of ["knowledge", "actions", "channels", "mcp", "playbooks"]) {
           await go(view);
           const wide = await shownPage(page).evaluate((el) =>
