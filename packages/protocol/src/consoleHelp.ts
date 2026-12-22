@@ -25,6 +25,7 @@ const HelpContext = {
   page: z.string().trim().max(120).nullable().optional(),
 };
 
+/** The body of POST /help/search (a POST, so the question is in no address). */
 export const HelpSearchQuery = z.object({
   q: z.string().trim().min(1).max(500),
   ...HelpContext,

@@ -105,10 +105,11 @@ const AUDITED_READS = new Set(["GET /conversations/export"]);
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
- * confirming again, which records its own `auth.step-up` without the proof it carries, and marking the notice of what
- * changed as seen (a flag of the console's own display).
+ * confirming again, which records its own `auth.step-up` without the proof it carries, marking the notice of what
+ * changed as seen (a flag of the console's own display), and searching the user guide (a read, sent as a POST so the
+ * question is in no address).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen", "POST /help/search"]);
 
 export interface AuditAction {
   action: string;

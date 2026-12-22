@@ -96,12 +96,14 @@ describe.skipIf(!DB)("console help (postgres)", () => {
   });
 
   it("lets every role search the guide, in the console's language", async () => {
-    const it1 = await call(tokens.agent!, "GET", "/help/search?q=aggiungere+sito+web&lang=it");
+    const it1 = await call(tokens.agent!, "POST", "/help/search", { q: "aggiungere sito web", lang: "it" });
     expect(it1.status).toBe(200);
     expect(it1.body.parts[0]).toMatchObject({ id: "it/guida#aggiungere-un-sito-web", guide: "Guida", path: ["Base di conoscenza", "Aggiungere un sito web"] });
-    const zh = await call(tokens.viewer!, "GET", "/help/search?q=add+website&lang=zh");
+    const zh = await call(tokens.viewer!, "POST", "/help/search", { q: "add website", lang: "zh" });
     expect(zh.body.parts[0].id).toBe("en/guide#add-a-website");
-    expect((await call(tokens.viewer!, "GET", "/help/search?q=")).status).toBe(400);
+    expect((await call(tokens.viewer!, "POST", "/help/search", { q: "" })).status).toBe(400);
+    // The question goes only in the body: no address holds it.
+    expect((await call(tokens.viewer!, "GET", "/help/search?q=aggiungere")).status).toBe(404);
   });
 
   it("answers from the guide only with the organisation's own connection, never the server's", async () => {
@@ -129,6 +131,7 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     expect((await call(adminKey, "POST", "/webhooks", { url: "https://hooks.example.com/audit", events: ["audit.recorded"] })).status).toBe(201);
     // Staff may type a citizen's details into a question (a sample name and tax code).
     const question = "Come aggiungo un sito web? Il cittadino Mario Rossi, CF RSSMRA80A01H501U, chiede";
+    expect((await call(tokens.viewer!, "POST", "/help/search", { q: question, lang: "it", page: "Base di conoscenza" })).status).toBe(200);
     expect((await call(tokens.viewer!, "POST", "/help/ask", { question, lang: "it", page: "Base di conoscenza" })).status).toBe(200);
     expect((await call(tokens.viewer!, "POST", "/me/whats-new/seen", { version })).status).toBe(204);
     const rows = await sql<{ action: string; actor_type: string; changes: unknown; target_type: string }[]>`
@@ -139,7 +142,8 @@ describe.skipIf(!DB)("console help (postgres)", () => {
     for (const r of asked) expect(r).toEqual({ action: "help.asked", actor_type: expect.any(String), changes: null, target_type: "help" });
     expect(asked.at(-1)!.actor_type).toBe("user");
     // Marking the notice as seen changes only the console's display: no entry.
-    expect(rows.map((r) => r.action).filter((a) => a.startsWith("seen") || a.startsWith("whats-new"))).toEqual([]);
+    // Marking the notice as seen and searching the guide are not recorded either.
+    expect(rows.map((r) => r.action).filter((a) => a.startsWith("seen") || a.startsWith("whats-new") || a.startsWith("search"))).toEqual([]);
     const jobs = await sql<{ payload: { event: string; body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' ORDER BY created_at`;
     expect(jobs.map((j) => JSON.parse(j.payload.body).data.action)).toContain("help.asked");
     const stored = JSON.stringify(await sql`SELECT * FROM audit_log`) + JSON.stringify(jobs);

@@ -28,6 +28,8 @@ let opener = null;
 let asked = 0;
 /** Where the panel covers the whole page (help.css): a phone. */
 let phone = null;
+/** Whether the page is inert under the panel now (changed only when that changes). */
+let covering = false;
 
 const isOpen = () => !!panel?.isConnected && !panel.hidden;
 
@@ -36,7 +38,12 @@ const isOpen = () => !!panel?.isConnected && !panel.hidden;
  * reader reaches what is hidden under it. Beside the page on a wide screen, the page stays usable.
  */
 function coverPage() {
-  document.getElementById("app")?.toggleAttribute("inert", isOpen() && !!phone?.matches);
+  const on = isOpen() && !!phone?.matches;
+  if (on === covering) return;
+  covering = on;
+  const page = document.getElementById("app");
+  if (on) page?.setAttribute("inert", "");
+  else page?.removeAttribute("inert");
 }
 
 /** The Help buttons say whether the panel is open, and which panel they open once it exists. */
@@ -87,8 +94,9 @@ async function show(out, question, run) {
   const waiting = h("div", { class: "loading help-waiting", role: "status" }, h("span", { class: "spinner" }), tx("Looking in the guide…"));
   out.replaceChildren(head, waiting);
   const page = pageTitle();
-  // The guide's parts come at once; the written answer, when a model writes one, after them.
-  const search = api("GET", `/help/search?${new URLSearchParams({ q: question, lang: LANG, ...(page ? { page } : {}) })}`).catch(() => null);
+  // The guide's parts come at once; the written answer, when a model writes one, after them. Both in the body, never in
+  // the address: proxies keep addresses in their logs.
+  const search = api("POST", "/help/search", { q: question.slice(0, 500), lang: LANG, page }).catch(() => null);
   const ask = api("POST", "/help/ask", { question, lang: LANG, page });
   const early = await search;
   if (run !== asked) return;
