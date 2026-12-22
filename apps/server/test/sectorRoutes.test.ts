@@ -139,11 +139,43 @@ describe.skipIf(!DB)("the organization's sector through the API (postgres)", () 
   });
 
   it("of two first assistants created at once from the public-services template, one sets it", async () => {
-    for (let i = 0; i < 5; i++) {
-      const both = await organization(`Org together ${i}`);
-      await Promise.all([1, 2].map((n) => json(req("POST", "/v1/admin/assistants", both.key, { name: `Desk ${n}`, templateId: "public-services" }), 201)));
-      expect(await sectorOf(both.id)).toBe("public");
-      expect((await sql`SELECT 1 FROM assistants WHERE tenant_id = ${both.id}`).length).toBe(2);
+    // Made deterministic: a third transaction holds the organization's row, both requests wait on it (their assistant's
+    // insert), then it lets go and both go on together. The rule runs in each creation's transaction and sees only saved
+    // assistants, so the first to run sets it; a rule run after the commit would see both and set nothing.
+    const side = createSql(DB!, 2);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const both = await organization(`Org together ${i}`);
+        let letGo!: () => void;
+        let locked!: () => void;
+        const held = new Promise<void>((ok) => (letGo = ok));
+        const isLocked = new Promise<void>((ok) => (locked = ok));
+        const holder = side.begin(async (tx) => {
+          await tx`SELECT 1 FROM tenants WHERE id = ${both.id} FOR UPDATE`;
+          locked();
+          await held;
+        });
+        await isLocked;
+        const created = Promise.all([1, 2].map((n) => json(req("POST", "/v1/admin/assistants", both.key, { name: `Desk ${n}`, templateId: "public-services" }), 201)));
+        try {
+          for (let w = 0; ; w++) {
+            const [{ n }] = await side<{ n: number }[]>`
+              SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO assistants%'`;
+            if (n >= 2) break;
+            if (w > 500) throw new Error("the two creations never waited on the organization's row");
+            await new Promise((ok) => setTimeout(ok, 10));
+          }
+        } finally {
+          letGo();
+          await holder;
+        }
+        await created;
+        expect(await sectorOf(both.id)).toBe("public");
+        expect((await sql`SELECT 1 FROM assistants WHERE tenant_id = ${both.id}`).length).toBe(2);
+      }
+    } finally {
+      await side.end({ timeout: 5 });
     }
   });
 
