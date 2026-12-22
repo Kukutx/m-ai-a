@@ -19,7 +19,8 @@
   changed section no longer makes its tab taller.
 - **Settings**: every card saves from the same bar, at the end of the card, with «No changes» until something changes and
   the time of the last save (type of organization, language and organization, nightly updates, support access had a button
-  of their own on the other side). MCP servers: the folded part is a card like the others.
+  of their own on the other side). On a wide screen
+  the cards no longer change column a moment after the page shows: what each card reads is waited for. MCP servers: the folded part is a card like the others.
 - **Fields, lists and buttons side by side have one height** (they differed by one or two pixels), a form's bar ends its
   card with the card's own space, and a picture's button stands level with the field beside it.
 - **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two

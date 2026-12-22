@@ -38,6 +38,7 @@ const ownerInPerson = () => me?.type === "user" && me?.role === "owner";
  * (owners approve or deny), the access in progress (owners and admins revoke), the history, the provider's operators
  * and who the provider is. The server answers in every mode (`available`): where support access does not reach the
  * organization, the card shows the history it was under, and nothing at all when there never was any.
+ * `ready`: once its data is there and it is known whether it shows (`hidden`), so the page waits for it with the rest.
  */
 export function supportCard() {
   const card = h("div", { class: "card", id: "support-access", hidden: true });
@@ -55,7 +56,7 @@ export function supportCard() {
       card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
     }
   };
-  void load();
+  card.ready = load();
   return card;
 }
 

@@ -132,3 +132,24 @@ test.describe("a window that changes width", () => {
     }
   });
 });
+
+test.describe("a card that reads its own data", () => {
+  test.use({ viewport: { width: 2576, height: 1290 } });
+
+  test("comes with the page however late its answer is: no card changes place after the page shows", async ({ page }) => {
+    // Refused after a while, so the support access card shows whatever this server's mode is.
+    await page.route(/\/v1\/admin\/support$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await route.fulfill({ status: 500, json: { error: { code: "internal", message: "Example failure" } } });
+    });
+    await twoKeys(page);
+    await signIn(page);
+    await page.evaluate(() => (location.hash = "#/settings"));
+    await expect(page.locator(`${PAGE} .set-data`)).toBeVisible();
+    const places = () => page.locator(`${PAGE} .content .card:visible`).evaluateAll((all) => all.map((c) => [c.id || c.className, ...["left", "top"].map((k) => Math.round(c.getBoundingClientRect()[k]))].join(" ")));
+    const first = await places();
+    expect(first.join("\n")).toContain("support-access");
+    await page.waitForTimeout(2000);
+    expect(await places()).toEqual(first);
+  });
+});
