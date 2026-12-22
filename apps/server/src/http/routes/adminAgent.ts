@@ -25,6 +25,8 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleFramePatch,
+  ConsoleFrameView,
   ConsoleThemePatch,
   ConsoleThemeView,
   SignInPagePatch,
@@ -65,6 +67,7 @@ import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../.
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { mascotPictures } from "../../lib/mascotLook.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -517,6 +520,38 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!saved) throw forbidden("the theme is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
       forgetConsoleTheme();
       return c.json(consoleThemeView(saved, true, tid(c)));
+    });
+
+  // The frame around both consoles (not the sign-in page): one for the installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-frame", tag: A, summary: "The consoles' frame",
+      description:
+        "A band on top, the content in a box on a background picture and a footer, around both consoles (1.0.55; the sign-in page never shows it); off " +
+        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page. " +
+        "Another organization's frame (saved while it was the only one, or by one since deleted) is answered as the empty frame, with no author.",
+      auth: "admin", response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c) => {
+      const stored = await readConsoleFrame(sql);
+      const editable = await tenantMayChangeVendor(sql, platformApi);
+      if (frameShownTo(stored, tid(c))) return c.json(consoleFrameView(readyFrame(stored), editable, tid(c)));
+      // Nothing of another organization's frame: not its texts, nor its pictures' addresses (which serve them while it is off).
+      return c.json(consoleFrameView(readyFrame({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, updatedByTenant: null }), editable, tid(c)));
+    });
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-frame", tag: A, summary: "Change the consoles' frame",
+      description:
+        "Fields left out stay as they are; `null` clears one. Pictures are PNG, JPEG or WebP `data:` URLs: the background ones up to 512 KB, " +
+        "logos up to 100 KB once decoded (400, `reason`: `image_type`, `image_size`, `image_invalid`). `bandColor` must carry white text at 4.5:1 " +
+        "(`band_contrast`); a logo needs its name (`logo_name`). 403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the frame of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleFrame(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the frame is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(consoleFrameView(readyFrame(saved), true, tid(c)));
     });
 
   // ----------------------------------------------------------------- audit log
