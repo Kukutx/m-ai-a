@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from 
 import { Input } from "@m-ai-a/ui/components/input";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Clock, Info, KeyRound, Lock, LockKeyhole, MailCheck, ShieldCheck, Smartphone, TriangleAlert, Unlink, UserRound } from "lucide-react";
+import { Clock, Info, KeyRound, TriangleAlert } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
 import { AccountChip, EmailInput, FormError, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
@@ -220,8 +220,6 @@ export function SecondFactorStep({
       title={t("Two-step verification")}
       description={recovery ? t("Enter one of the recovery codes you saved.") : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")}
       back={{ onClick: onRestart }}
-      icon={recovery ? <ShieldCheck /> : <Smartphone />}
-      bubble={t("One more step")}
     >
       {email ? <AccountChip email={email} onChange={onRestart} /> : null}
       <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
@@ -263,8 +261,6 @@ export function SetupStep({
       title={t("Set up two-step verification")}
       description={t("Owners and admins must use two-step verification when they sign in with a password.")}
       back={{ onClick: onRestart }}
-      icon={<ShieldCheck />}
-      bubble={t("One more step")}
     >
       <div className="flex flex-col gap-4">
         {afterReset ? (
@@ -304,8 +300,6 @@ export function ForgotStep({ email = "", error = null, busy = false, onSubmit, o
       title={t("Forgot password?")}
       description={t("Enter your account's e-mail: we send you a link to choose a new password.")}
       back={{ onClick: onBack }}
-      icon={<Lock />}
-      bubble={t("Let me help")}
     >
       <form onSubmit={submit}>
         <FieldGroup spacing="tight">
@@ -339,8 +333,6 @@ export function ForgotSentStep({ email, onResend, onBack }: { email: string; onR
         </>
       }
       back={{ onClick: onBack }}
-      icon={<MailCheck />}
-      bubble={t("Let me help")}
     >
       <div className="flex flex-col gap-4">
         <Alert variant="info" role="status">
@@ -365,6 +357,7 @@ export function SetPasswordStep({
   purpose,
   email,
   organisation,
+  named = true,
   error = null,
   busy = false,
   initial = "",
@@ -374,6 +367,8 @@ export function SetPasswordStep({
   purpose: "invite" | "reset";
   email: string;
   organisation: string;
+  /** False on an installation with one organization: the texts do not name it (its name still counts for the rules). */
+  named?: boolean;
   error?: string | null;
   busy?: boolean;
   /** A password already typed (the gallery shows the rules being met). */
@@ -398,31 +393,40 @@ export function SetPasswordStep({
     setMismatch(false);
     onSubmit(password);
   };
-  const [lead1, lead2 = ""] = (invite ? t("You have access to the console of {0}. Choose the password for your first sign-in.") : t("For the account {0} of {1}.")).split("{0}");
+  const lead = invite
+    ? named
+      ? t("You have access to the console of {0}. Choose the password for your first sign-in.")
+      : t("You have access to the console. Choose the password for your first sign-in.")
+    : named
+      ? t("For the account {0} of {1}.")
+      : t("For the account {0}.");
+  const [lead1, lead2 = ""] = lead.split("{0}");
   const [mid, end = ""] = lead2.split("{1}");
   return (
     <AuthLayout
       title={invite ? t("Activate your account") : t("Choose a new password")}
       description={
         invite ? (
-          <>
-            {lead1}
-            {strong(organisation)}
-            {lead2}
-          </>
+          named ? (
+            <>
+              {lead1}
+              {strong(organisation)}
+              {lead2}
+            </>
+          ) : (
+            lead
+          )
         ) : (
           <>
             {lead1}
             {strong(email)}
             {mid}
-            {strong(organisation)}
+            {named ? strong(organisation) : null}
             {end}
           </>
         )
       }
       back={{ onClick: onBack }}
-      icon={invite ? <UserRound /> : <LockKeyhole />}
-      bubble={invite ? t("Hello!") : t("Almost done")}
     >
       <form onSubmit={submit} noValidate>
         <FieldGroup spacing="tight">
@@ -488,9 +492,6 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
       title={t("This link no longer works")}
       description={t("It has expired, was already used or was replaced by a newer one.")}
       back={{ onClick: onBack }}
-      icon={<Unlink />}
-      tone="warning"
-      bubble={t("No problem")}
     >
       <Button wrap type="button" size="xl" className="w-full" onClick={onNew}>
         {forgotPassword ? t("Ask for a new link") : t("Go to the sign-in page")}
@@ -504,7 +505,7 @@ export function LinkInvalidStep({ forgotPassword, onNew, onBack }: { forgotPassw
 export function CodesLeftStep({ left, onContinue }: { left: number; onContinue: () => void }) {
   const { t } = useI18n();
   return (
-    <AuthLayout title={t("You used a recovery code")} icon={<ShieldCheck />} tone="warning" bubble={t("Almost done")}>
+    <AuthLayout title={t("You used a recovery code")}>
       <div className="flex flex-col gap-4">
         <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", left)}</p>
         <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
