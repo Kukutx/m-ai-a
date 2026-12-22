@@ -2058,6 +2058,7 @@
 "Hidden when no AI model answers": "Nascosta quando nessun modello di IA risponde",
 "No suggested questions.": "Nessuna domanda suggerita.",
 "With quotes only, only the questions your knowledge answers show.": "Con «Solo citazioni» si vedono solo le domande a cui le fonti rispondono.",
+"Add a question to those the chat suggests to visitors.": "Aggiungi una domanda a quelle che la chat suggerisce ai visitatori.",
 "Add to suggested questions": "Aggiungi alle domande suggerite",
 "Already suggested: {0}": "Già suggerite: {0}",
 "No suggested questions in this language yet.": "Ancora nessuna domanda suggerita in questa lingua.",

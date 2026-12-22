@@ -151,20 +151,20 @@ function quoteLists(ins, { list, question, act }) {
     ),
     list(
       tx("Top questions"),
-      null,
+      // What «+» does, said once under the title for those who may: no heading over the buttons, as in every list.
+      allowed("config:write") && ins.topQuestions.length ? tx("Add a question to those the chat suggests to visitors.") : null,
       ins.topQuestions.map((q) =>
         h(
           "tr",
           {},
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-          // Shown to visitors only once a person adds it, masked, and rewrites it if needed. «Add» under the heading
-          // «Suggested questions», said once for the twenty rows; its name says it whole.
+          // Shown to visitors only once a person adds it, masked, and rewrites it if needed; its name says it whole.
           allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add"), () => addSuggestionDialog(maskedText(q.question)), { "aria-label": tx("Add to suggested questions") })) : null,
         ),
       ),
       tx("No questions yet."),
-      headRow(tx("Question"), tx("Times asked"), allowed("config:write") ? [tx("Suggested questions")] : []),
+      headRow(tx("Question"), tx("Times asked"), allowed("config:write") ? [""] : []),
     ),
   ];
 }

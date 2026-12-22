@@ -2058,6 +2058,7 @@
 "Hidden when no AI model answers": "没有 AI 模型回答时隐藏",
 "No suggested questions.": "没有推荐问题。",
 "With quotes only, only the questions your knowledge answers show.": "“仅引用”时，只显示知识库能回答的问题。",
+"Add a question to those the chat suggests to visitors.": "把一个问题加到聊天向访客推荐的问题中。",
 "Add to suggested questions": "添加到推荐问题",
 "Already suggested: {0}": "已有推荐问题：{0}",
 "No suggested questions in this language yet.": "此语言尚无推荐问题。",
