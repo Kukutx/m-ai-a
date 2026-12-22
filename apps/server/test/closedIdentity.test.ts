@@ -101,7 +101,7 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     const w = await admin("POST", "/widgets", { assistantId: a.id, name: "Site", allowedOrigins: [ORIGIN] }, 201);
     widgetId = w.widget.id;
     identitySecret = w.identitySecret;
-    const BASE = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false };
+    const BASE = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: true };
     await admin("PATCH", `/widgets/${widgetId}`, { features: { ...BASE, storage: "session", keep: true, keepDays: 10 } }, 200);
   });
 
@@ -526,6 +526,25 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       expect(await rowsOf(next)).toEqual([]);
       expect(await links(next)).toEqual([]);
     });
+
+    it("the same where the earlier id was closed to none, as it had others then", async () => {
+      const v = await visitor();
+      const [a, b] = [(await json(create(v.token), 201)).id as string, (await json(create(v.token), 201)).id as string];
+      await json(req("POST", `/v1/conversations/${b}/handoff`, { token: v.token, body: {} }), 200);
+      expect(await reason(end({ widgetId, anonymousId: v.anonymousId, conversationId: a }), 409)).toBe("request_waiting");
+      expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: "", ended: false }]);
+      await json(req("DELETE", `/v1/conversations/${b}`, { token: v.token }), 204);
+      const next = fresh();
+      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a, nextAnonymousId: next }), 204);
+      expect(await ownerIs(a)).toBe(`anon:${next}`);
+      expect((await json(session(next), 201)).closedTo).toBe(a);
+      expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a, ended: true }]);
+      const found = await (await req("GET", `/v1/admin/conversations/export?subjectId=${encodeURIComponent(`anon:${v.anonymousId}`)}`, { token: adminKey })).text();
+      expect(found).toContain(a);
+      expect((await admin("DELETE", `/subjects/${encodeURIComponent(`anon:${v.anonymousId}`)}`, undefined, 200)).deletedConversations).toBe(1);
+      expect(await ownerIs(a)).toBeUndefined();
+      expect([...(await rowsOf(v.anonymousId)), ...(await rowsOf(next))]).toEqual([]);
+    });
   });
 
   describe("not at once while a person is asked for (1.0.56), whichever tab asked: the reply is read with the id, which ends later", () => {
@@ -680,7 +699,11 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     });
 
     it("a request on its way while the id ends waits for it, and is refused: none is recorded whose reply would reach nobody", async () => {
-      for (const how of ["No or Delete", "Stop keeping"] as const) {
+      for (const [how, asks, body] of [
+        ["No or Delete", "handoff", {}],
+        ["Stop keeping", "handoff", {}],
+        ["No or Delete", "contact", { email: "visitor@example.org" }],
+      ] as const) {
         const { v, id, other } = await twoTabs();
         const owner = await ownerOf(v.anonymousId);
         let commit!: () => void;
@@ -695,12 +718,12 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
         });
         await written;
         let answered = false;
-        const asking = Promise.resolve(req("POST", `/v1/conversations/${id}/handoff`, { token: other, body: {} })).then((r) => ((answered = true), r));
+        const asking = Promise.resolve(req("POST", `/v1/conversations/${id}/${asks}`, { token: other, body })).then((r) => ((answered = true), r));
         await new Promise((ok) => setTimeout(ok, 400));
-        expect(answered, how).toBe(false);
+        expect(answered, `${how}, ${asks}`).toBe(false);
         commit();
         await ending;
-        expect(await reason(asking, 401), how).toBe("identity_ended");
+        expect(await reason(asking, 401), `${how}, ${asks}`).toBe("identity_ended");
         expect((await sql<{ handoff_at: Date | null }[]>`SELECT handoff_at FROM conversations WHERE id = ${id}`)[0]!.handoff_at).toBeNull();
       }
     });
@@ -863,6 +886,34 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       await purgeExpired(sql, 30);
       expect((await w.left()).text).toBe(0);
     });
+  });
+
+  it("a widget deleted while a visitor keeps a conversation of it: the database stops the deletion for it, which is tried again", async () => {
+    const assistantId = (await admin("GET", `/widgets/${widgetId}`, undefined, 200)).assistantId as string;
+    const { widget } = await admin("POST", "/widgets", { assistantId, name: "Closing site", allowedOrigins: [ORIGIN] }, 201);
+    const anonymousId = `closedidgone${String(++n).padStart(12, "0")}`;
+    const { token } = await json(req("POST", "/v1/sessions", { body: { widgetId: widget.id, anonymousId } }), 201);
+    const id = (await json(create(token), 201)).id as string;
+    const owner = { ...(await ownerOf(anonymousId)), widgetId: widget.id as string };
+    let begun!: () => void;
+    const locked = new Promise<void>((ok) => (begun = ok));
+    let go!: () => void;
+    const waiting = new Promise<void>((ok) => (go = ok));
+    // The conversation first, then the widget (the closure's foreign key); the deletion takes them the other way round.
+    const keeping = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM conversations WHERE id = ${id} FOR NO KEY UPDATE`;
+      begun();
+      await waiting;
+      return closeIdentity(tx, owner, id, 7);
+    });
+    await locked;
+    const deleting = Promise.resolve(req("DELETE", `/v1/admin/widgets/${widget.id}`, { token: adminKey }));
+    await new Promise((ok) => setTimeout(ok, 300));
+    go();
+    expect(await keeping).not.toBeNull();
+    expect((await deleting).status).toBe(204);
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${id}`).toHaveLength(0);
+    expect(await rowsOf(anonymousId)).toEqual([]);
   });
 
   it("ending an id waits for the lock that creating a conversation and closing the id take", async () => {

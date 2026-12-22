@@ -286,12 +286,12 @@ A conversation stays on the device as the widget's storage says (above). What a 
   while a request waits, and closing the request does not end it sooner, so that the tab that asked still finds the reply.
   Until then it is closed to that conversation, as when kept. Then, and when the server cannot be told (no connection,
   after two more tries), a chat still open after **Delete conversation**, or a **No** that deletes, says that the
-  conversation went from this device, but that another tab open on it may still show it; at **Stop keeping** the tab goes on under the id it has. What
-  remains then: on the device, only what a tab still open on the conversation holds, until it closes; on the server, the
-  id until its day, or, where the server could not be told, until retention deletes the conversation. An id that reaches
-  other conversations too (the one started after a person was asked for in a tab shares its id until the id is closed) is
-  closed to none of them: it reads them all until the same day and starts no other. In the tab it stays for the
-  conversation a person was asked for in, and the one deleted is hidden there.
+  conversation went from this device, but that another tab open on it may still show it; at **Stop keeping** the tab goes
+  on under the id it has. What remains then: on the device, only what a tab still open on the conversation holds, until
+  it closes; on the server, the id until its day, or, where the server could not be told, until retention deletes the
+  conversation. An id that reaches other conversations too (the one started after a person was asked for in a tab shares
+  its id until the id is closed) is closed to none of them: it reads them all until the same day and starts no other. In
+  the tab it stays for the conversation a person was asked for in, and the one deleted is hidden there.
   The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a
   conversation or the one it had goes on under another id, or for its days; retention then deletes it, and so does
   erasing the visitor's data. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a

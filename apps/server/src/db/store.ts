@@ -1214,12 +1214,25 @@ export async function resumeWidget(sql: Tx, tenantId: string, id: string): Promi
 
 export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promise<boolean> {
   // With its readiness confirmations, in the same transaction.
-  return inTransaction(sql, async (tx) => {
-    const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
-    if (rows.length) await dropOrphanConfirmations(tx, tenantId);
-    return rows.length > 0;
-  });
+  const once = () =>
+    inTransaction(sql, async (tx) => {
+      const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
+      if (rows.length) await dropOrphanConfirmations(tx, tenantId);
+      return rows.length > 0;
+    });
+  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade:
+  // Postgres stops one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+  for (let tries = 1; ; tries++) {
+    try {
+      return await once();
+    } catch (err) {
+      if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
+    }
+  }
 }
+
+/** Times a widget's deletion is tried while the database stops it for others (deleteWidget). */
+const DELETE_TRIES = 4;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -1380,6 +1393,10 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
       return "request_waiting";
     }
     await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
+    // Closed to none while it had others (endLater): to this one now, so that the id still finds it (ofSubject).
+    await tx`
+      UPDATE closed_identities SET conversation_id = ${id}
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
       SELECT tenant_id, widget_id, ${next}, conversation_id, until FROM closed_identities

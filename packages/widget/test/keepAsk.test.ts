@@ -44,6 +44,8 @@ let closedIds: Record<string, string> = {};
 let endedIds: string[] = [];
 /** close-identity answers when this resolves (a late answer), else at once. */
 let closeGate: Promise<void> | null = null;
+/** The next answers to close-identity, in turn (0: no network; else a status), before it closes. */
+let closeFails: number[] = [];
 /** More of the public config (a person on call). */
 let configExtra: Json = {};
 /** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy; 409: a person was asked for, the id is closed to its conversation and ends later, as while a request waits); then it ends the id. */
@@ -99,6 +101,9 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       }
       if (path === "/v1/conversations/conv_1/close-identity") {
         if (closeGate) await closeGate;
+        const fail = closeFails.shift();
+        if (fail === 0) throw new TypeError("offline");
+        if (fail) return json({ error: { code: fail === 429 ? "rate_limited" : "internal_error", message: "no" } }, fail);
         if (listedIds.length !== 1 || listedIds[0] !== "conv_1") return json({ error: { code: "conflict", message: "others", details: { reason: "other_conversations" } } }, 409);
         closedIds[anon] = "conv_1";
         return json({ conversationId: "conv_1", until: new Date(Date.now() + 7 * 86_400_000).toISOString() });
@@ -232,6 +237,7 @@ beforeEach(() => {
   closedIds = {};
   endedIds = [];
   closeGate = null;
+  closeFails = [];
   configExtra = {};
   revokeFails = [];
   handoffGate = null;
@@ -676,6 +682,36 @@ describe("the question at the first close whether to keep the conversation (keep
       const next = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
       expect(next).not.toBe(A);
       expect(sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST").map((r) => r.anon)).toEqual([next]);
+    });
+
+    it("New conversation, No with no network or the server busy: told again, also once the tab went on, and the next question is under a new id at once", async () => {
+      const { w, sent } = await waits(LEFT);
+      closeFails = [0, 503];
+      menuItem(w, IT.newChat).click();
+      await until(() => card(w));
+      no(w).click();
+      await until(() => !w.$(".ga-msg-assistant"));
+      await ask(w);
+      expect(closedIds).toEqual({});
+      const next = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
+      expect(next).not.toBe(A);
+      expect(sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST").map((r) => r.anon)).toEqual([next]);
+      await until(() => closedIds[A], 6000);
+      expect(closedIds).toEqual({ [A]: "conv_1" });
+      expect(sent.filter((r) => r.path.endsWith("/close-identity")).map((r) => r.anon)).toEqual([A, A, A]);
+      expect(kept()).toEqual([]);
+    });
+
+    it("No refused for good (the id has other conversations): told once", async () => {
+      const { w, sent } = await waits(LEFT);
+      closeFails = [409, 409];
+      await closeAsks(w);
+      no(w).click();
+      await closed(w);
+      await until(() => closeFails.length === 1);
+      await new Promise((r) => setTimeout(r, 700));
+      expect(sent.filter((r) => r.path.endsWith("/close-identity"))).toHaveLength(1);
+      expect(w.$(".ga-banner")).toBeNull();
     });
 
     it("with a contact left with it, the reply goes there: nothing about where it can be read", async () => {

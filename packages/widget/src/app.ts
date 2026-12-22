@@ -2097,13 +2097,11 @@ class App {
     no.addEventListener("click", () => {
       // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
       // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
-      // Nothing is kept, and the server ends its id after the same days: closed to it, not ended (a request on its way
-      // would be refused).
-      const later = () => void client.keep(id, () => false);
-      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return later(), go();
+      // Nothing is kept, and the server ends its id after the same days.
+      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return client.endLater(id), go();
       // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
       if (human.began === began && chat.conversationId === id) this.clearChat();
-      else later();
+      else client.endLater(id);
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.
       card.remove();

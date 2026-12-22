@@ -214,8 +214,19 @@ const subOf = (t: string): string => {
   }
 };
 
-/** The waits before telling the server again that an id deleted from the device is ended (endIdentity), in ms. */
+/** The waits before telling the server again that an id given up on the device ends (insist), in ms. */
 export const END_RETRY_MS = [500, 2000];
+
+/** Tells the server something, again after a failure (no network, a busy server); the last answer's status, 0 for none. */
+async function insist(tell: () => Promise<number>): Promise<number> {
+  let status = 0;
+  for (const wait of [0, ...END_RETRY_MS]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    status = await tell().catch((err: Partial<ApiError>) => err.status ?? 0);
+    if (status && status !== 429 && status < 500) break;
+  }
+  return status;
+}
 
 /** How long a page that kept a signed-in user's state waits for identify() before it goes on without it. */
 export const IDENTIFY_GRACE_MS = 3000;
@@ -599,30 +610,33 @@ export class Client {
     return !(h && (h.a ?? this.get("anon")) === this.get("anon") && h.c !== id) || this.holdsKept() || this.shut === this.get("anon");
   }
 
-  /** The anonymous id this page had the server close to its conversation (keep), kept or not. */
+  /** The anonymous id this page had the server close to its conversation (keep, endLater), kept or not. */
   private shut: string | null = null;
+
+  /**
+   * Conversation `id` is not kept, and stays in this tab for the reply of the person asked for: the server closes its id
+   * to it as for a kept one, so it ends after the same days (ended now, a request on its way would be refused). Told
+   * again after a failure (insist), also once the tab went on to another conversation, which gets a new id.
+   */
+  endLater(id: string) {
+    const a = this.get("anon");
+    if (!a || !this.keepDays) return;
+    this.shut = a;
+    const h: Held = { a, w: "", c: id, s: this.session };
+    void insist(() => this.asHeld(h, "POST", CLOSE(id)).then(() => 200));
+  }
 
   /**
    * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
    * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
-   * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
+   * page being left still sends it. Told again after a failure (insist). True once the server says it is ended
    * (now or before) or that the id has nothing to end there; false when it could not be told, or ends it later as a
    * person is asked for (whichever tab asked). `next`: the new id the conversation goes on under (stopKeeping).
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
-    for (const wait of [0, ...END_RETRY_MS]) {
-      if (wait) await new Promise((r) => setTimeout(r, wait));
-      let status = 0;
-      try {
-        const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, nextAnonymousId: next });
-        status = (await fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" })).status;
-      } catch {
-        /* no network: told again */
-      }
-      if (status === 204 || status === 404) return true;
-      if (status && status !== 429 && status < 500) return false;
-    }
-    return false;
+    const body = JSON.stringify({ widgetId: this.widgetId, anonymousId: a, conversationId: id, nextAnonymousId: next });
+    const status = await insist(() => fetch(this.base + "/v1/sessions/end", { method: "POST", body, keepalive: true, credentials: "omit" }).then((r) => r.status));
+    return status === 204 || status === 404;
   }
 
   /** A session for another anonymous id than this tab's own (to end it, or to read a conversation held under it). */
