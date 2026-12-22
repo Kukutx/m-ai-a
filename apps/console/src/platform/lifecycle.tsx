@@ -17,12 +17,12 @@ import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
-import { RowAction } from "@m-ai-a/ui/components/row-actions";
+import { ACTION_ICONS, RowAction, type ActionName } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { CalendarX, CirclePause, CirclePlay, KeyRound, Pencil, Trash2, Undo2 } from "lucide-react";
+import { CalendarX, CirclePause, KeyRound } from "lucide-react";
 import { formats } from "../format";
 import { ApiError, api } from "../session/api";
 import { useQueryKey } from "../session/session";
@@ -115,13 +115,14 @@ const STEP_LABEL: Record<Step, string> = {
   undelete: msg("Cancel the deletion"),
 };
 
+const STEP_ACTION: Record<Step, ActionName> = { suspend: "pause", reactivate: "power", delete: "delete", undelete: "restore" };
+
 function StepButton({ step, onClick, size }: { step: Step; onClick: () => void; size?: "sm" }) {
   const { t } = useI18n();
-  const icon =
-    step === "suspend" ? <CirclePause aria-hidden="true" /> : step === "reactivate" ? <CirclePlay aria-hidden="true" /> : step === "delete" ? <Trash2 aria-hidden="true" /> : <Undo2 aria-hidden="true" />;
+  const Icon = ACTION_ICONS[STEP_ACTION[step]];
   return (
     <Button variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
-      {icon}
+      <Icon aria-hidden="true" />
       {t(STEP_LABEL[step])}
     </Button>
   );
@@ -420,7 +421,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
         <span>{t("None: each site's own daily budget applies")}</span>
       )}
       {can("platform:limits.write") ? (
-        <RowAction icon={Pencil} name={t("Change")} className="-my-2" onClick={() => setOpen(true)} />
+        <RowAction action="edit" name={t("Change")} className="-my-2" onClick={() => setOpen(true)} />
       ) : null}
       {open ? <CeilingDialog customer={c} onClose={() => setOpen(false)} /> : null}
     </span>

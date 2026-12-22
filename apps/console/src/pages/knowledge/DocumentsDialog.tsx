@@ -15,7 +15,7 @@ import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Plus, Search, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Search } from "lucide-react";
 import { formats } from "../../format";
 import { intoView } from "../../inView";
 import { api } from "../../session/api";
@@ -174,7 +174,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                       </div>
                       {rights.edit ? (
                         <RowActions className="shrink-0">
-                          <RowAction icon={Trash2} name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} />
+                          <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} />
                         </RowActions>
                       ) : null}
                     </li>

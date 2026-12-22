@@ -301,9 +301,10 @@ test.describe("on a phone, the text at 125 %", () => {
     await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     await signIn(page, "it");
     await openFromMenu(page, "insights");
-    const open = page.getByRole("button", { name: `Aggiungi a una serie di test: ${PHONE_QUESTION}`, exact: true }).first();
+    const open = page.getByRole("button", { name: `Altre azioni per ${PHONE_QUESTION}`, exact: true }).first();
     await open.scrollIntoViewIfNeeded();
     await open.click();
+    await page.getByRole("menuitem", { name: "Aggiungi a una serie di test" }).click();
     const sets = page.getByRole("dialog", { name: "Aggiungi a una serie di test" });
     await expect(sets).toBeVisible();
     await expect(sets.getByRole("combobox", { name: "Serie di test" })).toBeFocused();

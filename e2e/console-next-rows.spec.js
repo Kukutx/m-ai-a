@@ -94,6 +94,50 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [600, 860]])
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Scrivi la risposta", "Aggiungi a una serie di test"]);
   });
 
+test("Export is a window of its size on a computer, and the whole screen on a phone", async ({ page, request, baseURL }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, request, baseURL, "conversations");
+  await page.getByRole("button", { name: "Esporta", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Esporta" });
+  await expect.poll(async () => Math.round((await dialog.boundingBox()).width)).toBe(512);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => Object.values(await dialog.boundingBox())).toEqual([0, 0, 390, 844]);
+});
+
+test("Insights: the keyboard's name stays as the page scrolls to its button, whatever comes under a pointer at rest", async ({ page, request, baseURL }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, request, baseURL, "insights");
+  const [above, below] = ["Come pago la mensa?", "Dove si buttano gli ingombranti?"].map((q) => page.getByRole("button", { name: `Scrivi la risposta: ${q}`, exact: true }));
+  const more = page.getByRole("button", { name: `Altre azioni per ${QUESTION}`, exact: true });
+  await more.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const [a, b] = [await above.boundingBox(), await below.boundingBox()];
+  // The pointer rests between two rows; the page then moves the lower one's button under it.
+  const [x, y] = [b.x + b.width / 2, (a.y + b.y + b.height) / 2];
+  await page.mouse.move(x, y);
+  await page.getByRole("button", { name: `Scrivi la risposta: ${QUESTION}`, exact: true }).focus();
+  // As the browser brings into view what Tab reaches.
+  await more.evaluate((el, by) => {
+    const scroll = () => {
+      for (let at = el.parentElement; at; at = at.parentElement) {
+        const before = at.scrollTop;
+        at.scrollTop += by;
+        if (at.scrollTop !== before) return;
+      }
+    };
+    el.addEventListener("focus", () => requestAnimationFrame(scroll), { once: true });
+  }, b.y + b.height / 2 - y);
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(700);
+  expect(await below.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [x, y])).toBe(true);
+  await expect(more).toBeFocused();
+  await expect(shown(page)).toHaveText("Altre azioni");
+  await expect(shown(page)).toHaveCount(1);
+  // The pointer moves: what is under it now.
+  await page.mouse.move(x + 2, y + 1);
+  await expect(shown(page)).toHaveText("Scrivi la risposta");
+  await expect(shown(page)).toHaveCount(1);
+});
+
 test("Insights: a name that covers the button of the row above gives way to it, in name and in press", async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page, request, baseURL, "insights");

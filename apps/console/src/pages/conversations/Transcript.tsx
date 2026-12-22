@@ -12,19 +12,18 @@ import { useQuery } from "@tanstack/react-query";
 import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
+import { RowAction, RowActions, RowMenu, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Info, Pencil } from "lucide-react";
 import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { fromText, type Sources } from "../../sites";
-import { actionName, dateTime, maskedText } from "../../words";
+import { actionName, dateTime, maskedText, shortQuestion } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
-import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
+import { useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
 import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
@@ -170,7 +169,12 @@ function MessageItem({
   // A message's state; on a visitor's message, its question's run's when that ended without an answer.
   const state = m.status !== "complete" ? m.status : m.role === "user" && trace ? trace.status : null;
   const savedWords = correct?.saved?.inUse ? t("Corrected on {0}", dateTime(lang, correct.saved.written.at)) : t("Saved as a verified answer");
-  const written = correct?.saved?.written ?? corrected;
+  const see = useSeeAnswer(correct?.saved?.written ?? corrected, question, "text-xs");
+  const actions: RowMenuAction[] = [
+    ...(trace ? [{ id: "details", action: "details" as const, name: t("Details"), onSelect: () => onDetails(trace) }] : []),
+    ...(correct && !correct.saved && !corrected ? [{ id: "correct", action: "edit" as const, name: t("Correct this answer"), onSelect: correct.open }] : []),
+    ...see.menu,
+  ];
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
   const marks = (
     <>
@@ -179,18 +183,20 @@ function MessageItem({
       {corrected && !correct?.saved ? <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark> : null}
       {/* As tall as the line of names and badges they stand on. */}
       <RowActions className="-my-1.5 empty:hidden pointer-coarse:-my-0.5">
-        {trace ? <RowAction icon={Info} name={t("Details")} onClick={() => onDetails(trace)} /> : null}
+        {trace ? <RowAction action="details" name={t("Details")} onClick={() => onDetails(trace)} /> : null}
         {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
         {correct && (correct.saved || !corrected) ? (
           <RowAction
-            icon={Pencil}
+            action="edit"
             name={t("Correct this answer")}
             done={correct.saved ? savedWords : null}
             aria-label={actionName(correct.saved ? savedWords : t("Correct this answer"), correct.question)}
             onClick={correct.open}
           />
         ) : null}
-        {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
+        {see.icon}
+        {actions.length > 1 ? <RowMenu phoneOnly label={question ? t("More actions for {0}", shortQuestion(question)) : undefined} actions={actions} /> : null}
+        {see.rest}
       </RowActions>
     </>
   );

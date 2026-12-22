@@ -157,9 +157,9 @@ for (const [name, use] of [
       await filled(page);
       await openInsights(page);
       const rows = card(page, "Lacune nei contenuti").getByRole("listitem");
-      const shares = await rows.evaluateAll((all) => all.map((row) => row.querySelector("p").parentElement.getBoundingClientRect().width / row.getBoundingClientRect().width));
+      const shares = await rows.evaluateAll((all) => all.map((row) => row.querySelector("p").getBoundingClientRect().width / row.getBoundingClientRect().width));
       expect(shares.length).toBeGreaterThan(0);
-      for (const s of shares) expect(s, JSON.stringify(shares)).toBeGreaterThan(0.8);
+      for (const s of shares) expect(s, JSON.stringify(shares)).toBeGreaterThan(0.75);
     });
   });
 }
@@ -227,12 +227,12 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     }, "non utili: 3");
     expect(lines, "«non utili: 3» on one line").toBe(1);
 
-    // How far a row's count is from the middle of what it stands beside.
+    // How far a row's count is from the middle of what it stands beside; a gap's stands with its date, by the buttons.
     const off = (title, by) => card(page, title).getByRole("listitem").evaluateAll((all, by) => all.map((row) => {
       const [a, b] = ["[data-slot=badge]", by].map((s) => row.querySelector(s).getBoundingClientRect()).map((r) => r.top + r.height / 2);
       return Math.round(Math.abs(a - b));
     }), by);
-    for (const [title, by] of [["Lacune nei contenuti", "p:first-child"], ["Ricerche senza risultati (9 su 60 ricerche)", "p:first-child"], ["Domande più frequenti", "button"]]) {
+    for (const [title, by] of [["Lacune nei contenuti", "[data-slot=row-actions]"], ["Ricerche senza risultati (9 su 60 ricerche)", "p:first-child"], ["Domande più frequenti", "button"]]) {
       const found = await off(title, by);
       expect(found.length, title).toBeGreaterThan(0);
       expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(by === "button" ? 2 : 20);

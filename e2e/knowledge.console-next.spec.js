@@ -537,6 +537,35 @@ test.describe("Knowledge, phone", () => {
     await expect(dialog).toBeHidden();
   });
 
+  test("a verified answer keeps Edit outside its menu, which says every action in words; a larger screen shows them all", async ({ page, request }) => {
+    const s = await admin(request, "POST", "/sources", { name: "E2E phone row", type: "answers", url: null, access: ["public"], maxPages: 1 });
+    await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
+    try {
+      await openKnowledge(page);
+      await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: s.name, exact: true });
+      const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
+      const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
+      await expect(more).toBeVisible();
+      await expect(actions).toHaveCount(2);
+      await expect(actions.first()).toHaveAccessibleName("Edit the answer to When is the e2e office open?");
+      await more.click();
+      await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Delete"]);
+      await expectScreenOk(page);
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      const confirm = page.getByRole("dialog", { name: "Please confirm" });
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirm).toBeHidden();
+      await expect(more).toBeFocused();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect(more).toBeHidden();
+      await expect(actions).toHaveCount(2);
+      await expect(actions.last()).toHaveAccessibleName("Delete the answer to When is the e2e office open?");
+    } finally {
+      await admin(request, "DELETE", `/sources/${s.id}`);
+    }
+  });
+
   // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
   // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
   for (const height of [844, 500])

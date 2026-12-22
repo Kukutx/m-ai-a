@@ -157,8 +157,8 @@ export function ConversationsPage() {
               <RowMenu
                 label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}
                 actions={[
-                  { id: "open", icon: MessagesSquare, name: t("Open"), onSelect: () => setReading(c) },
-                  { id: "delete", icon: Trash2, name: t("Delete"), danger: true, onSelect: () => setDeleting(c) },
+                  { id: "open", action: "conversation", name: t("Open"), onSelect: () => setReading(c) },
+                  { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => setDeleting(c) },
                 ]}
               />
             ),

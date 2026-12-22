@@ -55,7 +55,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/t
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PortalContainer } from "@m-ai-a/ui/lib/portal";
 import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { AlertCircle, ArrowLeft, Bold, Bot, FileText, Inbox, LayoutGrid, Pencil, Plus, RefreshCw, Settings, SquareMousePointer, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Bold, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
 import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -704,17 +704,17 @@ function GalleryRowActions() {
   const [done, setDone] = React.useState(false);
   return (
     <RowActions>
-      <RowAction icon={RefreshCw} name={t("Sync")} busy={busy} onClick={() => setBusy(!busy)} />
-      <RowAction icon={FileText} name={t("Documents")} />
-      <RowAction icon={Plus} name={t("Add")} done={done ? t("Done") : null} onClick={() => setDone(true)} />
-      <RowAction icon={Trash2} name={t("Delete")} danger />
+      <RowAction action="sync" name={t("Sync")} busy={busy} onClick={() => setBusy(!busy)} />
+      <RowAction action="documents" name={t("Documents")} />
+      <RowAction action="edit" name={t("Edit")} done={done ? t("Done") : null} onClick={() => setDone(true)} />
+      <RowAction action="delete" name={t("Delete")} danger />
       <RowMenu
         label={t("More actions for {0}", "RowMenu")}
         actions={[
-          { id: "sync", icon: RefreshCw, name: t("Sync"), disabled: busy, onSelect: () => setBusy(true) },
-          { id: "documents", icon: FileText, name: t("Documents"), onSelect: () => undefined },
-          { id: "edit", icon: Pencil, name: t("Edit"), onSelect: () => undefined },
-          { id: "delete", icon: Trash2, name: t("Delete"), danger: true, onSelect: () => undefined },
+          { id: "sync", action: "sync", name: t("Sync"), disabled: busy, onSelect: () => setBusy(true) },
+          { id: "documents", action: "documents", name: t("Documents"), onSelect: () => undefined },
+          { id: "edit", action: "edit", name: t("Edit"), onSelect: () => undefined },
+          { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => undefined },
         ]}
       />
     </RowActions>

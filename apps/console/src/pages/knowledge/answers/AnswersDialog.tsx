@@ -23,11 +23,11 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
-import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
+import { RowAction, RowActions, RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertTriangle, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
 import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
@@ -36,7 +36,7 @@ import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../../shell/unsaved";
-import { dateTime, isOne, listOf } from "../../../words";
+import { dateTime, isOne, listOf, shortQuestion } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
 import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
@@ -308,8 +308,16 @@ function AnswerList({
                 </div>
                 {write ? (
                   <RowActions className="col-start-2 row-start-1">
-                    <RowAction icon={Pencil} name={t("Edit")} data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)} />
-                    <RowAction icon={Trash2} name={t("Delete")} danger aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)} />
+                    <RowAction action="edit" name={t("Edit")} data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)} />
+                    <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)} />
+                    <RowMenu
+                      phoneOnly
+                      label={t("More actions for {0}", shortQuestion(main))}
+                      actions={[
+                        { id: "edit", action: "edit", name: t("Edit"), onSelect: () => onEdit(a) },
+                        { id: "delete", action: "delete", name: t("Delete"), danger: true, onSelect: () => setDeleting(a) },
+                      ]}
+                    />
                   </RowActions>
                 ) : null}
               </li>

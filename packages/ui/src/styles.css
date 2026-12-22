@@ -44,6 +44,16 @@
   --touch-reach: min(calc((100% - var(--target-touch)) / 2), calc(var(--spacing) * -0.5));
 }
 
+/* row-actions: a phone has no hover to name an icon. A row whose menu names its actions in words keeps outside it only
+   the first one clear without its name (action-icons.ts). */
+@utility row-actions {
+  @media (width < 40rem) {
+    &:has(> [data-row-menu]) > :is([data-row-action=""], [data-row-action="clear"] ~ [data-row-action="clear"]) {
+      display: none;
+    }
+  }
+}
+
 /* touch-option: the row of a tick box, a radio or a switch and what stands beside it, two children. On a touch screen
    it is as tall as a finger needs, a single line in its middle, and answers all over: its label covers it. A link or a
    button in it keeps its own press. ([class]: over the row's own display.) */

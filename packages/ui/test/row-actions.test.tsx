@@ -1,17 +1,16 @@
 // @vitest-environment happy-dom
 // A row's actions: an icon each with its name, the menu of the others, and the tooltip they show it in.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOAT } from "@m-ai-a/tokens";
-import { RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
+import { ACTION_ICONS, RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 
 const button = (name: string) => screen.getByRole("button", { name });
 const tip = () => screen.queryByRole("tooltip")?.textContent ?? null;
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const words = () => document.querySelector('[data-slot="tooltip-content"]')!;
-const over = (name: string) => fireEvent.pointerMove(button(name), { pointerType: "mouse" });
+const over = (name: string, at = 0) => fireEvent.pointerMove(button(name), { pointerType: "mouse", clientX: at, clientY: at });
 /** The pointer leaves one thing for another, in one jump. */
 const go = (from: Element, to: Element | null) => fireEvent.pointerLeave(from, { pointerType: "mouse", relatedTarget: to });
 /** The browser shows the focus only when it came from the keyboard. */
@@ -32,8 +31,8 @@ afterEach(() => {
 describe("a row's action", () => {
   const row = (
     <RowActions>
-      <RowAction icon={RefreshCw} name="Sync" />
-      <RowAction icon={Pencil} name="Edit" aria-label="Edit: Opening hours" />
+      <RowAction action="sync" name="Sync" />
+      <RowAction action="edit" name="Edit" aria-label="Edit: Opening hours" />
     </RowActions>
   );
 
@@ -93,9 +92,9 @@ describe("a row's action", () => {
   it("gives way to what can be pressed under it: it goes, and the name of that one shows", () => {
     render(
       <TooltipProvider>
-        <RowAction icon={Pencil} name="Above" />
+        <RowAction action="edit" name="Above" />
         <p>Words</p>
-        <RowAction icon={Pencil} name="Below" />
+        <RowAction action="edit" name="Below" />
       </TooltipProvider>,
     );
     over("Below");
@@ -136,6 +135,63 @@ describe("a row's action", () => {
     expect(tip()).toBeNull();
   });
 
+  it("stays away from a button that was pressed until the pointer has left it, whether it showed or was about to", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    focusShown(false);
+    const press = () => fireEvent.pointerDown(button("Sync"), { pointerType: "mouse" });
+    over("Sync");
+    wait(FLOAT.delay - 1);
+    press();
+    wait(FLOAT.delay * 2);
+    expect(tip()).toBeNull();
+    fireEvent.pointerUp(button("Sync"), { pointerType: "mouse" });
+    fireEvent.click(button("Sync"));
+    over("Sync", 1);
+    wait(FLOAT.delay * 2);
+    expect(tip()).toBeNull();
+    go(button("Sync"), document.body);
+    over("Sync");
+    wait(FLOAT.delay);
+    expect(tip()).toBe("Sync");
+    press();
+    expect(tip()).toBeNull();
+    over("Sync", 1);
+    wait(FLOAT.delay * 2);
+    expect(tip()).toBeNull();
+  });
+
+  it("of the button the keyboard reached stays through the scroll that shows it, whatever comes under a pointer at rest", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    focusShown(true);
+    const scroll = () => fireEvent.scroll(document);
+    over("Sync", 5);
+    act(() => button("Edit: Opening hours").focus());
+    expect(tip()).toBe("Edit");
+    scroll();
+    expect(tip()).toBe("Edit");
+    // The wait that began under the pointer ends, and the page moves Sync under it again.
+    wait(FLOAT.delay);
+    go(button("Sync"), document.body);
+    over("Sync", 5);
+    wait(FLOAT.delay * 2);
+    expect(tip()).toBe("Edit");
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    // The pointer moves: it is what the person uses now.
+    go(button("Sync"), document.body);
+    over("Sync", 6);
+    expect(tip()).toBe("Sync");
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    // Any other scroll takes a name away, the keyboard's too.
+    scroll();
+    expect(tip()).toBeNull();
+    act(() => button("Edit: Opening hours").blur());
+    act(() => button("Edit: Opening hours").focus());
+    wait(1000);
+    expect(tip()).toBe("Edit");
+    scroll();
+    expect(tip()).toBeNull();
+  });
+
   it("shows it at once on the keyboard's focus, and Escape takes it away", () => {
     render(row);
     focusShown(true);
@@ -155,7 +211,7 @@ describe("a row's action", () => {
 
   it("says while it is under way, and once done, on the same button, in words", () => {
     const click = vi.fn();
-    const at = (props: object) => <RowAction icon={Pencil} name="Write the answer" onClick={click} {...props} />;
+    const at = (props: object) => <RowAction action="edit" name="Write the answer" onClick={click} {...props} />;
     const { rerender } = render(at({}));
     const first = button("Write the answer");
     act(() => first.focus());
@@ -174,11 +230,18 @@ describe("a row's action", () => {
   });
 });
 
+describe("the icon of an action", () => {
+  it("is its alone: no two actions share a picture", () => {
+    const icons = Object.values(ACTION_ICONS);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+});
+
 describe("a row's other actions", () => {
   const actions = (onSelect = vi.fn()): RowMenuAction[] => [
-    { id: "sync", icon: RefreshCw, name: "Sync", onSelect },
-    { id: "edit", icon: Pencil, name: "Edit", disabled: true, onSelect },
-    { id: "delete", icon: Trash2, name: "Delete", danger: true, onSelect },
+    { id: "sync", action: "sync", name: "Sync", onSelect },
+    { id: "edit", action: "edit", name: "Edit", disabled: true, onSelect },
+    { id: "delete", action: "delete", name: "Delete", danger: true, onSelect },
   ];
   const open = () => fireEvent.keyDown(button("More actions for Site"), { key: "Enter" });
 

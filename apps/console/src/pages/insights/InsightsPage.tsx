@@ -22,7 +22,7 @@ import { RowAction, RowActions, RowMenu } from "@m-ai-a/ui/components/row-action
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ChevronRight, FlaskConical, MessageSquarePlus, Pencil } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
@@ -34,7 +34,7 @@ import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sit
 import { actionName, dateTime, isOne, maskedText, shortQuestion } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
-import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
+import { SeeAnswer, useSeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
@@ -287,10 +287,10 @@ function Bar({ share, className }: { share: number; className: string }) {
 }
 
 /** How many times a question came: "3×" in sight, the words for screen readers. */
-function Times({ count, f }: { count: number; f: Formats }) {
+function Times({ count, f, className }: { count: number; f: Formats; className?: string }) {
   const { t, lang } = useI18n();
   return (
-    <Badge variant="neutral" className="shrink-0">
+    <Badge variant="neutral" className={cn("shrink-0", className)}>
       <span aria-hidden="true">{f.num(count)}×</span>
       <span className="sr-only">{isOne(lang, count) ? t("asked once") : t("asked {0} times", f.num(count))}</span>
     </Badge>
@@ -313,8 +313,58 @@ function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?:
   );
 }
 
-/** A question with actions has the line to itself where the list is narrow, and its date, its count and its actions share the next one; wider, all on one line. */
-const ASKED = "contents @lg/list:flex @lg/list:flex-1 @lg/list:basis-40";
+/**
+ * A gap's row. Where the list is narrow the question has the line to itself, and the next one its date and its count, one
+ * under the other at large text, beside its actions; wider, the count and the actions stand beside the question and date.
+ */
+const GAP = {
+  row: "flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 @lg/list:grid @lg/list:grid-cols-[minmax(0,1fr)_auto] @lg/list:gap-y-0.5",
+  question: "w-full",
+  figures: "flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3 gap-y-1 @lg/list:contents",
+  date: "text-sm text-muted-foreground @lg/list:col-start-1 @lg/list:row-start-2",
+  count: "@lg/list:col-start-2 @lg/list:row-span-2 @lg/list:row-start-1",
+  actions: "ms-auto @lg/list:col-start-3 @lg/list:row-span-2 @lg/list:row-start-1",
+} as const;
+
+/** An action of a gap: what it says once done in this visit, and what it opens. */
+interface GapAction {
+  done: string | null;
+  open: () => void;
+}
+
+/**
+ * What can be done with a gap: a question to write the answer of, or to add to a set of tests. Copies of a visitor's
+ * words, saved as such (fromVisitor), so the server masks them again.
+ */
+function GapActions({ question, write, test }: { question: string; write: (GapAction & { saved: AnswerWritten | undefined }) | null; test: GapAction | null }) {
+  const { t } = useI18n();
+  const see = useSeeAnswer(write?.saved, question);
+  const [writes, tests] = [t("Write the answer"), t("Add to a test set")];
+  return (
+    <RowActions className={GAP.actions}>
+      {write ? <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} /> : null}
+      {see.icon}
+      {see.rest}
+      {test && !write ? <RowAction action="addToTestSet" name={tests} done={test.done} aria-label={actionName(test.done ?? tests, question)} onClick={test.open} /> : null}
+      {test && write ? (
+        <>
+          {test.done ? <WrittenMark className="text-xs">{test.done}</WrittenMark> : null}
+          <RowMenu
+            label={t("More actions for {0}", shortQuestion(question))}
+            actions={[
+              { id: "write", action: "edit", name: writes, disabled: Boolean(write.done), onSelect: write.open },
+              ...see.menu,
+              { id: "test", action: "addToTestSet", name: tests, disabled: Boolean(test.done), onSelect: test.open },
+            ]}
+          />
+        </>
+      ) : null}
+    </RowActions>
+  );
+}
+
+/** A row with its actions at the end of its first line. */
+const ROW = "flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0";
 
 /**
  * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
@@ -333,10 +383,14 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
       <div id={id} hidden={!open} className="w-full">
         <ul className="flex flex-col divide-y">
           {gaps.map((q, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
-              <Asked text={maskedText(t, q.question)} className={ASKED} />
-              <Times count={q.count} f={f} />
-              <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+            <li key={i} className={ROW}>
+              <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1">
+                <Asked text={maskedText(t, q.question)} className="w-full" />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Times count={q.count} f={f} />
+                  <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+                </div>
+              </div>
               <RowActions className="ms-auto empty:hidden">
                 <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} />
               </RowActions>
@@ -376,7 +430,6 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const answered = ins.knowledgeGaps.filter((q) => q.answer);
   const unlisted = Math.max(0, (ins.knowledgeGapsOpen ?? 0) - gaps.length);
   const still = unlisted ? t("Gaps still open, asked less often: {0}.", f.num(unlisted)) : null;
-  const row = "flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0";
   const said = (row: string) => done.get(row)?.words ?? null;
   const mark = (row: string, words: string, written?: AnswerWritten) => setDone((was) => new Map(was).set(row, { words, ...(written ? { written } : {}) }));
   const see = (written: AnswerWritten | undefined, question: string) => (written ? <SeeAnswer written={written} question={question} /> : null);
@@ -407,32 +460,18 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             const write = () => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] });
             const test = () => setOpen({ kind: "suite", question: text });
             return (
-              <li key={i} className={row}>
-                <Asked text={text} at={q.lastAskedAt} className={ASKED} />
-                <Times count={q.count} f={f} />
+              <li key={i} className={GAP.row}>
+                <Asked text={text} className={GAP.question} />
+                <div className={GAP.figures}>
+                  <p className={GAP.date}>{dateTime(lang, q.lastAskedAt)}</p>
+                  <Times count={q.count} f={f} className={GAP.count} />
+                </div>
                 {corrects || config ? (
-                  <RowActions className="ms-auto">
-                    {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
-                    {corrects ? (
-                      <RowAction icon={Pencil} name={t("Write the answer")} done={written} aria-label={actionName(written ?? t("Write the answer"), text)} onClick={write} />
-                    ) : null}
-                    {see(done.get(`gap:${text}`)?.written, text)}
-                    {config && !corrects ? (
-                      <RowAction icon={FlaskConical} name={t("Add to a test set")} done={tested} aria-label={actionName(tested ?? t("Add to a test set"), text)} onClick={test} />
-                    ) : null}
-                    {config && corrects ? (
-                      <>
-                        {tested ? <WrittenMark className="text-xs">{tested}</WrittenMark> : null}
-                        <RowMenu
-                          label={t("More actions for {0}", shortQuestion(text))}
-                          actions={[
-                            { id: "write", icon: Pencil, name: t("Write the answer"), disabled: Boolean(written), onSelect: write },
-                            { id: "test", icon: FlaskConical, name: t("Add to a test set"), disabled: Boolean(tested), onSelect: test },
-                          ]}
-                        />
-                      </>
-                    ) : null}
-                  </RowActions>
+                  <GapActions
+                    question={text}
+                    write={corrects ? { done: written, saved: done.get(`gap:${text}`)?.written, open: write } : null}
+                    test={config ? { done: tested, open: test } : null}
+                  />
                 ) : null}
               </li>
             );
@@ -442,8 +481,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           {ins.downvoted.map((d) => {
             const asked = d.question ? maskedText(t, d.question) : null;
             return (
-              <li key={d.messageId} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
-                <div className="flex min-w-0 flex-1 basis-56 flex-col items-start gap-1">
+              <li key={d.messageId} className={ROW}>
+                <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1">
                   <p dir="auto" className="line-clamp-2 font-medium wrap-anywhere" title={asked?.slice(0, 1000)}>
                     {asked ?? t("(question not found)")}
                   </p>
@@ -465,7 +504,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                   {/* From the reply without its citation marks, as in the classic console. */}
                   {asked && corrects && !d.corrected ? (
                     <RowAction
-                      icon={Pencil}
+                      action="edit"
                       name={t("Correct this answer")}
                       done={said(`rated:${d.messageId}`)}
                       aria-label={actionName(said(`rated:${d.messageId}`) ?? t("Correct this answer"), asked)}
@@ -491,7 +530,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
                   <RowAction
-                    icon={MessageSquarePlus}
+                    action="suggest"
                     name={t("Add to suggested questions")}
                     done={said(`suggestion:${text}`)}
                     aria-label={actionName(said(`suggestion:${text}`) ?? t("Add to suggested questions"), text)}
@@ -510,7 +549,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             empty={t("Every search found something.")}
           >
             {ins.searches.gaps.map((q, i) => (
-              <li key={i} className={row}>
+              <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
                 <Asked text={maskedText(t, q.question)} at={q.lastAskedAt} />
                 <Times count={q.count} f={f} />
               </li>

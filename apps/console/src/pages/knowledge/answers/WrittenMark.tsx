@@ -6,10 +6,10 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AnswerWritten, KnowledgeSource, VerifiedAnswer } from "@m-ai-a/protocol";
-import { RowAction } from "@m-ai-a/ui/components/row-actions";
+import { RowAction, type RowMenuAction } from "@m-ai-a/ui/components/row-actions";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, Eye } from "lucide-react";
+import { Check } from "lucide-react";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { errorWords } from "../../../shell/ErrorNotice";
@@ -27,35 +27,39 @@ export function WrittenMark({ children, className }: { children: React.ReactNode
 
 /**
  * «See the answer»: the answers of its source, opened on that one. Deleted meanwhile, or in that window, it says so in
- * its place. `question`: names it among others alike. `className`: that text, as the mark beside it.
+ * its place (`rest`, always rendered, holds that and the window). `icon`: its button; `menu`: the same for the row's
+ * menu. `question`: names it among others alike. `className`: that text, as the mark beside it.
  */
-export function SeeAnswer({ written, question, className = "text-sm" }: { written: AnswerWritten; question: string; className?: string }) {
+export function useSeeAnswer(
+  written: AnswerWritten | null | undefined,
+  question: string,
+  className = "text-sm",
+): { icon: React.ReactNode; menu: RowMenuAction[]; rest: React.ReactNode } {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const key = useQueryKey();
   const queryClient = useQueryClient();
   const [source, setSource] = React.useState<KnowledgeSource | null>(null);
   const [gone, setGone] = React.useState(false);
-  const link = React.useRef<HTMLButtonElement>(null);
   const said = React.useRef<HTMLSpanElement>(null);
   const find = useMutation({
     mutationFn: () => queryClient.fetchQuery({ queryKey: key("sources"), queryFn: ({ signal }) => api<KnowledgeSource[]>("/v1/admin/sources", { signal }) }),
     onSuccess: (sources) => {
-      const found = sources.find((s) => s.id === written.sourceId);
+      const found = sources.find((s) => s.id === written?.sourceId);
       if (found) setSource(found);
       else setGone(true);
     },
   });
-  if (!can("config:read")) return null;
-  return (
+  if (!written || !can("config:read")) return { icon: null, menu: [], rest: null };
+  const name = t("See the answer");
+  const see = () => find.isPending || find.mutate();
+  const rest = (
     <>
       {gone ? (
         <span ref={said} tabIndex={-1} role="status" className={cn("text-muted-foreground", className)}>
           {t("This answer was deleted meanwhile.")}
         </span>
-      ) : (
-        <RowAction ref={link} icon={Eye} name={t("See the answer")} aria-label={actionName(t("See the answer"), question)} busy={find.isPending} onClick={() => find.isPending || find.mutate()} />
-      )}
+      ) : null}
       {find.isError ? (
         <span role="alert" className="text-sm text-destructive">
           {errorWords({ t, lang }, find.error).text}
@@ -70,12 +74,31 @@ export function SeeAnswer({ written, question, className = "text-sm" }: { writte
             if (left && !left.some((a) => a.id === written.answerId)) setGone(true);
             setSource(null);
           }}
+          // Back to what opened it, or to what stands in its place.
           onCloseAutoFocus={(e) => {
+            if (!said.current) return;
             e.preventDefault();
-            (link.current ?? said.current)?.focus();
+            said.current.focus();
           }}
         />
       ) : null}
+    </>
+  );
+  if (gone) return { icon: null, menu: [], rest };
+  return {
+    icon: <RowAction action="see" name={name} aria-label={actionName(name, question)} busy={find.isPending} onClick={see} />,
+    menu: [{ id: "see", action: "see", name, onSelect: see }],
+    rest,
+  };
+}
+
+/** It alone at the end of a row. */
+export function SeeAnswer({ written, question }: { written: AnswerWritten; question: string }) {
+  const see = useSeeAnswer(written, question);
+  return (
+    <>
+      {see.icon}
+      {see.rest}
     </>
   );
 }

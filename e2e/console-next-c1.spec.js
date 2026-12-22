@@ -667,9 +667,12 @@ test.describe("Conversations in the new console", () => {
     await list.getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
     await expect(transcript.getByText("Visitatore", { exact: true })).toBeVisible();
-    await expect(transcript.getByRole("button", { name: "Dettagli" })).toBeVisible();
+    await transcript.getByRole("button", { name: /^Altre azioni per / }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Dettagli", "Correggi questa risposta"]);
+    await page.keyboard.press("Escape");
     await expectScreenOk(page);
-    await transcript.getByRole("button", { name: "Dettagli" }).click();
+    await transcript.getByRole("button", { name: /^Altre azioni per / }).click();
+    await page.getByRole("menuitem", { name: "Dettagli" }).click();
     await expect(page.getByRole("dialog", { name: "Dettagli della risposta" })).toBeVisible();
     await expectScreenOk(page);
   });
@@ -1186,6 +1189,18 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await transcript.getByRole("button", { name: /^See the answer: / }).click();
     await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
     await expectWindowOk(page);
+    await page.keyboard.press("Escape");
+    await expect(transcript.getByRole("button", { name: /^See the answer: / })).toBeFocused();
+    // On a phone, where no icon says its name, the same in words; closed, the focus is back on what opened it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(transcript.getByRole("button", { name: /^(See the answer|Details)/ })).toHaveCount(0);
+    const more = transcript.getByRole("button", { name: /^More actions for / });
+    await more.click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Details", "See the answer"]);
+    await page.getByRole("menuitem", { name: "See the answer" }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
   });
 
   test("a phone in Italian with larger text: the dialog over the full-screen transcript, scrolled, and the focus back", async ({ page, request, baseURL }) => {

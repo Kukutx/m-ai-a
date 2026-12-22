@@ -246,11 +246,14 @@ width, grid, alignment), never its look; the catalogue test fails on a page that
 type, border, corner or shadow. A look a page needs becomes a variant here, and the gallery shows it.
 
 **A row's actions** (`row-actions.tsx`) are icons at every size of screen, in every list: `RowActions` holds them,
-`RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with the rest, each with its
-icon and its word. One action has one icon in the whole console. One or two that people use most stay outside, a delete
-is last and apart in the menu, and a menu is not made for a single harmless action. A touch screen has no tooltip: the
-menu repeats there, in words, what the icons do. A page's main action, a dialog's buttons and an action that acts at
-once on something important keep their words.
+`RowAction` is one (its name is the tooltip and the accessible name), `RowMenu` the «⋯» with every action of the row,
+each with its icon and its word. A page says which action its button is (`action="edit"`), and its icon comes from the
+one table of both consoles, `action-icons.ts`: one action one icon, one icon one action. A new action is a line there.
+One or two that people use most stay outside, a delete is last and apart in the menu, and a menu is not made for a
+single harmless action.
+On a phone, where nothing hovers to name an icon, a row with a menu keeps outside it only the first action whose icon is
+clear alone (edit, sync, upload); a row that needs its menu only there gives it `phoneOnly`. A page's main action, a
+dialog's buttons and an action that acts at once on something important keep their words.
 
 Variants added to shadcn's, each marked `m-ai-a:` in the code:
 - `Button`: `variant="action"`, `"action-danger"` and `size="action"` are a row's icon (`RowAction`, not used alone):
@@ -322,7 +325,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
   while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only
   name shown is that of the button under the pointer. Where it covers something that can be pressed (a button of the row
   above), that comes first: the tooltip goes, and that one's name and press count
-  (`e2e/console-next-float.spec.js`, `console-next-rows.spec.js`). It does not come up on a focus the page gives back.
+  (`e2e/console-next-float.spec.js`, `console-next-rows.spec.js`). A pressed button's name stays away until the pointer
+  has left it. The keyboard's stays through the scroll that shows its button, whatever comes under a pointer at rest. It
+  does not come up on a focus the page gives back.
 - `dropdown-menu.tsx`: on the same surface; its list scrolls inside it, with a shade at the edge that hides more.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),
