@@ -1544,6 +1544,24 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [press("+391131", asking.yes, ago(2)), msg("+391131", "No, when is the office open?", ago(1))]);
     expect(await lines("+391131", 2)).toEqual([T.more.eraseKept, expect.stringContaining("Answer to: No, when is the office open?")]);
     await kept(asking.t);
+    // Whatever stands around it, with the moment of quiet over: told once, asked once.
+    const hours = "No, and what are your hours?";
+    for (const [address, order] of [["+391148", ["no"]], ["+391149", ["yes", "no"]], ["+391150", ["no", "yes"]], ["+391151", ["photo", "no", "yes"]]] as const) {
+      const { t, yes } = await askToErase(w, address);
+      const said = { photo: () => msg(address, null, { kind: "image", ...ago(3) }), no: () => msg(address, hours, ago(2)), yes: () => press(address, yes, ago(order[0] === "yes" ? 3 : 1)) };
+      s.channels!.timing = { ...timing, quietMs: 0 };
+      adapter.pressesUntimed = true;
+      try {
+        await play(w, order.map((x) => said[x]()));
+        const photo = order[0] === "photo" ? [T.unread.image] : [];
+        expect(await lines(address, photo.length + 2), order.join()).toEqual([...photo, T.more.eraseKept, expect.stringContaining(`Answer to: ${hours}`)]);
+      } finally {
+        s.channels!.timing = timing;
+        delete adapter.pressesUntimed;
+      }
+      expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = ${hours}`, order.join()).toHaveLength(1);
+      await kept(t);
+    }
     // Also with no Yes: the question is answered, and not passed to the assistant.
     const alone = await askToErase(w, "+391132");
     await play(w, [msg("+391132", "Nope!")]);
