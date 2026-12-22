@@ -544,3 +544,129 @@ describe("amounts, citations, clauses and other countries' forms (third review, 
     expect(calls("Contatta l'ufficio al numero 333 000 000")).toEqual([["333 000 000", "tel:333000000"]]);
   });
 });
+
+describe("abbreviations, columns, plural cues, scripts and act numbers (fourth review, 1.0.55)", () => {
+  const none = (inputs: string[]) => {
+    for (const md of inputs) expect(calls(md), md).toEqual([]);
+  };
+  const one = (md: string, shown: string, href: string) => expect(calls(md), md).toEqual([[shown, href]]);
+
+  it("a title, an initial or a period before a lowercase word does not end the clause of «al numero»", () => {
+    one("Contattare l'Uff. Tributi al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Per informazioni chiamare il Dott. Rossi al numero 0351 000 000", "0351 000 000", "tel:0351000000");
+    one("Chiamare il Comune di S. Pellegrino al numero 0345 000 000", "0345 000 000", "tel:0345000000");
+    one("Per informazioni contattare l'U.R.P. al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Contattare l'ufficio ecc. al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("È possibile contattarlo al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("L'ufficio è contattabile al numero 035 000 000", "035 000 000", "tel:035000000");
+    for (const title of ["Uff", "Dott", "Dr", "Sig", "Avv", "Ing", "Arch", "Prof", "Geom", "Rag", "Sant"]) {
+      one(`Chiamare il ${title}. Rossi al numero 035 000 000`, "035 000 000", "tel:035000000");
+    }
+    // A period before a capital after another word, or after an acronym, ends it.
+    none([
+      "Chiamare l'U.R.P. La domanda è al numero 0351 000000",
+      "Chiamare, scrivere ecc. Il bollettino è al numero 0331 000000",
+      "Contattare il Comune entro il 31.12. Al numero 035 000 000",
+    ]);
+  });
+
+  it("a +39 number from 0 grouped in threes calls under a label, in a phone column and as a list's next number", () => {
+    one("| Ufficio | Telefono |\n|---|---|\n| URP | +39 035 000 000 |", "+39 035 000 000", "tel:+39035000000");
+    one("Telefono ufficio: +39 035 000 000", "+39 035 000 000", "tel:+39035000000");
+    expect(calls("Tel. +39 035 000 000 / +39 035 000 001")).toEqual([
+      ["+39 035 000 000", "tel:+39035000000"],
+      ["+39 035 000 001", "tel:+39035000001"],
+    ]);
+    none(["| Ufficio | Telefono |\n|---|---|\n| A | +12 345 678 |", "Per informazioni: +39 035 000 000"]);
+  });
+
+  it("after a plural cue word, a signed grouping with another country's code is a count", () => {
+    none(["Telefoni: +12 345 678", "Cellulari: +1 234 567 890"]);
+    one("Telefoni: +39 035 000 000", "+39 035 000 000", "tel:+39035000000");
+    one("Cellulari: +39 333 000 000", "+39 333 000 000", "tel:+39333000000");
+    one("Cellulari: 333 000 000", "333 000 000", "tel:333000000");
+    one("Telefono: +1 234 567 890", "+1 234 567 890", "tel:+1234567890");
+  });
+
+  it("a year or a short number in another script keeps a link's text; a phone number in it does not", () => {
+    const keep: [string, string][] = [
+      ["Bando ٢٠٢٤", "https://comune.example.it/bandi/4567890"],
+      ["إعلان ٢٠٢٤", "https://comune.example.it/avvisi/4567890"],
+      ["２０２４年の案内", "https://example.jp/news/4567890"],
+      ["Avviso ٢٠٢٤ n. 4567890", "https://comune.example.it/avvisi/4567890"],
+    ];
+    for (const [label, href] of keep) expect(links(`[${label}](${href})`), label).toEqual([[label, href]]);
+  });
+
+  it("an act, record or code number in a link's text is no phone number, unless a phone word names it", () => {
+    for (const label of [
+      "Protocollo 0123456",
+      "Prot. 0123456",
+      "Atto n. 0345678",
+      "Atto nr. 0345678",
+      "CIG 0123456789",
+      "Determina 0345678",
+      "Delibera 0345678",
+      "Ordinanza 0345678",
+      "Decreto 0345678",
+      "Pratica 0345678",
+      "Codice 0345678",
+    ]) {
+      expect(links(`[${label}](https://albo.example.it/atti/987654)`), label).toEqual([[label, "https://albo.example.it/atti/987654"]]);
+    }
+    expect(links("[Tel. ufficio protocollo 0123456](https://wa.me/39899000000)")).toEqual([["wa.me/39899000000", "https://wa.me/39899000000"]]);
+  });
+
+  it("each form of the new rules is needed: a label's compact number, hours and counts after a whole number", () => {
+    none([
+      "Telefono ufficio: +41910000000",
+      "Tel. 0350 000 120 ore di formazione",
+      "Tel. 0350 000 365 giorni l'anno",
+    ]);
+    for (const count of ["posti", "giorni", "ore", "operatori", "linee", "minuti", "persone", "utenti", "abitanti", "dipendenti", "iscritti", "alunni", "studenti", "famiglie", "pazienti", "letti", "sedi", "sportelli", "volte", "mesi", "anni", "chiamate", "telefonate", "pratiche", "richieste", "contatti", "accessi", "km", "mq", "kg", "unità", "people", "users", "calls", "hours", "days", "times", "minutes"]) {
+      none([`Tel. 0362 000 120 ${count}`]);
+    }
+    // A singular is no count: "ora" is "now".
+    one("Chiama il 035 000 000 ora", "035 000 000", "tel:035000000");
+    one("Numero verde 800 000 000 operatore disponibile", "800 000 000", "tel:800000000");
+  });
+});
+
+describe("letters at a sentence end, act words, other scripts and +39 lengths (fifth review, 1.0.55)", () => {
+  const none = (inputs: string[]) => {
+    for (const md of inputs) expect(calls(md), md).toEqual([]);
+  };
+  const one = (md: string, shown: string, href: string) => expect(calls(md), md).toEqual([[shown, href]]);
+  const address = (label: string, href: string, shown: string) => expect(links(`[${label}](${href})`), label).toEqual([[shown, href]]);
+
+  it("a one-letter word before a period and a capital ends the clause, a saint does not", () => {
+    none(["Chiamare per la zona B. Bollettino al numero 0331 000000", "Rivolgersi in sala C. Bollettino al numero 0331 000000"]);
+    one("Chiamare la parrocchia di S. Anna al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Chiamare la SS. Annunziata al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Ci chiami al numero 035 000 000", "035 000 000", "tel:035000000");
+  });
+
+  it("an act word excuses only a number in one piece, right before it", () => {
+    address("n. 035 000000", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Codice 035 000000", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Delibera di Giunta 0345678", "https://albo.example.it/atti/987654", "albo.example.it/atti/987654");
+  });
+
+  it("digits of another script: any with a phone word, a run without one unless it is a date or a year-number", () => {
+    address("Tel. ٠٣٥ – ٠٠٠٠٠", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Ufficio ٠٣٥ ٠٠٠ ٠٠٠٠", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("بلاغ ١٢.٠٣.٢٠٢٤", "https://comune.example.it/avvisi/4567890", "بلاغ ١٢.٠٣.٢٠٢٤");
+    address("٢٠٢٤-١٢٣٤٥٦", "https://comune.example.it/atti/987654", "٢٠٢٤-١٢٣٤٥٦");
+    address("お知らせ ２０２４/０３/１２", "https://example.jp/news/4567890", "お知らせ ２０２４/０３/１２");
+  });
+
+  it("a +39 grouping by thousands calls under a label or in a column only with 10 digits or more", () => {
+    none(["| Voce | Telefono |\n|---|---|\n| Variazione | +39 012 345 |", "| Voce | Telefono |\n|---|---|\n| Variazione | +12 345 678 901 |"]);
+    one("Telefono ufficio: +39 333 000 000", "+39 333 000 000", "tel:+39333000000");
+    one("| Ufficio | Telefono |\n|---|---|\n| URP | +39 035 000 000 |", "+39 035 000 000", "tel:+39035000000");
+  });
+
+  it("a plural cue counts only at the end of the line before the number", () => {
+    one("Elenco dei telefoni. Telefono: +1 234 567 890", "+1 234 567 890", "tel:+1234567890");
+  });
+});
