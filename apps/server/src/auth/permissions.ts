@@ -80,13 +80,16 @@ export const keyActor = (k: { id: string; name: string | null; tenant_id: string
 
 /**
  * The platform organization's own console: `/v1/admin` routes its people may call. Never widgets, assistants,
- * sources, conversations, visitors, alerts about requests or the away switch; never invitations or role changes (only through /v1/platform).
+ * sources, conversations, visitors, alerts and reminders about requests, read marks or the away switch; never invitations or role
+ * changes (only through /v1/platform).
  */
 export function platformOrganizationAllows(method: string, path: string): boolean {
   const rel = path.replace(/^\/v1\/admin/, "").replace(/:(\w+)/g, "{$1}");
   const m = method.toUpperCase();
-  // Alerts on a computer and the away switch are for people who answer requests: the platform organization has none.
-  if (rel === "/me/alerts" || rel.startsWith("/me/alerts/") || rel === "/me/presence") return false;
+  // Alerts on a computer, e-mail reminders about waiting requests, read marks on conversations and the away switch are
+  // for people who answer requests: the platform organization has none.
+  const answering = ["/me/alerts", "/me/reminders", "/me/reads", "/me/presence"];
+  if (answering.some((p) => rel === p || rel.startsWith(`${p}/`))) return false;
   if (rel === "/me" || rel.startsWith("/me/") || rel === "/session" || rel.startsWith("/session/") || rel === "/logout") return true;
   if (m !== "GET") return rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings";
   return rel === "/users" || rel === "/audit-log" || rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings" || rel === "/settings/vendor";
