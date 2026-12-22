@@ -233,6 +233,10 @@ describe("a file of the admin API (downloads, exports, attachments) on the brows
     const now = ui.downloadFile("/conversations/export", "export.json");
     last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
     expect(await outcome(now)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    // The exports the page makes itself, and a visitor's file, the same way.
+    const own = ui.requestFile("/conversations/export?days=30", read, true);
+    last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
+    expect(await outcome(own)).toMatchObject({ error: { status: 401, code: "session_ended" } });
     expect(told).toEqual(["ses_a", "ses_a2"]);
     expect(reloads).toBe(0);
   });

@@ -360,16 +360,19 @@ interface ServiceState {
   waiting: number;
   /** The computers it asked not to send to for a while (Retry-After), by id, until when: its limit may be one computer's. */
   resting: Map<string, number>;
+  /** When a failure was last counted for a computer, by id. */
+  failed: Map<string, number>;
 }
 const pushServices = new Map<string, ServiceState>();
 function stateOf(services: Map<string, ServiceState>, host: string): ServiceState {
   const now = Date.now();
   for (const [h, s] of services) {
     for (const [id, until] of s.resting) if (until < now) s.resting.delete(id);
+    for (const [id, at] of s.failed) if (at + FAILURE_GAP_MS < now) s.failed.delete(id);
     // Not one an alert has just taken: what happens to that alert is kept here.
-    if (!s.waiting && !s.resting.size && Math.max(s.usedAt + SLOW_MS, s.slowUntil) < now) services.delete(h);
+    if (!s.waiting && !s.resting.size && !s.failed.size && Math.max(s.usedAt + SLOW_MS, s.slowUntil) < now) services.delete(h);
   }
-  const state = services.get(host) ?? { usedAt: now, slowUntil: 0, waiting: 0, resting: new Map() };
+  const state = services.get(host) ?? { usedAt: now, slowUntil: 0, waiting: 0, resting: new Map(), failed: new Map() };
   state.usedAt = now;
   services.set(host, state);
   return state;
@@ -449,6 +452,8 @@ export function reachOf(key: Buffer, stored: string, keys: PushKeys): { to: Brow
 
 /** Failed sends in a row after which a computer is forgotten (it turns alerts on again by opening the console). */
 const MAX_FAILURES = 10;
+/** One failure is counted for a computer in this time, whatever the alerts and their tries: many at once are one outage. */
+const FAILURE_GAP_MS = 60_000;
 /** A visitor writing several messages in a row: one alert per request and computer in this time. */
 const MESSAGE_QUIET_MS = 20_000;
 /** An alert queued longer ago than this (the worker was stopped) is dropped. */
@@ -509,8 +514,8 @@ interface Part {
 /**
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
- * other failures count, and the computer is forgotten after MAX_FAILURES in a row; a service that takes no more for now
- * (429) counts for none. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
+ * other failures count, one in FAILURE_GAP_MS at most, and the computer is forgotten after MAX_FAILURES in a row; a
+ * service that takes no more for now (429, or 503 with Retry-After) counts for none. One this server cannot reach for now (reachOf) is kept. Returns how many were sent.
  * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
  * or registration changed while slow push services were answering); the others are skipped.
  * The push services are sent to side by side, by host: a computer's address decides only which others wait with it. One
@@ -559,7 +564,9 @@ export async function pushToDevices(
     state.waiting++;
     const answer = await send(to, payloadOf(alertLanguage(d.language)), keys, Math.max(1, Math.min(SEND_TIMEOUT_MS, left()))).finally(() => state.waiting--);
     const { status, retryAfterMs: rest } = typeof answer === "number" ? { status: answer, retryAfterMs: undefined } : answer;
-    if (rest && (status === 429 || status === 503)) state.resting.set(d.id, Date.now() + Math.min(rest, STALE_MS));
+    // It takes no more for now: that is no failure of the computer's.
+    const restNow = status === 429 || (status === 503 && !!rest);
+    if (rest && restNow) state.resting.set(d.id, Date.now() + Math.min(rest, STALE_MS));
     const ok = status >= 200 && status < 300;
     if (ok) sent++;
     else if (![401, 403, 404, 410].includes(status)) log.warn({ status }, status === FAILED ? "an operator alert could not be sent to a computer" : "an operator alert was not accepted by the push service");
@@ -567,7 +574,8 @@ export async function pushToDevices(
     try {
       if (ok) await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
       else if ([401, 403, 404, 410].includes(status)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-      else if (status !== 429) {
+      else if (!restNow && (state.failed.get(d.id) ?? 0) + FAILURE_GAP_MS < Date.now()) {
+        state.failed.set(d.id, Date.now());
         await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
         await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
       }

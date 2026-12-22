@@ -309,9 +309,14 @@ let setAside = false;
 let askedMeanwhile = false;
 // Where the person was going when the page asked them to sign in: opened once they have.
 let goTo = null;
-/** Asks, for a refused request: one the page made by itself never cuts into what is being written. */
+// A question that waits for the person to stop writing.
+let putOff = null;
+/** Asks, for a refused request: one the page made by itself never cuts into what is being written, and asks at the first pause. */
 const askFor = (person) => {
-  if (me && (person || (!setAside && !writing(3000)))) signInAgain(person);
+  clearTimeout(putOff);
+  if (!me || (setAside && !person)) return;
+  if (person || !writing(3000)) signInAgain(person);
+  else putOff = setTimeout(() => !asking && !signedInHere() && askFor(false), 250);
 };
 /** The same once `ready`, and once the request has said for itself that it was refused (signInAgain takes that over). */
 function askOnce(ready, person) {

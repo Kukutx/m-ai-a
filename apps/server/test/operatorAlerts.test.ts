@@ -434,7 +434,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
     expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
     // Nor is one sent to without end while it answers nothing: with so many waiting for it, the next wait for their turn.
-    const full = new Map([["mixed.push.example", { usedAt: 0, slowUntil: 0, waiting: 64, resting: new Map<string, number>() }]]);
+    const full = new Map([["mixed.push.example", { usedAt: 0, slowUntil: 0, waiting: 64, resting: new Map<string, number>(), failed: new Map<string, number>() }]]);
     to.length = 0;
     expect(await pushToDevices({ ...deps, send, services: full, alertTimeMs: 300 }, keys, at("mixed.push.example", 9), (l) => alertPayload("test", l, ""))).toBe(0);
     expect(to).toEqual([]);
@@ -636,7 +636,10 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const noted = await sql<{ told: string[] }[]>`SELECT payload->'told' AS told FROM jobs WHERE id = ANY(${jobs.map((j) => j.id)})`;
     expect(noted.map((x) => x.told.length)).toEqual([2, 2, 2, 2, 2]);
     hung.forEach((end) => end());
-    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id} AND failures = 5`).length === 1)).toBe(true);
+    // Five alerts at once in one outage are one failure of hers.
+    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id} AND failures > 0`).length === 1)).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 200));
+    expect(await sql`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).toEqual([{ failures: 1 }]);
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
@@ -714,6 +717,40 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("counts one failure of a computer a minute at most, and none for a push service that says when to come back", async () => {
+    const anna = await person("anna36@shop.example", "agent");
+    await register(anna.token, browser("http://down.example:81/anna36").subscription);
+    const keys = (await pushKeys(deps))!;
+    const services: NonNullable<AlertDeps["services"]> = new Map();
+    let says: Awaited<ReturnType<NonNullable<AlertDeps["send"]>>> = 503;
+    const send: NonNullable<AlertDeps["send"]> = async () => says;
+    const alert = async () => {
+      const devices = await liveDevices(sql, tenantId, [anna.id], 60);
+      expect(await pushToDevices({ ...deps, send, services }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(0);
+    };
+    const failures = async () => (await sql<{ failures: number }[]>`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).map((d) => d.failures);
+    says = { status: 503, retryAfterMs: 1 };
+    for (let i = 0; i < 12; i++) await alert();
+    expect(await failures()).toEqual([0]);
+    says = 503;
+    for (let i = 0; i < 12; i++) await alert();
+    expect(await failures()).toEqual([1]);
+    // Down for longer: one more each minute, and forgotten at the tenth.
+    const aMinuteLater = () => {
+      const { failed } = services.get("down.example:81")!;
+      for (const [id, at] of failed) failed.set(id, at - 60_001);
+    };
+    for (let n = 2; n < 10; n++) {
+      aMinuteLater();
+      await alert();
+      await alert();
+      expect(await failures()).toEqual([n]);
+    }
+    aMinuteLater();
+    await alert();
+    expect(await failures()).toEqual([]);
+  });
+
   it("sends to a computer whose rest ends while the others of its batch answer", async () => {
     const [anna, bruno] = [await person("anna35@shop.example", "agent"), await person("bruno35@shop.example", "agent")];
     await register(anna.token, browser("http://rests.example:81/anna35").subscription);
@@ -722,7 +759,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const [job] = await claimAll();
     const [device] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`;
     const resting = new Map([[device!.id, Date.now() + 10_000]]);
-    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting }]]);
+    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting, failed: new Map() }]]);
     const to: string[] = [];
     const send: NonNullable<AlertDeps["send"]> = async (sub) => {
       to.push(new URL(sub.endpoint).pathname);

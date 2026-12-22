@@ -238,6 +238,8 @@ let confirmAgain = null;
 export const onConfirmRequired = (handler) => (confirmAgain = handler);
 
 const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+/** What a request throws once the console asks to sign in again (see onSessionEnd). */
+const signedOut = (data) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
@@ -277,28 +279,33 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 
 /**
- * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
- * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
- * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers).
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data }, data read with `read` when
+ * the answer is ok and the error's JSON when not. A session that ended, and on the browser's console session a 409
+ * session_changed, are met as api() meets them: the console asks to sign in again (`asked`: the person asked for the
+ * file) and this throws; the same person goes on with the new session, anyone else gets the page afresh (and this never
+ * answers).
  */
-export async function requestFile(path, read) {
+export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
   };
+  const answered = ({ res, data, sentOn }) => {
+    if (res && signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
+    return { res, data };
+  };
   const first = await once();
   const details = first.data?.error?.details;
-  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
-  if (sameOwner(details.session)) return once();
+  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return answered(first);
+  if (sameOwner(details.session)) return answered(await once());
   changeIdentity();
   location.reload();
   return NEVER;
@@ -306,13 +313,9 @@ export async function requestFile(path, read) {
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
-  const key = getKey();
-  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
+  const { res, data } = await requestFile(path, (r) => r.blob(), true);
   if (!res) throw unreachable();
-  if (!res.ok) {
-    if (signInRefused(res, data) && sessionEnded(key, sentOn, true)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
-    throw new ApiError(res.status, data);
-  }
+  if (!res.ok) throw new ApiError(res.status, data);
   // The answer broke off while it was read.
   if (!data) throw unreachable();
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
