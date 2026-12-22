@@ -230,8 +230,8 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   l'obbligo / la facoltà di» govern an infinitive as «deve», «può» do. What may or must be done is backed only when one
   clause of the line says the same class, verb and object or subject; whatever the check cannot establish backs
   nothing: an object pronoun with no object named («può limitarlo», «lo può differire», «lo consente»; «gli può
-  rifiutare l'accesso» is checked by «l'accesso», named right after its verb; «lo», «la», «-lo» … stay unknown even
-  so, «lo può convocare il richiedente» may name its subject) or a «va» whose participle is not
+  rifiutare l'accesso» is checked by «l'accesso», named right after its verb; every other pronoun, «lo», «ne», «glielo»,
+  «-lo» …, stays unknown even so, «lo può convocare il richiedente» may name its subject) or a «va» whose participle is not
   found («va avanti fino alla decisione motivata», «va presso l'ufficio») in the line or the sentence, a line with no
   word for what may be done («nel rispetto dei limiti» backs no «può essere limitato»), an active verb whose object is
   not found. «non» turns

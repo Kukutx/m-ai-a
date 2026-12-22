@@ -162,10 +162,11 @@ const deonticAt = (ws: string[], j: number) => {
   if (/^necessari[oaie]$/.test(ws[j]!) || (/^tenut[oaie]$/.test(ws[j]!) && /^(?:a|ad)$/.test(ws[j + 1] ?? ""))) return "must";
   return null;
 };
-/** An infinitive with its object pronoun («limitarlo», «differirla»): an object not named. */
-const CLITIC_INFINITIVE = /^\p{L}{3,}(?:ar|er|ir|rr)(?:lo|la|li|le|ne|gli)$/u;
-/** The pronoun on such an infinitive that stands for its object («limitarlo», «differirle»; not «rifiutargli»). */
-const DIRECT_PRONOUN = /(?:[^g]li|lo|la|le)$/;
+/** Object pronouns, alone or joined («glielo», «gliene», «se ne»): what they stand for is not named. */
+const PRONOUN = "lo|la|li|le|ne|gli|(?:glie|me|te|se|ce|ve)(?:lo|la|li|le|ne)";
+const PRONOUN_BEFORE = new RegExp(`^(?:${PRONOUN}|l)$`);
+/** An infinitive with its object pronoun («limitarlo», «delegarglielo», «rifiutargli»). */
+const CLITIC_INFINITIVE = new RegExp(`^\\p{L}{3,}(?:ar|er|ir|rr)(?:${PRONOUN})$`, "u");
 const GOES = /^(?:va|vanno|andrà|andra|andranno)$/;
 /** Verbs that permit, oblige or ban, which an object pronoun may go before («lo può differire», «lo consente»). */
 const DEONTIC_VERB = /^(?:può|puo|possono|potrà|potra|potranno|deve|devono|debbono|devi|dovrà|dovra|dovranno|consente|consentono|permette|permettono|ammette|ammettono|vieta|vietano|proibisce|proibiscono|obbliga|obbligano)$/;
@@ -404,13 +405,14 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
       const verb = v >= 0 ? headStem(ws[v]) : null;
       const verbs = verb ? [verb] : [];
       let object: string[] = [];
-      let unresolved = DEONTIC_VERB.test(ws[at]!) && /^(?:lo|la|li|le|ne|gli|l)$/.test(ws[at - 1] ?? "");
-      // «lo», «la», «li», «le» stand for the object itself: a noun phrase after the verb may be its subject («lo può
-      // convocare il richiedente»), so they stay unknown; «gli», «ne» leave the object to the noun phrase.
-      let direct = unresolved && /^(?:lo|la|li|le|l)$/.test(ws[at - 1] ?? "");
+      let unresolved = DEONTIC_VERB.test(ws[at]!) && PRONOUN_BEFORE.test(ws[at - 1] ?? "");
+      // Every pronoun but a plain «gli» stands for the object or part of it, and a noun phrase after the verb may be its
+      // subject («lo può convocare il richiedente», «ne può convocare il richiedente»): it stays unknown. Only «gli
+      // può rifiutare l'accesso», «può rifiutargli l'accesso» leave the object to the noun phrase right after the verb.
+      let direct = unresolved && ws[at - 1] !== "gli";
       if (modal && !passive && verb) {
         unresolved ||= CLITIC_INFINITIVE.test(ws[v]!);
-        direct ||= CLITIC_INFINITIVE.test(ws[v]!) && DIRECT_PRONOUN.test(ws[v]!);
+        direct ||= CLITIC_INFINITIVE.test(ws[v]!) && !/(?:ar|er|ir|rr)gli$/.test(ws[v]!);
         // «può rifiutare o limitare l'accesso»: both verbs, one object; «può limitare, nei casi previsti, il rifiuto»: the
         // first noun phrase on in the clause.
         for (; JOIN.test(ws[v + 1] ?? "") && INFINITIVE.test(ws[v + 2] ?? ""); v += 2) {
