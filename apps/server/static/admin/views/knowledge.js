@@ -748,7 +748,7 @@ async function glossaryCard() {
     { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
-      tx("Words visitors use and the words on your pages that mean the same: one group per box, one word or phrase per line. Only words for the same thing, never a broader one (not «identity card» with «electronic identity card»)."),
+      tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
       tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
     ),
     form,

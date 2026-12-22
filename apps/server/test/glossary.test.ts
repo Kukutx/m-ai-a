@@ -839,6 +839,16 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect((await find(v.tenantId, r))[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
     expect((await v.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
     expect(marked(await find(v.tenantId, r))[0]).toBe("Sportello al cittadino");
+    // The page given whole holds the term in another section and fewer of the question's words than the office's page:
+    // the term keeps it above, and the office comes second.
+    const w = await tenant([
+      page("Sportello al cittadino", ["## Orari\n\nOrari e telefono: orari del lunedì, orari del giovedì, orari estivi, telefono 0123 999.", "## Anagrafe\n\nCertificati e residenza.", "## Dove\n\nPiazza del municipio 1."]),
+      { title: `Orari ${office}`, content: "Dal lunedì al venerdì. Telefono 0123 456. Email: scrivere all'ufficio dal modulo del sito." },
+    ]);
+    const e = "orari telefono email anagrafe";
+    expect((await find(w.tenantId, e))[0]).toMatchObject({ title: "Sportello al cittadino", matched: { heading: "Sportello al cittadino › Orari" } });
+    expect((await w.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(w.tenantId, e)).slice(0, 2)).toEqual(["Sportello al cittadino", `Orari ${office}`]);
   });
 
   it("moves nothing above a page that holds the glossary's term itself when the question has no other words", async () => {
