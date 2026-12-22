@@ -2456,7 +2456,7 @@
 "This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail.": "Questo server non invia e-mail: gli indirizzi vengono salvati, ma non parte nulla. Chiedi a chi gestisce il server di configurare la posta.",
 "{0}: write e-mail addresses such as office@example.org, one per line.": "{0}: scrivi indirizzi e-mail come ufficio@example.org, uno per riga.",
 "{0}: write a time such as 09:00 (24-hour clock).": "{0}: scrivi un orario come 09:00 (formato 24 ore).",
-"{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 00:00 and start the next day at 00:00.": "{0}: la fine deve venire dopo l'inizio, nello stesso giorno. Per restare aperti oltre la mezzanotte, chiudi il giorno alle 00:00 e riapri il giorno dopo alle 00:00.",
+"{0}: the end must come after the start, on the same day. To stay open past midnight, end the day at 24:00 and start the next day at 00:00.": "{0}: la fine deve venire dopo l'inizio, nello stesso giorno. Per restare aperti oltre la mezzanotte, chiudi il giorno alle 24:00 e riapri il giorno dopo alle 00:00.",
 "{0}: overlaps another range of the same day.": "{0}: si sovrappone a un'altra fascia dello stesso giorno.",
 "{0}: not a day of the calendar.": "{0}: non è un giorno del calendario.",
 "{0}: this day is already in the list.": "{0}: questo giorno è già nell'elenco.",
