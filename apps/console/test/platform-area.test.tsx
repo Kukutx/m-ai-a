@@ -4,8 +4,8 @@
 // set-up comes first and goes on to the customers; the card at the foot names the person and their platform role.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, type PlatformRole } from "@m-ai-a/protocol";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { TooltipProvider } from "@m-ai-a/ui/components/tooltip";
@@ -27,6 +27,10 @@ vi.mock("../src/session/session", async (original) => ({
 }));
 const { ApiError } = await import("../src/session/api");
 const { router } = await import("../src/router");
+// The area's files load when an operator opens it; read once here, so no test waits for them.
+beforeAll(async () => {
+  await Promise.all([import("../src/platform/PlatformLayout"), import("../src/platform/CustomersPage"), import("../src/platform/OperatorsPage")]);
+}, 60_000);
 
 const refusal = (status: number, reason?: string) => new ApiError(status, "refused", reason, reason ? { reason } : undefined, "no");
 const platformMe = (role: PlatformRole) => ({ kind: "operator", id: "usr_op", name: "operator@example.org", email: "operator@example.org", role, permissions: PLATFORM_ROLE_PERMISSIONS[role], organization: { id: "ten_platform", name: "Example Provider" } });
@@ -62,25 +66,23 @@ afterEach(() => {
 });
 
 async function open(path: string) {
-  window.history.replaceState({}, "", path);
-  await act(async () => {
-    router.update({ ...router.options });
-    await router.navigate({ to: path.replace(/^\/console/, "") || "/", replace: true });
-  });
+  router.update({ ...router.options, history: createMemoryHistory({ initialEntries: [path] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <I18nProvider initial="en" catalogs={CATALOGS}>
-      <ThemeProvider>
-        <QueryClientProvider client={client}>
-          <TooltipProvider>
-            <RouterProvider router={router} />
-          </TooltipProvider>
-        </QueryClientProvider>
-      </ThemeProvider>
-    </I18nProvider>,
-  );
+  await act(async () => {
+    render(
+      <I18nProvider initial="en" catalogs={CATALOGS}>
+        <ThemeProvider>
+          <QueryClientProvider client={client}>
+            <TooltipProvider>
+              <RouterProvider router={router} />
+            </TooltipProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+  });
 }
-const at = () => window.location.pathname.replace(/\/$/, "");
+const at = () => router.history.location.pathname.replace(/\/$/, "");
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 
 describe("where an operator's addresses lead", () => {
