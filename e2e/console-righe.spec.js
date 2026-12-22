@@ -218,9 +218,22 @@ async function hoursWithSpecialDays(page) {
   await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions, outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
 }
 
-/** In `root`: controls past their group's padding edge, times cut in their list, and «Add a range» words on two lines. */
+/** In `root`: controls past their group's padding edge, and times cut in their list. */
 const scheduleFit = (root) =>
   root.evaluate((r) => {
+    // How wide the browser draws a list that shows its times (every HH:MM choice, the widest decides) or, for another
+    // list, its chosen one, with the list's own font, padding, border and arrow: a copy at its natural width. Its
+    // scrollWidth does not tell, and the arrow's room is the browser's own.
+    const needs = (sel) => {
+      const probe = sel.cloneNode(false);
+      for (const a of ["id", "name", "aria-label", "required"]) probe.removeAttribute(a);
+      for (const o of sel.options) if (/^\d{2}:\d{2}$/.test(o.textContent) || o === sel.selectedOptions[0]) probe.append(new Option(o.textContent));
+      Object.assign(probe.style, { width: "auto", minWidth: "0", maxWidth: "none", flex: "none" });
+      sel.after(probe);
+      const w = probe.getBoundingClientRect().width;
+      probe.remove();
+      return w;
+    };
     const shown = (el) => el.getClientRects().length > 0;
     const name = (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent.trim().slice(0, 40);
     const outside = [];
@@ -234,31 +247,14 @@ const scheduleFit = (root) =>
         if (e.right > right + 1 || e.left < left - 1) outside.push(`${name(el)}: ${Math.round(e.left - left)}..${Math.round(e.right - right)} px`);
       }
     }
-    // The times, and the time zone's name with its offset.
+    // The times, and the time zone's name with its offset: each list as wide as the browser makes it for them (needs()).
     const cut = [...r.querySelectorAll('.hours-range select, select[name="hours.timeZone"]')]
       .filter(shown)
-      .filter((el) => {
-        const cs = getComputedStyle(el);
-        const ctx = document.createElement("canvas").getContext("2d");
-        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        // As console-forms-g's hoursLayout: the inner width less about 10 px (Chromium's room before the text and its arrow).
-        return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 10;
-      })
+      .filter((el) => el.getBoundingClientRect().width + 0.5 < needs(el))
       .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
-    // Where the button shows its words (from 90rem; below, they are the icon's tip, drawn apart from it).
-    const twoLines = [...r.querySelectorAll(".hours-ranges > .row-act")]
-      .filter(shown)
-      .filter((b) => {
-        const word = b.querySelector(".row-act-name");
-        if (getComputedStyle(word).position !== "static") return false;
-        const range = document.createRange();
-        range.selectNodeContents(word);
-        return new Set([...range.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size > 1;
-      })
-      .map(name);
     // A button's words past its own border («Add a range» in a column too narrow for them).
     const spill = [...r.querySelectorAll("button")].filter(shown).filter((b) => b.scrollWidth > b.clientWidth + 1).map(name);
-    return { outside, cut, twoLines, spill, ranges: r.querySelectorAll(".hours-range").length };
+    return { outside, cut, spill, ranges: r.querySelectorAll(".hours-range").length };
   });
 
 test("Operator hours: a day's name on its first range's baseline; special days in the same columns, one line where there is room", async ({ page }) => {
@@ -302,7 +298,7 @@ test("Operator hours: a day's name on its first range's baseline; special days i
     const [a, b] = at.rows;
     expect({ date: b.date, hours: b.hours, note: b.note, remove: b.remove }, size).toEqual({ date: a.date, hours: a.hours, note: a.note, remove: a.remove });
     if (width === 1526 || width === 2576) expect(at.rows.every((r) => r.oneLine), `${size}: one line each`).toBe(true);
-    expect(await scheduleFit(card), size).toMatchObject({ outside: [], cut: [], twoLines: [], spill: [] });
+    expect(await scheduleFit(card), size).toMatchObject({ outside: [], cut: [], spill: [] });
   }
 });
 
@@ -380,7 +376,7 @@ test("A group's own hours, in Italian: one column in its dialog, each range on o
     await page.setViewportSize({ width, height: 900 });
     const size = `${width} px, text ${(text / 16) * 100} %`;
     await expect.poll(async () => (await scheduleFit(box)).outside, size).toEqual([]);
-    expect(await scheduleFit(box), size).toMatchObject({ cut: [], twoLines: [], spill: [] });
+    expect(await scheduleFit(box), size).toMatchObject({ cut: [], spill: [] });
     const at = await box.evaluate((b) => {
       const s = b.querySelector(".hours-schedule");
       const week = s.querySelector('fieldset[name="hours.weekly"]');
@@ -649,6 +645,184 @@ test("Knowledge, Upload files: the files' results in the dialog's body under the
     expect(table).toBeLessThan(footTop);
   } finally {
     await request.delete(`/v1/admin/sources/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Knowledge: the search glossary saves with the save bar of every page form", async ({ page, request }) => {
+  const read = async () => (await request.get("/v1/admin/search-glossary", { headers: auth() })).json();
+  const before = await read();
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const card = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Search glossary" }) });
+    const bar = card.locator(".save-bar");
+    await expect(bar).toHaveCount(1);
+    await expect(bar.locator('button[type="submit"]')).toHaveText("No changes");
+    await card.locator("textarea").last().fill(`righe ${stamp()}\nrighe two`);
+    await expect(bar.locator(".save-status")).toHaveText("Unsaved changes");
+    await bar.getByRole("button", { name: "Save" }).click();
+    await expect(bar.locator(".save-status")).toHaveText(/^Saved at \d{1,2}[:.]\d{2}/);
+    await expect(card.getByText("Saved. The next question uses it.")).toBeVisible();
+    await expect(bar.locator('button[type="submit"]')).toHaveText("No changes");
+  } finally {
+    const now = await read();
+    await request.put("/v1/admin/search-glossary", { headers: auth(), data: { groups: before.groups, revision: now.revision } });
+  }
+});
+
+test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an answer» by itself when the three do not fit", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe answers ${stamp()}`, type: "answers" } })).json();
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await shownPage(page).locator("tr", { hasText: made.name }).getByRole("button", { name: "Answers", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Import CSV" })).toBeVisible();
+    for (const [width, height] of [[1366, 900], [768, 1024], [390, 844], [360, 740]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      const box = async (name) => dialog.getByRole("button", { name, exact: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) }; });
+      const [imp, exp, add] = [await box("Import CSV"), await box("Export CSV"), await box("Add an answer")];
+      // Side by side, Import first.
+      expect(Math.abs(imp.top - exp.top), `${width} px`).toBeLessThanOrEqual(1);
+      expect(exp.left, `${width} px`).toBeGreaterThan(imp.right);
+      // On their line, after them, or on a line of its own under them.
+      if (Math.abs(add.top - exp.top) > 1) expect(add.top, `${width} px`).toBeGreaterThanOrEqual(exp.bottom);
+      else expect(add.left, `${width} px`).toBeGreaterThan(exp.right);
+      const body = await dialog.locator(".dlg-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(body, `${width} px`).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/sources/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Channels at 360 px: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const made = [];
+  try {
+    for (const provider of ["telegram", "whatsapp"]) {
+      const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name: `Righe ${provider} ${stamp()}`, assistantId: assistant.id, defaultLocale: "en" } })).json();
+      made.push(widget);
+      expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider, settings: {} } })).status()).toBe(200);
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const widget of made) {
+      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Set up" }).click();
+      const body = page.locator("dialog[open] .dlg-body");
+      await expect(body).toBeVisible();
+      const past = await body.evaluate((el) => {
+        const edge = el.getBoundingClientRect().right + 1;
+        return [...el.querySelectorAll("input:not([type=hidden]), select, textarea, .hint, label")]
+          .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge)
+          .map((x) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
+      });
+      expect(past, widget.name).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+  } finally {
+    for (const w of made) await request.delete(`/v1/admin/widgets/${w.id}`, { headers: auth() });
+  }
+});
+
+test("Times: every list holds its longest time at 390 and 360 px, text 100 and 125 %: Operator hours, a group's dialog, Settings' nightly update", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  expect((await request.put("/v1/admin/team-settings", { headers: auth(), data: { label: "groups" } })).ok()).toBe(true);
+  // Ranges in the week (answered here, as the other hours tests), and the nightly update's card: nothing on the server changes.
+  await hoursWithSpecialDays(page);
+  await page.route("**/v1/admin/settings/updates", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { version: "1.0.56", checking: false, night: { enabled: true, allowed: true, editable: true, from: "00:00", to: "04:00", timeZone: "Europe/Rome" } } })
+      : route.fallback(),
+  );
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  const cdp = await page.context().newCDPSession(page);
+  const measure = (root) =>
+    root.evaluate((r) => {
+      const needs = (sel) => {
+        const probe = sel.cloneNode(false);
+        for (const a of ["id", "name", "aria-label", "required"]) probe.removeAttribute(a);
+        for (const o of sel.options) if (/^\d{2}:\d{2}$/.test(o.textContent)) probe.append(new Option(o.textContent));
+        Object.assign(probe.style, { width: "auto", minWidth: "0", maxWidth: "none", flex: "none" });
+        sel.after(probe);
+        const w = probe.getBoundingClientRect().width;
+        probe.remove();
+        return w;
+      };
+      const lists = [...r.querySelectorAll("select.hours-time")].filter((el) => el.getClientRects().length);
+      return { count: lists.length, cut: lists.filter((el) => el.getBoundingClientRect().width + 0.5 < needs(el)).map((el) => `${el.getAttribute("aria-label") ?? el.name}: ${Math.round(el.getBoundingClientRect().width)} < ${Math.round(needs(el))} px`) };
+    });
+  for (const [width, text] of [[390, 16], [390, 20], [360, 16], [360, 20]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 844 });
+    const size = `${width} px, text ${(text / 16) * 100} %`;
+    await page.evaluate(() => (location.hash = "#/hours"));
+    await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/hours/);
+    await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    let m = await measure(shownPage(page));
+    expect(m.count, `hours, ${size}`).toBeGreaterThan(0);
+    expect(m.cut, `hours, ${size}`).toEqual([]);
+    // A range at 360 px with text at 125 %: when its × does not fit beside the times, it goes under them, whole.
+    const ranges = await shownPage(page).locator(".hours-range").evaluateAll((rs) =>
+      rs.filter((r) => r.getClientRects().length).map((r) => {
+        const [from, to] = r.querySelectorAll("select");
+        const x = r.querySelector("button");
+        const box = r.closest(".card").getBoundingClientRect();
+        return { times: Math.abs(from.getBoundingClientRect().top - to.getBoundingClientRect().top) < 2, inside: !x || x.getBoundingClientRect().right <= box.right + 1 };
+      }),
+    );
+    expect(ranges.filter((r) => !r.times || !r.inside), `hours, ${size}`).toEqual([]);
+    // A group's own hours, in its dialog.
+    await page.evaluate(() => (location.hash = "#/teams"));
+    await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/teams/);
+    await shownPage(page).getByRole("button", { name: "New group" }).click();
+    const dlg = page.getByRole("dialog", { name: "New group" });
+    await dlg.getByRole("radio", { name: "Its own hours" }).check();
+    await expect(dlg.locator(".hours-range").first()).toBeVisible();
+    m = await measure(dlg);
+    expect(m.count, `group, ${size}`).toBeGreaterThan(0);
+    expect(m.cut, `group, ${size}`).toEqual([]);
+    await page.keyboard.press("Escape");
+    const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+    if (await leave.count()) await leave.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // Settings' nightly update: two lists, each on its own line.
+    await page.evaluate(() => (location.hash = "#/settings"));
+    await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/settings/);
+    await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    m = await measure(shownPage(page));
+    expect(m.count, `settings, ${size}`).toBe(2);
+    expect(m.cut, `settings, ${size}`).toEqual([]);
+  }
+});
+
+test("Actions on a phone: a name of 64 characters wraps inside its card", async ({ page, request }) => {
+  const name = `righe_${stamp()}_`.padEnd(64, "abcdefghij");
+  const made = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests/{requestId}", method: "GET" } })).json();
+  try {
+    expect(made.name).toBe(name);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "actions");
+    const cdp = await page.context().newCDPSession(page);
+    for (const [width, text] of [[390, 20], [360, 20], [390, 16]]) {
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+      await page.setViewportSize({ width, height: 844 });
+      const code = shownPage(page).locator("tr", { hasText: name.slice(0, 20) }).locator("code", { hasText: name.slice(0, 20) });
+      await expect(code).toBeVisible();
+      const past = await code.evaluate((el) => Math.round(el.getBoundingClientRect().right - el.closest(".card").getBoundingClientRect().right));
+      expect(past, `${width} px, text ${(text / 16) * 100} %`).toBeLessThanOrEqual(0);
+      expect(await shownPage(page).evaluate((p) => [...p.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length), `${width} px`).toBe(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/actions/${made.id}`, { headers: auth() });
   }
 });
 

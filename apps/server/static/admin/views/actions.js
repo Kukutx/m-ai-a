@@ -50,7 +50,7 @@ export async function actions(main) {
                 h(
                   "tr",
                   {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", { style: "overflow-wrap:anywhere" }, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name, style: "overflow-wrap:anywhere" })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   // On a phone, no «Rules» title over an empty cell; the chips a gap apart, not touching.
                   ((rules) => h("td", { "data-label": rules.length ? tx("Rules") : "" }, rules))(

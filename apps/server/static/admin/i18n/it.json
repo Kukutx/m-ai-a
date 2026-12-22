@@ -2060,6 +2060,7 @@
 "Choose the language of the main texts: widgets need it to show the texts in their language.": "Scegli la lingua dei testi principali: serve ai widget per mostrare i testi nella loro lingua.",
 "{0} is the language of the main texts, so its own texts are not used.": "{0} è la lingua dei testi principali, quindi i testi scritti per questa lingua non vengono usati.",
 "Widget “{0}” is in {1} and these texts have none in {1}: it shows them in {2}.": "Il widget «{0}» è in {1} e questi testi non hanno una versione in {1}: li mostra in {2}.",
+"Texts in {0}": "Testi in {0}",
 "Texts in other languages": "Testi in altre lingue",
 "Main address:": "Indirizzo principale:",
 "Main address: none.": "Indirizzo principale: nessuno.",

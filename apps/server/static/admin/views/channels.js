@@ -547,6 +547,9 @@ async function newChannel(assistants, adapters, signal) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();
@@ -856,6 +859,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();

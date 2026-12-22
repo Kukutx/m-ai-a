@@ -2,7 +2,7 @@ import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
-import { advanced, field, narrow, row, setHint } from "../lib/form.js";
+import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
@@ -725,7 +725,7 @@ async function glossaryCard() {
     return { groups };
   };
   const addButton = edit ? h("button", { class: "btn", type: "button", text: tx("Add group"), onclick: () => addRow().focus() }) : null;
-  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null);
+  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton) : null);
   const form = h(
     "form",
     {
@@ -756,6 +756,7 @@ async function glossaryCard() {
               draw(now.groups);
               card.dataset.revision = String(base.revision);
               done();
+              bar?.saved();
               // A term in groups with more other terms than one search looks for: some are left out, the same each time.
               const crowded = (now.crowded ?? []).map((c) =>
                 notice(tx("“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.", c.term, c.alternatives, GLOSSARY.alternatives)),
@@ -772,8 +773,11 @@ async function glossaryCard() {
         }),
     },
     controls,
-    msg,
   );
+  // Saved as every page form is: the save's state beside Save, in view at the bottom while there is something to save
+  // (lib/form.js saveBar); what the save answers above it.
+  const bar = edit ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   const card = h(
     "div",

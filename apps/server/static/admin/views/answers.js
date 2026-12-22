@@ -276,11 +276,15 @@ export async function answersDialog(s, { answerId = null } = {}) {
       { class: "row toolbar", style: "margin-bottom:8px" },
       filter,
       count,
-      h("span", { style: "flex:1" }),
-      write ? fileInput : null,
-      write ? importButton : null,
-      h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv }),
-      write ? addButton : null,
+      // The list's actions at the end of the line, or on a line of their own: the two of CSV always side by side, the main
+      // one by itself under them when the three do not fit.
+      h(
+        "div",
+        { class: "row", style: "margin-inline-start:auto;justify-content:flex-end" },
+        write ? fileInput : null,
+        h("div", { class: "row", style: "flex-wrap:nowrap" }, write ? importButton : null, h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv })),
+        write ? addButton : null,
+      ),
     ),
     write ? csvHint : "",
     importOut,

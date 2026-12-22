@@ -1,14 +1,13 @@
 ### Changed
 
-- **Classic console lists: a row's actions as icons on phones, tablets and small laptops, the same in every row.** The
+- **Classic console lists: a row's actions as icons, the same in every row.** The
   rows of Knowledge, Analytics, API keys, Channels, Actions, MCP servers, Playbooks, Models, Quality tests and a
-  source's verified answers, and each day of Operator hours, show their actions as icons below 90rem of window (a 1440
-  px screen at the usual text size) and as words from it. Each icon's word is its name, shown on hover and on keyboard
-  focus; a finger gets 44 px. What deletes or revokes keeps its word, and so does a channel's «Switch on». API keys
+  source's verified answers, and each day of Operator hours, show their actions as icons (see «A row's actions are
+  icons»). A channel's «Switch on» keeps its word. API keys
   keep Rename and Revoke on one line. Delete in Knowledge and Remove in MCP servers are under «⋯». On a tablet
   Knowledge's «Documents» (or «Answers») is a button again beside Edit, no longer in «⋯», where Upload, Sync and
   Delete stay; the date of the last update stands under the status there, so the list never scrolls sideways.
-  Analytics' «Add» is the short word of «Add to suggested questions», with one line under «Top questions» saying what
+  Analytics' «Add to suggested questions» has one line under «Top questions» saying what
   it does and no heading over the buttons; on a phone its questions show whole. An action without rules shows nothing
   under «Rules», and chips no longer touch each other or the name before them.
 - **What a page says and shows, in a few places.** A connected MCP server says «Connected» in its chip, its protocol
@@ -33,10 +32,9 @@
 
 ### Modifiche
 
-- **Console: elenchi più ordinati.** Su telefono, tablet e portatili piccoli le azioni di ogni riga (Base di
+- **Console: elenchi più ordinati.** Le azioni di ogni riga (Base di
   conoscenza, Analisi, Chiavi API, Canali, Azioni, Server MCP, Procedure, Orari degli operatori) sono icone con il
-  loro nome al passaggio del mouse, e su uno schermo grande sono parole; ogni riga ha lo stesso aspetto. «Elimina» e
-  «Revoca» restano scritte per esteso; «Elimina» nella Base di conoscenza e «Rimuovi» nei Server MCP sono sotto «⋯», e
+  loro nome, e ogni riga ha lo stesso aspetto. «Elimina» nella Base di conoscenza e «Rimuovi» nei Server MCP sono sotto «⋯», e
   su tablet la Base di conoscenza vi mette anche «Carica file» e «Aggiorna ora», così l'elenco non scorre di lato. Le impostazioni decise dal gestore del server si leggono come testo invece che
   come un modulo grigio. In «Analisi» un articolo suggerito mostra i primi due punti, gli altri con «Mostra tutto», e
   sul telefono le domande si leggono per intero. Una nuova azione che modifica dati chiede conferma al visitatore
