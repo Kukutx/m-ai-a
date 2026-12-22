@@ -1934,7 +1934,8 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await expect(review).toContainText("Confirmed by");
     await expect(review).toContainText("DPO opinion of 3 December");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("To do");
+    // Open again: advice by default (1.0.55; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»).
+    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("Advice");
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
@@ -2053,9 +2054,10 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, quotes only while no model answers), confirmed as shown.
+  // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
+  // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
-    if (i.state !== "todo" || i.severity !== "blocking" || i.id === "ai_disclosure") continue;
+    if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;
     expect(i.fingerprint, `${i.id}:${i.reason}`).toBeTruthy();
     expect((await page.request.post(`/v1/admin/widgets/${widget.id}/readiness/confirm`, { headers: auth, data: { check: i.id, fingerprint: i.fingerprint, revision: i.revision } })).status()).toBe(200);
   }

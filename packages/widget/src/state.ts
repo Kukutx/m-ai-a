@@ -31,6 +31,13 @@ export interface Env {
  */
 export const quotesNow = (env: Pick<Env, "cfg" | "answers">): boolean => (env.answers ? env.answers === "quotes" : env.cfg?.answerMode === "quotes");
 
+/**
+ * The built-in texts that depend on whom the organization serves (1.0.55, config `sector`): the wording written for a
+ * public administration («Online services», verified by the editorial staff) when it is `public`, else the neutral one.
+ */
+export const sectorTexts = (env: Pick<Env, "t" | "cfg">): { linksTitle: string; verified: string } =>
+  env.cfg?.sector === "public" ? { linksTitle: env.t.servicesTitle, verified: env.t.verified } : { linksTitle: env.t.usefulLinks, verified: env.t.verifiedTeam };
+
 /** The help center tabs (Home, Messages, Help) are on. */
 export const tabsOn = (env: Env): boolean => env.cfg?.features.helpCenter === true;
 

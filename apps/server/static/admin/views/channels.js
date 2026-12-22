@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -688,7 +688,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
   // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", "+39…") : "", "data-unsaved": "ignore", "aria-required": "true" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", phoneExample(true)) : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};

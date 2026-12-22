@@ -1,4 +1,4 @@
-import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
+import type { ClientToolDef, HandoffResult, OrganizationSector, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { cut } from "../mcp/approval.js";
@@ -139,6 +139,23 @@ export const handoffToolDef: ToolDef = {
   },
 };
 
+/** A text with each phrase replaced; a phrase it no longer has is an error, so a changed text is never left half neutral. */
+function neutral(text: string, swaps: [string, string][]): string {
+  return swaps.reduce((t, [from, to]) => {
+    if (!t.includes(from)) throw new Error(`neutral wording: "${from}" is not in the text`);
+    return t.replace(from, to);
+  }, text);
+}
+
+/** handoffToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
+export const handoffToolDefGeneral: ToolDef = {
+  ...handoffToolDef,
+  description: neutral(handoffToolDef.description, [
+    ["When they ask for an office, or you cannot solve", "When they ask for the organization, or one of its offices or services, or you cannot solve"],
+    ["(and the office's contacts when", "(and the organization's contacts when"],
+  ]),
+};
+
 /**
  * The handoff tool of an assistant that asks the visitor first (1.0.47, `handoff.confirm`): it only offers a person,
  * on a card where the visitor chooses (see proposalResult). Same name and input as handoffToolDef.
@@ -153,17 +170,28 @@ export const proposeToolDef: ToolDef = {
   parameters: handoffToolDef.parameters,
 };
 
+/** proposeToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
+export const proposeToolDefGeneral: ToolDef = {
+  ...proposeToolDef,
+  description: neutral(proposeToolDef.description, [
+    ["when they ask to talk to or write to an office or you cannot solve", "when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve"],
+    ["with the office's contacts", "with the organization's contacts"],
+  ]),
+};
+
 /**
  * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
  * (1.0.55, asking first only) it may name the group that handles the request, from each group's sentence: the card then
- * proposes it, and the visitor chooses.
+ * proposes it, and the visitor chooses. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
  */
-export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = []): ToolDef {
-  if (!confirm) return handoffToolDef;
-  if (!groups.length) return proposeToolDef;
+export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = [], sector?: OrganizationSector): ToolDef {
+  const general = sector === "general";
+  if (!confirm) return general ? handoffToolDefGeneral : handoffToolDef;
+  const propose = general ? proposeToolDefGeneral : proposeToolDef;
+  if (!groups.length) return propose;
   const list = groups.map((g) => (g.description.trim() ? `${g.name}: ${g.description.trim()}` : g.name)).join("; ");
   return {
-    ...proposeToolDef,
+    ...propose,
     parameters: {
       type: "object",
       properties: {
@@ -184,12 +212,13 @@ export function handoffToolFor(confirm: boolean, groups: { name: string; descrip
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent
  * to the team, so the model must not say so, nor repeat the question. Anything else it writes is in the question's
  * language (`answerIn`, when known). `away` (1.0.54): nobody from the team can answer now, and the card says so.
+ * `sector` (1.0.55): `general` names the organization's contacts; `public`, or absent, the office's.
  */
-export function proposalResult(answerIn: AnswerIn | undefined, away = false): string {
+export function proposalResult(answerIn: AnswerIn | undefined, away = false, sector?: OrganizationSector): string {
   const language = answerInPhrase(answerIn);
   return (
     (away
-      ? "The user now sees a card in the chat saying that nobody from the team is available right now, with the office's contacts and a button to leave their request to the team. Nothing has been sent to the team: " +
+      ? `The user now sees a card in the chat saying that nobody from the team is available right now, with ${sector === "general" ? "the organization's" : "the office's"} contacts and a button to leave their request to the team. Nothing has been sent to the team: ` +
         "do not say that the team was notified or that someone will reply, do not offer a person yourself, and do not repeat the card's text or contacts. "
       : "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
         "do not say that the team was notified or that someone will reply, and do not repeat the card's question. ") +
@@ -198,7 +227,10 @@ export function proposalResult(answerIn: AnswerIn | undefined, away = false): st
 }
 
 /** What the handoff tool's result reads of a request for a person (see HandoffResult). */
-export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available" | "recorded" | "opensAt">;
+export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available" | "recorded" | "opensAt"> & {
+  /** Whom the organization serves (1.0.55): `general` names the organization's contacts, `public` or absent the office's. */
+  sector?: OrganizationSector | undefined;
+};
 
 /**
  * The handoff tool's result. The user already sees `message` (and the link) in the chat, so the model
@@ -220,7 +252,10 @@ export function handoffResult(...args: [HandoffOutcome, AnswerIn | undefined, bo
     return (
       `Nobody from the team is available now (outside the organization's hours), so the request was NOT passed on. The user already sees this in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +
       `Do not say that the team was notified or that someone will reply, and do not repeat, paraphrase or translate it${url ? " or the link" : ""}. ` +
-      `If the sources give the office's own contacts or opening hours, give them, ${language}. If the user also asked something else, answer only that, ${language}.`
+      (r.sector === "general"
+        ? `If the sources give the contacts or opening hours of the organization, or of the office or service concerned, give them, ${language}. `
+        : `If the sources give the office's own contacts or opening hours, give them, ${language}. `) +
+      `If the user also asked something else, answer only that, ${language}.`
     );
   // Outside the hours, the message says when the team is back; within them, nobody is online now (1.0.54).
   const later =

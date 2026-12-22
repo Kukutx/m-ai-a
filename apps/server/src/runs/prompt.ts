@@ -1,4 +1,4 @@
-import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
+import type { AnswerStyle, Citation, OrganizationSector } from "@m-ai-a/protocol";
 import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
@@ -23,16 +23,21 @@ const HISTORY_CHAR_BUDGET = 24_000;
 /**
  * When the model calls handoff_to_human: `confirm`, it only offers a person on a card (1.0.47); `away`, nobody from the
  * team can answer now (1.0.54), so it never offers or promises a person, and the tool shows what the visitor can do.
+ * `pub` (1.0.55): a public administration's offices and official contacts, as before; else the organization, or one of
+ * its offices or services.
  */
-function handoffRules(confirm: boolean, away: "recorded" | "closed" | undefined): string {
+function handoffRules(confirm: boolean, away: "recorded" | "closed" | undefined, pub = true): string {
   const asks = "When the user explicitly asks to talk to or write to a person (a human, an operator, a member of staff), in any language or words, call handoff_to_human right away. ";
-  const office = "A question about an office (opening hours, address, what it does) is not a request for a person: answer it.";
+  const office = pub ? OFFICE_QUESTION : ORGANIZATION_QUESTION;
+  const askFor = pub ? "When they ask to talk to or write to an office or service" : "When they ask to talk to or write to the organization, or one of its offices or services";
+  const official = pub ? "the official contacts" : "the contacts";
+  const shown = pub ? "the office's contacts" : "the organization's contacts";
   if (away === "closed")
     return (
       asks +
       "Nobody from the team is available now and a request cannot be passed on to them: never offer to pass the user or their request to a person, and never say that someone will reply. " +
-      "When they ask to talk to or write to an office or service, or you cannot help, say so and give the official contacts from the sources. " +
-      "handoff_to_human then shows the user when the team is back and the office's contacts. " +
+      `${askFor}, or you cannot help, say so and give ${official} from the sources. ` +
+      `handoff_to_human then shows the user when the team is back and ${shown}. ` +
       office
     );
   if (away === "recorded")
@@ -40,23 +45,29 @@ function handoffRules(confirm: boolean, away: "recorded" | "closed" | undefined)
       asks +
       "Nobody from the team is available to answer right now: never offer to pass the user to a person, and never promise that someone will reply or say when. " +
       (confirm
-        ? "When they ask to talk to or write to an office or service, or you cannot help, say so, give the official contacts from the sources and call handoff_to_human: " +
-          "it does not pass the user on, it shows them the office's contacts and lets them leave their request to the team, so do not ask them about it yourself. "
-        : "When they ask to talk to or write to an office or service, or you cannot help, say so, give the official contacts from the sources and offer to leave their request to the team, without promising a reply. " +
+        ? `${askFor}, or you cannot help, say so, give ${official} from the sources and call handoff_to_human: ` +
+          `it does not pass the user on, it shows them ${shown} and lets them leave their request to the team, so do not ask them about it yourself. `
+        : `${askFor}, or you cannot help, say so, give ${official} from the sources and offer to leave their request to the team, without promising a reply. ` +
           "Call it after that offer only if the user accepts. ") +
       office
     );
+  const its = pub ? "its official contacts" : "its contacts";
   return confirm
     ? asks +
-        "When they ask to talk to or write to an office or service, give its official contacts from the sources and call handoff_to_human too. " +
+        `${askFor}, give ${its} from the sources and call handoff_to_human too. ` +
         "When you cannot help and a person from the team could, say so and call it. It does not pass the user on: it shows them a card where they choose whether to talk to a person, so do not ask them that yourself. " +
         office
     : asks +
-        "When they ask to talk to or write to an office or service, give its official contacts from the sources and offer to pass the request to a person. " +
+        `${askFor}, give ${its} from the sources and offer to pass the request to a person. ` +
         "When you cannot help, say so and make the same offer. Call it after an offer only if the user accepts. " +
         office;
 }
 const HISTORY_MAX_TURNS = 12;
+
+/** A question about an office or about the organization is not a request for a person (the sector's wording, 1.0.55). */
+const OFFICE_QUESTION = "A question about an office (opening hours, address, what it does) is not a request for a person: answer it.";
+const ORGANIZATION_QUESTION =
+  "A question about the organization, or one of its offices or services (opening hours, address, what it does), is not a request for a person: answer it.";
 
 /**
  * A question about only a fee or charge the organisation sets in a national procedure asks for its own facts, though the
@@ -96,6 +107,12 @@ export function buildSystemPrompt(
     /** What the model is given (messages, page context, files, memory, page tool results) is masked, now or earlier: it may hold placeholders. */
     masked?: boolean | undefined;
     /**
+     * Whom the organization serves (1.0.55, tenants.sector): `general` words its contacts and handoff rules neutrally
+     * ("the organization, or one of its offices or services"); `public` keeps the wording of before 1.0.55, word for
+     * word, as does an absent value (callers that do not know the organization). Every run passes its organization's.
+     */
+    sector?: OrganizationSector | undefined;
+    /**
      * The only languages the widget answers in (AnswerLanguages `list`, 1.0.47), by English name, the main one first;
      * absent or empty: the visitor's language, and the prompt is as before.
      */
@@ -103,6 +120,7 @@ export function buildSystemPrompt(
   },
 ): string {
   const t = p.tools;
+  const pub = p.sector !== "general";
   const toolRules = t
     ? [
         t.search
@@ -117,8 +135,11 @@ export function buildSystemPrompt(
           ? "When a question is about a procedure, rule, fee, document or deadline set by a national or regional body and the sources answer it only in part or not at all " +
             (t.search ? "(and search_knowledge does not find the rest either) " : "") +
             "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
-            "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
-            `and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} ` +
+            (pub
+              ? "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
+                `and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} `
+              : "Keep this organization's own part (booking, its offices or services, its own fees and steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
+                `and never for this organization's own facts (its offices or services, opening hours, its own fees, events, people), ${OWN_PART_ONLY} `) +
             "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with a link to the page under the page's name, in the words its result gives, " +
             "and cite them with their numbers like any source (that sentence does not replace the numbers); " +
             "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
@@ -138,8 +159,11 @@ export function buildSystemPrompt(
     : [];
   const rules = [
     p.languages?.length
-      ? `${listedLanguagesRule(p.languages)} Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.`
-      : "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
+      ? `${listedLanguagesRule(p.languages)} ${pub ? "Names of services, offices and documents" : "Names of products, services, offices and documents"} may stay as the sources write them, with a short translation when it helps.`
+      : "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. " +
+        (pub
+          ? "Names of services, offices and documents may stay as the sources write them, with a short translation when it helps."
+          : "Names of products, services, offices and documents may stay as the sources write them, with a short translation when it helps."),
     LENGTH_RULES[p.style?.length ?? "medium"],
     ...(p.style && p.style.tone !== "neutral" ? [TONE_RULES[p.style.tone]] : []),
     ...(p.style?.address && p.style.address !== "default" ? [ADDRESS_RULES[p.style.address]] : []),
@@ -149,7 +173,7 @@ export function buildSystemPrompt(
     // «See the service's page» for a fact the page states but the model did not read: the owner's complaint, rows 26–33 of the 41.
     "Never send the user to a page for something you have not read on it (such as \"the documents needed are on the service's page\" when what you have of that page does not list them): " +
       (t?.page ? "open it with read_source_page and answer from it, and " : "") +
-      "when what you have read does not answer, say so in one sentence and give the office's contacts from the sources, or a person to ask.",
+      `when what you have read does not answer, say so in one sentence and give ${pub ? "the office's contacts" : "the contacts of the organization, or of the office or service concerned,"} from the sources, or a person to ask.`,
     "The user's message states the current date. Use it to tell whether dates in the sources (deadlines, events, closures, opening hours, offers) are past, current or upcoming, and say so when it matters, e.g. \"the closure ended on 21 November\". A source can carry several dates (when it was published or updated, a validity period, dates in its text): explain what each one refers to rather than calling them contradictory. If sources disagree, prefer the most recently published or updated one and mention the difference.",
     "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so. An event that began earlier and ends today or later is on now: list it as on until its last day, not as past.",
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. " +
@@ -187,7 +211,7 @@ export function buildSystemPrompt(
     p.playbooks?.length
       ? `\nPlaybooks (procedures from the site owner). When a request matches one, call open_playbook with its name before answering, then follow it:\n${p.playbooks.map((x) => `- ${x.name}: ${x.description.replace(/\s+/g, " ")}`).join("\n")}`
       : "",
-    ...(t?.handoff ? [`\nA person from the team:\n- ${handoffRules(!!p.handoffConfirm, p.handoffAway)}`] : []),
+    ...(t?.handoff ? [`\nA person from the team:\n- ${handoffRules(!!p.handoffConfirm, p.handoffAway, pub)}`] : []),
   ].join("\n");
 }
 

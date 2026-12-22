@@ -355,6 +355,7 @@ const FIELD_LABELS = () => ({
   allowedOrigins: tx("Allowed websites"),
   dailyTokenBudget: tx("Daily token budget"),
   retentionDays: tx("Delete conversations after (days)"),
+  sector: tx("Type of organization"),
   supportContact: tx("Support contact"),
   "brand.supportContact": tx("Support contact"),
   "style.timeZone": tx("Time zone"),
@@ -910,6 +911,14 @@ export const ownerNote = (text) => h("p", { class: "owner-note muted small", tex
  * On a field of a form that holds a service's secret (its client id, a name, an address): password managers (the
  * browser's own, 1Password, LastPass, Bitwarden, Dashlane) fill in no sign-in of the person's there.
  */
+/**
+ * A phone number to show as an example, in the console's language (each catalog's own, of a country that speaks it):
+ * never one country's number for everyone. `prefix`: only its country code, as «+39…».
+ */
+export const phoneExample = (prefix = false) => {
+  const n = tx("+1 202 555 0100");
+  return prefix ? `${n.split(" ")[0]}…` : n;
+};
 export const NOT_SIGN_IN = { autocomplete: "off", "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", "data-form-type": "other" };
 /**
  * A service's secret (a client secret, an API key, a channel's token, an admin key asked again), never the person's own

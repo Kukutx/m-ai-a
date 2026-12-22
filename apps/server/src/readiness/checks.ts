@@ -283,6 +283,8 @@ export interface CheckResult {
 export interface CheckDef {
   id: string;
   severity: ReadinessSeverity;
+  /** The severity as the installation sets it now, when it can (READINESS_PRIVACY_REVIEW); absent: `severity`. */
+  severityNow?: () => ReadinessSeverity;
   /** Applies only when one of these tags applies (an audience or a sector); absent = always. */
   tags?: string[];
   /** Decided by a person: no evaluate, open until confirmed. */
@@ -828,10 +830,12 @@ export const CHECKS: CheckDef[] = [
     evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
   // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
-  // for the settings in PRIVACY_REVIEW_COVERS.
+  // for the settings in PRIVACY_REVIEW_COVERS. Advice unless the installation makes it blocking (1.0.55,
+  // READINESS_PRIVACY_REVIEW=block): whether going live waits for it is the data-protection officer's or a manager's call.
   {
     id: "privacy_review",
-    severity: "blocking",
+    severity: "advice",
+    severityNow: () => (privacyReviewMode === "block" ? "blocking" : "advice"),
     manual: true,
     scope: "widget",
     page: "widgets",
@@ -868,6 +872,14 @@ export function applies(def: CheckDef, ctx: ReadinessContext): boolean {
  */
 export type StoredConfirmation = Omit<ReadinessConfirmation, "outdated"> & { fingerprint: string | null; recipients?: string[] | null };
 
+/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) does not. */
+let privacyReviewMode: "block" | "advice" = "advice";
+
+/** Sets READINESS_PRIVACY_REVIEW for this process (services start-up). */
+export function setPrivacyReviewMode(mode: "block" | "advice"): void {
+  privacyReviewMode = mode;
+}
+
 /** Confirmations by check id: the widget's own, else the tenant's. */
 export type Confirmations = Map<string, StoredConfirmation>;
 
@@ -900,7 +912,7 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !holds } : null;
   const item: ReadinessItem = {
     id: def.id,
-    severity: r.severity ?? def.severity,
+    severity: r.severity ?? def.severityNow?.() ?? def.severity,
     state: holds ? "confirmed" : r.state,
     manual: def.manual === true,
     confirmable: def.confirmable === true && r.state === "todo",

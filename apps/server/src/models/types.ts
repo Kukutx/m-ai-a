@@ -1,4 +1,4 @@
-import type { AddressForm, Region } from "@m-ai-a/protocol";
+import type { AddressForm, OrganizationSector, Region } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 
 /** Plain text turn (stored conversation history). */
@@ -161,6 +161,8 @@ export interface ChatRequest {
   language?: string;
   /** The assistant's form of address (1.0.47), for that text; absent = `default`. */
   address?: AddressForm;
+  /** Whom the organization serves (1.0.55), for that text's wording; absent = `general`. */
+  sector?: OrganizationSector;
   /** Answers that only quote passages (extractive) quote none whose fit is below this (0 to 1; 0 = off). */
   quotesFloor?: number;
   /** ...except passages the vector search found at least this similar to the question (0 = none on that alone). */

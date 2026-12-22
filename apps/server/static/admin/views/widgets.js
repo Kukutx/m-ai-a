@@ -1406,7 +1406,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     subtitle: h("input", { value: t.subtitle ?? "", maxlength: 80 }),
     intro: h("textarea", { value: t.intro ?? "", maxlength: 300, rows: 2 }),
     suggestionsTitle: h("input", { value: t.suggestionsTitle ?? "", maxlength: 60, placeholder: tx("Frequently asked questions"), "data-placeholder": "default" }),
-    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: tx("Online services"), "data-placeholder": "default" }),
+    // The widget's built-in title by the organization's sector (1.0.55); unknown (settings not readable here): as before.
+    linksTitle: h("input", { value: t.linksTitle ?? "", maxlength: 60, placeholder: settings && settings.sector !== "public" ? tx("Useful links") : tx("Online services"), "data-placeholder": "default" }),
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),

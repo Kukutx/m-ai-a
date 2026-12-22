@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Iată ce am găsit în sursele disponibile:",
     extractiveNothing:
-      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent.",
+      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta direct organizația.",
     refusal: "Îmi pare rău, nu pot ajuta cu această solicitare.",
     failed: {
       model_error: "Serviciul de inteligență artificială nu este disponibil momentan. Încercați din nou în curând.",
@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "În acest moment răspund citând paginile site-ului, fără să le rezum.",
     handoffCard: {
       question: "Doriți să vorbiți cu un operator?",
-      line: "Solicitarea ajunge la personalul biroului.",
+      line: "Solicitarea ajunge la o persoană din echipa noastră.",
       yes: "Da, vreau să vorbesc cu un operator",
       no: "Nu, continui cu asistentul",
       cancel: "Anulați solicitarea",
@@ -89,7 +89,7 @@ export default {
       stopped: "Nu veți mai primi mesaje aici. Scrieți din nou oricând aveți nevoie.",
       stopWords: ["stop", "dezabonare"],
       more: {
-        queued: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
+        queued: "O persoană din echipa noastră vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
         mediaFailed: "Fișierul nu a putut fi primit. Puteți trimite fotografii și documente PDF, Word sau text de până la 10 MB.",
         exportWords: ["exportă", "exportă datele mele", "copie a datelor mele"],
         eraseWords: ["șterge datele mele", "șterge-mi datele"],
@@ -127,6 +127,13 @@ export default {
       leaveRequest: "Lăsați solicitarea echipei",
       leaveRequestSent: "Vă mulțumim: un operator vă va răspunde aici cât mai curând posibil.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent.",
+    handoffLine: "Solicitarea ajunge la personalul biroului.",
+    channelQueued: "O persoană de la birou vă va răspunde aici, în această conversație, cât mai curând. Puteți închide aplicația: răspunsul va sosi aici.",
   },
   newAssistant: {
     greeting: "Cu ce vă pot ajuta?",

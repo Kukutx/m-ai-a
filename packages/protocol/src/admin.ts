@@ -243,7 +243,7 @@ export const HandoffConfig = z.object({
   /** What the visitor gets after the limit (1.0.47). Omitted on create: `contacts`; on update: unchanged. Always present in responses. */
   afterWait: HandoffAfterWait.optional(),
   /** The phone number offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
-  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().optional(),
+  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +1 202 555 0100").nullable().optional(),
   /** The e-mail address offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().optional(),
 });
@@ -251,7 +251,7 @@ export type HandoffConfig = z.infer<typeof HandoffConfig>;
 
 /** The longest message a visitor leaves with the leave-a-contact form (1.0.49). */
 export const CONTACT_MESSAGE_MAX = 500;
-const ContactPhone = z.string().trim().max(30).refine((v) => /^\+?[0-9][0-9 ()./-]*[0-9]$/.test(v) && v.replace(/\D/g, "").length >= 5, because("a phone number such as +39 06 1234 5678", "contact_phone"));
+const ContactPhone = z.string().trim().max(30).refine((v) => /^\+?[0-9][0-9 ()./-]*[0-9]$/.test(v) && v.replace(/\D/g, "").length >= 5, because("a phone number such as +1 202 555 0100", "contact_phone"));
 const ContactEmail = z.string().trim().toLowerCase().max(254).refine((v) => z.email().safeParse(v).success, because("an e-mail address such as name@example.com", "contact_email"));
 const ContactMessage = z.string().trim().max(CONTACT_MESSAGE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable"));
 
@@ -527,7 +527,7 @@ export type TeamHours = z.infer<typeof TeamHours>;
  */
 export const TeamContacts = z.strictObject({
   url: HttpUrl.nullable().default(null),
-  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().default(null),
+  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +1 202 555 0100").nullable().default(null),
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().default(null),
 });
 export type TeamContacts = z.infer<typeof TeamContacts>;
@@ -3819,6 +3819,14 @@ export const AdminDefaults = z.object({
 });
 export type AdminDefaults = z.infer<typeof AdminDefaults>;
 
+/**
+ * Whom the organization serves, for the built-in wording (1.0.55): `general` (the default of a new organization) uses
+ * neutral words; `public` keeps the wording written for a public administration (its offices, the competent office), as
+ * every organization had before 1.0.55. Only built-in texts change, never what an organization wrote itself.
+ */
+export const OrganizationSector = z.enum(["general", "public"]);
+export type OrganizationSector = z.infer<typeof OrganizationSector>;
+
 /** Search glossary (1.0.55): the most groups, terms in a group, and characters in a term. */
 export const MAX_GLOSSARY_GROUPS = 200;
 export const MAX_GLOSSARY_TERMS = 10;
@@ -3894,6 +3902,8 @@ export const TenantSettings = z.object({
    * sends e-mail (`SMTP_URL`). On by default; owners and admins change it.
    */
   mailReply: z.boolean().optional(),
+  /** Whom the organization serves, for the built-in wording (1.0.55; see OrganizationSector). Absent on older servers. */
+  sector: OrganizationSector.optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })

@@ -34,6 +34,8 @@ function config(theme: Json = {}): Json {
     },
     defaultLocale: "it",
     features: { feedback: true, sources: true, history: true },
+    // A municipality's widget: the built-in wording for a public administration (1.0.55), as every widget had before.
+    sector: "public",
     protocolVersion: "1",
   };
 }
@@ -5905,6 +5907,56 @@ describe("files picked (1.0.50)", () => {
     w.handle.open();
     expect(w.$(".ga-viewer")).toBeNull();
   });
+});
+
+describe("the built-in wording follows whom the organization serves (1.0.55, config sector)", () => {
+  /** The settings of an organization that is not a public administration (no `sector`), or of one (`public`). */
+  const settings = (sector: "public" | null, extra: Json = {}, theme: Json = {}): Json => {
+    const { sector: _public, ...others } = config(theme);
+    return { ...others, ...(sector ? { sector } : {}), ...extra };
+  };
+  const verifiedAnswer = (sector: "public" | null): Route => (path) => {
+    if (path.endsWith("/config")) return json(settings(sector));
+    if (path !== "/v1/runs/run_1/events") return undefined;
+    const citations = [{ index: 1, documentId: "d1", title: "Orari", url: "https://www.comune.example.com/orari", snippet: "", verified: true }];
+    const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: ANSWER, citations, status: "complete", feedback: null, createdAt: OLD };
+    return sse([["message.started", { messageId: "msg_a" }], ["message.completed", { message }], ["run.completed", { usage: null }]]);
+  };
+
+  for (const [sector, links, verified] of [
+    [null, "Link utili", "Verificata dal team"],
+    ["public", "Servizi online", "Verificata dalla redazione"],
+  ] as const) {
+    const who = sector ? "a public administration" : "any other organization";
+
+    it(`${who}: the links' title on Home is «${links}»`, async () => {
+      const w = mount("institutional", {}, (path) => (path.endsWith("/config") ? json(settings(sector)) : undefined));
+      w.handle.open();
+      await until(() => w.$(".ga-links"));
+      expect(w.$$(".ga-section-title").map((e) => e.textContent)).toEqual([links]);
+    });
+
+    it(`${who}: the links' title on the paused screen is «${links}»`, async () => {
+      const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json(settings(sector, { paused: { mode: "notice" } })) : undefined));
+      w.handle.open();
+      await until(() => w.$(".ga-paused .ga-section-title"));
+      expect(w.$(".ga-paused .ga-section-title")!.textContent).toBe(links);
+    });
+
+    it(`${who}: the widget's own links title comes before the built-in one`, async () => {
+      const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json(settings(sector, { paused: { mode: "notice" } }, { linksTitle: "Dove trovare aiuto" })) : undefined));
+      w.handle.open();
+      await until(() => w.$(".ga-paused .ga-section-title"));
+      expect(w.$(".ga-paused .ga-section-title")!.textContent).toBe("Dove trovare aiuto");
+    });
+
+    it(`${who}: a verified answer among the sources reads «${verified}»`, async () => {
+      const w = mount(undefined, {}, verifiedAnswer(sector));
+      await ask(w);
+      await until(() => w.$(".ga-source-verified"));
+      expect(w.$(".ga-source-verified")!.textContent).toBe(`✓ ${verified}`);
+    });
+  }
 });
 
 describe("the end of a conversation, the AI notice folded, the sideways suggestions (1.0.55)", () => {

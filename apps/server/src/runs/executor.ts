@@ -1,6 +1,6 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
+import type { ClientToolDef, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
@@ -11,6 +11,7 @@ import { readSecret } from "../lib/storedSecrets.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
+import { cachedSector } from "../lib/sector.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type ToolResult } from "../models/types.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
@@ -460,6 +461,8 @@ export class RunExecutor {
     confirm: boolean,
     /** The steps' titles, in the answer's language. */
     t: Pick<Messages, "searchStep" | "pageStep" | "handoffStep">,
+    /** Whom the organization serves (1.0.55): the handoff tool's wording. */
+    sector: OrganizationSector,
     groups: TeamRow[] = [],
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
@@ -487,7 +490,7 @@ export class RunExecutor {
     }
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
-        def: handoffToolFor(confirm, confirm ? groups : []),
+        def: handoffToolFor(confirm, confirm ? groups : [], sector),
         title: t.handoffStep,
         kind: "builtin",
         confirm: false,
@@ -591,7 +594,9 @@ export class RunExecutor {
     // The question's language until the widget's answer languages and the conversation are read (runLanguage, below).
     let language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
     const address = addressOf(a);
-    let t = messages(language, address);
+    // Whom the organization serves (1.0.55): the wording of the built-in texts and of the model's rules.
+    const sector = await cachedSector(this.sql, job.tenantId);
+    let t = messages(language, address, sector);
     /** A passage as the visitor's citation, with a PDF's pages named in the answer's language. */
     const shownCitation = (s: SourcePassage) => {
       const c = toCitation(s);
@@ -659,7 +664,7 @@ export class RunExecutor {
         where: { page: job.context?.locale, session: job.locale },
       });
       language = spokenIn.choice.language;
-      t = messages(language, address);
+      t = messages(language, address, sector);
       const spoken = { language, found: spokenIn.choice.found };
       const answerIn = spokenIn.answerIn;
       const aux = auxAlias(models, a.model_alias);
@@ -700,7 +705,7 @@ export class RunExecutor {
         // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
         // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
         // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
-        const card = messages(spoken.language, address).handoffCard;
+        const card = messages(spoken.language, address, sector).handoffCard;
         const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
         // The group the visitor's words point to (1.0.55): the model's choice when it names one, else a clear match of
         // their words with the groups' names and sentences; none when unsure. Logged, so right proposals can be counted.
@@ -761,13 +766,13 @@ export class RunExecutor {
           (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
           await propose(reason || null, modelTeam);
-          return proposalResult(answerIn, !!away);
+          return proposalResult(answerIn, !!away, sector);
         }
         if (!handedOff) {
           handedOff = true;
           await send("handoff.requested", handoffEventData(r));
         }
-        return handoffResult(r, answerIn, handoffForeign(a, spoken, r.message));
+        return handoffResult({ ...r, sector }, answerIn, handoffForeign(a, spoken, r.message));
       };
 
       // A message that only asks for a person is handled at once, as the handoff tool would handle it: no safety check,
@@ -921,7 +926,7 @@ export class RunExecutor {
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t, groups);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t, sector, groups);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
@@ -952,6 +957,7 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             visitor: job.subject,
             onFresh: async () => {
@@ -984,6 +990,7 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             onFresh: async () => {
               await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
@@ -1045,6 +1052,7 @@ export class RunExecutor {
         style: styleOf(a),
         playbooks,
         masked: placeholders,
+        sector,
         languages: spokenIn.languages,
       });
       const transcript: ChatTurn[] = [
@@ -1133,6 +1141,7 @@ export class RunExecutor {
           maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
           signal,
           language,
+          sector,
           ...(address !== "default" ? { address } : {}),
           // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
           ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),

@@ -21,6 +21,7 @@ import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
 import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
+import { cachedSector } from "../../lib/sector.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
@@ -143,6 +144,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const look = launcherLookOf(await publicTheme(widget, asked.success ? asked.data : undefined), lists.texts, asks, pause?.mode ?? null);
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
+      // Whom the organization serves (1.0.55): the wording of the built-in texts (the card's line, the links title).
+      const sector = await cachedSector(s.sql, widget.tenant_id);
       // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
       // Within the hours, someone must also have the Inbox open (signed in to the console and active within minutes):
       // a team that is out shows as not available, while a request is still taken and waits as usual. Only whether.
@@ -174,7 +177,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l, address).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
+                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
@@ -199,6 +202,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         texts: lists.texts,
         languages,
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
+        // Absent for every other organization, so their config is as before.
+        ...(sector === "public" ? { sector } : {}),
         ...(quotes ? { answerMode: "quotes" as const } : {}),
         features: {
           ...featuresShown(features),

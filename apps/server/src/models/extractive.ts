@@ -55,7 +55,7 @@ export class ExtractiveChat implements ChatModel {
           .flatMap((s) => (s.matched ? [{ s, at: s.matched }, ...(s.alsoMatched ? [{ s, at: s.alsoMatched }] : [])] : [{ s, at: s.verified ? { heading: s.title, content: answerPart(s) } : s }]))
           .slice(0, 3);
     const top = alone ? [best] : [...new Set(parts.map((x) => x.s))];
-    const t = messages(req.language, req.address);
+    const t = messages(req.language, req.address, req.sector);
     let text: string;
     if (alone) {
       text = `${answerPart(best)} [${best.index}]`;

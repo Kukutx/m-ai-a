@@ -32,6 +32,7 @@ import {
   type ConversationRow,
   type WidgetRow,
 } from "../db/store.js";
+import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
 import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
@@ -615,8 +616,9 @@ export class ChannelService {
     return ctx.lang;
   }
 
+  /** The server's texts in the person's language and the assistant's form of address, in the organization's wording (1.0.55). */
   private async texts(ctx: Ctx) {
-    return this.textsIn(ctx, await this.language(ctx));
+    return messages(await this.language(ctx), ctx.assistant.style?.address, await cachedSector(this.s.sql, ctx.t.tenant_id));
   }
 
   /** The server's texts in `lang`, in the assistant's form of address (the Italian «Lei» where it is set). */
@@ -1286,7 +1288,8 @@ export class ChannelService {
    */
   private async card(ctx: Ctx, data: CardData | null, proposalId: string | null): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
-    const c = data ?? messages(lang).handoffCard;
+    // Without the run's texts: the card's in the organization's wording (1.0.55).
+    const c = data ?? messages(lang, undefined, await cachedSector(this.s.sql, ctx.t.tenant_id)).handoffCard;
     const now = new Date();
     // Only people who may answer on this chat's site count (eligible.ts), as for the alerts.
     const team = await teamNow(this.s.sql, ctx.t.tenant_id, now, null, ctx.widget.id);

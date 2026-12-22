@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "ドキュメントで見つかった内容は次のとおりです：",
     extractiveNothing:
-      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、運営元に直接お問い合わせください。",
     refusal: "申し訳ありませんが、このご依頼にはお応えできません。",
     failed: {
       model_error: "AI サービスは一時的に利用できません。しばらくしてからもう一度お試しください。",
@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "現在は、サイトのページを要約せずにそのまま引用してお答えしています。",
     handoffCard: {
       question: "担当者と話しますか？",
-      line: "リクエストは窓口の担当者に届きます。",
+      line: "リクエストはチームの担当者に届きます。",
       yes: "はい、担当者と話す",
       no: "いいえ、アシスタントを続ける",
       cancel: "リクエストを取り消す",
@@ -127,6 +127,14 @@ export default {
       leaveRequest: "担当者にリクエストを残す",
       leaveRequestSent: "ありがとうございます。担当者からできるだけ早くここで返信します。",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
+    handoffLine: "リクエストは窓口の担当者に届きます。",
+    // The same as the usual line: it names no office.
+    channelQueued: "担当者がこのチャットでできるだけ早く返信します。アプリを閉じても大丈夫です。返信はここに届きます。",
   },
   newAssistant: {
     greeting: "こんにちは。ご用件をお聞かせください。",

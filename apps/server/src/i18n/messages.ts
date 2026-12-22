@@ -7,10 +7,10 @@
  * than the visitor's comes after a line in theirs (see handoffMessage). The texts of each language are in
  * languages/; the last fallback is the installation's default language (DEFAULT_LANGUAGE), not a fixed one.
  */
-import { type AddressForm, type AnswerStyle, type AssistantTextVersion, baseLanguage, type HandoffConfig, inLanguage, textInLanguage } from "@m-ai-a/protocol";
+import { type AddressForm, type AnswerStyle, type AssistantTextVersion, baseLanguage, type HandoffConfig, inLanguage, type OrganizationSector, textInLanguage } from "@m-ai-a/protocol";
 import { templateTexts } from "../templates/assistants.js";
 import { isLanguage, LANGUAGE_FILES, LANGUAGES, type Language, type Messages } from "./languages/index.js";
-import type { LanguageAddress } from "./languages/types.js";
+import type { LanguageAddress, PublicSectorTexts } from "./languages/types.js";
 
 export { LANGUAGES, isLanguage, type FailureCode, type Language, type Messages } from "./languages/index.js";
 
@@ -154,18 +154,31 @@ const ADDRESSED = new Map<string, Messages>();
  * The server's texts in a locale's language, else in the installation's default language. `address`: the assistant's
  * form of address (1.0.47): a language's texts in that form where it has its own (LanguageAddress), else its usual ones.
  */
-export function messages(language: string | null | undefined, address?: AddressForm): Messages {
+export function messages(language: string | null | undefined, address?: AddressForm, sector?: OrganizationSector): Messages {
   const l = languageOf(language) ?? fallback;
   const forms: LanguageAddress = LANGUAGE_FILES[l].address;
-  if (!address || address === "default" || address === forms.default || !forms[address]) return MESSAGES[l];
-  const key = `${l}:${address}`;
+  const formed = !address || address === "default" || address === forms.default || !forms[address] ? null : address;
+  const pub: PublicSectorTexts | null = sector === "public" ? LANGUAGE_FILES[l].publicSector : null;
+  if (!formed && !pub) return MESSAGES[l];
+  const key = `${l}:${formed ?? "default"}:${pub ? "public" : "general"}`;
   let texts = ADDRESSED.get(key);
   if (!texts) {
-    const own = forms[address]!;
     const base = MESSAGES[l];
+    const own = formed ? forms[formed]! : null;
     // A channel's lines change one by one (1.0.55): the others stay the language's usual ones.
-    const channel = { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } };
-    ADDRESSED.set(key, (texts = { ...base, ...own, channel }));
+    texts = own
+      ? { ...base, ...own, channel: { ...base.channel, ...own.channel, unread: { ...base.channel.unread, ...own.channel?.unread }, more: { ...base.channel.more, ...own.channel?.more } } }
+      : base;
+    // The wording for a public administration (1.0.55): its texts as every organization read them before.
+    if (pub) {
+      texts = {
+        ...texts,
+        ...(pub.extractiveNothing ? { extractiveNothing: pub.extractiveNothing } : {}),
+        ...(pub.handoffLine ? { handoffCard: { ...texts.handoffCard, line: pub.handoffLine } } : {}),
+        ...(pub.channelQueued ? { channel: { ...texts.channel, more: { ...texts.channel.more, queued: pub.channelQueued } } } : {}),
+      };
+    }
+    ADDRESSED.set(key, texts);
   }
   return texts;
 }

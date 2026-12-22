@@ -137,6 +137,7 @@ export async function settings(main) {
 
   main.append(
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
+    sectorCard(st),
     brandCard(st.brand),
     ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
@@ -149,6 +150,46 @@ export async function settings(main) {
     keysCard(keys),
     eraseCard(),
   );
+}
+
+/** The sectors an organization can choose (1.0.55), by the value saved; the first is a new organization's. */
+export const SECTORS = () => ({ general: tx("Company or other organization"), public: tx("Public administration") });
+
+/**
+ * Whom the organization serves (1.0.55, `sector`): the wording of the built-in texts visitors and the team read. Saved
+ * on its own, as PATCH /settings changes only the fields sent.
+ */
+export function sectorCard(st) {
+  const sector = h("select", { name: "sector", style: "width:auto" }, Object.entries(SECTORS()).map(([value, text]) => h("option", { value, text })));
+  sector.value = st?.sector === "public" ? "public" : "general";
+  const msg = h("div");
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          try {
+            await api("PATCH", "/settings", { sector: sector.value });
+            saved();
+            msg.replaceChildren();
+            // Every save says what it did (1.0.55).
+            toast(tx("Saved."));
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    field(
+      tx("Type of organization"),
+      sector,
+      tx("Decides the words of the built-in texts visitors and the team read."),
+      tx("A public administration's built-in texts speak of its offices and online services; the others use neutral words. Texts you wrote yourself stay as they are."),
+    ),
+    msg,
+    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+  );
+  const saved = guardUnsaved(form);
+  return h("div", { class: "card set-sector" }, h("h2", { text: tx("Organization") }), form);
 }
 
 /** API keys: the list, renaming and revoking, and New key (its dialog shows the secret once). */

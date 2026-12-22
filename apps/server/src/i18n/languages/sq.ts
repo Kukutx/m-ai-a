@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Ja çfarë gjeta në burimet e disponueshme:",
     extractiveNothing:
-      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse.",
+      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose kontakti i drejtpërdrejtë me organizatën.",
     refusal: "Më vjen keq, nuk mund të ndihmoj me këtë kërkesë.",
     failed: {
       model_error: "Shërbimi i inteligjencës artificiale nuk është i disponueshëm për momentin. Provoni sërish pas pak.",
@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "Për momentin përgjigjem duke cituar faqet e sajtit, pa i përmbledhur.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",
-      line: "Kërkesa i shkon stafit të zyrës.",
+      line: "Kërkesa i shkon një personi nga ekipi ynë.",
       yes: "Po, dua të flas me një operator",
       no: "Jo, dua të vazhdoj me asistentin",
       cancel: "Anulo kërkesën",
@@ -89,7 +89,7 @@ export default {
       stopped: "Nuk do të merrni më mesazhe këtu. Shkruani përsëri sa herë t'ju nevojitet.",
       stopWords: ["stop", "çregjistrohu"],
       more: {
-        queued: "Një person nga zyra do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
+        queued: "Një person nga ekipi ynë do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
         mediaFailed: "Skedari nuk u mor dot. Mund të dërgoni foto dhe dokumente PDF, Word ose tekst deri në 10 MB.",
         exportWords: ["eksporto", "eksporto të dhënat e mia", "kopje e të dhënave të mia"],
         eraseWords: ["fshi të dhënat e mia", "fshij të dhënat e mia"],
@@ -127,6 +127,13 @@ export default {
       leaveRequest: "Lëreni kërkesën për ekipin",
       leaveRequestSent: "Faleminderit: një operator do t'ju përgjigjet këtu sa më shpejt të jetë e mundur.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse.",
+    handoffLine: "Kërkesa i shkon stafit të zyrës.",
+    channelQueued: "Një person nga zyra do t'ju përgjigjet këtu, në këtë bisedë, sa më shpejt. Mund ta mbyllni aplikacionin: përgjigjja do të vijë këtu.",
   },
   newAssistant: {
     greeting: "Si mund t'ju ndihmoj?",

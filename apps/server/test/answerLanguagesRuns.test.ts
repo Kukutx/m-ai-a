@@ -115,6 +115,9 @@ describe("texts in the language and form of address (unit)", () => {
     for (const [l, words] of Object.entries(second)) {
       const m = LANGUAGE_FILES[l as keyof typeof LANGUAGE_FILES].messages;
       for (const key of ["refusal", "extractiveNothing", "lawNotRead", "lawNotReadLink"] as const) expect(m[key], `${l} ${key}`).not.toMatch(words);
+      // A public administration's wording of the same texts (sector, 1.0.55) too.
+      const own = LANGUAGE_FILES[l as keyof typeof LANGUAGE_FILES].publicSector.extractiveNothing;
+      if (own) expect(own, `${l} publicSector.extractiveNothing`).not.toMatch(words);
     }
     // Italian (1.0.55): every text visitors read addresses nobody, whatever the form of address; the take-over greeting is
     // written by the person, in the team's form.
@@ -122,6 +125,7 @@ describe("texts in the language and form of address (unit)", () => {
     const visitors = { ...it, takeoverGreeting: "", filesOnly: "", draftPlaceholder: "", draftNeedsModel: "", draftNoVisitor: "", draftNothingNew: "" };
     const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
     for (const [key, value] of Object.entries(visitors)) if (!key.startsWith("draft")) for (const text of strings(value)) expect(text, `it ${key}`).not.toMatch(second.it!);
+    for (const text of strings(LANGUAGE_FILES.it.publicSector)) expect(text, "it publicSector").not.toMatch(second.it!);
   });
 
   it("catches placeholders a model translated, short and owned, and leaves ordinary words alone", () => {

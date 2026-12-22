@@ -33,7 +33,7 @@ export default {
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:
-      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente.",
+      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure contattare direttamente l'organizzazione.",
     refusal: "Mi dispiace, non posso aiutare con questa richiesta.",
     failed: {
       model_error: "Il servizio di intelligenza artificiale non è al momento disponibile. Riprovare tra poco.",
@@ -74,7 +74,7 @@ export default {
     quotesModeNotice: "In questo momento rispondo riportando le pagine del sito, senza riassumerle.",
     handoffCard: {
       question: "Parlare con un operatore?",
-      line: "La richiesta arriva al personale dell'ufficio.",
+      line: "La richiesta arriva a una persona del team.",
       yes: "Sì, parlare con un operatore",
       no: "No, continuare con l'assistente",
       cancel: "Annulla la richiesta",
@@ -116,7 +116,7 @@ export default {
       stopped: "Da qui non arriveranno altri messaggi. Per ricominciare basta scrivere di nuovo.",
       stopWords: ["stop", "disiscrivimi"],
       more: {
-        queued: "Una persona dell'ufficio risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
+        queued: "Una persona del team risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
         mediaFailed: "Non è stato possibile ricevere il file. Si possono inviare foto e documenti PDF, Word o di testo fino a 10 MB.",
         exportWords: ["esporta", "esporta i miei dati", "copia dei miei dati"],
         eraseWords: ["cancella i miei dati", "elimina i miei dati"],
@@ -154,6 +154,13 @@ export default {
       leaveRequest: "Lascia la richiesta al team",
       leaveRequestSent: "Grazie: un operatore risponderà qui il prima possibile.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente.",
+    handoffLine: "La richiesta arriva al personale dell'ufficio.",
+    channelQueued: "Una persona dell'ufficio risponderà qui, in questa chat, appena possibile. Si può chiudere l'app: la risposta arriverà qui.",
   },
   newAssistant: {
     greeting: "Come posso essere d'aiuto?",

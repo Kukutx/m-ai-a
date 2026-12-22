@@ -886,6 +886,8 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const { message, streamed } = await ask("Entro quando rispondo al preavviso di rigetto?");
     const tool = model.requests.at(-1)!.messages.at(-1)!;
     expect(tool.role === "tool" && tool.results[0]!.content).toMatch(/could not be read now[\s\S]*Do not answer it from memory/);
+    // In the organization's wording (1.0.55): a new organization is general, so not «the competent office».
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("could not be read now and point to this organization's contacts.");
     expect(message.content).not.toContain("30 giorni");
     expect(message.content).toContain("Il Comune non lo indica.");
     // In the answer's language (here the assistant's: no model detects the visitor's).

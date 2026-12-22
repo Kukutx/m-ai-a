@@ -40,6 +40,38 @@ describe("texts in every language", () => {
     expect(new Set(LOCALES.map((l) => STRINGS[l].language)).size).toBe(LOCALES.length - 1);
   });
 
+  it("the wording for a public administration stays as it was before 1.0.55 in every language (config sector public)", () => {
+    const before: Record<Locale, [string, string]> = {
+      en: ["Online services", "Verified by the team"],
+      it: ["Servizi online", "Verificata dalla redazione"],
+      zh: ["在线服务", "工作人员已核实"],
+      es: ["Servicios en línea", "Verificada por el equipo"],
+      fr: ["Services en ligne", "Vérifiée par l’équipe"],
+      de: ["Online-Dienste", "Vom Team geprüft"],
+      ja: ["オンラインサービス", "チーム確認済み"],
+      pt: ["Serviços online", "Verificada pela equipe"],
+      sl: ["Spletne storitve", "Preverilo uredništvo"],
+      ro: ["Servicii online", "Verificat de redacție"],
+      sq: ["Shërbime online", "E verifikuar nga redaksia"],
+      ar: ["الخدمات الإلكترونية", "تحقّق منها فريق التحرير"],
+      uk: ["Онлайн-послуги", "Перевірено редакцією"],
+    };
+    expect(Object.keys(before).sort()).toEqual([...LOCALES].sort());
+    for (const lang of LOCALES) expect([STRINGS[lang].servicesTitle, STRINGS[lang].verified], lang).toEqual(before[lang]);
+  });
+
+  it("the neutral wording (1.0.55) is in every language, and names no office or editorial staff", () => {
+    for (const lang of LOCALES) {
+      const t = STRINGS[lang];
+      expect(t.usefulLinks.trim(), lang).not.toBe("");
+      expect(t.verifiedTeam.trim(), lang).not.toBe("");
+      expect(t.usefulLinks, lang).not.toBe(t.servicesTitle);
+    }
+    expect([STRINGS.it.usefulLinks, STRINGS.it.verifiedTeam]).toEqual(["Link utili", "Verificata dal team"]);
+    expect(STRINGS.en.usefulLinks).toBe("Useful links");
+    for (const lang of ["it", "ro", "sl", "sq", "uk", "ar"] as const) expect(STRINGS[lang].verifiedTeam, lang).not.toBe(STRINGS[lang].verified);
+  });
+
   it("the AI tag is a short abbreviation in every language", () => {
     for (const lang of LOCALES) expect(STRINGS[lang].aiTag, lang).toMatch(/^\p{Lu}{2,3}$/u);
   });

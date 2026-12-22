@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "Right now I answer by quoting the site's pages, without summarising them.",
     handoffCard: {
       question: "Do you want to talk to a person?",
-      line: "Your request goes to the office staff.",
+      line: "Your request goes to a person on our team.",
       yes: "Yes, talk to a person",
       no: "No, continue with the assistant",
       cancel: "Cancel the request",
@@ -89,7 +89,7 @@ export default {
       stopped: "You will not receive more messages here. Write again whenever you need.",
       stopWords: ["stop", "unsubscribe"],
       more: {
-        queued: "Someone from the office will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
+        queued: "Someone from our team will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
         mediaFailed: "The file could not be received. You can send photos and PDF, Word or text documents up to 10 MB.",
         exportWords: ["export", "export my data", "copy of my data"],
         eraseWords: ["delete my data", "erase my data"],
@@ -127,6 +127,11 @@ export default {
       leaveRequest: "Leave my request to the team",
       leaveRequestSent: "Thank you: an operator will reply to you here as soon as possible.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    handoffLine: "Your request goes to the office staff.",
+    channelQueued: "Someone from the office will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
   },
   newAssistant: {
     greeting: "Hi! How can I help you today?",

@@ -290,6 +290,11 @@ export const PublicWidgetConfig = z.object({
    */
   answerLanguages: z.array(z.string()).optional(),
   /**
+   * `"public"` when the organization serves the public as a public administration (1.0.55, its `sector`): the client uses
+   * its built-in texts written for that (the links title «Online services», the verified mark). Absent otherwise.
+   */
+  sector: z.literal("public").optional(),
+  /**
    * `"quotes"` while no language model answers for this widget (1.0.43): every model of the assistant's alias is
    * failing or cannot be called, none is set up, or the widget's daily token budget is used up. Answers are then
    * passages of the sources; a client says so (`languages[L].quotesNotice`). Absent otherwise and on older servers.

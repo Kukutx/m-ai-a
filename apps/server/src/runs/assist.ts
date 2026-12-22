@@ -117,10 +117,12 @@ function earlierQuestions(history: TextTurn[]): string | null {
 }
 
 let nothingTexts: Set<string> | null = null;
-/** Whether an answer is the «nothing found» text of an answer that only quotes, in any language and form of address. */
+/** Whether an answer is the «nothing found» text of an answer that only quotes, in any language, form of address and sector's wording. */
 function unanswered(turn: TextTurn | undefined): boolean {
   if (turn?.role !== "assistant") return false;
-  nothingTexts ??= new Set(LANGUAGES.flatMap((l) => (["default", "formal", "informal"] as const).map((form) => messages(l, form).extractiveNothing.trim())));
+  nothingTexts ??= new Set(
+    LANGUAGES.flatMap((l) => (["default", "formal", "informal"] as const).flatMap((form) => (["general", "public"] as const).map((sector) => messages(l, form, sector).extractiveNothing.trim()))),
+  );
   return nothingTexts.has(turn.content.trim());
 }
 

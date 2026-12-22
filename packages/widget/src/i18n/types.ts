@@ -25,8 +25,10 @@ export interface Strings {
   send: string;
   stop: string;
   sources: string;
-  /** Label of a source that is an answer checked by the site's team. */
+  /** Label of a source that is an answer checked by the site's team: for a public administration (config `sector`). */
   verified: string;
+  /** The same label in neutral words (1.0.55), for every other organization. */
+  verifiedTeam: string;
   copy: string;
   copied: string;
   helpful: string;
@@ -195,7 +197,10 @@ export interface Strings {
   handoffWith: string;
   /** Start-screen section titles. */
   faqTitle: string;
+  /** The links' title for a public administration (config `sector`). */
   servicesTitle: string;
+  /** The links' title in neutral words (1.0.55), for every other organization. */
+  usefulLinks: string;
   /** Text feedback: question, thanks, buttons. */
   feedbackQuestion: string;
   feedbackThanks: string;

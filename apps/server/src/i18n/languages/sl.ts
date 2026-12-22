@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "V razpoložljivih virih je navedeno naslednje:",
     extractiveNothing:
-      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad.",
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali neposreden stik z organizacijo.",
     refusal: "Žal pri tej zahtevi ne morem pomagati.",
     failed: {
       model_error: "Storitev umetne inteligence trenutno ni na voljo. Poskusite znova čez nekaj trenutkov.",
@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "Trenutno odgovarjam z navajanjem strani spletnega mesta, brez povzemanja.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",
-      line: "Zahteva bo posredovana osebju urada.",
+      line: "Zahteva bo posredovana osebi iz naše ekipe.",
       yes: "Da, pogovor z operaterjem",
       no: "Ne, nadaljuj s pomočnikom",
       cancel: "Prekliči zahtevo",
@@ -89,7 +89,7 @@ export default {
       stopped: "Tukaj ne boste več prejemali sporočil. Pišite znova, kadar koli boste kaj potrebovali.",
       stopWords: ["stop", "odjava"],
       more: {
-        queued: "Oseba iz urada vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
+        queued: "Oseba iz naše ekipe vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
         mediaFailed: "Datoteke ni bilo mogoče prejeti. Pošljete lahko fotografije in dokumente PDF, Word ali besedilne dokumente do 10 MB.",
         exportWords: ["izvozi", "izvozi moje podatke", "kopija mojih podatkov"],
         eraseWords: ["izbriši moje podatke", "zbriši moje podatke"],
@@ -127,6 +127,13 @@ export default {
       leaveRequest: "Pustite zahtevo ekipi",
       leaveRequestSent: "Hvala: operater vam bo tukaj odgovoril v najkrajšem možnem času.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad.",
+    handoffLine: "Zahteva bo posredovana osebju urada.",
+    channelQueued: "Oseba iz urada vam bo odgovorila tukaj, v tem klepetu, takoj ko bo mogoče. Aplikacijo lahko zaprete: odgovor bo prišel sem.",
   },
   newAssistant: {
     greeting: "Kako vam lahko pomagam?",

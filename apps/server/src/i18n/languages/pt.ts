@@ -49,7 +49,7 @@ export default {
     quotesModeNotice: "No momento, respondo citando as páginas do site, sem resumi-las.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",
-      line: "A solicitação vai para a equipe do escritório.",
+      line: "A solicitação vai para uma pessoa da nossa equipe.",
       yes: "Sim, falar com uma pessoa",
       no: "Não, continuar com o assistente",
       cancel: "Cancelar a solicitação",
@@ -92,7 +92,7 @@ export default {
       stopped: "Você não vai receber mais mensagens aqui. Escreva de novo quando precisar.",
       stopWords: ["stop", "parar"],
       more: {
-        queued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
+        queued: "Uma pessoa da nossa equipe vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
         mediaFailed: "Não foi possível receber o ficheiro. Pode enviar fotos e documentos PDF, Word ou de texto até 10 MB.",
         exportWords: ["exportar", "exportar os meus dados", "cópia dos meus dados"],
         eraseWords: ["apagar os meus dados", "eliminar os meus dados"],
@@ -130,6 +130,11 @@ export default {
       leaveRequest: "Deixar minha solicitação à equipe",
       leaveRequestSent: "Obrigado: um atendente vai responder aqui o mais breve possível.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    handoffLine: "A solicitação vai para a equipe do escritório.",
+    channelQueued: "Uma pessoa do escritório vai responder-lhe aqui, nesta conversa, assim que possível. Pode fechar a aplicação: a resposta chegará aqui.",
   },
   newAssistant: {
     greeting: "Olá! Como posso ajudar?",

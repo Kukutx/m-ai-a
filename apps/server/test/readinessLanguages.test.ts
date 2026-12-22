@@ -104,9 +104,9 @@ describe("readiness: texts in other languages", () => {
     const l = langs({ assistantVersions: { en: version() }, widgetVersions: { en: version() } });
     expect(itemOf(l, "assistant_languages")).toMatchObject({ severity: "advice", state: "ok", reason: null, manual: false, confirmable: false, fix: { page: "assistants", id: "ast_1" }, params: { main: "it", languages: ["en"] } });
     expect(itemOf(l, "widget_languages")).toMatchObject({ severity: "advice", state: "ok", reason: null, manual: false, confirmable: false, fix: { page: "widgets", id: "wgt_1" }, params: { language: "it", languages: ["en"] } });
-    // Open, they are advice: listed after what blocks (here the data-protection review, which a person confirms).
+    // Open, they are advice, listed with the data-protection review (advice too by default, 1.0.55), which a person confirms.
     const open = evaluate(ready(langs({ widget: null, assistant: null, assistantVersions: { en: version("greeting") } })), new Map());
-    expect(open.filter((i) => i.state === "todo").map((i) => `${i.id}:${i.reason ?? ""}:${i.severity}`)).toEqual(["privacy_review::blocking", "assistant_languages:not_set:advice", "widget_languages:auto:advice"]);
+    expect(open.filter((i) => i.state === "todo").map((i) => `${i.id}:${i.reason ?? ""}:${i.severity}`).sort()).toEqual(["assistant_languages:not_set:advice", "privacy_review::advice", "widget_languages:auto:advice"]);
   });
 
   it("the widget's language is auto while there are texts in other languages", () => {

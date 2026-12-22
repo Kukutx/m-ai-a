@@ -86,6 +86,7 @@ import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
 import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
+import { forgetSector, toSector } from "../../lib/sector.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { answeredGaps, correctedReplies, GAPS_CHECKED, questionHash } from "../../knowledge/answerLinks.js";
@@ -382,8 +383,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; mail_reply: boolean }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, mail_reply FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; mail_reply: boolean; sector: string | null }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, mail_reply, sector FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -394,6 +395,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
       mailReply: t?.mail_reply ?? true,
+      sector: toSector(t?.sector),
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -415,6 +417,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
       if (body.mailReply !== undefined) set.mail_reply = body.mailReply;
+      // A person's choice: a template no longer changes it (sectorFromTemplate).
+      if (body.sector !== undefined) Object.assign(set, { sector: body.sector, sector_chosen_at: new Date() });
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {
@@ -440,6 +444,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         }
       });
       if (brand) forgetLogo(tid(c));
+      if (body.sector !== undefined) forgetSector(tid(c));
       return c.json(await readSettings(tid(c)));
     });
 

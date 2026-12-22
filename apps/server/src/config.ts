@@ -387,6 +387,12 @@ const EnvSchema = z.object({
   MODEL_EXPIRY_WARNING_DAYS: z.coerce.number().int().min(0).max(3650).default(60),
   /** Share of cases (percent) the last quality-test run must pass for the readiness check to count it as passed. */
   READINESS_EVAL_PASS_PERCENT: z.coerce.number().int().min(0).max(100).default(80),
+  /**
+   * Whether the readiness check's privacy review (a person confirms the data-protection officer's review) blocks going
+   * live: `block`, or `advice` (the default, 1.0.55), where it stays a recommendation. The data-protection officer or a
+   * manager decides it for the installation.
+   */
+  READINESS_PRIVACY_REVIEW: z.enum(["block", "advice"]).default("advice"),
   /** Serve the bundled widget scripts from /widget (disable when using a CDN). */
   SERVE_WIDGET: bool.default(true),
   /** Directory holding the built widget files. */

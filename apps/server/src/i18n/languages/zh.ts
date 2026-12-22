@@ -47,7 +47,7 @@ export default {
     quotesModeNotice: "目前我会直接引用网站页面的内容作答，不做总结。",
     handoffCard: {
       question: "需要联系工作人员吗？",
-      line: "请求将发送给办公室工作人员。",
+      line: "请求将发送给我们团队的工作人员。",
       yes: "是，联系工作人员",
       no: "不用，继续和助手对话",
       cancel: "取消请求",
@@ -87,7 +87,7 @@ export default {
       stopped: "之后不会再在这里给您发消息。需要时随时可以再发消息。",
       stopWords: ["stop", "退订"],
       more: {
-        queued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
+        queued: "我们团队的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
         mediaFailed: "无法接收该文件。您可以发送照片以及不超过 10 MB 的 PDF、Word 或文本文档。",
         exportWords: ["导出", "导出我的数据", "我的数据副本"],
         eraseWords: ["删除我的数据", "清除我的数据"],
@@ -125,6 +125,11 @@ export default {
       leaveRequest: "把请求留给工作人员",
       leaveRequestSent: "谢谢：工作人员会尽快在这里回复您。",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    handoffLine: "请求将发送给办公室工作人员。",
+    channelQueued: "办公室的工作人员会尽快在此聊天中回复您。您可以关闭应用：回复会发送到这里。",
   },
   newAssistant: {
     greeting: "你好！今天有什么可以帮你？",

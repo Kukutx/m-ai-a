@@ -3,7 +3,7 @@ import type { ChatController } from "../chat/controller.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
-import { quotesNow, tabsOn, type Env } from "../state.js";
+import { quotesNow, sectorTexts, tabsOn, type Env } from "../state.js";
 import { teamRow } from "./availability.js";
 import { searchForm } from "./help.js";
 
@@ -125,7 +125,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     box.appendChild(chatStart ? list : section(title, list));
   }
   const links = full ? linkList(env) : null;
-  if (links) box.appendChild(section(theme?.linksTitle?.trim() || t.servicesTitle, links));
+  if (links) box.appendChild(section(theme?.linksTitle?.trim() || sectorTexts(env).linksTitle, links));
   return box;
 }
 

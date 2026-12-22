@@ -67,6 +67,11 @@ export interface TemplateDef {
    */
   tags?: string[];
   /**
+   * The organization's sector this template is for (1.0.55, tenants.sector): the organization's first assistant created
+   * from it sets it, unless a person chose it in Settings (sectorFromTemplate). Absent: the organization keeps its own.
+   */
+  sector?: "public";
+  /**
    * Suggested widget layout: design preset, Home, Messages and Help tabs (sites with many articles), and attachments:
    * off in every template (1.0.50). Visitors' files and pictures are stored and read by the model, so the site owner
    * turns them on when they decide to, never a template.
@@ -381,6 +386,7 @@ export const TEMPLATES: TemplateDef[] = [
     promptInjection: true,
     moderation: true,
     tags: [MINORS_TAG],
+    sector: "public",
     blockedTopics: ["political or electoral opinions", "personal legal or tax advice", "medical diagnoses or advice"],
     disclaimer: {
       ...DISCLAIMER,
