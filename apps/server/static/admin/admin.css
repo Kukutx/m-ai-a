@@ -1285,12 +1285,14 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   table.stacked>tbody>tr:is(.open,.row-plain:has(>td:not(.row-name,.row-beside,.row-said,:empty))){padding-bottom:var(--space-3)}
   .row-head{position:relative;display:grid;align-content:center;row-gap:2px;width:100%;min-height:44px;margin:0;padding:var(--space-2) 0;border:0;border-radius:var(--radius-small);background:none;color:inherit;font:inherit;font-size:var(--text-sm);text-align:start;touch-action:manipulation}
   /* Pressed or focused, the head is drawn a little wider than its text, into the card's edge. */
-  button.row-head{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px 30px;cursor:pointer}
+  button.row-head{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px;cursor:pointer}
   button.row-head:active{background:var(--hover)}
   button.row-head:focus-visible{outline-offset:-2px}
   button.row-head::after{content:"";position:absolute;inset-inline-end:12px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
   tr.open>td>button.row-head::after{transform:translateY(4px) rotate(-135deg)}
   .row-head-name{min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+  /* The arrow's room is on the name's line only: what is said of the row under it is as wide as the row. */
+  button.row-head>.row-head-name{padding-inline-end:24px}
   .row-head>.row-head-name>*{display:inline;font-size:inherit;font-weight:inherit}
   .row-head>.row-head-name>.badge{padding:0;border:0;background:none;color:inherit;line-height:inherit;white-space:normal}
   .row-head>.row-head-name>.muted{font-weight:400}
