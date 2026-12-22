@@ -25,7 +25,7 @@ What is on the page, from top to bottom:
    - **Questions without an answer**: questions that found nothing in your knowledge (for a short follow-up such as «and the passport?», nothing beyond the topic of the question before it, and the answer cites none of it), or for which the assistant searched your knowledge again and could cite none of it (it said it does not know). A greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»);
    - **Helpful ratings**: the share of positive ratings.
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
-4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
+4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, a request for a person that nobody would be told of with the console closed (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
 5. **Health and forecast**: see below.
 6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 
@@ -537,7 +537,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 1. the assistant offers the handoff (**Assistants → Edit → Human handoff**), with a message that sets expectations (for example when someone will answer), a **Maximum wait** your team can keep, and a **Contact link**, **Office phone** or **Office e-mail** for times when nobody is available (visitors get them when nobody joins in time);
 2. the people who answer have the **Agent** role (or **Owner** / **Admin**): **Editor** and **Analyst** can read the Inbox but not answer;
-3. someone keeps the Inbox open during opening hours, or the office gets an e-mail when someone waits and nobody who answers is online and available ([E-mail to the office](#e-mail-to-the-office)); technical support can also connect a help desk through webhooks. Each person who answers can turn on **notifications on this computer** (the bell beside the list's title, or **My account**): a notification when a request comes on their channels, also with the console closed while they stay signed in there, and a sound while the console is open; both apply to that computer only;
+3. someone keeps the Inbox open during opening hours, or the office gets an e-mail when someone waits and nobody who answers is online and available ([E-mail to the office](#e-mail-to-the-office)); technical support can also connect a help desk through webhooks. Each person who answers can turn on **notifications on this computer** (the bell beside the list's title, or **My account**): a notification when a request comes on their channels, also with the console closed while they stay signed in there, and a sound while the console is open; both apply to that computer only. **Team and sign-in** shows who has alerts on;
 4. the **Team name people see** is set if your organization prefers a team name to personal names.
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
@@ -659,6 +659,15 @@ People sign in in one of two ways: with **single sign-on** through your organiza
 4. With single sign-on, the person chooses **Sign in with single sign-on** with the same e-mail.
 
 They show as "invited" until their first sign-in, then "active". The **Sign-in** column says how each person signs in, **Two-step verification** which one they have (or by when they must set it up).
+
+For people who may answer requests and have signed in at least once, a line under the status says whether they get alerts with the console closed:
+
+- **on**: at least one of their computers gets the notifications.
+- **off**: none of their computers does. They never turned them on, their browser gives them only while the console is open in a tab, none of those sent there ever arrived, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
+
+Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them.
+
+**Needs attention** in the **Overview** says **With the console closed, nobody gets alerts of new requests** when a request made at that moment would reach nobody. It does not when there is another way: the [e-mail to the office](#e-mail-to-the-office) (while the mail server works), the e-mail reminder someone turned on for themselves, or a help desk connected through a webhook; nor outside the operator hours, or while requests to a person are off.
 
 Only an **Owner** sends the link to an Owner or Admin: when an Admin invites one, the console says that an Owner sends it.
 
