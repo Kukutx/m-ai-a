@@ -1032,6 +1032,90 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(sentTo(w, "+391094").slice(2)).toEqual([joined]);
       expect(await left(t.id)).toEqual([]);
     });
+
+    it("the reply, once they press another option of the chat", async () => {
+      const w = await channelWidget("Kept replies desk, pressed");
+      const t = await silent(w, "+391095");
+      await reply(t);
+      const [offer] = await sql<{ choices: { id: string }[] }[]>`SELECT choices FROM channel_outbound WHERE thread_id = ${t.id} AND jsonb_typeof(choices) = 'array' ORDER BY seq LIMIT 1`;
+      await during(w, t.id, [msg("+391095", offer!.choices[1]!.id, { kind: "choice" })]);
+      expect(t.texts().slice(0, 2)).toEqual(both);
+    });
+
+    it("the reply before the assistant's answer, once the conversation is the assistant's again", async () => {
+      const w = await channelWidget("Kept replies desk, handed back");
+      const t = await silent(w, "+391096");
+      await reply(t);
+      await admin("POST", `/conversations/${t.conv}/release`, { resolve: true }, 200);
+      await during(w, t.id, [msg("+391096", "What does the permit cost?")]);
+      await waitFor(() => t.texts().length >= 4, 10_000, "the answer");
+      expect(t.texts()).toEqual([...both, T.closed, "Answer to: What does the permit cost?"]);
+      expect(await left(t.id)).toEqual([]);
+    });
+
+    /** The messages arrive once, just before a pass over the chat reaches `step`: it has read what waits already. */
+    const before = async (step: "collect" | "pace", w: W, threadId: string, msgs: Record<string, unknown>[], start: () => Promise<unknown>) => {
+      const channels = s.channels as unknown as Record<typeof step, (ctx: { t: { id: string } }, ...rest: unknown[]) => Promise<unknown>>;
+      const real = channels[step];
+      let reached = false;
+      const spy = vi.spyOn(channels, step).mockImplementation(async (ctx, ...rest) => {
+        if (!reached && ctx.t.id === threadId) {
+          reached = true;
+          expect((await play(w, msgs)).status).toBe(200);
+        }
+        return real.call(channels, ctx, ...rest);
+      });
+      try {
+        await start();
+        await waitFor(() => reached, 10_000, step);
+        await s.channels!.idle();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    for (const [step, address] of [["collect", "+391097"], ["pace", "+391098"]] as const)
+      it(`and nobody who has just written is asked to write again (${step})`, async () => {
+        const w = await channelWidget(`Just written desk, ${step}`, { reopen: true });
+        const t = await silent(w, address);
+        await before(step, w, t.id, [msg(address, "Any news?")], () => admin("POST", `/conversations/${t.conv}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201));
+        await waitFor(() => t.texts().length >= 2, 10_000, "the reply");
+        await s.channels!.idle();
+        expect(simulatorLog.reopened(w.id)).toEqual([]);
+        expect(t.texts()).toEqual(both);
+        expect((await left(t.id)).filter((x) => x !== "reopen cancelled")).toEqual([]);
+      });
+
+    it("the line of a move that waits to be tried again says what is true when it goes", async () => {
+      const day = [{ from: "00:00", to: "24:00" }];
+      const date = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const closed = (days: number) => ({ name: "Tax", description: "", contacts: null, memberIds: [], hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: date(days), ranges: [{ from: "09:00", to: "10:00" }] }] } });
+      const w = await channelWidget("Moved desk");
+      const t = await askPerson(w, "+391099");
+      await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }, outsideHours: "contact" } }, 200);
+      const team = (await admin("POST", "/teams", closed(3), 201)).id as string;
+      try {
+        const texts = () => sentTo(w, "+391099").slice(2);
+        await s.channels!.idle();
+        // It could not go for now, and the reply window closed since.
+        simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503", retryAfterMs: 600_000 });
+        await admin("POST", `/conversations/${t.conversation_id}/transfer`, { teamId: team }, 200);
+        const row = async () => (await sql<{ text: string; attempts: number }[]>`SELECT text, attempts FROM channel_outbound WHERE thread_id = ${t.id} AND source LIKE 'moved:%'`)[0];
+        await waitFor(async () => (await row())?.attempts === 1, 10_000, "tried");
+        await s.channels!.idle();
+        const old = (await row())!.text;
+        await admin("PUT", `/teams/${team}`, closed(5), 200);
+        await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+        await sql`UPDATE channel_outbound SET next_attempt_at = now() WHERE thread_id = ${t.id} AND state = 'waiting'`;
+        await before("collect", w, t.id, [msg("+391099", null, { kind: "sticker" })], async () => s.channels!.wake(t.id));
+        await waitFor(() => texts().length >= 1, 10_000, "the line");
+        expect(texts()[0]).toContain("Your request has been passed to: Tax.");
+        expect(texts()[0]).not.toBe(old);
+      } finally {
+        await admin("PUT", "/operator-hours", { hours: null }, 200);
+        await admin("DELETE", `/teams/${team}`, undefined, 204);
+      }
+    });
   });
 
   it("keeps the request to write again while the organization is suspended, and sends it once after the reactivation", async () => {

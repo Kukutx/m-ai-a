@@ -1795,7 +1795,8 @@ export class ChannelService {
       }
       await this.pace(ctx);
       if (!(await this.mayGo(ctx))) return;
-      if (!(await this.replyKept(ctx))) {
+      // The person may have written while it waited its turn.
+      if (this.windowOpen(ctx) || !(await this.replyKept(ctx))) {
         await withdraw(row.id);
         continue;
       }
@@ -2173,13 +2174,15 @@ export class ChannelService {
   /**
    * After the wait for its turn, in one step: this pass still holds the chat (the wait can outlive the lease, and the
    * pass that takes the chat over sends what waits), and the organization is active: nothing goes out in the name of a
-   * suspended one, what waits is sent after the reactivation. The lease then covers the send.
+   * suspended one, what waits is sent after the reactivation. The lease then covers the send. Brings when the person last
+   * wrote, as it is now: nobody who has just written is asked to write again.
    */
   private async mayGo(ctx: Ctx): Promise<boolean> {
-    const [r] = await this.s.sql`
+    const [r] = await this.s.sql<{ last_in_at: Date | null }[]>`
       UPDATE channel_threads th SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
       WHERE th.id = ${ctx.t.id} AND th.lease_token = ${ctx.t.lease_token}
-        AND EXISTS (SELECT 1 FROM tenants tn WHERE tn.id = th.tenant_id AND tn.status = 'active') RETURNING th.id`;
+        AND EXISTS (SELECT 1 FROM tenants tn WHERE tn.id = th.tenant_id AND tn.status = 'active') RETURNING th.last_in_at`;
+    if (r) ctx.t.last_in_at = r.last_in_at;
     return Boolean(r);
   }
 
