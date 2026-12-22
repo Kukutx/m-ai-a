@@ -4,7 +4,7 @@
  * nothing: a time that does not exist (the clocks go forward) is the first instant after it, a time that exists twice
  * (the clocks go back) the earlier one.
  */
-import { clockMinutes, textInLanguage, type OperatorHours, type OperatorHoursStatus } from "@m-ai-a/protocol";
+import { clockMinutes, textInLanguage, type AddressForm, type OperatorHours, type OperatorHoursStatus } from "@m-ai-a/protocol";
 import { availableUntilText, whenKind, whenText } from "../i18n/phrases.js";
 import { messages } from "../i18n/messages.js";
 
@@ -133,6 +133,27 @@ export function hoursStatus(h: OperatorHours, now: Date): HoursState {
  */
 export const withPresence = (s: HoursState, online: boolean): HoursState => (online || !s.open ? s : { open: false, opensAt: null, closesAt: null });
 
+/** A destination of a request (1.0.55: the general queue or a group): as visitors are told, and by its hours alone. */
+export interface DestinationState {
+  status: HoursState;
+  scheduled: HoursState;
+}
+
+/**
+ * The general queue and the groups offered, as one state for visitors (1.0.55), for the start screen and the chat card
+ * alike: the general queue's own while it is open or no group is offered; open while a group is; not open with no time
+ * while one of them is within its hours with nobody online (a request made now is recorded and answered as soon as
+ * someone is there); only when every one is closed by its hours, the earliest reopening.
+ */
+export function anyDestination(general: DestinationState, groups: DestinationState[]): HoursState {
+  if (general.status.open || !groups.length) return general.status;
+  if (groups.some((g) => g.status.open)) return { open: true, opensAt: null, closesAt: null };
+  const all = [general, ...groups];
+  if (all.some((d) => d.scheduled.open)) return { open: false, opensAt: null, closesAt: null };
+  const returns = all.map((d) => d.scheduled.opensAt?.getTime()).filter((t): t is number => t !== undefined);
+  return { open: false, opensAt: returns.length ? new Date(Math.min(...returns)) : null, closesAt: null };
+}
+
 /** The status as the API gives it. */
 export const statusView = (s: HoursState): OperatorHoursStatus => ({
   open: s.open,
@@ -146,11 +167,12 @@ const SOON = 60 * MINUTE;
 /**
  * Whether someone from the team answers, as a line for the visitor in `language`: when closed, when they are back
  * (or only that nobody is there, with no opening ahead); when open, until when (closing today or within the hour), else
- * that someone is there now.
+ * that someone is there now. `address` (1.0.55), here and below: the assistant's form of address (addressOf), for the
+ * languages with texts of their own in it; none: the language's usual one.
  */
-export function availabilityText(s: HoursState, timeZone: string, language: string | null | undefined, now: Date): string {
-  const m = messages(language);
-  if (!s.open) return s.opensAt ? m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, timeZone, "at")) : m.handoffUnavailable;
+export function availabilityText(s: HoursState, timeZone: string, language: string | null | undefined, now: Date, address?: AddressForm): string {
+  const m = messages(language, address);
+  if (!s.open) return s.opensAt ? m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, timeZone)) : m.handoffUnavailable;
   if (s.closesAt && (whenKind(s.closesAt, now, timeZone) === "today" || s.closesAt.getTime() - now.getTime() <= SOON))
     return availableUntilText(language, s.closesAt, timeZone);
   return m.availableNow;
@@ -160,15 +182,22 @@ export function availabilityText(s: HoursState, timeZone: string, language: stri
  * What a visitor reads when a request for a person is not passed on (contact mode): the admin's text (its version in the
  * visitor's language `found`, else the main one), else the built-in one in `language` with the next opening (`lang`).
  */
-export function closedText(h: OperatorHours, s: HoursState, language: string | null | undefined, found: string | null, now: Date): { message: string; lang?: string } {
+export function closedText(
+  h: OperatorHours,
+  s: HoursState,
+  language: string | null | undefined,
+  found: string | null,
+  now: Date,
+  address?: AddressForm,
+): { message: string; lang?: string } {
   const own = textInLanguage(h.messages, found) ?? h.message?.trim();
   if (own) return { message: own };
-  const m = messages(language);
-  const back = s.opensAt ? ` ${m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, h.timeZone, "at"))}` : "";
+  const m = messages(language, address);
+  const back = s.opensAt ? ` ${m.nextAvailable.replace("{when}", whenText(language, s.opensAt, now, h.timeZone))}` : "";
   return { message: `${m.handoffUnavailable}${back}`, ...(language ? { lang: language } : {}) };
 }
 
-/** What a visitor reads when a request is recorded outside hours (message mode): passed on, and when replies start; null without an opening ahead. */
-export function recordedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date): string | null {
-  return s.opensAt ? messages(language).handoffRecorded.replace("{when}", whenText(language, s.opensAt, now, h.timeZone, "from")) : null;
+/** What a visitor reads when a request is recorded outside hours (message mode): passed on, and when the team is back; null without an opening ahead. */
+export function recordedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date, address?: AddressForm): string | null {
+  return s.opensAt ? messages(language, address).handoffRecorded.replace("{when}", whenText(language, s.opensAt, now, h.timeZone)) : null;
 }

@@ -142,6 +142,7 @@ describe("webhooks", () => {
         "audit.recorded",
         "message.received",
         "guardrail.triggered",
+        "subject.erased",
       ]),
     );
   });

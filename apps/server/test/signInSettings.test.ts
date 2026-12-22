@@ -40,20 +40,18 @@ describe("the theme on a console's page", () => {
 describe("the sign-in page's mark in a signed-in console", () => {
   const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
   const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant });
-  const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
   const kept = { logo: page.logo, logoName: "Marchio" };
   const left = { logo: null, logoName: null, title: "Accedi" };
 
-  it("is kept when the operator, this organization or the only one saved it; another organization's is left out (1.0.52)", async () => {
-    expect(await signInPageFor(tenants(2), saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t1"), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t2"), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved("t2"), "t1")).toMatchObject(kept);
-    // An organization deleted since keeps no author on its save: not the operator's, so the count decides.
-    expect(await signInPageFor(tenants(2), saved(null, null), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved(null, null), "t1")).toMatchObject(kept);
+  it("is kept when the operator or this organization saved it; another organization's is left out, also one since deleted (1.0.52, 1.0.55)", () => {
+    expect(signInPageFor(saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t1"), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t2"), "t1")).toMatchObject(left);
+    // An organization deleted since keeps no author on its save: not the operator's, nor this one's, also when this one is
+    // the only organization left.
+    expect(signInPageFor(saved(null, null), "t1")).toMatchObject(left);
     // Never saved: the page as it is (the product's, without a mark).
-    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
+    expect(signInPageFor({ page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
   });
 });
 

@@ -511,8 +511,10 @@ export function themeColors(name: ThemeName, scheme: Scheme, accent?: string | n
     ? [mix(base, fixed.sidebar, theme.activeTint[scheme][0]), mix(decorBase[2]!, fixed.sidebar, theme.activeTint[scheme][g ? 1 : 0])]
     : [fixed["sidebar-accent"], fixed["sidebar-accent"]];
   const side = consoleAccent(base, [fixed.sidebar, tintFrom, tintTo, fixed["sidebar-accent"]], theme.onAccent[scheme], null);
-  // The chosen entry's text on its tint, a gradient too: held to the same margin at both ends (ON_GRADIENT).
-  const sidePrimary = beyond(side.primary, [tintFrom, tintTo], ON_GRADIENT);
+  // The chosen entry's text on its tint, a gradient too: held to the same margin at both ends (ON_GRADIENT), and on
+  // what the classic console paints there (look.css: the primary colour at 12% over the menu's own 3% tint).
+  const classicChosen = mix(primary, mix(primary, fixed.sidebar, 0.03), 0.12);
+  const sidePrimary = beyond(side.primary, [tintFrom, tintTo, classicChosen], ON_GRADIENT);
   return {
     ...fixed,
     accent: tint,

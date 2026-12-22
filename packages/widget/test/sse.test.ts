@@ -32,4 +32,26 @@ describe("parseSse", () => {
       { event: "message", data: "x\ny", id: "4" },
     ]);
   });
+
+  it("works without TextDecoderStream (Firefox before 105), a character split across chunks kept whole (1.0.55)", async () => {
+    const bytes = new TextEncoder().encode('data: {"t":"città 你好"}\n\n');
+    const at = bytes.indexOf(0xc3) + 1; // inside «à»
+    const own = Object.getOwnPropertyDescriptor(globalThis, "TextDecoderStream");
+    Reflect.deleteProperty(globalThis, "TextDecoderStream");
+    try {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes.slice(0, at));
+          c.enqueue(bytes.slice(at, at + 9));
+          c.enqueue(bytes.slice(at + 9));
+          c.close();
+        },
+      });
+      const out = [];
+      for await (const e of parseSse(body)) out.push(e);
+      expect(out).toEqual([{ event: "message", data: '{"t":"città 你好"}', id: null }]);
+    } finally {
+      if (own) Object.defineProperty(globalThis, "TextDecoderStream", own);
+    }
+  });
 });

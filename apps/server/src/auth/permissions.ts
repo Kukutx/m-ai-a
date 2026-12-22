@@ -80,13 +80,13 @@ export const keyActor = (k: { id: string; name: string | null; tenant_id: string
 
 /**
  * The platform organization's own console: `/v1/admin` routes its people may call. Never widgets, assistants,
- * sources, conversations, visitors or alerts about requests; never invitations or role changes (only through /v1/platform).
+ * sources, conversations, visitors, alerts about requests or the away switch; never invitations or role changes (only through /v1/platform).
  */
 export function platformOrganizationAllows(method: string, path: string): boolean {
   const rel = path.replace(/^\/v1\/admin/, "").replace(/:(\w+)/g, "{$1}");
   const m = method.toUpperCase();
-  // Alerts on a computer are for people who answer requests: the platform organization has none.
-  if (rel === "/me/alerts" || rel.startsWith("/me/alerts/")) return false;
+  // Alerts on a computer and the away switch are for people who answer requests: the platform organization has none.
+  if (rel === "/me/alerts" || rel.startsWith("/me/alerts/") || rel === "/me/presence") return false;
   if (rel === "/me" || rel.startsWith("/me/") || rel === "/session" || rel.startsWith("/session/") || rel === "/logout") return true;
   if (m !== "GET") return rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings";
   return rel === "/users" || rel === "/audit-log" || rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings" || rel === "/settings/vendor";
@@ -132,7 +132,8 @@ export function routePermission(method: string, path: string): Permission | null
   if (first === "conversations") {
     if (segs[1] === "export") return "conversations:export";
     if (read) return "conversations:read";
-    if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve") return "conversations:reply";
+    // Moving a request to another group (1.0.55) is part of answering it.
+    if (segs[2] === "reply" || segs[2] === "draft" || segs[2] === "assign" || segs[2] === "release" || segs[2] === "resolve" || segs[2] === "transfer") return "conversations:reply";
     // Withdrawing a reply kept for a person on a channel (1.0.52) is part of replying.
     if (segs[2] === "channel") return "conversations:reply";
     return "conversations:delete";
