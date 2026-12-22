@@ -82,14 +82,13 @@ async function withLongRows(page, run) {
 }
 
 /**
- * The rows of the page that offer more than one action, in a table or not: whether their actions stand on one line and
- * are as tall as each other; and how each action of lib/ui.js rowAction is drawn.
+ * The rows of the page that offer more than one action, in a table or not: whether their actions stand on one line, as
+ * those of lib/ui.js rowAction have to (`ruled`), and are as tall as each other; and how each of these is drawn.
  */
 const actionRows = (page) =>
   page.evaluate((sel) => {
     const rows = [];
     const looks = new Set();
-    let wide = 0;
     for (const cell of document.querySelectorAll(`${sel} :is(td.row, .row-acts)`)) {
       const buttons = [...cell.children].map((el) => (el.matches(".menu-box") ? el.querySelector("button") : el)).filter((el) => el?.matches("button, a.btn") && el.checkVisibility());
       for (const b of buttons.filter((el) => el.matches(".row-act:not(:disabled)"))) {
@@ -100,11 +99,25 @@ const actionRows = (page) =>
       const boxes = buttons.map((b) => b.getBoundingClientRect());
       const apart = (of) => Math.max(...boxes.map(of)) - Math.min(...boxes.map(of));
       const name = cell.closest("tr, [data-row]")?.textContent.trim().slice(0, 30);
-      rows.push({ name, oneLine: apart((b) => b.top + b.height / 2) < 1.5, oneHeight: apart((b) => b.height) < 1.5 });
-      const card = cell.closest(".card");
-      wide = Math.max(wide, card ? card.scrollWidth - card.clientWidth : 0);
+      const ruled = cell.matches(".keep-line, .row-acts") || buttons.some((b) => b.matches(".row-act"));
+      rows.push({ name, ruled, oneLine: apart((b) => b.top + b.height / 2) < 1.5, oneHeight: apart((b) => b.height) < 1.5 });
     }
-    return { rows, looks: [...looks], wide };
+    return { rows, looks: [...looks] };
+  }, PAGE);
+
+/**
+ * By how many pixels the page's widest list is wider than its card: as it is, and with every row's actions free to wrap.
+ * What does not fit lies under the actions, which stay in view on the right.
+ */
+const beyondCard = (page) =>
+  page.evaluate((sel) => {
+    const widest = () => Math.max(0, ...[...document.querySelectorAll(`${sel} .card:has(td.row)`)].filter((card) => card.checkVisibility()).map((card) => card.scrollWidth - card.clientWidth));
+    const cells = document.querySelectorAll(`${sel} td.row`);
+    const asIs = widest();
+    for (const cell of cells) cell.style.setProperty("white-space", "normal", "important");
+    const free = widest();
+    for (const cell of cells) cell.style.removeProperty("white-space");
+    return { asIs, free };
   }, PAGE);
 
 const LISTS = {
@@ -167,8 +180,10 @@ for (const [width, height, small] of [
   });
 }
 
-test("every list of every page, with long names and questions: a row's actions stand on one line, as tall as each other, and look the same wherever the row is", async ({ page }) => {
-  test.setTimeout(240_000);
+test("every list of every page, with long names and questions: a row's actions stand on one line, as tall as each other, look the same wherever the row is, and make no list wider than its card", async ({ page }) => {
+  test.setTimeout(300_000);
+  const cdp = await page.context().newCDPSession(page);
+  const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
   await withLongRows(page, async (filled) => {
     await signIn(page);
     const pages = await page.evaluate(async () => Object.keys((await import("/admin/lib/pages.js")).VIEWS));
@@ -184,14 +199,24 @@ test("every list of every page, with long names and questions: a row's actions s
         await page.mouse.move(0, 0);
         const found = await actionRows(page);
         if (found.rows.length) seen.add(view);
-        for (const row of found.rows) if (!row.oneLine || !row.oneHeight) wrong.push({ view, width, ...row });
-        if (width >= 1366 && found.wide > 1) wide.push(`${view} at ${width} px: ${found.wide} px`);
+        for (const row of found.rows) if ((row.ruled && !row.oneLine) || !row.oneHeight) wrong.push({ view, width, ...row });
         for (const look of found.looks) looks.set(`${width >= 1440 ? "word" : "icon"} ${look}`, [...(looks.get(`${width >= 1440 ? "word" : "icon"} ${look}`) ?? []), view]);
       }
+      // One line is worth no column: with large text in a small window the actions wrap.
+      if (!seen.has(view)) continue;
+      for (const text of [16, 20, 32]) {
+        await textSize(text);
+        for (const [width, height] of [[1366, 768], [1093, 614], [768, 1024]]) {
+          await page.setViewportSize({ width, height });
+          const { asIs, free } = await beyondCard(page);
+          if (asIs > Math.max(1, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
+        }
+      }
+      await textSize(16);
     }
     expect(filled.filter((view) => !seen.has(view)), "lists without a row to look at").toEqual([]);
     expect(wrong).toEqual([]);
-    expect(wide, "lists wider than their card").toEqual([]);
+    expect(wide, "lists wider than their card for their actions").toEqual([]);
     expect([...looks].map(([look, views]) => `${look}: ${[...new Set(views)].join(", ")}`), "one look for words, one for icons").toHaveLength(2);
   });
 });
