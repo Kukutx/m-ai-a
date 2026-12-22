@@ -2169,7 +2169,7 @@
 "Split by": "Suddivisi per",
 "Download the figures of these {0} days as a spreadsheet (CSV): conversations, questions, tokens and estimated cost.": "Scarica i dati di questi {0} giorni come foglio di calcolo (CSV): conversazioni, domande, token e costo stimato.",
 "e.g. Example S.r.l.": "es. Esempio S.r.l.",
-"Street, postcode, town, country": "Via e numero, CAP, comune, paese",
+"Street, postcode, town, country.": "Via e numero, CAP, comune, paese.",
 "e.g. dpo@example.com": "es. dpo@example.com",
 "Not set": "Non impostato",
 "Not set: models on your own network count as region not known.": "Non impostato: i modelli nella tua rete risultano in un'area non nota.",

@@ -2169,7 +2169,7 @@
 "Split by": "拆分依据",
 "Download the figures of these {0} days as a spreadsheet (CSV): conversations, questions, tokens and estimated cost.": "将这 {0} 天的数据下载为电子表格（CSV）：对话、问题、token 和估算费用。",
 "e.g. Example S.r.l.": "例如 Example S.r.l.",
-"Street, postcode, town, country": "街道、邮编、城市、国家",
+"Street, postcode, town, country.": "街道、邮编、城市、国家。",
 "e.g. dpo@example.com": "例如 dpo@example.com",
 "Not set": "未设置",
 "Not set: models on your own network count as region not known.": "未设置：你自己网络中的模型计为地区未知。",

@@ -20,7 +20,8 @@ export function vendorCard(view) {
   const text = (name, max, placeholder) => h("input", { name, value: v[name] ?? "", maxlength: max, placeholder });
   const f = {
     legalName: text("legalName", 200, tx("e.g. Example S.r.l.")),
-    address: text("address", 500, tx("e.g. {0}", tx("Street, postcode, town, country"))),
+    // Its form in the hint, whole on a phone too, where a placeholder is cut: no placeholder to say it again.
+    address: text("address", 500),
     privacyContact: text("privacyContact", 300, tx("e.g. dpo@example.com")),
     securityContact: text("securityContact", 300, tx("e.g. {0}", "security@example.com")),
     supportPeriodMonths: h("input", { name: "supportPeriodMonths", type: "number", min: 1, max: 600, step: 1, inputmode: "numeric", value: v.supportPeriodMonths ?? "" }),
@@ -94,7 +95,7 @@ export function vendorCard(view) {
       h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
       h("p", { class: "muted small help-text", text: tx("Every field is optional: leave one empty until you know it. One set for the whole server.") }),
     ),
-    row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
+    row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address, tx("Street, postcode, town, country."))),
     row(
       field(tx("Data protection officer or privacy contact"), f.privacyContact, tx("A name, an e-mail address or a page.")),
       field(tx("Security contact"), f.securityContact, tx("An e-mail address or an https:// page where people report a vulnerability. Published in security.txt and on the page /security.")),
