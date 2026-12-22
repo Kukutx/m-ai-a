@@ -16,7 +16,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { ChevronLeft } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { api } from "../session/api";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -38,8 +38,8 @@ export function useSignInBrand() {
 
 /**
  * The logo beside the name, drawn as it comes (a mark with its own shape): the first of `sources` that loads (the
- * organisation's, then the installation's mark, brandLogos). Without one, nothing: the name stands alone and the
- * layout closes up (no letter in a box).
+ * organisation's, the installation's mark, the product's: brandLogos, brandMarks). With none, nothing: the name stands
+ * alone and the layout closes up (no letter in a box).
  */
 export function BrandMark({ sources, className = "size-10", alt = "", onMissing }: { sources: readonly string[]; className?: string; alt?: string; onMissing?: () => void }) {
   const [failed, setFailed] = React.useState(0);
@@ -153,7 +153,7 @@ export function AuthLayout({ title, description, back, wide = false, children }:
     </div>
   ) : (
     <div className="flex items-center gap-3">
-      <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} alt={orgLogoAlt} />
+      <BrandMark sources={brandMarks({ logoUrl: brand?.logoUrl })} alt={orgLogo ? orgLogoAlt : ""} />
       <div className="leading-tight">
         <div className="font-heading text-lg font-bold text-heading">{name}</div>
         <div className="text-sm text-muted-foreground">{subtitle}</div>

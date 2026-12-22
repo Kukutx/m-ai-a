@@ -27,6 +27,12 @@ export const brandLogos = (b: BrandLike | null | undefined): string[] =>
 /** The console's own tab icon, as the page came (index.html). */
 const BUILT_IN_ICON = typeof document === "undefined" ? null : (document.querySelector("link[rel=icon]")?.getAttribute("href") ?? null);
 
+/** The product's own mark, shown beside the name where nobody set a logo and where none loads. */
+export const PRODUCT_MARK = BUILT_IN_ICON ?? "/console/icon.svg";
+
+/** The pictures of a name in the menu and over the sign-in form: its own, in order, then the product's mark. */
+export const brandMarks = (b: BrandLike | null | undefined): string[] => [...brandLogos(b), PRODUCT_MARK];
+
 /**
  * Who sets the tab's icon: the last one mounted (a sign-in drawn over the console), and the one before it again once
  * that one is gone. Each keeps its place when its pictures change.

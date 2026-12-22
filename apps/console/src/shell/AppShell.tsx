@@ -36,7 +36,7 @@ import {
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
@@ -106,8 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no
- * logo, the name alone. In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
+ * The organisation's mark and name, else the installation's, else the product's (brandName, brandMarks). In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
  * has at most 60 characters). In the phone bar (`compact`) each keeps one line, the whole text as its tooltip; the menu,
  * one tap away, shows them whole.
  */
@@ -123,7 +122,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
     <div
       className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start [--lines:calc(var(--text-lg)*var(--text-lg--line-height)_+_var(--text-xs)*var(--text-xs--line-height))]"}`}
     >
-      <BrandMark sources={brandLogos(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
+      <BrandMark sources={brandMarks(me.brand)} className={`size-8.5 ${compact ? "" : "mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(8.5))/2))]"}`} />
       <div className="grid min-w-0 leading-tight">
         <span className={`${line} font-heading text-lg font-bold text-heading ${compact ? "" : "pt-[max(--spacing(0),calc((--spacing(8.5)_-_var(--lines))/2))]"}`} title={compact ? name : undefined}>
           {name}

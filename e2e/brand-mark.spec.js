@@ -74,8 +74,10 @@ test.describe("the console's name and icon where the organization set none", () 
     // A mark that does not load: the built-in icon, in the menu and the tab; no mark's name: the product's, as it writes it.
     await withBrand(page, "**/v1/admin/me", { name: null, logo: null, page: { logo: MISSING, logoName: null } });
     await page.reload();
-    await expect(side.locator(".mark svg")).toBeVisible();
-    await expect(side.locator("img")).toHaveCount(0);
+    await expect(side.locator("img")).toHaveCount(1);
+    await expect(side.locator(".mark img")).toHaveAttribute("src", "./icon.svg");
+    // Drawn, not only named: the picture loaded.
+    await expect.poll(() => side.locator(".mark img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
     await expect(side.locator(".brand-text")).toContainText("M-AI-A");
     // The everyday header, "M-AI-A" over "Admin console": the mark centred on both lines.
     expect(await markOffset(side)).toBeLessThan(1);

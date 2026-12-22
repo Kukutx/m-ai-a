@@ -1,8 +1,8 @@
 // ------------------------------------------------------------------ settings: console look (brand)
-import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, rememberBrand } from "../lib/brand.js";
+import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, PRODUCT_MARK, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { api, brand, busy, busySubmit, confirmAction, errorNotice, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
+import { api, brand, busy, busySubmit, confirmAction, errorNotice, fmtNumber, guardUnsaved, h, helpLine, notice, setBrand, supportLine } from "../lib/ui.js";
 import { THEMES } from "../lib/tokens.js";
 import { field, row, saveBar } from "../lib/form.js";
 
@@ -50,7 +50,7 @@ export function brandCard(saved) {
   const logoMsg = h("div");
   const logoBox = h("span", { class: "logo-box" });
   // Without a logo: the console's own mark, as in the menu, and its name under the buttons.
-  const builtInMark = () => h("span", { class: "mark", role: "img", "aria-label": tx("Built-in icon") }, icon("logo"));
+  const builtInMark = () => h("img", { class: "product", src: PRODUCT_MARK, alt: tx("Built-in icon") });
   const builtInHint = h("p", { class: "hint", text: tx("Built-in icon") });
   const file = h("input", { type: "file", accept: LOGO_TYPES.join(","), hidden: true });
   const choose = h("button", { class: "btn", type: "button", text: tx("Choose an image…"), onclick: () => file.click() });

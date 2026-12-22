@@ -42,7 +42,7 @@ import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { ChevronsUpDown, LogOut, ShieldAlert, UserRound } from "lucide-react";
-import { brandLogos, brandName, useTabIcon } from "../brand";
+import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
 import { ApiError, api } from "../session/api";
@@ -188,7 +188,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const line = compact ? "truncate" : "wrap-anywhere";
   return (
     <div className={`flex min-w-0 gap-2 ${compact ? "items-center" : "items-start"}`}>
-      <BrandMark sources={brandLogos({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
+      <BrandMark sources={brandMarks({ page: me.brand.page ?? null })} className="size-8.5 shrink-0" />
       <div className="grid min-w-0 leading-tight">
         <span className={`${line} font-heading text-lg font-bold text-heading`} title={compact ? name : undefined}>
           {name}

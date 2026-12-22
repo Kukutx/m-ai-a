@@ -9,7 +9,6 @@
 /* «Console di amministrazione» on one line beside the larger mark. */
 .side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
-.side .brand .mark svg{width:20px;height:20px}
 .side .brand .brand-text{padding-top:0}
 .nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{gap:1px;margin-top:var(--space-2)}
@@ -284,6 +283,4 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
 .help-block>.hint-line>:first-child{padding-inline-end:24px}
 .help-block>.hint-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-inline-start:-18px}
 /* The logo's box without a logo: the console's own mark, as in the menu, on the card's colour in either theme. */
-.logo-box:has(>.mark){background:var(--panel)}
-.logo-box>.mark{width:40px;height:40px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-fg);display:grid;place-items:center}
-.logo-box>.mark svg{width:22px;height:22px;stroke-width:2}
+.logo-box:has(>.product){background:var(--panel)}
