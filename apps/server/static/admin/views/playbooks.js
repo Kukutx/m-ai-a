@@ -67,7 +67,12 @@ export async function playbooks(main) {
                 h(
                   "tr",
                   {},
-                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : h("span", { class: "badge", style: "margin-inline-start:6px", text: tx("disabled") })),
+                  // «disabled» a gap after the title, or at the start of its own line when it wraps (a gap, not a margin).
+                  h(
+                    "td",
+                    { "data-label": tx("Playbook") },
+                    x.enabled ? h("strong", { dir: "auto", text: x.title }) : h("div", { style: "display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px" }, h("strong", { dir: "auto", text: x.title }), h("span", { class: "badge", text: tx("disabled") })),
+                  ),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
                   // «3 steps» on one line: the description beside it gives way first.
                   h("td", { class: "small muted", style: "white-space:nowrap", "data-label": tx("Steps"), text: stepCount(x.instructions) }),

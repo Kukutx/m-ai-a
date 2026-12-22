@@ -24,6 +24,12 @@ function connectProblem(x) {
 /** What Edit and Tools say of a server someone else removed after the page listed it (see readItem). */
 const gone = (x) => tx("The MCP server “{0}” was deleted meanwhile.", x.title);
 
+/** «Protocol 2025-06-18», the version whole: a narrow column breaks the line before it, never inside the date. */
+function protocolLine(version) {
+  const [before, after = ""] = tx("Protocol {0}", "\u0001").split("\u0001");
+  return h("div", { class: "muted" }, before, h("span", { style: "white-space:nowrap", text: version }), after);
+}
+
 export async function mcpServers(main) {
   const list = await api("GET", "/mcp-servers");
   const write = allowed("config:write");
@@ -87,7 +93,7 @@ export async function mcpServers(main) {
                             return h("div", { class: "bad" }, p.why, technicalDetails(p.raw));
                           })()
                         : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
-                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? h("div", { class: "muted", text: tx("Protocol {0}", x.protocolVersion) }) : null],
+                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? protocolLine(x.protocolVersion) : null],
                     x.pendingTools ? h("div", {}, h("span", { class: "badge warn", text: plural(x.pendingTools, tx("1 tool to approve"), tx("{0} tools to approve", x.pendingTools)) })) : null,
                     // The chips a gap apart, not touching each other.
                     !x.enabled || x.requireUser

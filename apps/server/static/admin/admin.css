@@ -914,6 +914,8 @@ fieldset.aliases legend{font-size:.8125rem;font-weight:600;padding:0 4px}
 fieldset.qs{border:0;padding:0;margin:0 0 16px}
 fieldset.qs legend{font-weight:600;margin-bottom:8px;padding:0}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
+/* A refusal of the choice (none picked) on a line of its own above the cards, not a cell among them that moves each card. */
+.choices>[data-field-error]{grid-column:1/-1;order:-1}
 label.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;cursor:pointer;font-weight:400}
 label.choice:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
 label.choice input{margin-top:3px}
