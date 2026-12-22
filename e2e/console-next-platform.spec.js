@@ -861,6 +861,8 @@ test.describe("how the provider looks after each customer", () => {
     const closed = tab.waitForEvent("close");
     await banner.getByRole("button", { name: "Esci" }).click();
     await closed;
+    // What the closed tab still asked for ends with this test, not in the next one.
+    await context.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("a tab ready before the server answers still gets its session, and lets go of the provider console's tab", async ({ page, context }) => {
