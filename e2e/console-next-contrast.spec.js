@@ -54,8 +54,8 @@ const focused = (page) =>
 
 /**
  * An empty page that reads pictures (the console's content policy does not allow it in the console's own): `picture(png)`
- * gives the luminance of each point, `apart(a, b)` whether two of them reach 3:1 (WCAG 1.4.11), `ground(picture)` the
- * most common one.
+ * gives the luminance of each point (undefined outside it), `apart(a, b)` whether two of them reach 3:1 (WCAG 1.4.11),
+ * `ground(picture)` the most common one.
  */
 async function reader(context) {
   const page = await context.newPage();
@@ -68,7 +68,7 @@ async function reader(context) {
       ctx.drawImage(bitmap, 0, 0);
       const { data } = ctx.getImageData(0, 0, width, height);
       const lums = Array.from({ length: width * height }, (_, i) => 0.2126 * lin(data[i * 4]) + 0.7152 * lin(data[i * 4 + 1]) + 0.0722 * lin(data[i * 4 + 2]));
-      return { width, height, lums, at: (x, y) => lums[Math.floor(y) * width + Math.floor(x)] };
+      return { width, height, lums, at: (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? undefined : lums[Math.floor(y) * width + Math.floor(x)]) };
     };
     globalThis.apart = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3;
     globalThis.ground = ({ lums }) => {
@@ -86,7 +86,7 @@ const png = async (target, options) => (await target.screenshot({ animations: "d
  * The share of a control's worst side along which the screen shows a line that is not there after `undo`: 0 for a ring or
  * a border missing, or cut off, on a side; for a whole one 1, or a little less where round corners take the ends of a
  * side. The line stands out from what is outside it, and a `ring` from what is inside it too: one in the page's colour at
- * the edge of a fill only makes the fill look smaller.
+ * the edge of a fill only makes the fill look smaller. Where the window ends, a line on its edge has nothing outside it.
  */
 async function sidesShown(page, blank, control, undo, { ring = false, scroll = true } = {}) {
   const box = await control.evaluate(async (el, scroll) => {
@@ -96,7 +96,8 @@ async function sidesShown(page, blank, control, undo, { ring = false, scroll = t
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
   }, scroll);
-  const clip = { x: Math.floor(box.x) - 8, y: Math.floor(box.y) - 8, width: Math.ceil(box.width) + 17, height: Math.ceil(box.height) + 17 };
+  const [x, y] = [Math.max(0, Math.floor(box.x) - 8), Math.max(0, Math.floor(box.y) - 8)];
+  const clip = { x, y, width: Math.ceil(box.x + box.width) + 8 - x, height: Math.ceil(box.y + box.height) + 8 - y };
   const shown = await png(page, { clip });
   await control.evaluate(undo);
   return blank.evaluate(
@@ -109,7 +110,7 @@ async function sidesShown(page, blank, control, undo, { ring = false, scroll = t
         let shown = 0;
         for (let k = 0; k < length; k++) {
           const [now, then] = [p, q].map((picture) => depths.map((d) => picture.at(...at(k, d))));
-          if (now.some((tone, i) => apart(tone, then[i]) && now.slice(0, i).some((t) => apart(t, tone)) && (!ring || now.slice(i + 1).some((t) => apart(t, tone))))) shown++;
+          if (now.some((tone, i) => apart(tone, then[i]) && now.slice(0, i).some((t) => t === undefined || apart(t, tone)) && (!ring || now.slice(i + 1).some((t) => apart(t, tone))))) shown++;
         }
         return shown / length;
       };
