@@ -232,7 +232,7 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
     case "actions_confirm:ok":
       return t("Every action that may change data asks the visitor first.");
     case "actions_channel:cannot_ask":
-      return t("A channel cannot ask people to confirm, so these actions are never performed here: {0}. Whoever asks is sent to the website. Under Actions, turn off Ask the visitor before each call where an action may run without asking, or confirm this list if they are meant for the website.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+      return t("A channel cannot ask for a confirmation, so these actions are never performed here: {0}. Under Actions, turn off Ask the visitor before each call for those that may run without asking, or confirm this list if they are meant for the website.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
     case "actions_channel:ok":
       return t("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":

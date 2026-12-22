@@ -355,7 +355,7 @@ function describe(item) {
     case "paused:paused": return sentences(pauseText({ at: p.since, by: p.by, mode: p.mode }), tx("Questions are refused until it is resumed: open the widget to resume it."));
     case "actions_confirm:not_asking": return tx("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", actionList(p.actions));
     case "actions_confirm:ok": return tx("Every action that may change data asks the visitor first.");
-    case "actions_channel:cannot_ask": return tx("A channel cannot ask people to confirm, so these actions are never performed here: {0}. Whoever asks is sent to the website. Under Actions, turn off Ask the visitor before each call where an action may run without asking, or confirm this list if they are meant for the website.", actionList(p.actions));
+    case "actions_channel:cannot_ask": return tx("A channel cannot ask for a confirmation, so these actions are never performed here: {0}. Under Actions, turn off Ask the visitor before each call for those that may run without asking, or confirm this list if they are meant for the website.", actionList(p.actions));
     case "actions_channel:ok": return tx("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
