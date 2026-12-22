@@ -113,7 +113,13 @@ const actionRows = (page) =>
       const ruled = cell.matches(".keep-line, .row-acts") || buttons.some((b) => b.matches(".row-act"));
       rows.push({ name, ruled, oneLine: apart((b) => b.top + b.height / 2) < 1.5, oneHeight: apart((b) => b.height) < 1.5 });
     }
-    return { rows, looks: [...looks] };
+    // In a table, a card or a form: the drawing in the middle of its button.
+    const off = [...document.querySelectorAll(`${sel} :is(.row-act, .row-more)`)].filter((b) => b.checkVisibility()).flatMap((b) => {
+      const [r, g] = [b, b.querySelector(".icon")].map((el) => el.getBoundingClientRect());
+      const apart = [g.left + g.width / 2 - r.left - r.width / 2, g.top + g.height / 2 - r.top - r.height / 2].map((v) => Math.round(v * 10) / 10);
+      return apart.some((v) => Math.abs(v) > 1) ? [`${b.getAttribute("aria-label") ?? b.textContent}: ${apart}`] : [];
+    });
+    return { rows, looks: [...looks], off };
   }, PAGE);
 
 /**
@@ -212,6 +218,7 @@ test("every list of every page, with long names and questions: a row's actions s
         const found = await actionRows(page);
         if (found.rows.length) seen.add(view);
         for (const row of found.rows) if ((row.ruled && !row.oneLine) || !row.oneHeight) wrong.push({ view, width, ...row });
+        for (const at of found.off) wrong.push({ view, width, offCentre: at });
         for (const look of found.looks) looks.set(look, [...(looks.get(look) ?? []), view]);
       }
       // One line is worth no column: with large text in a small window the actions wrap.

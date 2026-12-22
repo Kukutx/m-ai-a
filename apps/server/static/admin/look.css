@@ -96,7 +96,7 @@ td.row,.row-acts{--row-action-h:2.25rem}
 @media (pointer:coarse){td.row,.row-acts{--row-action-h:max(44px,2.25rem)}}
 .row-acts{gap:2px}
 :is(td.row,.row-acts) .btn{min-height:var(--row-action-h);justify-content:center}
-.btn.row-act,:is(td.row,.row-acts) .btn:is(.row-act,.row-more){position:relative;gap:0;min-width:var(--row-action-h,2.25rem);min-height:var(--row-action-h,2.25rem);padding:0;line-height:0}
+.btn.row-act,:is(td.row,.row-acts) .btn:is(.row-act,.row-more){position:relative;justify-content:center;gap:0;min-width:var(--row-action-h,2.25rem);min-height:var(--row-action-h,2.25rem);padding:0;line-height:0}
 .btn.row-act>.icon,:is(td.row,.row-acts) .btn.row-more>.icon{width:1.125rem;height:1.125rem;margin:0}
 /* The name is read, and shown by lib/tip.js. */
 .row-act,.row-more{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
