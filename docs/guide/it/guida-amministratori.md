@@ -215,9 +215,9 @@ Scegli la seconda opzione per gli assistenti che trattano dati personali o servi
 ### Ottenere il codice e provare
 
 - **Incorpora** mostra la riga di codice da inserire nel sito, con il pulsante **Copia**. Vedi [integrazione nel sito](integrazione-sito.md).
-- **Prova** apre una pagina di esempio, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
+- **Apri la prova** apre una pagina di esempio, ospitata sul server dell'assistente, con questo widget: puoi provarlo prima che il codice sia nel sito. La pagina usa la lingua predefinita del widget o, se non è impostata, quella della console.
 
-**Che cosa dovresti vedere.** Ogni widget pubblicato ha almeno un sito autorizzato; **Prova** mostra la chat con l'aspetto scelto e risposte corredate di fonti.
+**Che cosa dovresti vedere.** Ogni widget pubblicato ha almeno un sito autorizzato; **Apri la prova** mostra la chat con l'aspetto scelto e risposte corredate di fonti.
 
 ### Pannelli di amministrazione in React
 
