@@ -171,6 +171,8 @@ describe("a list-like table states its total", () => {
     expect(t("<tr><td>Altri servizi in arrivo</td><td>Varie</td></tr>")).toBeNull();
     expect(t(`<tr><td><a href="/servizi/riepilogo">Totale</a></td><td>Riepilogo</td></tr>`)).toBeNull();
     expect(t(`<tr><td><a href="/servizi/altro">Altro</a></td><td>Varie</td><td>Nota</td></tr>`)).toBeNull();
+    expect(t("<tr><td>Servizio in arrivo</td><td>Tributi</td></tr>")).toBeNull();
+    expect(t("<tr><th>Altri servizi</th><td>Tributi</td></tr>")).toBeNull();
     expect(t(`<tr><td><a href="/servizi/nuovo">Servizio in arrivo</a></td><td>n.d.</td></tr>`)).toBeNull();
   });
 
@@ -198,7 +200,24 @@ describe("a list-like table states its total", () => {
       `<p><a href="/servizi/elenco">Ultima</a></p>`,
       `<p><a href="/servizi/elenco">Last</a></p>`,
       `<select name="vai"><option>1</option><option>2</option><option>3</option></select>`,
-    ]) expect(page(extra), extra).not.toContain("Totale:");
+      // A single page number, wherever it leads; in the table's foot too.
+      `<div><span>1</span> <a href="/servizi/elenco?page=2">2</a></div>`,
+      `<div class="nav-links"><span>1</span> <a href="/servizi/page-2">2</a></div>`,
+      `<ul><li>1</li><li><a href="/servizi/elenco/2">2</a></li></ul>`,
+      // The page states its count otherwise.
+      "<p>Trovati 57 servizi</p>",
+      "<p>Sono presenti 57 servizi</p>",
+      "<p>57 elementi</p>",
+      "<p>Totale: 57</p>",
+      "<h2>Servizi (57)</h2>",
+      "<p>Showing 57</p>",
+    ]) expect(page(extra), extra).not.toContain("Totale: 11 voci");
+    expect(extractPage(`<html lang="it"><body><main>${table.replace("</table>", `<tfoot><tr><td colspan="2"><strong>1</strong> <a href="/servizi/2">2</a></td></tr></tfoot></table>`)}</main></body></html>`, "https://comune.example.it/servizi").text).not.toContain("Totale:");
+    // The table's own count, or an amount, is no other count.
+    for (const same of ["<p>Trovati 11 servizi</p>", "<h2>Servizi (11)</h2>", "<p>Totale: 16,00 €</p>", "<p>Totale 16 euro</p>"]) expect(page(same), same).toContain("Totale: 11 voci");
+    // A row's own page whose link is a bare number, in the table's body, is no pager.
+    const numbered = table.replace(/<a href="\/servizi\/s(\d+)">Servizio \d+<\/a>/g, `<a href="/atti/$1">$1</a>`);
+    expect(extractPage(`<html lang="it"><body><main>${numbered}</main></body></html>`, "https://comune.example.it/servizi").text).toContain("Totale: 11 voci");
     // The page states the table's own count, or a count of something else's parts that is not one: the total stays.
     expect(page("<p>11 servizi trovati</p>")).toContain("Totale: 11 voci");
     expect(page("<p>Legge 39/2015, de 1 de octubre</p>")).toContain("Totale: 11 voci");
@@ -213,6 +232,12 @@ describe("a list-like table states its total", () => {
     const page = (body: string) => extractPage(`<html lang="it"><body><main><h1>Servizi</h1>${body}</main></body></html>`, "https://comune.example.it/servizi").text;
     expect(page(`<h2>A-L</h2>${part(0, 11)}`)).toContain("Totale: 11 voci");
     expect(page(`<h2>A-L</h2>${part(0, 11)}<h2>M-Z</h2>${part(11, 18)}`)).not.toContain("Totale:");
+    // A part that has no total of its own (a page's worth of rows, too few rows, a row without a link, no header) is still
+    // a part: the other part's count is not the list's.
+    expect(page(`<h2>A-L</h2>${part(0, 10)}<h2>M-Z</h2>${part(10, 18)}`)).not.toContain("Totale:");
+    expect(page(`<h2>A-L</h2>${part(0, 11)}<h2>M-Z</h2>${part(11, 15)}`)).not.toContain("Totale:");
+    expect(page(`<h2>A-L</h2>${part(0, 11)}<h2>M-Z</h2>${part(11, 17).replace(/<a href="\/servizi\/s12">(Servizio 12)<\/a>/, "$1")}`)).not.toContain("Totale:");
+    expect(page(`${part(0, 11)}${part(11, 17).replace(/<thead>.*?<\/thead>/, "")}`)).not.toContain("Totale:");
     // A second table that is no list (a small one) leaves the first one's total.
     expect(page(`${part(0, 11)}<table><tr><th>Orari</th></tr><tr><td>9-12</td></tr></table>`)).toContain("Totale: 11 voci");
   });
