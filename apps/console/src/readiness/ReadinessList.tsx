@@ -76,23 +76,25 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
         </strong>
         {advice ? <span className="text-muted-foreground"> {advice}</span> : null}
       </p>
-      {/* From the phone's width up, the states are one column: every title starts at the same place. */}
-      <ul className="flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
-        {r.items.map((item) => (item.later ? null : <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />))}
-      </ul>
-      {later.length ? (
-        <div role="group" aria-labelledby={laterId} className="mt-1 flex flex-col gap-1">
-          <p id={laterId}>
-            <strong className="font-semibold text-heading">{t("When you sign the contract")}</strong>
-          </p>
-          <p className="text-sm text-muted-foreground">{t("For the contract's documents: the chat works without it.")}</p>
-          <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
-            {later.map((item) => (
-              <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {/* From the phone's width up, the states are one column, in both lists: every title starts at the same place. */}
+      <div className="flex flex-col gap-y-3 sm:grid sm:grid-cols-[auto_1fr]">
+        <ul className="flex flex-col divide-y rounded-lg border bg-card sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+          {r.items.map((item) => (item.later ? null : <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />))}
+        </ul>
+        {later.length ? (
+          <div role="group" aria-labelledby={laterId} className="mt-1 flex flex-col gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+            <p id={laterId} className="sm:col-span-2">
+              <strong className="font-semibold text-heading">{t("When you sign the contract")}</strong>
+            </p>
+            <p className="text-sm text-muted-foreground sm:col-span-2">{t("For the contract's documents: the chat works without it.")}</p>
+            <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-card sm:col-span-2 sm:grid sm:grid-cols-subgrid">
+              {later.map((item) => (
+                <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
