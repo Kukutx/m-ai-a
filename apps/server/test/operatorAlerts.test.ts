@@ -430,6 +430,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     received.length = 0;
     expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
     expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
+    // Nor is one sent to without end while it answers nothing: with so many waiting for it, the next wait for their turn.
+    const full = new Map([["mixed.push.example", { slowUntil: 0, waiting: 64, resting: new Map<string, number>() }]]);
+    to.length = 0;
+    expect(await pushToDevices({ ...deps, send, services: full, alertTimeMs: 300 }, keys, at("mixed.push.example", 9), (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(to).toEqual([]);
   });
 
   it("pushes a new request to the computers of those who may answer it, encrypted, signed and without the visitor's words", async () => {
@@ -646,11 +651,22 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const started = Date.now();
     await deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
     expect(Date.now() - started).toBeLessThan(1400);
-    await sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id}`;
+    // The four it has not come to are noted too, before the job ends: from there on nobody else sends to them.
+    const [noted] = await sql<{ told: string[] }[]>`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id} RETURNING payload->'told' AS told`;
+    expect(new Set(noted!.told).size).toBe(12);
     expect(to).toHaveLength(8);
     expect(await until(() => to.length === 12)).toBe(true);
     expect(new Set(to).size).toBe(12);
     expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 12)).toBe(true);
+    // Where another attempt has the job by then, the rest is that one's.
+    await sql`UPDATE jobs SET status = 'running', payload = payload - 'told' WHERE id = ${job!.id}`;
+    to.length = 0;
+    const running = deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
+    expect(await until(() => to.length === 8)).toBe(true);
+    await sql`UPDATE jobs SET attempts = attempts + 1 WHERE id = ${job!.id}`;
+    await running;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    expect(to).toHaveLength(8);
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });

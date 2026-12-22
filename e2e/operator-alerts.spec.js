@@ -532,6 +532,12 @@ test("the sign-in ending while a reply is being written does not cut into it: «
   await expect(reply).toBeFocused();
   await page.keyboard.type("Porti una foto.");
   await expect(reply).toHaveValue(`${text}Porti una foto.`);
+  // A question to the help, sent with Enter, asks: that is what they want now.
+  await page.locator(".side .help-open").click();
+  await page.locator("#help-q").pressSequentially("How do I pause the chat?");
+  await expect(again).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(again).toBeVisible();
 });
 
 test("a click on a notification leaves a reply to that very request alone; with the sign-in ended, it opens its request once signed in again", async ({ page, context, request, baseURL }) => {
