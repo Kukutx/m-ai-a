@@ -58,6 +58,15 @@ export const PANEL = /* css */ `
 .ga-title-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+/* With the AI notice off (theme.aiNotice, 1.0.56): the AI tag, in the header's own colour; a label, not a button. In the
+   name's text and before it, so a long name, cut at its end, never cuts the tag. The name may then take a third line, but
+   not in a panel short of room (.ga-short, viewport-fit.ts), where the conversation needs it more, and a long one is a step
+   smaller: what is whole without the tag stays whole with it. The box is as high as the capitals, with
+   the same room above and below, in any font (without text-box: as high as the line). Not read with the name: the panel's
+   description says it in full. */
+.ga-panel:not(.ga-short) h2[data-ai]{-webkit-line-clamp:3}
+h2[data-ai].ga-long{font-size:calc(var(--ga-fs-title)*.875)!important}
+h2[data-ai]::before{content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;margin-inline-end:.5em;border:1px solid;border-radius:4px;padding:.25em 4px;font-size:var(--ga-fs-xs);line-height:.8;text-box:trim-both cap alphabetic;vertical-align:.1em}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the
@@ -103,7 +112,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;width:max-content;min-width:min(260px,calc(100vw - 64px));max-width:min(300px,calc(100vw - 64px));padding:4px;
   overflow-y:auto;overscroll-behavior:contain;
   background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);box-shadow:0 8px 28px rgba(16,24,40,.18)}
-.ga-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:none;color:inherit;font:inherit;text-align:start;
+.ga-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:none;color:inherit;font:inherit;text-align:start;text-decoration:none;
   border-radius:max(0px,calc(var(--ga-radius-sm) - 2px));cursor:pointer}
 .ga-menu-item:hover,.ga-menu-item:focus{background:var(--ga-surface)}
 .ga-menu-item:focus-visible{outline-offset:-2px}

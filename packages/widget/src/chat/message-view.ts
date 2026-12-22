@@ -4,6 +4,7 @@
  * copy and feedback, follow-up questions, the approval card, attachments.
  */
 import type { Citation } from "@m-ai-a/protocol";
+import { startNotice } from "../ai-notice.js";
 import type { Client } from "../client.js";
 import { last } from "../compat.js";
 import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } from "../dom.js";
@@ -140,8 +141,15 @@ export class MessageView {
       body.appendChild(this.d.start());
       body.scrollTop = 0;
     } else {
+      this.told();
       this.scrollToEnd();
     }
+  }
+
+  /** The AI notice told once (theme.aiNotice `start`, 1.0.56): the conversation's first line, unless the greeting above it has it. */
+  private told() {
+    const line = !this.body.querySelector(".ga-told") && startNotice(this.d.env);
+    if (line) this.body.prepend(line);
   }
 
   /** A message added at the end; drawn while the conversation is on screen (paused: above what stands in the input's place). */
@@ -162,6 +170,7 @@ export class MessageView {
         welcome.className = "ga-start ga-started";
       } else welcome.remove();
     }
+    if (!passive && !under) this.told();
     const el = this.body.insertBefore(this.messageEl(vm), passive ? welcome : under);
     if (passive) {
       if (!welcome) this.body.appendChild(this.d.start());

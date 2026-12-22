@@ -19,7 +19,7 @@ import { anyDestination, availabilityText, hoursStatus, withPresence, type Hours
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, offeredTeams, teamSettings, teamsNow } from "../../inbox/teams.js";
 import { LANGUAGES, messages } from "../../i18n/messages.js";
-import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, currentWording, productNotices, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { cachedSector } from "../../lib/sector.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
@@ -94,9 +94,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   async function savedTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
-    // not set it serves the config it served before.
-    const { welcomeStyle, ...saved } = themeOf(widget);
-    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    // not set it serves the config it served before. So is the AI notice under the input box (`always`, 1.0.56).
+    const { welcomeStyle, aiNotice, ...saved } = themeOf(widget);
+    const shown = withoutFontDefaults({ ...saved, ...(welcomeStyle === "hero" ? { welcomeStyle } : {}), ...(aiNotice === "always" ? {} : { aiNotice }) });
     const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
@@ -206,6 +206,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : local.languages;
       const { keep, keepDays, keepAsk, ...features } = widget.features;
+      const disclaimer = shownNotice(local.assistant.disclaimer, local.mainLocale);
+      // Only when there are some (1.0.56), so the other configs are as before.
+      const stockNotices = productNotices([disclaimer, ...Object.values(lists.texts).map((v) => v.disclaimer)]);
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -214,7 +217,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: shownNotice(local.assistant.disclaimer, local.mainLocale),
+          disclaimer,
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,
@@ -223,6 +226,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         mainLocale: local.mainLocale,
         texts: lists.texts,
         languages,
+        ...(Object.keys(stockNotices).length ? { stockNotices } : {}),
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
         // Absent for every other organization, so their config is as before.
         ...(sector === "public" ? { sector } : {}),

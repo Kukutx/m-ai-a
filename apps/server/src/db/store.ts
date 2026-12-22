@@ -498,11 +498,12 @@ export function pausedOf(r: WidgetRow): Widget["paused"] {
 /**
  * The saved theme with how an empty chat starts (1.0.50): `welcomeStyle` as saved; absent (saved before 1.0.50, or
  * without it), `hero` for a widget with a welcome picture, so it keeps the start screen with its picture, else `bubble`,
- * the new default. The one place for it: the admin API (the console) and the public config (the widget) both serve it.
+ * the new default. Where the AI notice shows (1.0.56): absent (saved before it), `always`, under the input box, where that
+ * widget has always shown it. The one place for both: the admin API (the console) and the public config (the widget) serve them.
  */
 export function themeOf(r: Pick<WidgetRow, "theme">): Widget["theme"] {
   const t = r.theme;
-  return t.welcomeStyle ? t : { ...t, welcomeStyle: t.welcomeImageUrl ? "hero" : "bubble" };
+  return { ...t, welcomeStyle: t.welcomeStyle ?? (t.welcomeImageUrl ? "hero" : "bubble"), aiNotice: t.aiNotice ?? "always" };
 }
 
 /** `key` reads the identity secret, to say when it cannot be read. */
@@ -1109,7 +1110,8 @@ export async function getWidget(sql: Tx, tenantId: string, id: string): Promise<
 
 /**
  * A channel widget (1.0.52) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
- * someone switches it on (resume) once it is connected.
+ * someone switches it on (resume) once it is connected. A new widget does not show the AI notice, only its AI tag
+ * (`theme.aiNotice` off, 1.0.56), unless `input` says where: written with it, as an absent one means a widget of before.
  */
 export async function createWidget(
   sql: Tx,
@@ -1126,7 +1128,7 @@ export async function createWidget(
                          features, daily_token_budget, identity_secret, access, sign_in_url, sign_in_message, texts,
                          answer_languages, source_language_note, paused_at, paused_by, pause_mode)
     VALUES (${id}, ${tenantId}, ${channel ? "channel" : "website"}, ${input.assistantId}, ${input.name}, ${input.allowedOrigins},
-            ${sql.json(input.theme)}, ${input.defaultLocale}, ${sql.json(input.features)},
+            ${sql.json({ ...input.theme, aiNotice: input.theme.aiNotice ?? "off" })}, ${input.defaultLocale}, ${sql.json(input.features)},
             ${input.dailyTokenBudget}, ${encryptedSecret}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
             ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${answer.list}, ${answer.note},
             ${channel ? sql`now()` : null}, ${channel ? by : null}, ${channel ? "notice" : null})
@@ -1153,12 +1155,16 @@ export async function updateWidget(
   refuseOlderRevision("widget", patch.revision, c.revision ?? 0);
   check?.(c);
   const answer = patch.answerLanguages ? answerLanguageColumns(patch.answerLanguages) : { list: c.answer_languages ?? null, note: c.source_language_note ?? false };
+  // A theme sent without where the AI notice shows keeps the widget's (1.0.56): the client may not know the setting, and
+  // absent it means a widget of before, with the notice under the input box.
+  const aiNotice = patch.theme?.aiNotice ?? c.theme.aiNotice;
+  const theme = patch.theme && aiNotice ? { ...patch.theme, aiNotice } : (patch.theme ?? c.theme);
   const rows = await sql<WidgetRow[]>`
     UPDATE widgets SET
       assistant_id = ${patch.assistantId ?? c.assistant_id},
       name = ${patch.name ?? c.name},
       allowed_origins = ${patch.allowedOrigins ?? c.allowed_origins},
-      theme = ${sql.json(patch.theme ?? c.theme)},
+      theme = ${sql.json(theme)},
       default_locale = ${patch.defaultLocale !== undefined ? patch.defaultLocale : c.default_locale},
       features = ${sql.json(patch.features ?? c.features)},
       daily_token_budget = ${patch.dailyTokenBudget !== undefined ? patch.dailyTokenBudget : c.daily_token_budget},
