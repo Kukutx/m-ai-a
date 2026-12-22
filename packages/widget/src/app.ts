@@ -1163,10 +1163,13 @@ class App {
       this.live,
     );
     // A name cut by CSS (title, subtitle, a person's name under a reply) is shown whole on hover; nothing more is read
-    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts).
+    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts). No title when whole:
+    // an empty one would hide the tag's (syncSubtitle), set around the name.
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta-person b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (!e.matches("h2,.ga-subtitle,.ga-meta-person b")) return;
+      if (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight) e.title = e.textContent!;
+      else e.removeAttribute("title");
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.

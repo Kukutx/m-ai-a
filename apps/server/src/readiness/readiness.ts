@@ -411,8 +411,7 @@ function contextOf(
       installation: defaultLanguage(),
       assistant: mainLanguageOf(a),
       interfaces: LANGUAGES,
-      // A channel opens each conversation with the notice in any case.
-      assistantVersions: assistantVersions(a, suggests, w.kind === "channel" || w.theme.aiNotice !== "off"),
+      assistantVersions: assistantVersions(a, suggests, showsNotice(w)),
       widgetVersions: widgetVersions(w),
       answer: answerLanguagesOf(w),
     },
@@ -477,12 +476,17 @@ export function officialOn(a: AssistantRow): boolean {
 }
 
 /**
+ * The chat shows the AI notice on this widget: a channel opens each conversation with it in any case, a website widget
+ * shows it unless `theme.aiNotice` is off (1.0.56). The assistant's form has the same rule (static/admin/lib/versionRules.js).
+ */
+export const showsNotice = (w: Pick<WidgetRow, "kind" | "theme">): boolean => w.kind === "channel" || w.theme.aiNotice !== "off";
+
+/**
  * The assistant's versions (its texts and handoff messages in other languages), each with the main texts it has none
  * of, as the console counts them: those set (the handoff texts while handoff is on), but the refusal and handoff
  * messages only when written by an admin (a built-in or template text reaches each visitor in their language).
  * A version without typed suggested questions has some when `suggests` its language: the widget shows feed or
- * verified-answer items there. `notice`: the AI notice shows (not on a widget with `theme.aiNotice` off, 1.0.56), so a
- * version needs it.
+ * verified-answer items there. `notice`: the AI notice shows there (`showsNotice`), so a version needs it.
  */
 export function assistantVersions(a: AssistantRow, suggests: (language: string) => boolean = () => false, notice = true): Record<string, ReadinessVersion> {
   const texts = assistantTextsOf(a);

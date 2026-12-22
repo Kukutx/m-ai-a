@@ -2805,7 +2805,7 @@ describe("the AI notice", () => {
     expect(title.title).toBe(name);
     lines(40);
     hover(title);
-    expect(title.title).toBe("");
+    expect(title.getAttribute("title")).toBeNull();
   });
 
   it("a subtitle and a person's name under their reply, cut with an ellipsis, are shown whole on hover, only then; the assistant's name is never cut, so has no tooltip", async () => {
@@ -6473,8 +6473,10 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$$("#ga-ai").map((el) => [el.className, el.textContent])).toEqual([["ga-sr", IT.aiAssistant]]);
     expect(name.textContent).not.toContain(IT.aiAssistant);
     // On hover the tag's meaning, as on the answers' tag; nothing there without it.
+    // The pointer on the name leaves it no title of its own: an empty one would hide the one around it.
+    hover(name);
     expect(name.parentElement!.title).toBe(name.hasAttribute("data-ai") ? IT.aiAssistant : "");
-    expect(name.title).toBe("");
+    expect(name.getAttribute("title")).toBeNull();
     return name.getAttribute("data-ai");
   };
   const TAG = IT.aiTag;
@@ -6528,13 +6530,15 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
       expect(w.$(".ga-title h2")!.className).toBe("ga-long");
       w.handle.destroy();
     }
-    // Nor does a rule of the widget's own styles. The name has a third line and, when long, is a step smaller, so that it stays
+    // Nor does a rule of the widget's own styles. The name has a third line (not in a panel short of room) and, when long, is a step smaller, so that it stays
     // as whole as without the tag; the tag is drawn before the name, so that a long name is cut at its end only.
     const rules = [...STYLES.matchAll(/([^{}]*(?:data-ai|#ga-ai|h2::)[^{}]*)\{([^{}]*)\}/g)].map((m) => [m[1]!.replace(/^[^]*\*\//, "").trim(), m[2]!]);
-    expect(rules.map(([selector]) => selector)).toEqual(["h2[data-ai]", "h2[data-ai].ga-long", "h2[data-ai]::before"]);
+    expect(rules.map(([selector]) => selector)).toEqual([".ga-panel:not(.ga-short) h2[data-ai]", "h2[data-ai].ga-long", "h2[data-ai]::before"]);
     expect(rules[0]![1]).toBe("-webkit-line-clamp:3");
     expect(rules[1]![1]).toBe("font-size:calc(var(--ga-fs-title)*.875)!important");
     expect(rules[2]![1]).toContain('content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;');
+    // The gap after it grows with the text.
+    expect(rules[2]![1]).toContain("margin-inline-end:.5em;");
     // The box closes on the capitals, with the same room above and below them.
     expect(rules[2]![1]).toContain("padding:.25em 4px;font-size:var(--ga-fs-xs);line-height:.8;text-box:trim-both cap alphabetic;");
     for (const [, declared] of rules) expect(declared).not.toMatch(/display:none|visibility|opacity|overflow/);

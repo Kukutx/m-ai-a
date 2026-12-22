@@ -20,7 +20,7 @@ import { ASSISTANT_FIELDS, holds } from "../src/i18n/versions.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { checkById, evaluate, fingerprint, type ReadinessContext, type ReadinessLanguages, type ReadinessVersion, type StoredConfirmation } from "../src/readiness/checks.js";
-import { assistantVersions, widgetVersions } from "../src/readiness/readiness.js";
+import { assistantVersions, showsNotice, widgetVersions } from "../src/readiness/readiness.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
 
@@ -354,6 +354,19 @@ describe("console: the notes above Save follow the same rules", () => {
     expect(rules.translatesItself(selfTranslatingTexts("guardrailRefusal"), DEFAULT_REFUSAL_MESSAGE)).toBe(true);
     expect(rules.translatesItself(selfTranslatingTexts("guardrailRefusal"), "Su questo non posso aiutarti: chiedi all'URP.")).toBe(false);
   });
+
+  it("the AI notice is asked for on the same widgets: every channel, and each website widget that shows it (1.0.56)", async () => {
+    const rules = await import("../static/admin/lib/versionRules.js");
+    const shown: string[] = [];
+    for (const kind of ["website", "channel", undefined] as const)
+      for (const aiNotice of ["off", "start", "always", undefined] as const) {
+        const w = { ...(kind ? { kind } : {}), theme: { ...(aiNotice ? { aiNotice } : {}) } } as Pick<WidgetRow, "kind" | "theme">;
+        expect(rules.showsNotice(w), `${kind} ${aiNotice}`).toBe(showsNotice(w));
+        if (showsNotice(w)) shown.push(`${kind ?? "-"} ${aiNotice ?? "-"}`);
+      }
+    // A widget of before 1.0.56 has neither: a website widget with the notice always shown.
+    expect(shown).toEqual(["website start", "website always", "website -", "channel off", "channel start", "channel always", "channel -", "- start", "- always", "- -"]);
+  });
 });
 
 describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
@@ -416,6 +429,10 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
       { reason: "missing", language: "en", texts: ["name"] },
       { reason: "no_interface", language: "ru" },
     ]);
+    // A channel opens each conversation with the notice, also with `off` in its theme: its translation is asked for.
+    const channel = (await admin("POST", "/widgets", { kind: "channel", assistantId: a.id, name: "Canale", defaultLocale: "it", theme: { aiNotice: "off" } }, 201)).widget;
+    expect((await itemIn(channel.id, "assistant_languages"))!.params.lines).toEqual([{ reason: "missing", language: "en", texts: ["name", "disclaimer"] }, { reason: "no_interface", language: "ru" }]);
+    await admin("DELETE", `/widgets/${channel.id}`, undefined, 204);
     expect(await itemIn(de.id, "widget_languages")).toMatchObject({ state: "ok", params: { language: "de", languages: ["en"] }, fix: { page: "widgets", id: de.id } });
     // Advice only: computed, never confirmed by hand.
     const refused = await admin("POST", `/widgets/${it.id}/readiness/confirm`, { check: "assistant_languages", fingerprint: "x", revision: 0 }, 400);

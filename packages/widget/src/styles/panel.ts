@@ -59,13 +59,14 @@ export const PANEL = /* css */ `
 .ga-title h2{margin:0;font:inherit;font-weight:var(--ga-title-weight);font-size:var(--ga-fs-title);line-height:1.25;letter-spacing:normal;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 /* With the AI notice off (theme.aiNotice, 1.0.56): the AI tag, in the header's own colour; a label, not a button. In the
-   name's text and before it, so a long name, cut at its end, never cuts the tag. The name may then take a third line, and a
-   long one is a step smaller: what is whole without the tag stays whole with it. The box is as high as the capitals, with
+   name's text and before it, so a long name, cut at its end, never cuts the tag. The name may then take a third line, but
+   not in a panel short of room (.ga-short, viewport-fit.ts), where the conversation needs it more, and a long one is a step
+   smaller: what is whole without the tag stays whole with it. The box is as high as the capitals, with
    the same room above and below, in any font (without text-box: as high as the line). Not read with the name: the panel's
    description says it in full. */
-h2[data-ai]{-webkit-line-clamp:3}
+.ga-panel:not(.ga-short) h2[data-ai]{-webkit-line-clamp:3}
 h2[data-ai].ga-long{font-size:calc(var(--ga-fs-title)*.875)!important}
-h2[data-ai]::before{content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;margin-inline-end:6px;border:1px solid;border-radius:4px;padding:.25em 4px;font-size:var(--ga-fs-xs);line-height:.8;text-box:trim-both cap alphabetic;vertical-align:.1em}
+h2[data-ai]::before{content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;margin-inline-end:.5em;border:1px solid;border-radius:4px;padding:.25em 4px;font-size:var(--ga-fs-xs);line-height:.8;text-box:trim-both cap alphabetic;vertical-align:.1em}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the

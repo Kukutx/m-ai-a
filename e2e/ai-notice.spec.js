@@ -175,7 +175,10 @@ test("off: with the AI tag before it, a long name that is whole without the tag 
   }
 });
 
-test("off: the same gap between the AI tag and the name, of either direction, in a left-to-right and a right-to-left chat", async ({ page }) => {
+test("off: the same gap between the AI tag and the name, of either direction, in a left-to-right and a right-to-left chat, twice as wide at 200 % text", async ({ page }) => {
+  // A name of one line at both text sizes: a full-screen panel, as wide as it gets.
+  await page.setViewportSize({ width: 640, height: 900 });
+  const cdp = await page.context().newCDPSession(page);
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
   const made = [];
   try {
@@ -183,7 +186,8 @@ test("off: the same gap between the AI tag and the name, of either direction, in
       const { id } = await (await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name, sourceIds: assistant.sourceIds } })).json();
       made.push(id);
       const w = await town.widget(page.request, {}, { assistantId: id });
-      for (const [locale, dir] of [["en", "ltr"], ["ar", "rtl"]]) {
+      for (const [locale, dir, text] of [["en", "ltr", 1], ["ar", "rtl", 1], ["en", "ltr", 2], ["ar", "rtl", 2]]) {
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: 13 } });
         await open(page, w, `&locale=${locale}`);
         const seen = await page.evaluate(() => {
           const root = document.querySelector("[data-m-ai-a]").shadowRoot;
@@ -199,7 +203,7 @@ test("off: the same gap between the AI tag and the name, of either direction, in
           const gap = left ? text.left - (box.left + px("marginLeft") + wide) : box.right - px("marginRight") - wide - text.right;
           return { dir: root.querySelector(".ga-panel").dir, tag: !!name.dataset.ai, gap: Math.round(gap) };
         });
-        expect(seen, `${name}, ${locale}`).toEqual({ dir, tag: true, gap: 6 });
+        expect(seen, `${name}, ${locale}, ${text * 100} %`).toEqual({ dir, tag: true, gap: 6 * text });
       }
     }
   } finally {

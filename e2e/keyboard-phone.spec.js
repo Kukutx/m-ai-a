@@ -341,6 +341,44 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
   }
 });
 
+test.describe("an upright phone with its keyboard open, at 200 % text (1.0.56)", () => {
+  for (const preset of ["default", "institutional"]) {
+    test(`${preset}: beside the AI tag a long name takes three lines, and two once the conversation needs the room`, async ({ page, request }) => {
+      const w = await handoffWidget(request, {}, { theme: { preset, aiNotice: "off" } });
+      try {
+        await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+        await page.addInitScript(fakeViewport);
+        await page.addInitScript(reachable);
+        await page.setViewportSize({ width: 320, height: 568 });
+        const { panel, person } = await openChat(page, w.widget.id);
+        const name = panel.locator(".ga-title h2[data-ai=IA]");
+        const lines = () => name.evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
+        await expect(panel).not.toHaveClass(/ga-short/);
+        await expect.poll(lines).toBe(3);
+        // A request that waits, and the keyboard.
+        await person.click();
+        const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
+        await expect(card).toBeFocused();
+        await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
+        const cancel = panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" });
+        await expect(cancel).toBeVisible();
+        await page.evaluate(() => window.__keyboard(290, 0));
+        await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(290);
+        await expect(panel).toHaveClass(/ga-short/);
+        await expect.poll(lines).toBe(2);
+        // The conversation keeps a line of text in view, and the button its whole height.
+        expect(await panel.locator(".ga-body").evaluate((b) => b.clientHeight)).toBeGreaterThanOrEqual(24);
+        for (const el of [name, cancel]) {
+          const r = await el.evaluate((x) => window.__reach(x));
+          expect(r.ok && r.h >= r.full - 1, JSON.stringify(r)).toBe(true);
+        }
+      } finally {
+        await w.remove();
+      }
+    });
+  }
+});
+
 test.describe("a landscape phone with its keyboard open, at 200 % text (1.0.56)", () => {
   for (const preset of ["default", "institutional"]) {
     test(`${preset}: the person card shows its question at 200 px; the line of a request left is read and its cancel button pressed at 170 px`, async ({ page, request }) => {
