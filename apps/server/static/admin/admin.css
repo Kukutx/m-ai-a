@@ -209,7 +209,6 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .grid>.stat{min-width:min-content}
 /* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
 .grid>.kpi{overflow-wrap:break-word}
-.kpi .fact{display:inline-block}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
