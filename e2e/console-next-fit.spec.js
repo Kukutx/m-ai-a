@@ -137,13 +137,18 @@ test("390 px, text at 125 %: a conversation is three lines at most, with its sit
   await openFromMenu(page, "conversations");
   const rows = await page.getByRole("list", { name: /^(Conversations|Conversazioni)$/ }).locator(":scope > li").evaluateAll((items) =>
     items.map((li) => {
-      const words = document.createRange();
-      words.selectNodeContents(li);
       const lines = [];
-      for (const { top, bottom, width, height } of words.getClientRects()) {
-        if (width < 2 || height < 2) continue;
-        const middle = (top + bottom) / 2;
-        if (!lines.some((y) => Math.abs(y - middle) < 10)) lines.push(middle);
+      const texts = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      const words = document.createRange();
+      while (texts.nextNode()) {
+        words.selectNodeContents(texts.currentNode);
+        // A title cut to its first line keeps the others in its box, out of sight.
+        const box = (texts.currentNode.parentElement.closest("[dir=auto]") ?? li).getBoundingClientRect();
+        for (const { top, bottom, width, height } of words.getClientRects()) {
+          const middle = (top + bottom) / 2;
+          if (width < 2 || height < 2 || middle < box.top || middle > box.bottom) continue;
+          if (!lines.some((y) => Math.abs(y - middle) < 10)) lines.push(middle);
+        }
       }
       const cut = [...li.querySelectorAll("[dir=auto]")].filter((el) => el.checkVisibility() && !el.closest("button") && el.scrollHeight > el.clientHeight + 1);
       return { lines: lines.length, cut: cut.map((el) => el.textContent) };

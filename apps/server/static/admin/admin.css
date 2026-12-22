@@ -8,7 +8,8 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  --side-w:248px;
+  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
+  --side-w:max(248px,min(12.4rem,30vw));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -48,7 +49,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 
 /* ---------------------------------------------------------------- shell */
 .layout{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
-.side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--border);z-index:20}
+.side{display:flex;flex-direction:column;background:var(--side);z-index:20}
 /* The mark is centred on the name's first line and the subtitle's (--mark: the mark's size; --sub: the subtitle's line, none
    without one): a one-line name sits centred on it as before, and a name that wraps goes on below it. */
 .brand{--mark:30px;--sub:.9rem;display:flex;align-items:flex-start;gap:10px;padding:var(--space-3) var(--space-4) var(--space-2);font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
@@ -61,13 +62,14 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .brand .mark.logo img{width:100%;height:100%;object-fit:contain;display:block}
 .brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh - var(--sub)) / 2))}
 .support{margin:0;overflow-wrap:anywhere}
-.nav{flex:1;overflow-y:auto;padding:var(--space-1) var(--space-2) var(--space-2);overscroll-behavior:contain}
+.nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{display:grid;gap:1px;margin-top:var(--space-2)}
 .nav-group:first-child{margin-top:0}
 .nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:var(--space-1) var(--space-2) 2px}
 .nav-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:5px var(--space-2);border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500;line-height:1.4}
 .nav-item:hover{background:var(--hover);color:var(--fg)}
-.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
+/* The same weight as the others: a heavier one could take a second line, and move what is under it. */
+.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg)}
 .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
@@ -78,20 +80,22 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
 .account>.who::-webkit-details-marker{display:none}
 .account>.who:hover,.account[open]>.who{background:var(--hover)}
-.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account>.who .icon{color:var(--muted);transition:transform .15s}
 .account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
-.who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
-/* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
-.who .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The name with the arrow at its end; under them, as wide as both, the role with the state and the organization. */
+.who-text{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;min-width:0;line-height:1.3}
+/* A long name, e-mail or role goes on to the next line: the card grows, nothing is cut. */
+.who .name{font-weight:600;overflow-wrap:anywhere}
 /* Signed in with a key: a key in the circle, not a letter. */
-.who .avatar .icon,.account[open] .who .avatar .icon{margin:0;color:inherit;transform:none}
-.who .role{font-size:.75rem;color:var(--muted)}
+.who .avatar .icon,.account[open] .who .avatar .icon{color:inherit;transform:none}
+.who-text .role,.who-text .place{grid-column:1/-1;font-size:.75rem;color:var(--muted)}
 .account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
-.account-menu .btn{justify-content:flex-start;padding:6px 8px}
-.account-menu .support{border-top:1px solid var(--border);padding:8px 8px 0;font-size:.75rem}
+/* The buttons' icons start where the menu's other lines do; their ground on hover is 8 px wider on each side. */
+.account-menu .btn{justify-content:flex-start;margin-inline:-8px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
+.account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
 .page{max-width:1200px}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
@@ -209,7 +213,6 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .grid>.stat{min-width:min-content}
 /* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
 .grid>.kpi{overflow-wrap:break-word}
-.kpi .fact{display:inline-block}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -797,15 +800,18 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
-  .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
+  .side-col{display:contents}
+  .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);overflow:hidden auto;border-right:1px solid var(--border);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
   .nav-open .side{transform:none;visibility:visible;transition:transform .2s ease}
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
   .mobilebar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:8px 12px}
-  .mobilebar .brand{--mark:26px;padding:0;font-size:.875rem;min-width:0}
-  .mobilebar .brand-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* What follows the name (the frame's logo, «Help») stands at the bar's end. */
+  .mobilebar .brand{--mark:26px;align-items:center;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
+  /* A name too long for one line goes on to a second one; what does not fit in two is cut (the menu has it whole). */
+  .mobilebar .brand-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;line-height:1.2}
   .brand-preview{grid-template-columns:1fr}
   .brand-preview-side{border-right:0;border-bottom:1px solid var(--border)}
-  .mobilebar .brand .mark{border-radius:var(--radius-control)}
+  .mobilebar .brand .mark{margin-top:0;border-radius:var(--radius-control)}
   .mobilebar .btn{padding:6px}
   /* The menu in its drawer on a phone or tablet: taller rows for a finger (it scrolls there anyway). */
   .nav-item{padding-block:var(--space-2)}

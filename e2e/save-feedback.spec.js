@@ -53,15 +53,14 @@ async function press(page, button) {
 }
 
 /**
- * Looks at the toast after every frame drawn from now on: where its top was, one after the other, and how much of a bar (a form's Save
- * and what it says) it covered at most. Returns what was seen, and stops, when called.
+ * Looks at the toast in every frame drawn from now on, as it is drawn: where its top was, one after the other, and how
+ * much of a bar (a form's Save and what it says) it covered at most. Returns what was seen, and stops, when called.
  */
 async function watchToast(page) {
   await page.evaluate(() => {
     const seen = { tops: [], covers: 0, frames: 0 };
     window.__toast = seen;
     const look = () => {
-      if (window.__toast !== seen) return;
       const host = document.querySelector(".toast-host");
       if (host && !host.hidden && host.offsetHeight) {
         const t = host.getBoundingClientRect();
@@ -72,9 +71,18 @@ async function watchToast(page) {
           if (Math.min(t.right, b.right) > Math.max(t.left, b.left)) seen.covers = Math.max(seen.covers, Math.round(Math.min(t.bottom, b.bottom) - Math.max(t.top, b.top)));
         }
       }
-      requestAnimationFrame(() => setTimeout(look));
     };
-    look();
+    // An observer is told after the frame's own callbacks and layout, right before it is painted.
+    const frame = () => {
+      if (window.__toast !== seen) return;
+      const drawn = new ResizeObserver(() => {
+        drawn.disconnect();
+        look();
+      });
+      drawn.observe(document.body);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   });
   return () => page.evaluate(() => { const seen = window.__toast; window.__toast = null; return seen; });
 }
@@ -398,7 +406,11 @@ test.describe("in a short window", () => {
     const form = dataForm(page);
     // A box ticked with the mouse: the browser scrolls to what is typed in, not to what is pressed.
     const box = form.getByRole("checkbox", { name: "Weekly insights digest" });
-    await box.evaluate((el) => scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 3, behavior: "instant" }));
+    // The box is near the page's start: the window ends right under it.
+    const { y, height } = await box.boundingBox();
+    await page.setViewportSize({ width: page.viewportSize().width, height: Math.round(y + height) + 3 });
+    await expect(form.locator(".save-bar")).not.toBeInViewport();
+    expect(await box.evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(3);
     await press(page, box);
     await expect(form.locator(".save-bar")).toHaveCSS("position", "sticky");
     await expect.poll(() => form.evaluate((el) => Math.round(document.activeElement.getBoundingClientRect().bottom - el.querySelector(".save-bar").getBoundingClientRect().top))).toBeLessThanOrEqual(0);
@@ -530,11 +542,11 @@ for (const [width, height, text, frame] of [
         await form.evaluate((el) => scrollBy({ top: el.querySelector(".save-bar").getBoundingClientRect().top - innerHeight, behavior: "instant" }));
         await say();
         seen = await watchToast(page);
-        // One step a frame, from the page itself: each is looked at as it is drawn, never between a step and its frame.
+        // One step a frame, from the page itself, before the frame as a hand scrolls, not among its callbacks.
         await page.evaluate(async () => {
           for (let i = 0; i < 40; i++) {
             scrollBy({ top: 10, behavior: "instant" });
-            await new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)));
+            await new Promise((next) => requestAnimationFrame(() => setTimeout(next)));
           }
         });
         await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
@@ -542,7 +554,12 @@ for (const [width, height, text, frame] of [
         const end = await seen();
         expect(end.covers, `${view}: scrolled to the end of the page`).toBe(0);
         expect(end.frames, view).toBeGreaterThan(30);
-        if (view === "hours") await page.evaluate(() => scrollTo(0, 0));
+        // The next page starts with no message: this one stays nine seconds, also over another page.
+        await page.evaluate(() => {
+          document.querySelector(".toast-host:not([hidden]) .toast-close")?.click();
+          scrollTo(0, 0);
+        });
+        await expect(toast(page)).toBeHidden();
       }
     } finally {
       await page.unrouteAll({ behavior: "ignoreErrors" });

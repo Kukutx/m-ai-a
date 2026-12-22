@@ -6,6 +6,7 @@ import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
+import { providerFlagField, withProviderFlag } from "./ssoProviderFlag.js";
 
 const ROLES = [
   ["owner", tx("Owner: everything, including other owners")],
@@ -462,14 +463,15 @@ function ssoCard(sso, { passwords }) {
         busySubmit(e, async () => {
           const newSecret = !!clientSecret.value;
           try {
-            await api("PUT", "/sso", {
+            const body = {
               enabled: enabled.checked,
               issuer: issuer.value.trim(),
               clientId: clientId.value.trim(),
               ...(newSecret ? { clientSecret: clientSecret.value } : {}),
               allowedDomains: csv(domains.value),
               autoProvisionRole: auto.value || null,
-            });
+            };
+            await api("PUT", "/sso", withProviderFlag(body, form));
             // The secret box shows empty once saved (stored, never shown): that is how the form now starts. One typed
             // while it saved is not the one saved: it stays, unsaved.
             if (!changedWhileSaving(form, clientSecret)) clientSecret.value = "";
@@ -498,6 +500,7 @@ function ssoCard(sso, { passwords }) {
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
+    providerFlagField(sso),
     check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
   );
   const remove =

@@ -34,7 +34,8 @@ const filters = (page) =>
     for (const row of scope.querySelectorAll(".filters")) {
       if (!row.checkVisibility()) continue;
       const edge = row.getBoundingClientRect();
-      const list = [...scope.querySelectorAll(".card,table.stacked")].find((el) => el.checkVisibility() && !el.contains(row) && el.getBoundingClientRect().top >= edge.bottom)?.getBoundingClientRect();
+      const below = [...scope.querySelectorAll(".card,table.stacked")].filter((el) => el.checkVisibility() && !el.contains(row)).map((el) => el.getBoundingClientRect()).filter((r) => r.top >= edge.bottom);
+      const list = below.length ? { left: Math.min(...below.map((r) => r.left)), right: Math.max(...below.map((r) => r.right)) } : null;
       for (const field of row.querySelectorAll("select,input:not([type=checkbox],[type=radio],[type=file])")) {
         if (!field.checkVisibility() || field.closest("form form, .ib-filters>form")) continue;
         const label = field.closest("label");

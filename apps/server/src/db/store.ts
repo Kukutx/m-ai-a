@@ -63,7 +63,7 @@ import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
-import type { Sql } from "./pool.js";
+import { liftStatementLimit, type Sql } from "./pool.js";
 import type { z } from "zod";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -1062,8 +1062,10 @@ export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta
 }
 
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction.
+  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction. And all their
+  // conversations, however many.
   return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
     const rows = await tx`DELETE FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
     if (rows.length) await dropOrphanConfirmations(tx, tenantId);
     return rows.length > 0;
@@ -1213,8 +1215,9 @@ export async function resumeWidget(sql: Tx, tenantId: string, id: string): Promi
 }
 
 export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // With its readiness confirmations, in the same transaction.
+  // With its readiness confirmations, in the same transaction, and all its conversations, however many.
   return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
     const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
     if (rows.length) await dropOrphanConfirmations(tx, tenantId);
     return rows.length > 0;
@@ -1394,12 +1397,15 @@ export async function listOwnedConversations(
 
 /** Visitors' deletions are permanent (messages, runs and events cascade). */
 export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
-  const rows = await sql`
-    DELETE FROM conversations
-    WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId}
-    RETURNING id`;
-  return rows.length > 0;
+  return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
+    const rows = await tx`
+      DELETE FROM conversations
+      WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND subject_id = ${owner.subjectId}
+      RETURNING id`;
+    return rows.length > 0;
+  });
 }
 
 export async function listMessages(
@@ -1581,6 +1587,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
   handoffAskedAt: isoOrNull(askedAt(r)),
+  handoffNotifiedAt: isoOrNull(r.handoff_notified_at ?? null),
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
   assignment: assignmentOf(r),
@@ -1819,7 +1826,11 @@ export async function updateSource(
         config = ${config ? tx.json(config as never) : null}, secret_headers_enc = ${secretHeaders},
         revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}`;
-    if (p.access) await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
+    if (p.access) {
+      // All the source's passages, however many.
+      await liftStatementLimit(tx);
+      await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
+    }
     // The old description's vector goes with it (the new one is embedded after saving).
     if (p.description !== undefined && (p.description || null) !== c.description) await tx`DELETE FROM source_description_embeddings WHERE source_id = ${id}`;
     return getSource(tx, tenantId, id);
@@ -1850,6 +1861,8 @@ export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; te
 /** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
 export async function deleteSource(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
+    // The delete takes all the source's pages and passages, however many.
+    await liftStatementLimit(tx);
     const [gone] = await tx<{ name: string }[]>`DELETE FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "source_ids", id, { by, note: `Removed with the deleted source "${gone.name}"` });
     if (gone) await detachFeed(tx, tenantId, id, { by, note: `Removed with the deleted source "${gone.name}"` });

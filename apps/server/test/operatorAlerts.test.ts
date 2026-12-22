@@ -7,7 +7,7 @@ import { createECDH, createPublicKey, createDecipheriv, hkdfSync, randomBytes, v
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, endSession, redeemLoginCode } from "../src/auth/console.js";
 import { createCookieSession, findCookieSession } from "../src/auth/cookieSession.js";
@@ -19,14 +19,16 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
 import { rotateSecrets, type RotationReport } from "../src/ops/rotateSecrets.js";
-import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, sealSubscription, type AlertDeps, type BrowserSubscription } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, queueOperatorAlert, rotateAlertSecrets, samePair, sealSubscription, type AlertDeps, type BrowserSubscription } from "../src/inbox/alerts.js";
 import { generateVAPIDKeys } from "web-push";
+import { JobWorker, type JobRow } from "../src/knowledge/jobs.js";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring, sha256 } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { streamIds } from "../src/lib/streamIds.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -467,7 +469,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(alertTopic(a.subscription, r.id)).toBe(topic);
     expect(alertTopic(b.subscription, r.id)).not.toBe(topic);
     const payload = a.open(push.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting" });
+    // What it is about and whose it is, as the console's tabs name them from the same request and sign-in.
+    const { assignment, handoffNotifiedAt } = await admin("GET", `/conversations/${r.id}`);
+    const me = await json(req("GET", "/v1/admin/me", { token: anna.token }), 200);
+    const event = `request:${r.id}::${assignment}:${new Date(handoffNotifiedAt).toISOString()}`;
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting", event, who: `${me.tenantId}:${me.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Taken before the alert went: nobody is told.
@@ -483,7 +489,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const message = a.open(received[0]!.body) as { kind: string; title: string; body: string; view: string };
     expect(received[0]!.headers.topic).toBe(alertTopic(a.subscription, taken.id));
     expect(received[0]!.headers.topic).not.toBe(topic);
-    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine" });
+    const [said] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${taken.id} AND role = 'user' ORDER BY created_at DESC LIMIT 1`;
+    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine", event: `message:${said!.id}` });
     expect(JSON.stringify(message)).not.toContain("IBAN");
     // Several messages in a row: one alert per request for a while.
     await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Pronto?" } }), 201);
@@ -716,6 +723,184 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     }
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
     for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  /** The alert jobs there are now, as the queue holds them. */
+  const alertJobs = () =>
+    sql<JobRow & { status: string; wait: number }[]>`SELECT id, tenant_id, type, payload, attempts, status, extract(epoch FROM run_after - now())::float AS wait FROM jobs WHERE type = 'operator_alert' ORDER BY created_at, id`;
+  const close = async (...ids: string[]) => {
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const id of ids) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  };
+  const worker = (over: Partial<AlertDeps>, log = s.log) => new JobWorker(sql, log, { operator_alert: (job) => deliverOperatorAlert({ ...deps, log, ...over }, job).then(() => {}) });
+
+  it.each([
+    [503, null, 30],
+    [429, null, 30],
+    [503, 90, 90],
+    [429, 3, 3],
+    [0, null, null],
+    [-1, null, null],
+    [500, null, null],
+  ])("a computer whose push service answers %i (Retry-After: %s) is sent to once more only when that was a clear refusal, for now", async (status, retryAfter, again) => {
+    const [anna, bruno] = [await person(`anna51${status}${retryAfter}@shop.example`, "agent"), await person(`bruno51${status}${retryAfter}@shop.example`, "agent")];
+    await register(anna.token, browser("http://refuses.example:81/anna51").subscription);
+    await register(bruno.token, browser("http://takes.example:81/bruno51").subscription);
+    const [annas] = await liveDevices(sql, tenantId, [anna.id], 60);
+    const r = await request();
+    const to: string[] = [];
+    let now: number = status;
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      const { hostname } = new URL(sub.endpoint);
+      to.push(hostname.split(".")[0]!);
+      return hostname === "takes.example" ? 201 : { status: now, retryAfterMs: retryAfter ? retryAfter * 1000 : undefined };
+    };
+    const services = new Map();
+    // A short time for each alert, so that one that says when to come back is not waited for within it.
+    const w = worker({ send, services, alertTimeMs: 1500 });
+    expect(await w.tick()).toBe(true);
+    await until(async () => (await alertJobs()).length > 1, again ? 5000 : 300);
+    expect(to.sort()).toEqual(["refuses", "takes"]);
+    const jobs = await alertJobs();
+    if (again === null) {
+      expect(jobs.map((j) => j.status)).toEqual(["succeeded"]);
+      return close(r.id);
+    }
+    expect(jobs.map((j) => j.status).sort()).toEqual(["queued", "succeeded"]);
+    const next = jobs.find((j) => j.status === "queued")!;
+    // Not before the push service said, nor before half a minute.
+    expect(next.wait).toBeGreaterThan(Math.max(30, again) - 5);
+    expect(next.wait).toBeLessThanOrEqual(Math.max(30, again) + 1);
+    expect(next.payload).toMatchObject({ kind: "request", conversationId: r.id, only: [annas!.id] });
+    expect(next.payload).not.toHaveProperty("told");
+    // Refused again: that was the last time, and one failure is counted for both (none where it says when to come back).
+    to.length = 0;
+    services.clear();
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${next.id}`;
+    expect(await w.tick()).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(to).toEqual(["refuses"]);
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded", "succeeded"]);
+    expect(await sql`SELECT failures FROM operator_push_devices WHERE id = ${annas!.id}`).toEqual([{ failures: status === 503 && !retryAfter ? 1 : 0 }]);
+    // Taken this time: told once, and only that computer.
+    await sql`UPDATE jobs SET run_after = now(), payload = payload - 'told' WHERE id = ${next.id}`;
+    await putJobBack(sql, next.id, "queued");
+    to.length = 0;
+    services.clear();
+    now = 201;
+    expect(await w.tick()).toBe(true);
+    expect(to).toEqual(["refuses"]);
+    // Over its five minutes by then, it is not tried again at all.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await queueOperatorAlert(sql, { id: r.id, tenant_id: tenantId }, "request", s.log);
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 280_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    services.clear();
+    now = status;
+    expect(await w.tick()).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
+    await close(r.id);
+  });
+
+  it("an alert tried again passes over the computers a newer one of the same request told meanwhile", async () => {
+    const anna = await person("anna52@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna52`).subscription);
+    const r = await request();
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    const say = async (content: string) => json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content } }), 201);
+    let fail = true;
+    const w = new JobWorker(sql, s.log, {
+      operator_alert: async (job) => {
+        if (fail) throw new Error("deadlock detected");
+        await deliverOperatorAlert(deps, job);
+      },
+    });
+    received.length = 0;
+    await say("Buongiorno");
+    await w.tick();
+    fail = false;
+    // The newer one goes while the older waits for its next attempt.
+    const first = (await alertJobs())[0]!;
+    await say("Ci siete?");
+    await w.tick();
+    expect(received).toHaveLength(1);
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${first.id}`;
+    // As 30 s later, in another process: no quiet time of its own to stop it.
+    vi.setSystemTime(Date.now() + 30_000);
+    try {
+      expect(await w.tick()).toBe(true);
+      expect(received).toHaveLength(1);
+      // One the newer did not tell (it was in its quiet time, say) is told by the older.
+      await sql`UPDATE jobs SET payload = payload - 'told' WHERE type = 'operator_alert'`;
+      await putJobBack(sql, first.id, "queued");
+      expect(await w.tick()).toBe(true);
+      expect(received).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    await close(r.id);
+  });
+
+  it("an alert too old to help is given up with one line in the log, only when somebody should still have had it", async () => {
+    const anna = await person("anna53@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna53`).subscription);
+    const [r, taken] = [await request(), await request()];
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 301_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${taken.id}/assign`, { token: anna.token, body: {} }), 200);
+    const jobs = await alertJobs();
+    received.length = 0;
+    logged.length = 0;
+    const w = worker({});
+    while (await w.tick());
+    expect(received).toEqual([]);
+    const said = logged.map((l) => JSON.parse(l)).filter((l) => l.msg === "an operator alert was given up");
+    expect(said).toMatchObject([{ job: jobs.find((j) => j.payload.conversationId === r.id)!.id, type: "operator_alert", computers: 1, reason: "older than 5 minutes" }]);
+
+    // One whose server stopped once it had noted whom it was about to tell: they are passed over, and the log says so.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    const next = await request();
+    const [annas] = await liveDevices(sql, tenantId, [anna.id], 60);
+    await sql`UPDATE jobs SET attempts = 1, payload = jsonb_set(payload, '{told}', ${sql.json([annas!.id])}) WHERE type = 'operator_alert'`;
+    logged.length = 0;
+    await w.tick();
+    expect(received).toEqual([]);
+    expect(logged.map((l) => JSON.parse(l))).toMatchObject([{ computers: 1, msg: expect.stringMatching(/not sent again to some computers: an earlier attempt/) }]);
+    await close(r.id, taken.id, next.id);
+  });
+
+  it("two servers, one that cannot read the key pair: every alert goes, once, and none uses up its attempts", async () => {
+    const anna = await person("anna64@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna64`).subscription);
+    const requests = [];
+    for (let i = 0; i < 12; i++) requests.push(await request());
+    received.length = 0;
+    logged.length = 0;
+    const [blind, sees] = [worker({ key: randomBytes(32) }), worker({})];
+    // The one that cannot goes first, and again whenever it takes any.
+    expect(await blind.tick()).toBe(true);
+    expect((await alertJobs()).every((j) => j.status === "queued")).toBe(true);
+    blind.start();
+    sees.start();
+    try {
+      expect(await until(async () => (await alertJobs()).every((j) => j.status === "succeeded"))).toBe(true);
+    } finally {
+      await Promise.all([blind.stop(), sees.stop()]);
+    }
+    expect(received).toHaveLength(12);
+    expect(new Set(received.map((x) => x.headers.topic)).size).toBe(12);
+    expect(logged.filter((l) => l.includes("SECRET_KEY_PREVIOUS"))).toHaveLength(1);
+    // Alone, it keeps an alert for another until it is too old, then says it was given up.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    const last = await request();
+    for (let i = 0; i < 5; i++) await worker({ key: randomBytes(32) }).tick();
+    expect((await alertJobs()).map((j) => [j.status, j.attempts, j.payload.putBack])).toEqual([["queued", 5, 5]]);
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 301_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    logged.length = 0;
+    await worker({ key: randomBytes(32) }).tick();
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
+    expect(logged.map((l) => JSON.parse(l).msg)).toEqual(["an operator alert was given up"]);
+    await close(last.id, ...requests.map((r) => r.id));
   });
 
   it("counts one failure of a computer a minute at most, and none for a push service that says when to come back", async () => {
@@ -1312,9 +1497,12 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
     const read = (res: Response, until: (e: { event: string; data: { kind?: string } | null }[]) => boolean, ms = 6000) => readEvents(res, until, ms);
     const ea = await read(sa, (e) => e.some((x) => x.data?.kind === "message"));
-    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string });
+    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; messageId?: string });
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
-    expect(changes.at(-1)!.kind).toBe("message");
+    // The message by its id, as the alert by push names it; the other changes name none.
+    const [thanks] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${r.id} AND content = 'Grazie'`;
+    expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id });
+    expect(changes.slice(0, -1).filter((c) => "messageId" in c)).toEqual([]);
     expect(JSON.stringify(ea)).not.toContain("Grazie");
     // Bruno works on another site: told of a request there, never of the one on Anna's site; the stranger, in another
     // organization, of nothing.
