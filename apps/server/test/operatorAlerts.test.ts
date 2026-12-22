@@ -308,7 +308,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   });
 
   it("answers that the sign-in ended when it did while its computer was registering, not with an error of the server", async () => {
-    const anna = await person("anna24@shop.example", "agent");
+    const anna = await person("anna54@shop.example", "agent");
     // Another tab signs out, and commits only once this tab's registration waits for the sign-in's row.
     let commit!: () => void;
     const held = new Promise<void>((ok) => (commit = ok));
@@ -525,9 +525,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     started = Date.now();
     const given: number[] = [];
     const crawling: NonNullable<AlertDeps["send"]> = async (_sub, _payload, _keys, timeoutMs) => {
-      given.push(timeoutMs);
+      const n = given.push(timeoutMs);
       await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 400)));
-      return given.length % 8 === 1 ? 503 : 0;
+      return n % 8 === 1 ? 503 : 0;
     };
     expect(await pushToDevices({ ...deps, send: crawling, alertTimeMs: 1000 }, keys, at("slow", 400), (l) => alertPayload("test", l, ""))).toBe(0);
     expect(Date.now() - started).toBeLessThan(2000);
@@ -679,8 +679,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("reads the key pair without writing; one it cannot read is set aside when a computer registers, saying so, and no computer is forgotten", async () => {
-      const anna = await person("anna12@shop.example", "agent");
-      const bruno = await person("bruno12@shop.example", "agent");
+      const anna = await person("anna42@shop.example", "agent");
+      const bruno = await person("bruno42@shop.example", "agent");
       await register(anna.token, browser(`${pushUrl}/send/anna12`).subscription);
       await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription);
       const before = await kept();
@@ -705,8 +705,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("encrypts the computers' addresses and the kept pairs again, leaving what no key reads", async () => {
-      const anna = await person("anna14@shop.example", "agent");
-      const bruno = await person("bruno14@shop.example", "agent");
+      const anna = await person("anna44@shop.example", "agent");
+      const bruno = await person("bruno44@shop.example", "agent");
       await register(anna.token, browser(`${pushUrl}/send/anna14`).subscription);
       await register(bruno.token, browser(`${pushUrl}/send/bruno14`).subscription);
       // Bruno's address was written under a key nobody has any more.
@@ -736,7 +736,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("a rotation that fails half way changes nothing of the alerts, and they go on reaching the computers", async () => {
-      const anna = await person("anna15@shop.example", "agent");
+      const anna = await person("anna45@shop.example", "agent");
       await register(anna.token, browser(`${pushUrl}/send/anna15`).subscription);
       const before = [await stored(anna.id), await kept()];
       // The database refuses the addresses, after the pair was written.
@@ -755,8 +755,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("a server started without the former key forgets no computer: with it added, all are reached again", async () => {
-      const anna = await person("anna16@shop.example", "agent");
-      const bruno = await person("bruno16@shop.example", "agent");
+      const anna = await person("anna46@shop.example", "agent");
+      const bruno = await person("bruno46@shop.example", "agent");
       await register(anna.token, browser(`${pushUrl}/send/anna16`).subscription);
       await register(bruno.token, browser(`${pushUrl}/send/bruno16`).subscription);
       // The new key alone (SECRET_KEY_PREVIOUS forgotten): it reaches nobody, and says why.
@@ -780,7 +780,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("a server still on the former key, started after the rotation or given up on, loses nothing of the new key's", async () => {
-      const anna = await person("anna17@shop.example", "agent");
+      const anna = await person("anna47@shop.example", "agent");
       await register(anna.token, browser(`${pushUrl}/send/anna17`).subscription);
       await rotateSecrets(sql, both());
       // It cannot read the pair nor the computer: another pair for itself, the one set aside kept.
@@ -798,7 +798,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
 
     it("reaches a computer registered before 1.0.56, which does not say with which pair, with the first pair there was", async () => {
-      const anna = await person("anna18@shop.example", "agent");
+      const anna = await person("anna48@shop.example", "agent");
       const b = browser(`${pushUrl}/send/anna18`);
       await register(anna.token, b.subscription);
       await sql`UPDATE operator_push_devices SET subscription = ${encrypt(s.secretsKey, JSON.stringify(b.subscription))} WHERE user_id = ${anna.id}`;
@@ -999,7 +999,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
               last = "asked for";
               void s.bus.appendConversation(r.id, "conversation.updated", {} as never).then((n) => (last = tok(n)));
             }
-            return came.includes(last);
+            return last !== "" && came.includes(last);
           },
           12000,
         );
