@@ -6,17 +6,20 @@
   what it asks of it (hours, cost, documents…) half, words without a topic nothing, and a word in the page's title
   twice. A word is also searched in its other number ("orario" and "orari"). In every language; nothing to configure and
   nothing indexed again ([knowledge guide](docs/knowledge.md)).
-  - A long question in everyday words finds its page more often: when no page holds enough of the whole question, the
-    words that say what it is about decide. A page that shares only words without a topic with the question is no
-    longer kept.
+  - A long question in everyday words finds its page more often: when no page holds enough of the whole question, a page
+    that holds two of the words it is about, or its only one, is enough. A page that shares only words without a topic
+    with the question is no longer kept.
+  - A verified answer goes before a page for its question's words only when more than half of its question is asked: "Is
+    the old town permit valid for motorbikes?" no longer answers "old town permit" in the page's place.
 
 ### Fixes
 
-- **Short follow-ups about another service find its page when its title is long.** "And the permit for the old town?"
-  after a question on another service found nothing when the page is titled "Apply for a permit to drive and park in the
-  old town centre". A follow-up that names two or more things, all in such a title, from what it is to what it is for,
-  now goes to that page. One that names a single thing ("and the refund?") may still find nothing: it can ask about the
-  service before, and a page of another service would be a wrong answer.
+- **Short follow-ups about another service find its page when its title is long.** "And the library card?" after a
+  question on another service found nothing when the page is titled "Request a card for loans at the library". A
+  follow-up that names two or more things, all in such a title, from what it is to what it is for, and at least half of
+  the title's own words, now goes to that page. A longer title ("Apply for a permit to drive and park in the old town
+  centre" for "and the permit for the old town?") still finds nothing, and so may a follow-up that names a single thing
+  ("and the refund?"): it can ask about the service before, and a page about another matter would be a wrong answer.
 - **Follow-ups with "who" and a condition are read right.** "Who has to pay the waste tax if they are not resident?"
   asks who pays (in the languages with such a condition), and "who cannot request it?" stays on the service before.
 

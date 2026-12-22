@@ -409,12 +409,17 @@ const titleAbout = (t: string, words: string[]) => {
 };
 /**
  * Whether a long title is about `words`, two or more things a follow-up names ("e il permesso ZTL?"): it has them all,
- * one in its head and one in its last noun phrase ("Richiedere permesso di accesso ad area ZTL"). Its other words say
- * how, not what. Not one that has them in passing ("Certificato medico per attività sportiva" for "e il certificato
- * medico?"), and never by one word: "e il rimborso?" may ask about the earlier service.
+ * one in its head and one in its last noun phrase ("Richiedere permesso di accesso ad area ZTL"), and they are at least
+ * half of its own words. Its other words say how, not what; with more of them it may be about another matter ("Permit
+ * to film a commercial inside the library" for "and the permit for the library?"). Not one that has them in passing
+ * ("Certificato medico per attività sportiva" for "e il certificato medico?"), and never by one word: "e il rimborso?"
+ * may ask about the earlier service.
  */
 const titleSpans = (t: string, words: string[]) => {
-  const own = ownSubject(askedIn(t).subject);
+  const { subject, kinds } = askedIn(t);
+  const own = ownSubject(subject);
+  // What it says besides, except that it is requested ("Tessera sconto…", not "Richiedere…"), is its own too.
+  const besides = [...kinds].filter((k) => k !== "application").length;
   const phrases: string[][] = [[]];
   for (const token of searchTokens(t).map(stripAccents)) {
     if (ANY_OPENER.has(token)) phrases.push([]);
@@ -422,7 +427,15 @@ const titleSpans = (t: string, words: string[]) => {
   }
   const filled = phrases.filter((x) => x.length);
   const names = (phrase: string[]) => words.some((w) => phrase.some((d) => sameWord(w, d)));
-  return words.length > 1 && filled.length > 1 && words.every((w) => own.some((d) => sameWord(w, d))) && names(filled[0]!) && names(filled.at(-1)!);
+  const asked = own.filter((d) => words.some((w) => sameWord(w, d)));
+  return (
+    words.length > 1 &&
+    filled.length > 1 &&
+    2 * asked.length >= own.length + besides &&
+    words.every((w) => own.some((d) => sameWord(w, d))) &&
+    names(filled[0]!) &&
+    names(filled.at(-1)!)
+  );
 };
 /**
  * Whether a title or section heading is about `words`: whole, or by its head ("TARI - Tassa sui rifiuti"). One whose

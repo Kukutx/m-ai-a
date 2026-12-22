@@ -54,13 +54,27 @@ const RIGHT: FollowUpCase[] = [
   C("who-is-without", "es", enrol.es, "¿Y quién tiene falta de DNI electrónico?", [cardEs], [canteen.es], "canteen", ["canteenEs"]),
   // A title in two languages names the office by either part.
   C("title-in-two-languages", "de", "Wann ist das Meldeamt am Montag geöffnet?", "Und am Dienstag, wann ist das Meldeamt geöffnet?", [registry], [registry], "registry", ["registry"]),
-  // A long title is about two things the follow-up names, one in its head and one in its last noun phrase.
+  // A long title is about two things the follow-up names, one in its head and one in its last noun phrase, when they are
+  // half of its own words at least.
   C("long-title", "it", enrol.it, "E il permesso ZTL?", [area.it], [canteen.it], "area", ["areaIt"]),
-  C("long-title", "en", enrol.en, "And the permit for the old town?", [area.en], [canteen.en], "area", ["areaEn"]),
   C("long-title", "de", enrol.de, "Und die Genehmigung für die Altstadt?", [area.de], [canteen.de], "area", ["areaDe"]),
-  C("long-title", "es", enrol.es, "¿Y el permiso para el casco?", [area.es], [canteen.es], "area", ["areaEs"]),
-  C("long-title", "fr", enrol.fr, "Et le permis pour le centre ?", [area.fr], [canteen.fr], "area", ["areaFr"]),
+  C("long-title", "en", enrol.en, "And the library card?", [P("loanEn", "loan", "Request a card for loans at the library", "The card is requested at the desk.")], [canteen.en], "loan", ["loanEn"]),
   C("long-title-books", "it", enrol.it, "E il contributo per i libri?", [booksIt], [canteen.it], "books", ["booksIt"]),
+  C("long-title-request", "it", enrol.it, "E la tessera della biblioteca?", [P("loanIt", "loan", "Richiesta tessera per il prestito della biblioteca", "La tessera si chiede al banco.")], [canteen.it], "loan", ["loanIt"]),
+];
+const other = (title: string) => P("other", "other", title, `${title}.`);
+/** Titles of another matter that hold the asked words at both ends. */
+const OTHER_MATTERS: [lang: "it" | "en", title: string, question: string][] = [
+  ["it", "Certificato medico per attività sportive a scuola", "E il certificato per la scuola?"],
+  ["it", "Contributo per ristrutturare edifici usati come scuola", "E il contributo per la scuola?"],
+  ["it", "Certificato di agibilità per locali con mensa", "E il certificato per la mensa?"],
+  ["it", "Permesso di pesca agevolato nel lago per residenti e per il cane", "E il permesso per il cane?"],
+  ["it", "Bando per la gestione del bar presso la piscina", "E il bar della piscina?"],
+  ["it", "Elenco dei libri vietati ai minori della biblioteca", "E i libri della biblioteca?"],
+  ["it", "Tessera sconto cinema per soci della biblioteca", "E la tessera della biblioteca?"],
+  ["it", "Denuncia di furto di bicicletta, monopattino o tessera", "E la denuncia della tessera?"],
+  ["en", "Medical certificate for sports clubs that train at school", "And the certificate for the school?"],
+  ["en", "Permit to film a commercial inside the library", "And the permit for the library?"],
 ];
 /** Nothing: a page of another service would answer with confidence what was asked about the earlier one. */
 const NOTHING: FollowUpCase[] = [
@@ -73,6 +87,14 @@ const NOTHING: FollowUpCase[] = [
   C("long-title-other-head", "it", enrol.it, "E la carta d'identità?", [lossIt], [canteen.it], "card", ["nothing"]),
   C("long-title-one-word", "it", enrol.it, "E il rimborso?", [refundIt], [canteen.it], "canteen", ["nothing"]),
   C("long-title-one-word-last", "it", enrol.it, "E il matrimonio?", [weddingIt], [canteen.it], "wedding", ["nothing"]),
+  C("long-title-one-phrase", "it", enrol.it, "E il certificato medico?", [other("Certificato medico attività agonistica")], [canteen.it], "canteen", ["nothing"]),
+  C("long-title-without-a-word", "it", enrol.it, "E il permesso di pesca nel lago?", [{ ...other("Permesso di transito delle automobili sul lago"), heading: "Pesca" }], [canteen.it], "canteen", ["nothing"]),
+  C("long-title-last-phrase-only", "it", enrol.it, "E il certificato medico?", [other("Denuncia di smarrimento del certificato medico")], [canteen.it], "canteen", ["nothing"]),
+  // More words of its own than were asked: it may be about another matter, also when it is the right page.
+  C("long-title-mostly-other", "en", enrol.en, "And the permit for the old town?", [area.en], [canteen.en], "area", ["nothing"]),
+  C("long-title-mostly-other", "es", enrol.es, "¿Y el permiso para el casco?", [area.es], [canteen.es], "area", ["nothing"]),
+  C("long-title-mostly-other", "fr", enrol.fr, "Et le permis pour le centre ?", [area.fr], [canteen.fr], "area", ["nothing"]),
+  ...OTHER_MATTERS.map(([lang, title, question], i) => C(`long-title-other-matter-${i}`, lang, enrol[lang], question, [other(title)], [canteen[lang]], "canteen", ["nothing"])),
 ];
 
 describe("follow-up probes of the fourth review of #341, and long titles", () => {

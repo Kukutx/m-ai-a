@@ -8,6 +8,7 @@
  * the page's title twice as much as one of its text, and a word without a topic (STOP_WORDS: "dell'", "come") nothing.
  * No list of offices or services: the words are the question's, whatever the sector.
  */
+import { questionPart } from "./answerText.js";
 import { numberForms } from "./relevance.js";
 import { ATTRIBUTE_WORDS } from "./stopwords.js";
 import { cjkPairs, isSearchWord, queryParts, searchTokens, stem, stripAccents, termMatches, toTsQuery } from "./tokenize.js";
@@ -69,12 +70,19 @@ export const termQuery = (t: SearchTerm): string | null => {
 /** Whether a text's words hold a term as the search finds it: by prefix, at the end of a compound, or in its other number. */
 export const holdsWord = (word: string, words: Set<string>): boolean => termMatches(word, words) || numberForms(word).some((f) => words.has(f));
 
-/** The passages by what they hold of the question, title included; on a tie as they came. `held`: what the text holds. */
-export function byTermsHeld<T extends { title: string; held: number }>(found: T[], terms: SearchTerm[]): T[] {
-  const total = (c: T) => {
-    const title = new Set(searchTokens(c.title));
-    return terms.reduce((n, t) => n + (t.weight && holdsWord(t.word, title) ? t.weight * (TITLE_WEIGHT - 1) : 0), c.held);
+/**
+ * The passages by what they hold of the question, title included; on a tie as they came. `held`: what the text holds.
+ * A verified answer's title is a question of its own: it counts as one only when more than half of what it asks is asked
+ * here, so "Has the library other hours for schools?" does not go before the library's page for "library hours".
+ */
+export function byTermsHeld<T extends { title: string; content: string; verified: boolean; held: number }>(found: T[], terms: SearchTerm[]): T[] {
+  const inTitle = (c: T, title: string) => {
+    const words = new Set(searchTokens(title));
+    const asked = terms.filter((t) => t.weight && holdsWord(t.word, words));
+    if (c.verified && 2 * asked.length <= countingTerms(searchTerms(title)).length) return 0;
+    return asked.reduce((n, t) => n + t.weight * (TITLE_WEIGHT - 1), 0);
   };
+  const total = (c: T) => c.held + Math.max(...(c.verified ? [c.title, ...questionPart(c).split("\n")] : [c.title]).map((title) => inTitle(c, title)));
   const totals = new Map(found.map((c) => [c, total(c)] as const));
   return [...found].sort((a, b) => totals.get(b)! - totals.get(a)!);
 }

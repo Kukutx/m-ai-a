@@ -101,10 +101,10 @@ function numberPair(a: string, b: string, one: string, many: string): boolean {
 /**
  * The other number of a word, as sameWord knows it, for searches that match whole words ("orari" and "orario", "multa" and
  * "multe", "library" and "libraries"). Not the forms a search by prefix finds already (an added -s or -es). Some are no
- * word at all ("orarii"): they find nothing.
+ * word at all ("orarii"): they find nothing. None for a word of three letters: numberPair keeps a root of three.
  */
 export function numberForms(word: string): string[] {
-  if (word.length < 4 || !/^[a-z]+$/.test(word)) return [];
+  if (!/^[a-z]+$/.test(word)) return [];
   const forms = new Set<string>();
   for (const [one, many] of NUMBER_ENDINGS) {
     if (one === "") continue;

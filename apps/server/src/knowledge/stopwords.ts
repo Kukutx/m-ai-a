@@ -330,10 +330,10 @@ export const NEGATIONS: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Words of the by-language tables above and below that are common words in another language: Italian "qui" (here),
- * Italian "si" and Spanish "se" (pronouns). A question of no detected language (English, a short one) uses the others.
- * Not the French "ne", an Italian pronoun: it counts only after a "who", and "chi ne…" is always read as Italian.
+ * Italian "si" and Spanish "se" (pronouns), Italian "ne" (pronoun). A question of no detected language (English, a short
+ * one) uses the others.
  */
-export const AMBIGUOUS_ACROSS_LANGUAGES: readonly string[] = ["qui", "si", "se"];
+export const AMBIGUOUS_ACROSS_LANGUAGES: readonly string[] = ["qui", "si", "se", "ne"];
 
 /** Conditional conjunctions, by language ("E se non ho lo SPID?", "¿Y si no tengo cita previa?"): "si" is a pronoun in Italian, "se" in Spanish. */
 export const CONDITIONAL_CONJUNCTIONS: Readonly<Record<string, readonly string[]>> = {

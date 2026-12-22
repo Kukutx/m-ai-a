@@ -37,13 +37,18 @@ describe("the words of a question", () => {
     expect(countingTerms(searchTerms("orari dell'anagrafe")).map((t) => t.word)).toEqual(["orari", "anagrafe"]);
   });
 
+  it("are searched up to thirty-two", () => {
+    const words = Array.from({ length: 40 }, (_, i) => `parola${i}`);
+    expect(searchTerms(words.join(" ")).map((t) => t.word)).toEqual(words.slice(0, 32));
+  });
+
   it("are searched in singular and plural, as whole words", () => {
     expect(numberForms("orari")).toContain("orario");
     expect(numberForms("orario")).toContain("orari");
     expect(numberForms("multa")).toContain("multe");
     expect(numberForms("library")).toContain("libraries");
     // Never a short word, one with a digit, or itself.
-    expect([numberForms("tar"), numberForms("104b"), numberForms("zona").includes("zona")]).toEqual([[], [], false]);
+    expect([numberForms("via"), numberForms("104b"), numberForms("zona").includes("zona")]).toEqual([[], [], false]);
     expect(anyTermQuery(searchTerms("orari"))).toMatch(/^orari:\* \| .*\borario\b/);
     expect(holdsWord("orari", new Set(["orario"]))).toBe(true);
     expect(holdsWord("orari", new Set(["oratorio"]))).toBe(false);
@@ -51,7 +56,7 @@ describe("the words of a question", () => {
 
   it("count twice in a page's title, and keep the order they came in on a tie", () => {
     const terms = searchTerms("orari biblioteca");
-    const page = (title: string, held: number) => ({ title, held });
+    const page = (title: string, held: number) => ({ title, held, content: "", verified: false });
     const [listing, library, other] = [page("Uffici", 1.5), page("Biblioteca", 1.5), page("Sale", 1.5)];
     expect(byTermsHeld([listing, other, library], terms)).toEqual([library, listing, other]);
   });

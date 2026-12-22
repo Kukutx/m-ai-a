@@ -495,28 +495,38 @@ export async function retrieve(
   // First by what they hold of the question (keywordRank.ts), then by how closely its words stand, which costs the
   // database most: it is read only for passages that hold as much as the last one kept. The titles count here and not
   // in the database, which gives twice the passages needed (the same order, measured, and no title read there).
-  const keywordSearch = async (counting: SearchTerm[]): Promise<Candidate[]> => {
-    const tsq = anyTermQuery(counting);
+  // How closely the words stand is read over all of them, those without a topic too: such a word may be a topic in
+  // the page's language ("bin", "fare", "hat"), and tells apart passages that hold as much of the rest.
+  const keywordSearch = async (all: SearchTerm[]): Promise<Candidate[]> => {
+    const counting = countingTerms(all);
+    const [tsq, every] = [anyTermQuery(counting), anyTermQuery(all)];
     if (!tsq) return [];
     const most = 2 * PER_SOURCE_LIMIT;
-    const found = await sql<(Candidate & { held: number })[]>`
+    const matches = sql`c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
+          AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])`;
+    // Every passage found by one word holds as much as the others: nothing to count first.
+    const one = counting.length === 1;
+    const hits = one
+      ? sql``
+      : sql`
       WITH term AS MATERIALIZED (
         SELECT to_tsquery('simple', t.q) AS q, t.weight FROM unnest(${counting.map(termQuery)}::text[], ${counting.map((t) => t.weight)}::float8[]) t(q, weight)),
       hit AS MATERIALIZED (
         SELECT c.id, (SELECT coalesce(sum(t.weight), 0) FROM term t WHERE c.tsv @@ t.q) AS held
         FROM chunks c, to_tsquery('simple', ${tsq}) q
-        WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
-          AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[]))
+        WHERE ${matches})`;
+    const found = await sql<(Candidate & { held: number })[]>`${hits}
       SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified,
-        h.held
-      FROM hit h JOIN chunks c ON c.id = h.id JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${tsq}) q
-      WHERE h.held >= coalesce((SELECT held FROM hit ORDER BY held DESC OFFSET ${most - 1} LIMIT 1), 0)
-      ORDER BY h.held DESC, ts_rank_cd(c.tsv, q, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
+        ${one ? sql`${counting[0]!.weight}::float8` : sql`h.held`} AS held
+      FROM ${one ? sql`chunks c` : sql`hit h JOIN chunks c ON c.id = h.id`} JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${tsq}) q, to_tsquery('simple', ${every}) r
+      WHERE ${one ? matches : sql`h.held >= coalesce((SELECT held FROM hit ORDER BY held DESC OFFSET ${most - 1} LIMIT 1), 0)`}
+      ORDER BY held DESC, ts_rank_cd(c.tsv, r, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
       LIMIT ${most}`;
     return byTermsHeld(found, counting).slice(0, PER_SOURCE_LIMIT);
   };
-  const terms = countingTerms(searchTerms(p.query));
-  const keywordP = keywordSearch(terms);
+  const asWritten = searchTerms(p.query);
+  const terms = countingTerms(asWritten);
+  const keywordP = keywordSearch(asWritten);
   // The organization's search glossary (1.0.55), read beside the question's own search: when the question holds a term of a
   // group, the group's other terms are searched on their own (passages holding one, ranked with the question's other
   // words), so they never take the places of the question's own hits. A failure searches without it (logged).
@@ -547,10 +557,11 @@ export async function retrieve(
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
-  const forms = countingTerms(searchTerms(p.query, foldLanguage(p.query)));
+  const folded = searchTerms(p.query, foldLanguage(p.query));
+  const forms = countingTerms(folded);
   const wordsOnly = (list: SearchTerm[]) => list.map((t) => t.word);
   const folds = wordsOnly(forms).join(" ") !== wordsOnly(terms).join(" ");
-  const foldsP = folds && !embeddings ? keywordSearch(forms) : null;
+  const foldsP = folds && !embeddings ? keywordSearch(folded) : null;
   // Awaited below; when the other searches fail first, its own failure is theirs.
   foldsP?.catch(() => {});
 
@@ -561,7 +572,8 @@ export async function retrieve(
   const describedP = describedSources(sql, log, p, queryVector, embeddings?.model ?? null);
   /**
    * The vector hits, and whether the similarity threshold left out every passage the question was compared
-   * with: an off-topic question, which word forms must not give keyword hits again. A search that compared
+   * with: an off-topic question, to which neither its word forms nor its topic words alone may give keyword hits
+   * again. A search that compared
    * nothing (no model, the model down, no pgvector, no passage searched with a vector of this model) is not.
    */
   const none = { hits: [] as Candidate[], offTopic: false };
@@ -598,11 +610,10 @@ export async function retrieve(
             LIMIT ${PER_SOURCE_LIMIT})
           SELECT id, document_id, source_id, title, url, heading, content, published_at, modified_at, event_start, event_end, verified, distance FROM nearest
           ORDER BY distance, external_id COLLATE "C", ord, source_id COLLATE "C", id`;
-        // Asked only when the threshold left nothing and the question has word forms: whether any passage was compared.
+        // Asked only when the threshold left nothing: whether any passage was compared.
         const offTopic =
           !hits.length &&
           minSimilarity > 0 &&
-          folds &&
           (
             await tx<{ compared: boolean }[]>`
               SELECT EXISTS (
@@ -623,7 +634,7 @@ export async function retrieve(
 
   const [keyword, { hits: vector, offTopic }, described] = await Promise.all([keywordP, vectorP, describedP]);
 
-  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(forms));
+  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(folded));
   const scores = new Map<string, { c: Candidate; score: number }>();
   const add = (list: Candidate[], filter: (c: Candidate) => boolean) =>
     list.forEach((c, rank) => {
@@ -633,17 +644,29 @@ export async function retrieve(
     });
   add(vector, () => true);
   // With a similarity threshold, keyword hits must cover the question too, so an off-topic question finds nothing; without
-  // vectors, weak keyword matches (e.g. a single common word) are dropped. A passage covers what the question is about…
+  // vectors, weak keyword matches (e.g. a single common word) are dropped. A passage covers what the question is about,
+  // here a third too when that is two words or more ("I live alone, can I pay less waste tax?": waste, tax)…
   const about = (list: Candidate[], of: SearchTerm[]) => {
     const words = new Set(wordsOnly(of));
-    return list.filter((c) => coversTerms(c, words));
+    return list.filter((c) => {
+      const held = termsHeld(c, words);
+      return coversQuestion(held, words.size) || (held > 1 && held * 3 === words.size);
+    });
   };
   const [byWords, byForms] = [about(keyword, terms), formsFound && about(formsFound, forms)];
   const covering = (words: string[], formWords: string[]) => withWordForms(byWords, words, byForms ?? [], formWords);
   let own = vector.length && !minSimilarity ? keyword : covering(tokens, queryTokens(p.query, foldLanguage(p.query)));
-  // …and all its words, unless no passage does: a long question in everyday words. Only when nothing was compared by
-  // meaning, which tells an off-topic question better than words do.
-  if (!own.length && !vector.length && !offTopic) own = covering(wordsOnly(terms), wordsOnly(forms));
+  // …and all its words, unless no passage does: a long question in everyday words. Then a passage must hold two of the
+  // words the question is about, or all of them when it has fewer: "May I have a library card for the gym?" is not
+  // answered by any page with a card. Only when nothing was compared by meaning, which tells an off-topic question
+  // better than words do.
+  if (!own.length && !vector.length && !offTopic) {
+    const aboutSubject = (list: Candidate[], of: SearchTerm[]) => {
+      const subject = new Set(wordsOnly(of.filter((t) => t.weight === 1)));
+      return list.filter((c) => termsHeld(c, subject) >= Math.min(2, subject.size));
+    };
+    own = withWordForms(aboutSubject(byWords, terms), wordsOnly(terms), aboutSubject(byForms ?? [], forms), wordsOnly(forms));
+  }
   add(own, () => true);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;
