@@ -1436,6 +1436,14 @@ describe("operator hours (1.0.49)", () => {
     }
   });
 
+  it("an English visitor of a site with Italian texts only: the start screen's line is marked as Italian (1.0.56)", async () => {
+    server({ config: closed() });
+    const w = tab("en");
+    await until(() => row(w));
+    const state = w.$(".ga-team-text > span")!;
+    expect([state.textContent, state.getAttribute("lang")]).toEqual([BACK, "it"]);
+  });
+
   it("the start screen's row asks for a person as the header's button does, and goes while the request is open", async () => {
     // Asked first: the card in the conversation.
     server({ config: closed() });
@@ -3138,7 +3146,6 @@ describe("groups to write to (1.0.55)", () => {
       const button = w.person()!;
       expect(button.lang).toBe("en");
       expect(button.getAttribute("aria-label")).not.toContain(BACK);
-      for (const row of w.$$(".ga-team")) expect(row.querySelector(".ga-team-text > span")!.getAttribute("lang")).toBe("it");
     });
 
     it("left in another tab: the group the event names; an older server names none, and the strip says the team as before", async () => {
