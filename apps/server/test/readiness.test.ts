@@ -667,6 +667,25 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     expect(await safeguards()).toBeUndefined();
   });
 
+  it("names the assistant's own actions, as saved: on a widget those that do not ask, on a channel those that do", async () => {
+    const action = async (name: string, more: Record<string, unknown>) =>
+      (await admin("POST", "/actions", { name, title: name, description: `${name}.`, url: "https://www.comune.example/api", ...more }, 201)).id as string;
+    // A new action that writes, with nothing said about asking.
+    const book = await action("book", {});
+    const search = await action("search", { method: "POST", confirm: false });
+    const off = await action("off", { method: "POST", confirm: false, enabled: false });
+    await action("of_another_assistant", { method: "POST", confirm: false });
+    const a = await admin("POST", "/assistants", { name: "Azioni", actionIds: [book, search, off] }, 201);
+    const site = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni" }, 201)).widget;
+    const chat = (await admin("POST", "/widgets", { assistantId: a.id, name: "Azioni in chat", kind: "channel" }, 201)).widget;
+    const on = async (id: string) => {
+      const r = await admin("GET", `/widgets/${id}/readiness`);
+      return ["actions_confirm", "actions_channel"].map((check) => itemOf(r, check)?.params ?? null);
+    };
+    expect(await on(site.id)).toEqual([{ actions: [{ id: search, title: "search", method: "POST" }] }, null]);
+    expect(await on(chat.id)).toEqual([null, { actions: [{ id: book, title: "book", method: "POST" }] }]);
+  });
+
   it("lists the new routes in the OpenAPI document", async () => {
     const doc = await (await app.request("/openapi.json")).json();
     for (const p of ["/v1/admin/readiness", "/v1/admin/widgets/{id}/readiness", "/v1/admin/widgets/{id}/readiness/confirm", "/v1/admin/widgets/{id}/readiness/withdraw"]) expect(doc.paths[p], p).toBeTruthy();
