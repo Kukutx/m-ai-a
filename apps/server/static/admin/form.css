@@ -12,6 +12,11 @@ dl.readout dt{font-weight:550;font-size:.8125rem}
 dl.readout dd{margin:0;overflow-wrap:anywhere}
 :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
 :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
+/* A text so large that a long last word leaves no room beside it: the «?» goes to the next line, inside the box. */
+@container (max-width:9rem){
+  :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:0}
+  :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{margin-inline:4px 0}
+}
 
 /* An address in a hint breaks after its punctuation, any other long word at the end of its line. */
 .hint{overflow-wrap:break-word}

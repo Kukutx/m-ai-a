@@ -3,7 +3,7 @@
 // the bottom of the screen, in one row with its state, and an error there takes a third of the screen at most. The rows of
 // every list: rows-phone.spec.js.
 import { allowConsoleError, expect, seed, signIn, test } from "./helpers.js";
-import { goTo, openCards } from "./dialog-actions.js";
+import { goTo, openCards, openRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");

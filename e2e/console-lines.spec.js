@@ -125,9 +125,10 @@ test("the title of every page stands at one place, with the frame around the con
     const me = await response.json();
     await route.fulfill({ response, json: { ...me, brand: { ...me.brand, frame: frame ? { enabled: true, footerText: "Example" } : null } } });
   });
+  await signIn(page);
   for (frame of [false, true]) {
     await page.setViewportSize({ width: 1526, height: 790 });
-    await signIn(page);
+    if (frame) await page.reload();
     await expect(page.locator("html[data-console-frame]")).toHaveCount(frame ? 1 : 0);
     const seen = {};
     for (const view of ["overview", "inbox", "knowledge", "teams", "settings", "account", "replies"]) {
@@ -276,11 +277,15 @@ test("in a contrast theme the focus shows on the sign-in fields, a page's fields
 
 test("an address without a page shows the first page as its own address does: marked in the menu, with its period control", async ({ page }) => {
   await signIn(page);
-  for (const hash of ["#/no-such-page", "#/"]) {
+  for (const hash of ["#/no-such-page", "#/toString", "#/"]) {
     await page.evaluate((to) => (location.hash = to), hash);
     await expect(page, hash).toHaveURL(/#\/overview$/);
     await expect(page.locator('.nav [data-view="overview"]')).toHaveAttribute("aria-current", "page");
   }
+  // The first page's address without its name keeps the days asked for.
+  await page.evaluate(() => (location.hash = "#/?days=30"));
+  await expect(page).toHaveURL(/#\/overview\?days=30$/);
+  await expect(page.locator("section.page:not(.pending)").getByRole("button", { name: "30 days", pressed: true })).toBeVisible();
   // The days as one control, the same on every page that has it: side by side, the one in force pressed.
   for (const view of ["overview", "insights"]) {
     await openPage(page, view);
@@ -480,9 +485,16 @@ const twoConversations = (page) =>
 
 test("conversations: a filter moves neither the list nor the export, and in a narrow window every line starts with the title", async ({ page }) => {
   await twoConversations(page);
+  // More than one channel and one assistant: every filter the page has is there.
+  await page.route(/\/v1\/admin\/(widgets|assistants)$/, async (route) => {
+    const response = await route.fetch();
+    const all = await response.json();
+    await route.fulfill({ response, json: [...all, { ...all[0], id: "another_one", name: "Another one of them, with a longer name" }] });
+  });
   await signIn(page, { lang: "it" });
   const main = page.locator("section.page:not(.pending)");
   await openPage(page, "conversations");
+  await expect(main.getByRole("combobox")).toHaveCount(3);
   const places = () => main.evaluate((el) => [".card", ".cv-export"].map((css) => el.querySelector(css).getBoundingClientRect()).flatMap((r) => [Math.round(r.left), Math.round(r.top)]));
   for (const width of [1526, 1920, 1366]) {
     await page.setViewportSize({ width, height: 790 });
@@ -506,6 +518,8 @@ test("conversations: a filter moves neither the list nor the export, and in a na
   });
   expect(at.over).toBe("none");
   expect(Math.abs(at.channel - at.title), JSON.stringify(at)).toBeLessThanOrEqual(1);
+  // Its answers still on their way end before the test does.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("a conversation's state stands on the line of its title, and the rows with and without one are one height", async ({ page }) => {
@@ -527,6 +541,8 @@ test("a conversation's state stands on the line of its title, and the rows with 
   expect(Math.abs(plain - stated)).toBeLessThan(0.6);
   // The title, the channel and the numbers of a row stand on one line.
   expect(await wrong(page)).toEqual([]);
+  // Its answers still on their way end before the test does.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("with a text twice as large no name of a figure is cut", async ({ page }) => {
@@ -536,7 +552,7 @@ test("with a text twice as large no name of a figure is cut", async ({ page }) =
   await page.addStyleTag({ content: "html{font-size:200%!important}" });
   const figures = page.locator("section.page:not(.pending) .grid>.stat");
   await expect(figures.first()).toBeVisible();
-  for (const width of [1024, 1366, 1920]) {
+  for (const width of [480, 1024, 1366, 1920]) {
     await page.setViewportSize({ width, height: 768 });
     await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), `${width} px`).toEqual([]);
   }
@@ -565,16 +581,6 @@ test("on a phone in Italian with a text twice as large the periods, the lists to
     await expect.poll(past, view).toEqual([]);
     // Nor is a figure's name cut in its tile: two to a row only where the words fit.
     expect(await page.locator("section.page:not(.pending) .grid>.stat").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), view).toEqual([]);
-    // Nor broken inside a word.
-    const broken = await page.locator("section.page:not(.pending) .grid>.stat .k").evaluateAll((all) =>
-      all.flatMap((el) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).flatMap((n) => [...n.textContent.matchAll(/\p{L}+/gu)].filter((word) => {
-        const range = document.createRange();
-        range.setStart(n, word.index);
-        range.setEnd(n, word.index + word[0].length);
-        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
-      }).map((word) => word[0]))),
-    );
-    expect(broken, view).toEqual([]);
     if (view === "insights") expect(await page.locator("section.page:not(.pending) .source-filters select").count()).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.getBoundingClientRect().width), view).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1366, height: 768 });

@@ -376,8 +376,8 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .notice.lines p{margin:0}
 .notice.lines ul{margin:4px 0 0;padding-left:20px}
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-/* Insights' questions whole on a phone: a touch screen has no hover to read the rest of a clamped one. */
-@media (max-width:760px){.page[data-route^="#/insights"] table.stacked .clamp{display:block;-webkit-line-clamp:none;overflow:visible}}
+/* Insights' questions and what to do in «Needs attention» whole on a phone: a touch screen has no hover to read the rest. */
+@media (max-width:760px){:is(.page[data-route^="#/insights"] table.stacked,.attention) .clamp{display:block;-webkit-line-clamp:none;overflow:visible}}
 td.bad,.bad{color:var(--danger)}
 td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 :is(td.row,.row-acts) .btn{padding:4px 10px;font-size:.8125rem}
@@ -985,7 +985,7 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
   table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
   /* Large text: the channel on a line of its own, else the count and the date leave it none. */
-  @container (max-width:15rem){
+  @container (max-width:12.5rem){
     table.stacked.cv-list>tbody>tr:not([hidden]){grid-template-columns:max-content minmax(0,1fr)}
     table.stacked.cv-list>tbody>tr>td:nth-child(2){grid-column:1/-1}
     table.stacked.cv-list>tbody>tr>td:is(:nth-child(3),:nth-child(4)){grid-row:3}
