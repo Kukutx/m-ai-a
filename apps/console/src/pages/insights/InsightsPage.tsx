@@ -194,13 +194,14 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
           title={t("Resolved by the assistant")}
           value={pct(r.rate)}
           ring={r.rate}
-          detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)}
+          // Nothing to share out: the dash says it, not «0 of 0».
+          detail={r.engaged ? withAnswerText({ t, lang }, f, r.resolved, r.engaged) : undefined}
           help={t("Resolved: the last question got an answer, nobody asked for a person and no answer was rated not helpful.")}
         />
       ) : null}
       <Figure title={t("Questions")} value={f.num(ins.questions)} />
       <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
-      <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={t("{0} of conversations", f.share(ins.handoffs, ins.conversations))} />
+      <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
       <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
     </TileGrid>
   );

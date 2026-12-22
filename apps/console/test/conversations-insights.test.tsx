@@ -307,6 +307,17 @@ describe("Insights: the figures", () => {
     expect((await tile(/^Soddisfazione/)).querySelector('[data-slot="progress-ring"]')).toBeNull();
   });
 
+  it("shares out nothing when there were no conversations: no «0 su 0», no «— delle conversazioni»", async () => {
+    quoted = { conversations: 0, questions: 0, unanswered: 0, resolution: { engaged: 0, resolved: 0, rate: null, handedOff: 0, downvoted: 0, noKnowledge: 0 } };
+    show(<InsightsPage />, "/console/insights");
+    const figure = async (name: RegExp) => (await tile(name)).querySelector('[data-slot="card-title"]')!.parentElement!;
+    for (const [name, value] of [[/^Risolte/, "—"], [/^Passate a un operatore/, "0"]] as const) {
+      const box = await figure(name);
+      expect(box.textContent).toBe(value);
+      expect(box.parentElement!.querySelector("p:not([hidden])"), String(name)).toBeNull();
+    }
+  });
+
   it("says how «Risolte» is counted behind its «?», once, without repeating the figure", async () => {
     show(<InsightsPage />, "/console/insights");
     const card = await tile(/^Risolte/);
