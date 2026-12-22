@@ -346,6 +346,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | Usage ledger | The same period, in whole UTC days (a day goes once it ended before the period); `0` keeps it. Kept when a conversation or a widget is deleted, deleted with its tenant |
 | Attachments uploaded but never sent | 24 hours |
 | Audit log | `AUDIT_RETENTION_DAYS` (default 400) |
+| Platform log (the provider's actions about each customer, 1.0.55) | `AUDIT_RETENTION_DAYS`, like the audit log. It outlives a deleted customer, but when the customer is deleted its entries about it lose what they held of its people: the details (addresses, a recovery's written request, reasons, notes, tickets) and, where anyone of the customer acted (one of its people or one of its API keys), who it was, the IP address and browser. Each stays as what was done and when; an entry of the provider's own (an operator, a support session, the platform token or the system) stays named. An entry the customer's step writes while the deletion runs is cleared too |
 | Rate-limit counters | 2 days |
 | Daily counts of searches of official websites (`official_searches`: assistant, day, number; no visitor data) | 2 days |
 | Daily counts of law articles read (`law_reads`: assistant, day, number; no visitor data) | 2 days |

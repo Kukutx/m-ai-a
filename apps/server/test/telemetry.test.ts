@@ -4,15 +4,22 @@ import type { AddressInfo } from "node:net";
 import { context, SpanKind } from "@opentelemetry/api";
 import { InMemorySpanExporter, SamplingDecision, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
 import { safeFetch } from "../src/knowledge/safeFetch.js";
 import { createLogger } from "../src/lib/log.js";
+import { metrics } from "../src/lib/metrics.js";
 import { registerTracing, samplerFromEnv, spanLimitsFromEnv, telemetryEnabled, withSpan, type TelemetryHandle } from "../src/lib/telemetry.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
+const DB = process.env.TEST_DATABASE_URL;
 const exporter = new InMemorySpanExporter();
 let provider: TelemetryHandle;
 
@@ -108,5 +115,62 @@ describe("telemetry", () => {
     });
     srv.close();
     expect(seen).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+  });
+
+  describe.skipIf(!DB)("route labels (postgres)", () => {
+    let sql: Sql;
+    let s: Services;
+    let app: ReturnType<typeof createApp>;
+    let adminKey: string;
+
+    const admin = (method: string, path: string, body?: unknown) =>
+      app.request(`/v1/admin${path}`, {
+        method,
+        headers: { authorization: `Bearer ${adminKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    // The request's own server span: the last one since the exporter was reset (spans carry the route, not the path).
+    const serverSpan = () => exporter.getFinishedSpans().filter((x) => x.kind === SpanKind.SERVER).at(-1)!;
+    const counted = (route: string, status: number) => metrics.render().includes(`ga_http_requests_total{method="GET",route="${route}",status="${status}"}`);
+
+    beforeAll(async () => {
+      sql = createSql(DB!, 5);
+      await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+      await migrate(sql);
+      const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+      s = createServices(cfg, { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+      app = createApp(s);
+      const k = generateAdminKey();
+      await insertAdminKey(sql, await createTenant(sql, "Telemetry"), "ci-bot", k.hash, k.prefix);
+      adminKey = k.key;
+    });
+
+    afterAll(async () => {
+      if (!sql) return;
+      try {
+        await s?.executor.shutdown(1000);
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    });
+
+    it("labels spans and metrics with the route of the handler that answered, not a middleware's", async () => {
+      const created = (await (await admin("POST", "/assistants", { name: "Help" })).json()) as { id: string };
+      exporter.reset();
+      expect((await admin("GET", `/assistants/${created.id}`)).status).toBe(200);
+      const span = serverSpan();
+      expect(span.name).toBe("GET /v1/admin/assistants/:id");
+      expect(span.attributes).toMatchObject({ "http.route": "/v1/admin/assistants/:id", "http.response.status_code": 200 });
+      expect(counted("/v1/admin/assistants/:id", 200)).toBe(true);
+
+      // The export also matches GET /v1/admin/conversations/:id, registered after it.
+      exporter.reset();
+      const exported = await admin("GET", "/conversations/export");
+      expect(exported.status).toBe(200);
+      await exported.text();
+      expect(serverSpan().attributes).toMatchObject({ "http.route": "/v1/admin/conversations/export" });
+      expect(counted("/v1/admin/conversations/export", 200)).toBe(true);
+      expect(counted("/v1/admin/conversations/:id", 200)).toBe(false);
+    });
   });
 });

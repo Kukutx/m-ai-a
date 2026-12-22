@@ -40,14 +40,14 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     const actor = c.get("actor");
     const token = c.get("consoleToken");
     if (actor.type !== "user" || !token) throw forbidden("alerts on a computer are for people signed in to the console", { reason: "console_user_only" });
-    if (!can(actor.role, "conversations:reply")) throw forbidden("alerts are for people who answer requests", { reason: "cannot_answer" });
+    if (!can(actor, "conversations:reply")) throw forbidden("alerts are for people who answer requests", { reason: "cannot_answer" });
     return { actor, hash: sha256(token) };
   };
 
   const state = async (c: Context<AppEnv>): Promise<MyAlerts> => {
     const actor = c.get("actor");
     const token = c.get("consoleToken");
-    const answers = actor.type === "user" && !!token && can(actor.role, "conversations:reply");
+    const answers = actor.type === "user" && !!token && can(actor, "conversations:reply");
     const keys = answers ? await pushKeys(deps) : null;
     const [d] = answers
       ? await sql<{ last_sent_at: Date | null; failures: number }[]>`

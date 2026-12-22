@@ -4,8 +4,8 @@
  * save (queueing the first read, embedding the description, checking suggested questions again) stays with the
  * caller, who does it at the right moment: after commit, or inside its own transaction.
  */
-import { SuggestionFeedConfig, type KnowledgeSourceInput, type KnowledgeSourcePatch, type Role } from "@m-ai-a/protocol";
-import { can } from "../auth/permissions.js";
+import { SuggestionFeedConfig, type KnowledgeSourceInput, type KnowledgeSourcePatch } from "@m-ai-a/protocol";
+import { can, type Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
 import { createSource, feedSettingsOf, getSource, readsWithHeaders, updateSource, type SourceRow, type StoredFeedSettings } from "../db/store.js";
 import { badRequest, forbidden } from "../lib/errors.js";
@@ -18,8 +18,8 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
  * api and suggestions sources store credentials (request headers) and make the server call an API with them, like
  * actions, MCP servers and webhooks: creating and changing them needs config:write.
  */
-function assertHeadersWrite(role: Role): void {
-  if (!can(role, "config:write")) throw forbidden(`your role (${role}) does not allow this (api and suggestions sources need config:write)`);
+function assertHeadersWrite(actor: Actor): void {
+  if (!can(actor, "config:write")) throw forbidden(`your role (${actor.role}) does not allow this (api and suggestions sources need config:write)`);
 }
 
 /** A feed read less often would lose its items between two good reads; read only by hand (null) it is allowed. */
@@ -40,13 +40,13 @@ function storedFeed(feed: SuggestionFeedConfig, headerNames: string[]): StoredFe
 /** Who saves, and the key that seals request headers. */
 export interface SourceWriter {
   tenantId: string;
-  role: Role;
+  actor: Actor;
   secretsKey: Buffer;
 }
 
 /** Creates a source from the admin API's input, with its rules. */
 export async function createSourceChecked(sql: Tx, w: SourceWriter, body: KnowledgeSourceInput): Promise<SourceRow> {
-  if (readsWithHeaders(body.type)) assertHeadersWrite(w.role);
+  if (readsWithHeaders(body.type)) assertHeadersWrite(w.actor);
   const { config, feed: feedInput, ...input } = body;
   const feed = body.type === "suggestions" ? (feedInput ?? SuggestionFeedConfig.parse({})) : null;
   if (feed) assertFeedInterval(input.syncIntervalHours);
@@ -60,7 +60,7 @@ export async function updateSourceChecked(sql: Tx, w: SourceWriter, id: string, 
   const { config, feed, ...rest } = body;
   const before = await getSource(sql, w.tenantId, id);
   if (!before) return null;
-  if (readsWithHeaders(before.type)) assertHeadersWrite(w.role);
+  if (readsWithHeaders(before.type)) assertHeadersWrite(w.actor);
   if (before.type === "suggestions") assertFeedInterval(rest.syncIntervalHours);
   const patch: Parameters<typeof updateSource>[3] = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   if (feed && before.type === "suggestions") {

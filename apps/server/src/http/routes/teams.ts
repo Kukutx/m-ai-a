@@ -28,7 +28,7 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
     const rows = await listTeams(sql, tid(c));
     const now = await teamsNow(sql, tid(c), rows);
     // Who may be a member, for those who change groups only: the others need no list of their colleagues' addresses.
-    const people = can(c.get("actor").role, "config:write")
+    const people = can(c.get("actor"), "config:write")
       ? await sql<{ id: string; name: string }[]>`
           SELECT id, coalesce(nullif(name, ''), email) AS name FROM console_users
           WHERE tenant_id = ${tid(c)} AND NOT disabled AND role = ANY(${REPLY_ROLES}) ORDER BY lower(coalesce(nullif(name, ''), email)), id`

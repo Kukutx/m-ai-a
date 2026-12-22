@@ -32,6 +32,14 @@ describe("request body", () => {
     expect(calls[0]!.headers["Content-Type"]).toBe("application/json");
   });
 
+  it("sends a call's own headers, never in place of the console's own", async () => {
+    const calls = sent();
+    await api("/v1/platform/tenants/ten_1/management", { method: "PUT", body: { management: "managed" }, headers: { "x-m-ai-a-code": "123456", "X-M-AI-A-Console": "0", Accept: "text/plain" } });
+    expect(calls[0]!.headers["x-m-ai-a-code"]).toBe("123456");
+    expect(calls[0]!.headers["X-M-AI-A-Console"]).toBe("1");
+    expect(calls[0]!.headers.Accept).not.toBe("text/plain");
+  });
+
   it("sends no body and no Content-Type without one", async () => {
     const calls = sent();
     await api("/v1/admin/sources");

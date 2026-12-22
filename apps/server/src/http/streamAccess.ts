@@ -9,7 +9,7 @@ import type { Role } from "@m-ai-a/protocol";
 import { ADMIN_KEY_PREFIX, hasKeyPrefix, hashAdminKey } from "../auth/adminKey.js";
 import { findSessionUser } from "../auth/console.js";
 import { findCookieSession } from "../auth/cookieSession.js";
-import { can, scopable } from "../auth/permissions.js";
+import { permissionsOf, scopable } from "../auth/permissions.js";
 import { findAdminKey } from "../db/store.js";
 import type { AppEnv, Services } from "./env.js";
 import { bearer } from "./middleware.js";
@@ -42,7 +42,7 @@ export function streamAccess(c: Context<AppEnv>, s: Services): () => Promise<boo
   };
   return async () => {
     const now = await read();
-    return !!now && now.role === actor.role && can(now.role, "conversations:read") && sameSites(opened, now.sites);
+    return !!now && now.role === actor.role && permissionsOf(now.role).includes("conversations:read") && sameSites(opened, now.sites);
   };
 }
 

@@ -48,7 +48,7 @@ const ownerOf = (a: Actor): string | null => (a.type === "user" ? a.id : null);
 
 /** Who may change a reply: its owner; a team reply, whoever may change the console's set-up. */
 function mayChange(a: Actor, r: Pick<Row, "owner_id">): boolean {
-  return r.owner_id === null ? can(a.role, "config:write") : r.owner_id === ownerOf(a);
+  return r.owner_id === null ? can(a, "config:write") : r.owner_id === ownerOf(a);
 }
 
 export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -79,7 +79,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
     const actor = c.get("actor");
     const owner = personal ? ownerOf(actor) : null;
     if (personal && !owner) throw badRequest("an API key keeps team replies only: send personal: false", { reason: "personal_needs_user" });
-    if (!personal && !can(actor.role, "config:write")) throw forbidden("only people who set up the console add team quick replies", { reason: "team_reply" });
+    if (!personal && !can(actor, "config:write")) throw forbidden("only people who set up the console add team quick replies", { reason: "team_reply" });
     // One at a time per organization, so the limit holds.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${`saved_replies:${tid(c)}`}))`;
     // Each person's own count apart from the team's: one person's replies never keep the team from adding its own.
@@ -135,7 +135,7 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", body: TakeoverGreetingInput, response: { status: 200, schema: TakeoverGreeting },
     },
     async (c, { body }) => {
-      if (!can(c.get("actor").role, "config:write")) throw forbidden("only people who set up the console change the take-over greeting", { reason: "team_reply" });
+      if (!can(c.get("actor"), "config:write")) throw forbidden("only people who set up the console change the take-over greeting", { reason: "team_reply" });
       for (const [language, text] of Object.entries(body.texts)) {
         if (mentionsAi(text) || voiceProblems(text, null).includes("speaks_as_ai")) throw badRequest(`the ${language} greeting speaks as the AI assistant: a person sends it`, { reason: "speaks_as_ai", language });
       }
