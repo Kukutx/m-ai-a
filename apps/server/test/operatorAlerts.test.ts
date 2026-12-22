@@ -862,8 +862,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   });
 
   it("two servers, one that cannot read the key pair: every alert goes, once, and none uses up its attempts", async () => {
-    const anna = await person("anna54@shop.example", "agent");
-    await register(anna.token, browser(`${pushUrl}/send/anna54`).subscription);
+    const anna = await person("anna64@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna64`).subscription);
     const requests = [];
     for (let i = 0; i < 12; i++) requests.push(await request());
     received.length = 0;
