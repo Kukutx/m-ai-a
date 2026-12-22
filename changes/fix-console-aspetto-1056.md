@@ -11,7 +11,7 @@
 - **Team in the provider's own organization shows each operator's platform role.** Every operator was shown as Viewer, in a menu whose choices the server refuses. The role is now read there and still changed in the provider's console. `GET /v1/admin/users` carries it as `platformRole`, for that organization's people only.
 - **Search glossary: «Remove» stands in its group's row,** beside the group's language, instead of on a line of its own above «Add group».
 - **API keys: Rename and Revoke stand on one line,** each under the same action of the row above.
-- **Single sign-on: the redirect address is shown whole on a phone with larger text,** with its copy button.
+- **Single sign-on: the example of the issuer's address stands under its box, where it wraps.** Inside the box it was cut on a phone.
 
 ## Per i clienti
 
@@ -27,4 +27,4 @@
 - **«1 conversazione», «1 domanda»:** Panoramica e Analisi usano il singolare quando si tratta di uno solo.
 - **Glossario di ricerca: «Rimuovi» sta nella riga del suo gruppo,** accanto alla lingua, e non più da solo sopra «Aggiungi gruppo».
 - **Chiavi API: Rinomina e Revoca stanno sulla stessa riga,** allineate con quelle delle altre chiavi.
-- **Accesso unico (SSO): sul telefono l'indirizzo di reindirizzamento si legge per intero** anche con il testo ingrandito.
+- **Accesso unico (SSO): l'esempio dell'URL dell'emittente sta sotto il campo** e sul telefono si legge per intero.

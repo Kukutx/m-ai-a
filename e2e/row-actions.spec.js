@@ -17,7 +17,7 @@ const actions = (page) =>
           const word = b.querySelector(".row-act-name") ?? b;
           const style = getComputedStyle(word);
           const box = b.getBoundingClientRect();
-          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: !b.querySelector(".icon") || b.querySelector(".icon").getBBox().width > 0, width: box.width, height: box.height, top: box.top };
+          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: [...b.querySelectorAll(".icon path")].every((path) => path.getAttribute("d")), width: box.width, height: box.height, top: box.top };
         }),
     ), PAGE);
 
