@@ -24,7 +24,7 @@ for (const frame of [true, false]) {
     await signIn(page);
     await expect(page.locator(".cf-band")).toHaveCount(frame ? 1 : 0);
     await longPage(page, CLASSIC);
-    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, true], [2061, 1030, true], [1093, 614, false]]) {
       const label = `${width}x${height}`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, CLASSIC, { fits, atTop: height > 1000, label });
@@ -136,7 +136,7 @@ for (const frame of [true, false]) {
     await longPage(page, CLASSIC);
     await expectCardWhole(page, CLASSIC, { label: "1526x780" });
     // In the frame the blank above the first entry stays out, and all of it is in sight; else the menu moves with the page.
-    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, frame], [1093, 614, false]]) {
       const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, CLASSIC, { fits, atTop: height > 1000, label });
@@ -169,7 +169,8 @@ test("in the account's menu everything starts on one line down its side, and not
     const past = [...el.querySelectorAll("label, .btn")].filter((e) => (range.selectNodeContents(e), range.getBoundingClientRect().right > right + 0.5));
     return { apart: Math.max(...starts) - Math.min(...starts), past: past.map((e) => e.textContent) };
   });
-  expect(seen.apart).toBeLessThanOrEqual(1);
+  // An icon stands 2 px further out than the words, so that its drawing, not its empty edge, starts under them.
+  expect(seen.apart).toBeLessThanOrEqual(2);
   expect(seen.past).toEqual([]);
   await expectAccessible(page, { include: ".side" });
 });

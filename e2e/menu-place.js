@@ -404,7 +404,7 @@ export async function expectShortPageHoldsMenu(page, where) {
 
 /**
  * The account card with a 40-character name and the longest role: whole, on as many lines as they take, inside the card;
- * with short words it keeps its height, 51 to 53 px. The long words stay for what the test measures next.
+ * with short words it keeps its height, 51 to 53 px, 47 to 48 in a low window (at least 44 to press). The long words stay for what the test measures next.
  */
 export async function expectCardWhole(page, where, { label }) {
   const seen = await page.locator(where.card).evaluate((card, [name, role]) => {
@@ -424,7 +424,7 @@ export async function expectCardWhole(page, where, { label }) {
     return { short, long };
   }, ["Maria Example Long-Surname Of-The-Office", "Proprietario della piattaforma"]);
   expect(seen.short.cut, label).toEqual([]);
-  expect(seen.short.height, label).toBeGreaterThan(50);
+  expect(seen.short.height, label).toBeGreaterThan(44);
   expect(seen.short.height, label).toBeLessThan(54);
   expect(seen.long.cut, label).toEqual([]);
   expect(seen.long.height, label).toBeGreaterThan(seen.short.height + 10);

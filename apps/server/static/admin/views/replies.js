@@ -328,8 +328,8 @@ function greetingCard(g) {
     ),
     h(
       "details",
-      {},
-      h("summary", { class: "small", text: tx("Change the text") }),
+      { class: "fm-more fm-more-inline" },
+      h("summary", { text: tx("Change the text") }),
       h(
         "div",
         { class: "form", style: "margin-top:8px" },
@@ -408,10 +408,8 @@ export async function replies(main) {
             h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
             h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               "aria-label": tx("Delete: {0}", r.title),
               // Busy until deleted through safely(), as the move buttons.
               onclick: safely(async () => {

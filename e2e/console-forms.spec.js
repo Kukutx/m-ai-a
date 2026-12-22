@@ -1244,13 +1244,16 @@ test.describe("the form pattern", () => {
           await goTo(page, view);
           await holds(shownPage(page), view);
         }
-        // On a wide screen a card lays its fields out in columns: two fields side by side take two of them, each as
-        // wide as the field alone before them (not half the card each).
+        // On a wide screen the single sign-on card has its texts on one side and its form across the rest: the field alone on
+        // its line starts where the first of two side by side starts, and ends where the second ends.
         if (width >= 1600) {
           await goTo(page, "team");
-          const widths = [];
-          for (const name of ["Issuer URL", "Client id"]) widths.push((await shownPage(page).getByLabel(name, { exact: true }).boundingBox()).width);
-          expect(Math.abs(widths[1] - widths[0]), `single sign-on fields ${widths.join(" / ")} px`).toBeLessThanOrEqual(2);
+          const [issuer, client, secret] = await Promise.all(["Issuer URL", "Client id", "Client secret (optional)"].map((name) => shownPage(page).getByLabel(name, { exact: true }).evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return { left: box.left, right: box.right };
+          })));
+          expect(Math.abs(client.left - issuer.left), `single sign-on: the fields start at ${issuer.left} / ${client.left} px`).toBeLessThanOrEqual(2);
+          expect(Math.abs(secret.right - issuer.right), `single sign-on: the fields end at ${issuer.right} / ${secret.right} px`).toBeLessThanOrEqual(2);
         }
         // The week's hours, their time zone and the message outside them show once hours are chosen.
         await goTo(page, "hours");
