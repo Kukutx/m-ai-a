@@ -51,16 +51,16 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("«informazioni» va bene per ogni richiesta: indicare un argomento, es. carta d'identità.");
   await expect(topics).toBeFocused();
-  await topics.fill("carta d'identità\nresidenza, cambio di indirizzo\nstato di famiglia\ncertificato di nascita\nleva militare\nelezioni\nAIRE\ncimiteri");
+  await topics.fill("carta d'identità\nresidenza, cambio di indirizzo\nstato di famiglia\ncertificato di nascita\nleva militare\nelezioni\nAIRE\ncimiteri\nmatrimoni");
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect((await call("GET", "/teams")).teams[0].topics).toEqual(["carta d'identità", "residenza", "cambio di indirizzo", "stato di famiglia", "certificato di nascita", "leva militare", "elezioni", "AIRE", "cimiteri"]);
+  expect((await call("GET", "/teams")).teams[0].topics).toEqual(["carta d'identità", "residenza", "cambio di indirizzo", "stato di famiglia", "certificato di nascita", "leva militare", "elezioni", "AIRE", "cimiteri", "matrimoni"]);
 
   // The first eight, and the rest behind a button.
   const list = page.getByRole("list", { name: "Argomenti" });
   await expect(list.getByText("AIRE")).toBeVisible();
   await expect(list.getByText("cimiteri")).toBeHidden();
-  await list.getByRole("button", { name: "Altri 1" }).click();
+  await list.getByRole("button", { name: "Altri 2" }).click();
   await expect(list.getByText("cimiteri")).toBeVisible();
   await expect(page.getByText("Nessuna richiesta", { exact: true })).toBeVisible();
 
@@ -143,18 +143,23 @@ test("slow answers on the offices page: the last choice, the last period, the la
 
   // Two moves in a row: the second waits for the page to show the first, never undoes it.
   slow = await slowFirst("**/v1/admin/team-order");
-  await page.getByRole("button", { name: "Sposta su: Scuola" }).click();
+  const up = async (name) => {
+    await page.getByRole("button", { name: `Altre azioni per ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Sposta su" }).click();
+  };
+  const rows = page.locator("section.page:not(.pending) tbody tr[data-row]");
+  await up("Scuola");
   await expect.poll(slow.seen).toBe(1);
-  await page.getByRole("button", { name: "Sposta su: Anagrafe" }).click();
-  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  await up("Anagrafe");
+  await expect(rows.nth(1)).toHaveAttribute("data-row", scuola.id);
   await page.waitForTimeout(300);
-  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  await expect(rows.nth(1)).toHaveAttribute("data-row", scuola.id);
   expect((await call("GET", "/teams")).teams.map((t) => t.id)).toEqual([tributi.id, scuola.id, anagrafe.id]);
   await slow.off();
 
   // The word, changed twice: the last one, also when the first request reaches the server after it.
   slow = await slowFirst("**/v1/admin/team-settings", { before: true });
-  const word = page.getByRole("combobox", { name: "Chiamali" });
+  const word = page.getByRole("combobox", { name: "Nome nella console" });
   await word.selectOption("groups");
   await expect.poll(slow.seen).toBe(1);
   await word.selectOption("offices");

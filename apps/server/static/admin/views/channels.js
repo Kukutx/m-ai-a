@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -221,7 +221,7 @@ const FIELD_TEXT = () => ({
   authHeader: [tx("Token header"), tx("Authorization sends Bearer <token>; another name sends the token as it is.")],
   botToken: [tx("Bot token"), tx("From @BotFather (/newbot). Paste it here only, never in chat or mail.")],
   groups: [tx("Answer in groups"), tx("Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on).")],
-  typing: [tx("Show \"typing…\""), tx("While an answer is written the person sees \"typing…\".")],
+  typing: [tx("Show “typing…”"), tx("While an answer is written the person sees “typing…”.")],
   botUsername: [tx("Bot user name"), tx("Read from Telegram when the channel is switched on.")],
   botId: [tx("Bot id"), tx("Read from Telegram when the channel is switched on.")],
   secret: [tx("Signing secret"), tx("Signs the calls that play incoming messages (X-Simulator-Signature).")],
@@ -232,7 +232,7 @@ const FIELD_TEXT = () => ({
   buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
   maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
   reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
-  "whatsapp.typing": [tx("Show \"typing…\""), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
+  "whatsapp.typing": [tx("Show “typing…”"), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
   reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
   reopenLanguage: [tx("Template language"), tx("The language code of the template's approved translation (it, en_US…).")],
   pageId: [tx("Page ID"), tx("The Facebook Page's ID (Page → About → Page transparency, or the Meta app's Messenger settings).")],
@@ -432,7 +432,7 @@ export async function channels(main) {
                     "tr",
                     { "data-widget": w.id },
                     h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
-                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
+                    h("td", { "data-label": tx("Channel") }, c ? h("div", { text: channelName(c.provider) }) : null, c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",
                       { class: "small", "data-label": tx("Activity") },
@@ -450,14 +450,15 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      h("button", { class: "btn", type: "button", onclick: edit(w), text: write ? tx("Set up") : tx("View") }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route() }) : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? h("button", { class: "btn", type: "button", onclick: opener(() => tryIt(w, c), forms), text: tx("Try it") }) : null,
+                      // What only some channels have comes first, so the rest keeps one column down the list.
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      // Switch on, the row's main action, keeps its word.
+                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
+                      // The sliders of Settings: the wrench is MCP servers' «Tools».
+                      rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && isOwner()
-                        ? h("button", {
-                            class: "btn danger",
-                            type: "button",
-                            text: tx("Delete"),
+                        ? rowAction("trash", tx("Delete"), {
+                            danger: true,
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await deleteItem(`/widgets/${w.id}`);
@@ -491,23 +492,24 @@ export async function channels(main) {
  * (Telegram) it registers first, then the widget is resumed. Switch off: paused, people who write are told so.
  * A provider's refusal goes to `report` (the form's status line), or to a message dialog.
  */
-function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")) }) {
+function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")), inRow = false }) {
   if (c.enabled) {
-    return h("button", {
-      class: "btn",
-      type: "button",
+    // In a list's row an icon on a small screen (rowAction); in the channel's window its words.
+    const props = {
       "data-focus-key": "switch",
-      text: tx("Switch off"),
       onclick: safely(async () => {
         const question = ask(tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on."), w.name);
         if (!(await confirmAction(question, tx("Switch off")))) return;
         await api("POST", `/widgets/${w.id}/pause`, { mode: "notice" });
         await done();
       }),
-    });
+    };
+    return inRow ? rowAction("power", tx("Switch off"), props) : h("button", { class: "btn", type: "button", text: tx("Switch off"), ...props });
   }
+  // The main action once it can work; until then a quiet button, the badge (or the window) saying what is missing. It
+  // still answers when pressed: with what to fill in, never a disabled button without a reason.
   return h("button", {
-    class: "btn primary",
+    class: c.missing?.length || c.secretsUnreadable ? "btn" : "btn primary",
     type: "button",
     "data-focus-key": "switch",
     text: tx("Switch on"),
@@ -546,6 +548,9 @@ async function newChannel(assistants, adapters, signal) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();
@@ -565,8 +570,7 @@ async function newChannel(assistants, adapters, signal) {
     fieldRow(field(tx("Name"), name), field(tx("Assistant"), assistant)),
     narrow(field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(tx("New channel"), form);
@@ -592,7 +596,8 @@ export function settingRows(adapter, c, write) {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
-      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      // The dots stand for the saved value, which an empty box keeps: not an example.
+      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "", "data-placeholder": "default" });
       savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
@@ -736,15 +741,23 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   };
   /** What is still to fill in before switching on, by the fields' labels. */
   const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
-  const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
+  const missingLine = h("p", { class: "small bad", style: "margin:0", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
   const badge = h("span", {}, stateBadge(c));
+  // The fields still to fill in as last saved: «Switch on» becomes the main action once each of them holds something.
+  let missingNow = c?.missing ?? [];
+  const filled = (n) => {
+    const input = [...inputs].find(([f]) => f.name === n)?.[1];
+    return !!input && (input.type === "checkbox" ? input.checked : input.value.trim() !== "");
+  };
   const beforeOn = async () => {
     out.replaceChildren();
     const saved = await saveFirst();
     if (!saved) return false;
     badge.replaceChildren(stateBadge(saved));
+    missingNow = saved.missing;
+    switchOn?.classList.toggle("primary", !saved.missing.length);
     missingLine.hidden = !saved.missing.length;
     if (!saved.missing.length) return true;
     missingLine.textContent = missingText(saved.missing);
@@ -759,10 +772,13 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     }
     return false;
   };
+  // The State box's buttons wrap their words within it on a phone with larger text, instead of passing its edge.
+  const fits = "white-space:normal;max-width:100%;text-align:start";
   const action = (label, path, ok, body) =>
     h("button", {
       class: "btn",
       type: "button",
+      style: fits,
       text: label,
       onclick: safely(async () => {
         // What the form shows is tried as it is, and saved only with Save: a wrong token typed here never replaces a working one.
@@ -807,6 +823,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     ? h("button", {
         class: "btn",
         type: "button",
+        style: fits,
         text: tx("Send a test message"),
         "aria-expanded": "false",
         "aria-controls": testRow.id,
@@ -818,14 +835,16 @@ function connectionForm(w, c, assistants, adapters, at = null) {
         },
       })
     : null;
+  const switchOn = c && write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null;
   const state = c
     ? h(
         "fieldset",
         { class: "box" },
         h("legend", { text: tx("State") }),
-        h("div", { class: "row" }, badge, write ? switchButton(w, c, adapter, { done: reopen, beforeOn, report: refused }) : null),
+        h("div", { class: "row" }, badge, switchOn),
         missingLine,
-        h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
+        // The box's gap between its lines, not the status line's own margin (it has one in a table's cell).
+        h("div", { class: "small status-line", style: "margin-top:0" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
           ? h(
               "div",
@@ -841,6 +860,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const form = h(
     "form",
     {
+      // One column as wide as the dialog: a long word in a hint (an address, a header's name) wraps instead of
+      // widening every field past its box on a phone (form{display:grid} takes its widest word otherwise).
+      style: "grid-template-columns:minmax(0,1fr)",
       onsubmit: (ev) =>
         busySubmit(ev, async () => {
           msg.replaceChildren();
@@ -848,7 +870,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
             const saved = await save();
             if (!saved) return;
             // On, and the provider refused the new settings: said here, the dialog stays open.
-            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
+            if (saved.register && !saved.register.ok) return msg.replaceChildren(h("div", { class: "bad", role: "alert" }, tx("Saved, but the provider did not accept the new settings: its messages may not arrive."), " ", actionWhy(saved.register, adapter), technicalDetails(saved.register.detail)));
             changed = false;
             dlg.close();
             route();
@@ -878,13 +900,17 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
       narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+    // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
+    // other pages where they are fixed, not to Channels, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-    readinessBox(w.id),
+    readinessBox(w.id, { here: "channels" }),
+    // What Save or a test answers goes in the dialog's foot (formActions), in sight wherever the dialog is scrolled.
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : msg,
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
+  // Off with fields to fill in: «Switch on» turns primary as they are typed (it saves first), quiet again if one is emptied.
+  if (switchOn && !c.enabled && !c.secretsUnreadable) form.addEventListener("input", () => switchOn.classList.toggle("primary", missingNow.every(filled)));
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
@@ -1006,7 +1032,8 @@ function tryIt(w, c) {
 
 /** Find a person by their number or chat id: for a question about their data, or to erase it. */
 function findPerson() {
-  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64, placeholder: tx("Number or chat id") });
+  // Its label says what it takes: no placeholder to say it again.
+  const input = h("input", { name: "address", type: "search", minlength: 3, maxlength: 64 });
   const out = h("div", { "aria-live": "polite" });
   const search = async () => {
     const r = await api("GET", `/channels/threads?address=${encodeURIComponent(input.value.trim())}`);

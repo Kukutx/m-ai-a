@@ -27,6 +27,7 @@ export const COMPOSER = /* css */ `
 .ga-input::placeholder{color:var(--ga-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-send{width:36px;height:36px;flex:none;border:0;border-radius:50%;cursor:pointer;display:grid;place-items:center;background:var(--ga-accent);color:var(--ga-accent-text);padding:0}
 .ga-send:disabled,.ga-send[aria-disabled=true]{background:var(--ga-surface);color:var(--ga-faint);cursor:default}
+.ga-send.ga-quiet:focus-visible{outline:none}
 .ga-send:not(:disabled,[aria-disabled=true]):hover{filter:brightness(.92)}
 .ga-mic{width:36px;height:36px;flex:none;border-radius:var(--ga-radius-control)}
 .ga-mic-on{color:var(--ga-accent-text);background:var(--ga-accent)}

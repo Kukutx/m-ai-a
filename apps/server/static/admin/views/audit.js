@@ -51,7 +51,7 @@ export async function auditLog(main) {
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
   const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
-  const card = h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
+  const card = h("div", { class: "card" }, h("table", { class: "stacked au-list" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
@@ -120,10 +120,21 @@ export async function auditLog(main) {
     );
   };
 
+  /** From a change of the filter until the entries it finds are there. */
+  let renewing = false;
+  /** The filter changed and its entries could not be read: the list still shows the ones before. */
+  let stale = false;
   /** Loads the first page again (reset) or the next one; an answer to an older request is dropped. */
   const load = async (reset) => {
+    // The next entries of a list whose filter just changed would come under the old ones.
+    if (!reset && renewing) return;
+    reset ||= stale;
     const mine = ++seq;
-    if (reset) cursor = null;
+    if (reset) {
+      renewing = true;
+      stale = true;
+      cursor = null;
+    }
     const p = query();
     if (cursor && !reset) p.set("cursor", cursor);
     card.setAttribute("aria-busy", "true");
@@ -140,6 +151,7 @@ export async function auditLog(main) {
       if (mine !== seq) return;
       status.replaceChildren();
       if (reset) table.replaceChildren();
+      stale = false;
       table.querySelector("tr.empty")?.remove();
       table.append(...page.items.map(row));
       cursor = page.nextCursor;
@@ -150,32 +162,37 @@ export async function auditLog(main) {
     } catch (err) {
       if (mine === seq) status.replaceChildren(errorNotice(err));
     } finally {
-      if (mine === seq) card.removeAttribute("aria-busy");
+      if (mine === seq) {
+        card.removeAttribute("aria-busy");
+        renewing = false;
+      }
     }
   };
   more.onclick = (e) => busy(e.currentTarget, () => load(false));
   let t = null;
   const later = () => {
     clearTimeout(t);
+    renewing = true;
     t = setTimeout(() => void load(true), 300);
   };
   filter.oninput = later;
   for (const el of [kind, from, to]) el.onchange = () => load(true);
 
+  // The first entries before the page is drawn, as on every page: drawn empty first, its table moved when they came.
+  await load(true);
   main.append(
     helpLine(tx("Every change and export. Entries cannot be changed."), tx("Changes made here or through the admin API, and every export of conversations. To keep a copy elsewhere, add a webhook for the event “A change is recorded in the audit log”."), "muted"),
     h(
       "div",
       { class: "row", style: "margin-bottom:12px;flex-wrap:wrap" },
       h("label", { class: "check" }, tx("What was changed"), kind),
-      h("label", { class: "check" }, tx("From"), from),
-      h("label", { class: "check" }, tx("To"), to),
+      // The two ends of one period: on a narrow window they go to the next line together.
+      h("span", { class: "au-dates" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
       filter,
     ),
     status,
     card,
   );
-  await load(true);
 }
 
 /** One entry in words, with the full record (request body, address, IDs) folded away. */

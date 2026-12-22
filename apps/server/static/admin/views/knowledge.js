@@ -1,7 +1,8 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
-import { advanced, field, narrow, row, setHint } from "../lib/form.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails, rowAction } from "../lib/ui.js";
+import { cardColumns } from "../lib/columns.js";
+import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
@@ -19,10 +20,8 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
-  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
-  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
-  // of buttons four high.
+  // A row's actions (lib/ui.js rowAction); Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
+  // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -36,28 +35,31 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    // Each action once, for a button (an event) or a menu item (its «⋯»).
-    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
-    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
-    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    // Delete behind «⋯», asking first, as on Widgets and Conversations.
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
+    const main =
+      s.type === "answers"
+        ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
+        : s.type === "suggestions"
+          ? null
+          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+    const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
+    const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
     // A menu item runs with its «⋯» as the button it was asked from.
-    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
     const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
       box?.classList.add(cls);
       return box;
     };
-    const first = editIt ?? main;
-    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
+    // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
+    // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
+    // What only some rows have comes first: the row ends at the right, so the others keep one column down the list.
     return [
-      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
+      upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
+      syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
+      main,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       del ? menu([del], "row-wide") : null,
-      // One box, so the two stay on one line in a narrow column.
-      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
+      menu([upload, syncIt, del], "row-narrow"),
     ];
   };
   const badge = (src) => {
@@ -67,6 +69,9 @@ export async function knowledge(main) {
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
+  // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
+  // page above them: only these two cards go in columns.
+  const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
     canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
     h(
@@ -75,7 +80,7 @@ export async function knowledge(main) {
       list.length
         ? h(
             "table",
-            { class: "stacked fit" },
+            { class: "stacked fit ks-list" },
             headRow(tx("Source"), tx("Access"), tx("Status"), tx("Documents"), tx("Last update"), ""),
             h(
               "tbody",
@@ -95,7 +100,7 @@ export async function knowledge(main) {
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
                   h("td", { "data-label": tx("Access"), "data-detail": "" }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
-                  h("td", { "data-label": tx("Status") }, badge(s), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
+                  h("td", { "data-label": tx("Status") }, badge(s), s.lastIngestedAt ? lastUpdate(s.lastIngestedAt) : null, s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
                     { "data-label": tx("Documents"), "data-detail": "" },
@@ -112,10 +117,11 @@ export async function knowledge(main) {
           )
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
-    list.length ? await searchTester() : null,
-    // The organization's, with or without sources: a change typed before the last source is removed stays on screen.
-    await glossaryCard(),
+    // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
+    // on screen.
+    tools.childElementCount ? tools : null,
   ));
+  cardColumns(tools);
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
     // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
     const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
@@ -425,7 +431,7 @@ function acceptShorterList(s) {
  * latest of another period, with a line that says which period it covers.
  */
 export async function topicsCard(days) {
-  const card = h("div", { class: "card", style: "margin-bottom:16px" });
+  const card = h("div", { class: "card" });
   const draw = async () => {
     const { items } = await api("GET", "/insights/topics").catch(() => ({ items: [] }));
     const latest = items[0];
@@ -448,11 +454,12 @@ export async function topicsCard(days) {
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      // The newest thing to know comes first; the analysis under it is an earlier one.
+      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
       ...(done && done.days !== days
         ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
         : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
-      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
     if (running) setTimeout(() => card.isConnected && draw(), 3000);
   };
@@ -460,12 +467,38 @@ export async function topicsCard(days) {
   return card;
 }
 
+/**
+ * A suggested article's outline: its first two points, the rest behind «Show all» (aria-expanded, the focus staying on
+ * it), so one long article does not make its row many times taller than the others.
+ */
+function outline(points) {
+  const SHOWN = 2;
+  const items = points.map((o, i) => h("li", { text: o, hidden: i >= SHOWN }));
+  const list = h("ul", { class: "small" }, ...items);
+  const all = points.length > SHOWN
+    ? h("button", {
+        class: "link-btn small",
+        type: "button",
+        "aria-expanded": "false",
+        text: tx("Show all"),
+        onclick: (e) => {
+          const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
+          items.slice(SHOWN).forEach((li) => (li.hidden = !open));
+          e.currentTarget.setAttribute("aria-expanded", String(open));
+          e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
+        },
+      })
+    : null;
+  return [list, all];
+}
+
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
   return h(
     "div",
     {},
-    h("p", { class: "small muted", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
+    // A line of facts, not a text to read: the whole card's width, not 66ch (admin.css, from 1600 px).
+    h("p", { class: "small muted", style: "max-width:none", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
     r.summary?.leftOutQuestions
       ? h("p", {
           class: "small notice",
@@ -484,7 +517,7 @@ function topicsTable(r) {
       ? h(
           "table",
           // On phones each topic becomes a card, each value under its column's name.
-          { class: "stacked" },
+          { class: "stacked topics-table" },
           headRow(tx("Topic"), tx("Questions"), tx("Problems"), tx("Suggested article")),
           h(
             "tbody",
@@ -519,7 +552,7 @@ function topicsTable(r) {
                         "div",
                         { dir: "auto" },
                         h("strong", { text: `${t.suggestion.action === "update" ? tx("Update") : tx("Write")}: ${t.suggestion.title}` }),
-                        t.suggestion.outline.length ? h("ul", { class: "small", "data-detail": "" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
+                        t.suggestion.outline.length ? outline(t.suggestion.outline) : null,
                       )
                     : h("span", { class: "muted small", text: "—" }),
                 ),
@@ -539,7 +572,7 @@ async function searchTester() {
   // said in its label; the question's example stays as its placeholder.
   const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
-  const groups = h("input", { name: "access", placeholder: "staff" });
+  const groups = h("input", { name: "access", placeholder: tx("e.g. {0}", "staff") });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -578,7 +611,7 @@ async function searchTester() {
     });
   return h(
     "div",
-    { class: "card", style: "margin-top:16px" },
+    { class: "card" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h(
@@ -693,7 +726,7 @@ async function glossaryCard() {
     return { groups };
   };
   const addButton = edit ? h("button", { class: "btn", type: "button", text: tx("Add group"), onclick: () => addRow().focus() }) : null;
-  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null);
+  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton) : null);
   const form = h(
     "form",
     {
@@ -724,6 +757,7 @@ async function glossaryCard() {
               draw(now.groups);
               card.dataset.revision = String(base.revision);
               done();
+              bar?.saved();
               // A term in groups with more other terms than one search looks for: some are left out, the same each time.
               const crowded = (now.crowded ?? []).map((c) =>
                 notice(tx("“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.", c.term, c.alternatives, GLOSSARY.alternatives)),
@@ -740,12 +774,15 @@ async function glossaryCard() {
         }),
     },
     controls,
-    msg,
   );
+  // Saved as every page form is: the save's state beside Save, in view at the bottom while there is something to save
+  // (lib/form.js saveBar); what the save answers above it.
+  const bar = edit ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   const card = h(
     "div",
-    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
+    { class: "card", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
       tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
@@ -754,6 +791,13 @@ async function glossaryCard() {
     form,
   );
   return card;
+}
+
+/** The last update under a source's status, in a narrow card on a tablet or a small laptop (admin.css .ks-when), where
+ *  its own column is left out; the date keeps one line, as in that column. */
+function lastUpdate(at) {
+  const [before, after = ""] = tx("Last update: {0}", "\u0001").split("\u0001");
+  return h("div", { class: "small muted ks-when" }, before, h("span", { style: "white-space:nowrap", text: fmtDate(at) }), after);
 }
 
 /** Sources filled from the console or the API, never crawled. */
@@ -962,11 +1006,12 @@ function sourceForm(done) {
     more,
     apiBox.test,
     feedBox.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Add knowledge"), form);
+  // Adding and editing a source open at one size, whatever its type: the type chosen here can be an API, whose fields
+  // go two to a row, and the same source does not change shape between Add and Edit.
+  const dlg = modal(tx("Add knowledge"), form, { wide: true });
 }
 
 const SYNC_OPTIONS = [[0, tx("Only when I click Sync")], [6, tx("Every 6 hours")], [24, tx("Daily")], [168, tx("Weekly")]];
@@ -1032,11 +1077,11 @@ function sourceEdit(s) {
     // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
     crawled ? advanced(sizing, apiBox?.more) : null,
     apiBox?.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
+  // The size of «Add knowledge», for every type.
+  const dlg = modal(tx("Edit {0}", s.name), form, { wide: true });
 }
 
 const BODY_FORMATS = [["text", tx("Plain text")], ["markdown", tx("Markdown")], ["html", tx("HTML")]];
@@ -1110,7 +1155,7 @@ function apiSettings(s, currentUrl) {
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
     template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: tx("e.g. {0}", "# {{title}}\n\n{{body}}") }),
-    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news/{{id}}") }),
+    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: "" }),
     pagination: select(PAGINATION, p.type, "config.pagination.type"),
     // Empty: the server sends the parameter by the name its placeholder shows.
     param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "", "data-placeholder": "default" }),
@@ -1217,7 +1262,7 @@ function apiSettings(s, currentUrl) {
       f.dateOrder,
       tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
     ),
-    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
+    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address, e.g. {0}", "https://example.com/news/{{id}}"))),
     field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
     field(tx("Pagination"), f.pagination),
     paramField,
@@ -1344,7 +1389,7 @@ function feedSettings(s, currentUrl) {
     "div",
     { class: "ks-more", style: "display:contents" },
     row(field(tx("Language field (optional)"), f.language), field(tx("Language of items without one (optional)"), f.fallback, tx("Empty: the installation's language."))),
-    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page that should answer the question: the check of the sources notes whether the answer quotes it."))),
     row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response (optional)"), f.nextPath, tx("Empty: one request."))),
   );
   const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
@@ -1394,7 +1439,9 @@ function uploadProblem(r) {
 
 function uploadDialog(s) {
   const input = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.md,.markdown,.txt,.html,.htm,.csv,.json" });
-  const out = h("div", { "aria-live": "polite" });
+  // The files with their results in the body, under the field; the foot says only how it went, or what failed.
+  const out = h("div");
+  const msg = h("div", { "aria-live": "polite" });
   const form = h(
     "form",
     {
@@ -1403,9 +1450,24 @@ function uploadDialog(s) {
           if (!input.files.length) return;
           const fd = new FormData();
           for (const file of input.files) fd.append("file", file);
-          out.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
+          out.replaceChildren();
+          msg.replaceChildren(h("p", { class: "muted", text: plural(input.files.length, tx("Reading {0} file…", input.files.length), tx("Reading {0} files…", input.files.length)) }));
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
+            const read = results.filter((r) => !r.error).length;
+            const left = results.length - read;
+            msg.replaceChildren(
+              !left
+                ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
+                : notice(
+                    !read
+                      ? tx("No file was read: the list above says why.")
+                      : left === 1
+                        ? plural(read, tx("1 of {0} files read: the list above says why the other one was not.", results.length), tx("{0} of {1} files read: the list above says why the other one was not.", read, results.length))
+                        : plural(read, tx("1 of {0} files read: the list above says why the others were not.", results.length), tx("{0} of {1} files read: the list above says why the others were not.", read, results.length)),
+                    true,
+                  ),
+            );
             out.replaceChildren(
               h(
                 "table",
@@ -1434,13 +1496,13 @@ function uploadDialog(s) {
               ),
             );
           } catch (err) {
-            out.replaceChildren(errorNotice(err));
+            msg.replaceChildren(errorNotice(err));
           }
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
     out,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg }),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());
@@ -1489,10 +1551,8 @@ async function documentsDialog(s) {
         ? h(
             "td",
             { class: "row" },
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
                 const question = ask(
