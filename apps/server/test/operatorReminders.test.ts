@@ -11,10 +11,43 @@ import { createTenant, insertAdminKey, saveOperatorHours } from "../src/db/store
 import { createLogger } from "../src/lib/log.js";
 import { newId } from "../src/lib/ids.js";
 import { claimReminder, markRead, reminderLink, sendReminders } from "../src/inbox/reminders.js";
+import { recipientRefused } from "../src/lib/mail.js";
 import { consoleApp, TestMailer, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SECRET = "Mario Rossi, codice fiscale RSSMRA80A01H501U";
+
+/** Send errors as nodemailer gives them. */
+const smtpError = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
+const addressRefused = (to: string) =>
+  smtpError("Can't send mail - all recipients were rejected", { code: "EENVELOPE", command: "RCPT TO", responseCode: 550, response: `550 5.1.1 <${to}>: Recipient address rejected: User unknown` });
+/** The mail server failing, whoever the e-mail is for. */
+const SERVER_FAILURES = [
+  smtpError("Connection closed unexpectedly", { code: "ECONNECTION" }),
+  smtpError("Connection timeout", { code: "ETIMEDOUT" }),
+  smtpError("Invalid login: 535 5.7.8 Authentication credentials invalid", { code: "EAUTH", command: "AUTH PLAIN", responseCode: 535, response: "535 5.7.8 Authentication credentials invalid" }),
+  smtpError("Mail command failed: 553 5.7.1 Sender address rejected", { code: "EENVELOPE", command: "MAIL FROM", responseCode: 553, response: "553 5.7.1 <noreply@console.example.com>: Sender address rejected" }),
+  smtpError("Recipient command failed: 421 4.3.2 Service shutting down", { code: "EENVELOPE", command: "RCPT TO", responseCode: 421, response: "421 4.3.2 Service shutting down" }),
+  smtpError("Data command failed: 451 4.3.0 Try again later", { code: "EENVELOPE", command: "DATA", responseCode: 451, response: "451 4.3.0 Try again later" }),
+  new Error("mail server refused the message"),
+];
+
+describe("which send errors are the address's (lib/mail.ts recipientRefused)", () => {
+  const to = "Anna@Shop.example";
+  it("an address the server refuses, temporarily or for good, or cannot take", () => {
+    expect(recipientRefused(addressRefused(to), to)).toBe(true);
+    expect(recipientRefused(smtpError("Recipient command failed: 452 4.2.2 Mailbox full", { code: "EENVELOPE", command: "RCPT TO", responseCode: 452, response: "452 4.2.2 Mailbox full" }), to)).toBe(true);
+    expect(recipientRefused(smtpError('Invalid recipient "a\\nb"', { code: "EENVELOPE", command: "API" }), to)).toBe(true);
+    // Refused after the message, naming the address (some relays check recipients only then).
+    expect(recipientRefused(smtpError("Message failed: 550 5.1.1", { code: "EMESSAGE", command: "DATA", responseCode: 550, response: "550 5.1.1 <anna@shop.example>: user unknown" }), to)).toBe(true);
+  });
+  it("not the server failing", () => {
+    for (const err of SERVER_FAILURES) expect(recipientRefused(err, to)).toBe(false);
+    expect(recipientRefused(smtpError("Message failed: 554 5.7.1 Message rejected", { code: "EMESSAGE", command: "DATA", responseCode: 554, response: "554 5.7.1 Message rejected as spam" }), to)).toBe(false);
+    expect(recipientRefused(smtpError("No recipients defined", { code: "EENVELOPE", command: "API" }), to)).toBe(false);
+    expect(recipientRefused(null, to)).toBe(false);
+  });
+});
 
 describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
   let t: ConsoleApp;
@@ -319,7 +352,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     const mailer = {
       configured: true,
       send: async (m: { to: string }) => {
-        if (m.to === refused.email) throw new Error("recipient refused");
+        if (m.to === refused.email) throw addressRefused(m.to);
         await t.mail.send(m as never);
       },
     };
@@ -328,19 +361,40 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     // Given back: tried again next round.
     expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${refused.id} AND reminded_at IS NOT NULL`).length).toBe(0);
 
-    // Four people with something due (the refused one is held back for now) and a mail server that refuses everything:
-    // three tries, then the round stops.
-    for (let i = 0; i < 4; i++) await remindedPerson();
+    // Four people with something due (the refused one is held back for now), each address refused: three tries, then
+    // the round stops.
     let tries = 0;
-    const down = {
+    const all = {
       configured: true,
-      send: async () => {
+      send: async (m: { to: string }) => {
         tries++;
-        throw new Error("mail server down");
+        throw addressRefused(m.to);
       },
     };
-    expect(await sendReminders({ sql: t.sql, mailer: down, log, cfg: t.s.cfg })).toBe(0);
+    for (let i = 0; i < 4; i++) await remindedPerson();
+    expect(await sendReminders({ sql: t.sql, mailer: all, log, cfg: t.s.cfg })).toBe(0);
     expect(tries).toBe(3);
+  });
+
+  it("a mail server that fails holds nobody back: the round stops at once and the next one sends", async () => {
+    const people = [await remindedPerson(), await remindedPerson()];
+    for (const failure of SERVER_FAILURES) {
+      await waiting(10);
+      let tries = 0;
+      const failing = {
+        configured: true,
+        send: async () => {
+          tries++;
+          throw failure;
+        },
+      };
+      expect(await sendReminders({ sql: t.sql, mailer: failing, log, cfg: t.s.cfg })).toBe(0);
+      expect([failure.message, tries]).toEqual([failure.message, 1]);
+      expect(await t.sql`SELECT user_id FROM operator_reminders WHERE refusals > 0 OR refused_at IS NOT NULL`).toHaveLength(0);
+      // Back: everyone's reminder goes out at the next round.
+      expect([failure.message, await round()]).toEqual([failure.message, 2]);
+    }
+    expect(t.mail.to(people[0]!.email)).toHaveLength(SERVER_FAILURES.length);
   });
 
   /** A mail server that refuses these addresses and delivers the rest to the test mailbox; `tries` counts per address. */
@@ -352,7 +406,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
         configured: true,
         send: async (m: { to: string }) => {
           tries.set(m.to, (tries.get(m.to) ?? 0) + 1);
-          if (bad.has(m.to)) throw new Error("recipient refused");
+          if (bad.has(m.to)) throw addressRefused(m.to);
           await t.mail.send(m as never);
         },
       },
@@ -445,13 +499,11 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(mail!.text).toContain("- and 179 more");
   });
 
-  it("tries again next round when the mail server refuses, without sending twice", async () => {
+  it("tries an address the mail server refused again later, without sending twice", async () => {
     const u = await remindedPerson();
     await waiting(10);
-    t.mail.fail = true;
-    expect(await round()).toBe(0);
+    expect(await roundWith(refusing(new Set([u.email])).mailer)).toBe(0);
     expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${u.id} AND reminded_at IS NOT NULL`).length).toBe(0);
-    t.mail.fail = false;
     // Held back for 2 minutes after a refusal, then tried again; a reminder sent clears the count.
     expect(await round()).toBe(0);
     await t.sql`UPDATE operator_reminders SET refused_at = now() - interval '3 minutes' WHERE user_id = ${u.id}`;

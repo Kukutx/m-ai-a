@@ -44,13 +44,31 @@ export function createMailer(cfg: Pick<Config, "SMTP_URL" | "MAIL_FROM">): Maile
  * (`ga_mail_failed_total`), never thrown.
  */
 export async function trySend(mailer: Mailer, log: Pick<Logger, "warn">, kind: string, m: MailMessage): Promise<boolean> {
-  if (!mailer.configured) return false;
+  return (await sendOrError(mailer, log, kind, m)) === null;
+}
+
+/** As trySend, with the reason when it did not work: null when sent, else the error (see recipientRefused). */
+export async function sendOrError(mailer: Mailer, log: Pick<Logger, "warn">, kind: string, m: MailMessage): Promise<unknown> {
+  if (!mailer.configured) return new Error("mail is not set up on this server");
   try {
     await mailer.send(m);
-    return true;
+    return null;
   } catch (err) {
     metrics.mailFailed.inc({ kind });
-    log.warn({ kind, err: (err as Error).message?.slice(0, 300) }, "an e-mail could not be sent");
-    return false;
+    log.warn({ kind, err: (err as Error)?.message?.slice(0, 300) }, "an e-mail could not be sent");
+    return err ?? new Error("the e-mail could not be sent");
   }
+}
+
+/**
+ * Whether a send failed because the mail server refused this address (its RCPT TO, other than "421 closing", an
+ * address it cannot take, or a 5xx naming the address after the message), not because the server failed (cannot be
+ * reached, times out, refuses the sign-in or the sender, is busy). Error shapes as nodemailer gives them.
+ */
+export function recipientRefused(err: unknown, to: string): boolean {
+  const e = (err ?? {}) as { code?: unknown; command?: unknown; responseCode?: unknown; response?: unknown; message?: unknown };
+  const code = typeof e.responseCode === "number" ? e.responseCode : 0;
+  if (e.code === "EENVELOPE" && e.command === "RCPT TO") return code !== 421;
+  if (e.code === "EENVELOPE" && e.command === "API") return typeof e.message === "string" && e.message.startsWith("Invalid recipient");
+  return code >= 500 && typeof e.response === "string" && e.response.toLowerCase().includes(to.toLowerCase());
 }
