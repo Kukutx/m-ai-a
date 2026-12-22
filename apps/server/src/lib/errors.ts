@@ -53,6 +53,8 @@ export const forbidden = (message = "not allowed", details?: unknown) => new Api
 export const conflictBecause = (message: string, reason: string, extra: Record<string, unknown> = {}) =>
   new ApiError(ErrorCode.Conflict, message, { reason, ...extra });
 export const conflict = (message: string) => new ApiError(ErrorCode.Conflict, message);
+/** Every route of a session whose anonymous id has ended (store.ts identityClosure). */
+export const identityEnded = () => new ApiError(ErrorCode.Unauthorized, "this visitor id has ended: start with a new one", { reason: "identity_ended" });
 /** A visitor's anonymous id does not end while a person is asked for in a conversation of it (store.ts personAsked). */
 export const requestWaiting = () => conflictBecause("a person was asked for in a conversation of this visitor id: it does not end meanwhile", "request_waiting");
 /**

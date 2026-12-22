@@ -14,7 +14,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { closeIdentity, createTenant, insertAdminKey, revokeIdentity } from "../src/db/store.js";
+import { closeIdentity, createTenant, insertAdminKey, moveIdentity, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { routeRegistry } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
@@ -88,7 +88,7 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     sql = createSql(DB!, 8);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: process.env.TEST_LOG ?? "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: process.env.TEST_LOG ?? "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", HANDOFFS_PER_HOUR_IP: "1000" });
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     s = createServices(cfg, { sql, log: createLogger((process.env.TEST_LOG ?? "silent") as "silent"), models });
     app = createApp(s);
@@ -561,6 +561,9 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
         await admin("POST", `/conversations/${id}/release`, { resolve: false }, 200);
         await refused("handed back");
         await admin("POST", `/conversations/${id}/release`, { resolve: true }, 200);
+        // Not ended by itself then: the tab that asked still finds the reply, until it is deleted there.
+        expect(await rowsOf(v.anonymousId)).toEqual(before);
+        expect((await json(req("GET", `/v1/conversations/${id}/messages`, { token: other }), 200)).items).toHaveLength(read.items.length);
         await json(ways["No or Delete"](), 204);
         expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: id, ended: true }]);
         // Told again, whatever the conversation is by then: ended already.
@@ -601,6 +604,46 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
         await request;
         expect(await reason(ending, 409), how).toBe("request_waiting");
         expect(await rowsOf(v.anonymousId)).toEqual([]);
+      }
+    });
+
+    it("a request on its way while the id ends waits for it, and is refused: none is recorded whose reply would reach nobody", async () => {
+      for (const how of ["No or Delete", "Stop keeping"] as const) {
+        const { v, id, other } = await twoTabs();
+        const owner = await ownerOf(v.anonymousId);
+        let commit!: () => void;
+        const committed = new Promise<void>((ok) => (commit = ok));
+        let begun!: () => void;
+        const written = new Promise<void>((ok) => (begun = ok));
+        const ending = sql.begin(async (tx) => {
+          if (how === "No or Delete") expect(await revokeIdentity(tx, owner, id)).toBe(true);
+          else expect(await moveIdentity(tx, owner, id, `anon:${next()}`)).toBeNull();
+          begun();
+          await committed;
+        });
+        await written;
+        let answered = false;
+        const asking = Promise.resolve(req("POST", `/v1/conversations/${id}/handoff`, { token: other, body: {} })).then((r) => ((answered = true), r));
+        await new Promise((ok) => setTimeout(ok, 400));
+        expect(answered, how).toBe(false);
+        commit();
+        await ending;
+        expect(await reason(asking, 401), how).toBe("identity_ended");
+        expect((await sql<{ handoff_at: Date | null }[]>`SELECT handoff_at FROM conversations WHERE id = ${id}`)[0]!.handoff_at).toBeNull();
+      }
+    });
+
+    it("both at the same moment, again and again: one holds, the other is refused, and neither waits on the other for ever", async () => {
+      for (let i = 0; i < 24; i++) {
+        const { id, other, ways } = await twoTabs();
+        const ask = () => Promise.resolve(req("POST", `/v1/conversations/${id}/handoff`, { token: other, body: {} }));
+        const stop = () => Promise.resolve(ways[i % 2 ? "No or Delete" : "Stop keeping"]());
+        // Either starts first, the other from 0 to 25 ms later.
+        const later = (run: () => Promise<Response>) => new Promise((ok) => setTimeout(ok, (i % 6) * 5)).then(run);
+        const [asked, stopped] = await Promise.all(i % 4 < 2 ? [ask(), later(stop)] : [later(ask), stop()]);
+        expect(["200 409", "401 204"], `round ${i}: ${await asked.clone().text()} ${await stopped.clone().text()}`).toContain(`${asked.status} ${stopped.status}`);
+        const [row] = await sql<{ handoff_at: Date | null }[]>`SELECT handoff_at FROM conversations WHERE id = ${id}`;
+        expect(row!.handoff_at !== null, `round ${i}`).toBe(asked.status === 200);
       }
     });
   });

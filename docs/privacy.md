@@ -277,7 +277,10 @@ A conversation stays on the device as the widget's storage says (above). What a 
   answers, the server ends no id at the visitor's choice, whichever tab asked: with two tabs on one conversation, what is
   chosen in one never takes the reply from the other. Then, and when the server cannot be told (no connection, after two
   more tries), **Delete conversation** and **No** say that the conversation went from this device, but that another tab
-  open on it may still show it; at **Stop keeping** the tab goes on under the id it has. An id closed to its conversation
+  open on it may still show it; at **Stop keeping** the tab goes on under the id it has. What remains then: on the device, only what a tab still open on
+  the conversation holds, until it closes; on the server, the id, which nothing ends by itself once the team closes the
+  request, so that the tab that asked still finds the reply. It ends when the conversation is deleted from the device in
+  that tab, and in any case it reaches nothing once retention deletes the conversation. An id closed to its conversation
   ends with its days all the same, also while a request waits: that is the day the visitor was told. An id that also reaches
   a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
   The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a

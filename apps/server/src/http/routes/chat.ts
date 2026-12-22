@@ -923,6 +923,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           reason: body.reason ? (assistant.redact_pii ? redactPii(body.reason) : body.reason) : (proposal?.reason ?? null),
           trigger: proposal ? "assistant" : "visitor",
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+          asker: owner(c),
           locales: [sess.locale, widget.default_locale],
           // The group chosen on the card (1.0.55); absent: no card with groups was shown.
           teamId: body.teamId,
@@ -997,6 +998,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           reason: null,
           trigger: "visitor",
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+          asker: owner(c),
           locales: [sess.locale, widget.default_locale],
           contact: {
             email: body.email ?? null,

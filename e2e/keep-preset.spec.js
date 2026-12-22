@@ -41,7 +41,7 @@ async function presetWidget({ request }, use) {
 const test = base.extend({ w: presetWidget });
 test.use({ locale: "it-IT", timezoneId: "Europe/Rome" });
 
-/** Opens the chat: on the start tab (the template has the help center's tabs), then into the conversation or a new one; `home` false: it opens on the conversation. */
+/** Opens the chat: on the start tab (the template has the help center's tabs), then into the conversation or a new one; `home` false: it opens on the chat (a conversation with a person's reply, or one gone meanwhile). */
 async function openChat(page, id, home = true) {
   if (!page.url().includes(id)) await page.goto(`/demo?widget=${id}&locale=it`);
   await page.getByRole("button", { name: /^Assistente virtuale/ }).click();
@@ -96,10 +96,13 @@ async function nextTab(page) {
   return next;
 }
 
-/** The offices closed (they open in three days), and a request left for the team in the conversation on screen. */
-async function leaveRequest(w, panel) {
+/** The offices closed (they open in three days): before the page opens, as it reads them with its settings. */
+async function closeOffices(w) {
   const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
+}
+/** A request left for the team in the conversation on screen, with the offices closed. */
+async function leaveRequest(panel) {
   await panel.locator('button[aria-label^="Parla con un operatore"]').click();
   await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
   await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata");
@@ -138,7 +141,7 @@ test("the first close asks; Yes: another tab finds that conversation and no othe
   await withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${id}`);
   expect(await reaches(request, w.id, record.a)).toBe("identity_ended");
   const late = await nextTab(next);
-  const panel3 = await openChat(late, w.id);
+  const panel3 = await openChat(late, w.id, false);
   await expect(panel3.locator(".ga-greet")).toBeVisible();
   await expect(panel3.locator(".ga-msg-user")).toHaveCount(0);
   await expect.poll(() => onDevice(late)).toEqual([]);
@@ -236,11 +239,12 @@ test("a person asked for and waited for: the close asks nothing, and the convers
 for (const choice of ["No", "Sì, conserva"])
   test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, request, w }) => {
     noDialogs(page);
+    await closeOffices(w);
     const panel = await openChat(page, w.id);
     await ask(panel, FIRST);
     const id = await inTab(page, w.id, "conversation");
     const anon = await inTab(page, w.id, "anon");
-    await leaveRequest(w, panel);
+    await leaveRequest(panel);
     await closeButton(panel).click();
     await expect(card(panel)).toContainText("La richiesta resta comunque attiva.");
     await answer(panel, choice).click();
@@ -282,6 +286,7 @@ for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
     // This tab hears of nothing that happens in the other one, and the server refuses to end the id.
     await page.route("**/v1/conversations/*/events*", (r) => r.abort());
     allowConsoleError(page, /ERR_FAILED|status of 409/);
+    await closeOffices(w);
     const panel = await openChat(page, w.id);
     await ask(panel, FIRST);
     const id = await inTab(page, w.id, "conversation");
@@ -301,7 +306,7 @@ for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
       await closeButton(panel).click();
       await expect(card(panel)).toBeVisible();
     }
-    await leaveRequest(w, panelB);
+    await leaveRequest(panelB);
 
     const told = page.waitForResponse((r) => r.url().endsWith("/v1/sessions/end"));
     if (choice === "No") await answer(panel, "No").click();
@@ -326,9 +331,10 @@ test.describe("a phone, 390 px with the text at 125 % (Chrome zooms the page by 
   test.use({ viewport: { width: 312, height: 531 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true });
 
   test("offices closed, a request left: the question at the close, its whole line and both answers are in sight", async ({ page, w }) => {
+    await closeOffices(w);
     const panel = await openChat(page, w.id);
     await ask(panel, FIRST);
-    await leaveRequest(w, panel);
+    await leaveRequest(panel);
     await closeButton(panel).click();
     for (const part of [panel.locator(".ga-resume-q"), answer(panel, "Sì, conserva"), answer(panel, "No")]) await expect(part).toBeInViewport({ ratio: 1 });
     expect(await panel.locator(".ga-keep-text").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
