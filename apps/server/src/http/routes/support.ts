@@ -278,7 +278,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
    * What the operator's page gets: a token only when their own session is in Authorization. On the browser's cookie the
    * page gets the session's name; the token made for the row is dropped here, so nothing that opens it leaves the server.
    */
-  const started = async (op: PlatformActor, opened: { token: string; expiresAt: Date; id: string }, grantId: string): Promise<SupportSessionStarted> => ({
+  const started = async (op: Pick<PlatformActor, "session">, opened: { token: string; expiresAt: Date; id: string }, grantId: string): Promise<SupportSessionStarted> => ({
     ...(op.session?.kind === "cookie" ? {} : { token: opened.token }),
     session: opened.id,
     expiresAt: opened.expiresAt.toISOString(),

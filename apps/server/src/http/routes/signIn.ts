@@ -72,7 +72,7 @@ export async function answerStep(c: Context<AppEnv>, cfg: Config, step: (meta: R
   const meta = signInMeta(c, cfg);
   const out = await step(meta);
   const issued = meta.cookie?.issued;
-  if (!issued) return c.json(out);
+  if (!issued || out.next !== "done") return c.json(out);
   setSessionCookie(c, cfg, issued.session.token);
   const p = issued.person;
   const session = sessionInfo(
