@@ -117,7 +117,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
       cell: (g) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           {showCustomer ? (
-            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: g.tenantId, tab: "access" }} className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline">
+            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: g.tenantId, tab: "access" }} className="font-medium break-words text-primary underline-offset-4 hover:underline">
               {g.tenantName ?? g.tenantId}
             </Link>
           ) : null}
@@ -125,7 +125,7 @@ export function GrantsList({ tenantId, status, showCustomer = false }: { tenantI
         </div>
       ),
     },
-    { head: t("Operator"), stack: true, cell: (g) => <span className="wrap-anywhere">{g.operator.name}</span> },
+    { head: t("Operator"), stack: true, cell: (g) => <span className="break-words">{g.operator.name}</span> },
     {
       head: t("Scope"),
       stack: true,

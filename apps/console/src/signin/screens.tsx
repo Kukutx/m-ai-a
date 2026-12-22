@@ -267,7 +267,7 @@ export function SecondFactorStep({
       {email ? <AccountChip email={email} onChange={onChangeAccount} /> : null}
       <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
       {both ? (
-        <p className="mt-4.5 text-center">
+        <p data-other-code="" className="mt-4.5 text-center">
           <Button wrap type="button" variant="link" size="inline" onClick={() => onMode(recovery ? "totp" : "recovery")}>
             {recovery ? t("Use the authenticator app") : t("Use a recovery code")}
           </Button>

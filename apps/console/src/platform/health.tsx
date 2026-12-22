@@ -41,8 +41,8 @@ export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHeal
   return out;
 }
 
-/** Active or suspended, as a badge; a suspension's reason beside it when the server gives one. */
-export function StatusBadge({ customer }: { customer: Customer }) {
+/** Active or suspended, as a badge; a suspension's reason in it when the server gives one (`stacked`: under it, in a table's column). */
+export function StatusBadge({ customer, stacked = false }: { customer: Customer; stacked?: boolean }) {
   const { t } = useI18n();
   if (customer.deletion)
     return (
@@ -51,13 +51,18 @@ export function StatusBadge({ customer }: { customer: Customer }) {
         {t("Deletion scheduled")}
       </Badge>
     );
-  if (customer.status === "suspended")
+  if (customer.status === "suspended") {
+    const reason = customer.suspensionReason ? t(SUSPENSION_REASON[customer.suspensionReason.category]) : null;
     return (
-      <Badge variant="neutral">
-        <BadgeDot />
-        {customer.suspensionReason ? `${t("Suspended")}: ${t(SUSPENSION_REASON[customer.suspensionReason.category])}` : t("Suspended")}
-      </Badge>
+      <span className={stacked ? "flex flex-col items-start gap-1" : "contents"}>
+        <Badge variant="neutral">
+          <BadgeDot />
+          {reason && !stacked ? `${t("Suspended")}: ${reason}` : t("Suspended")}
+        </Badge>
+        {reason && stacked ? <span className="text-sm text-muted-foreground">{reason}</span> : null}
+      </span>
     );
+  }
   return (
     <Badge variant="success">
       <BadgeDot />

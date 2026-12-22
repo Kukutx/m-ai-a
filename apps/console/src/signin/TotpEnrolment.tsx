@@ -67,6 +67,7 @@ export function TotpEnrolmentView({
   busy,
   error,
   code = "",
+  backLabel,
   onConfirm,
   onBack,
 }: {
@@ -74,13 +75,15 @@ export function TotpEnrolmentView({
   busy: boolean;
   error: string | null;
   code?: string;
+  /** In place of "Back to sign-in". */
+  backLabel?: string;
   onConfirm: (code: string) => void;
   onBack: () => void;
 }) {
   const { t } = useI18n();
   const [copied, copy] = useCopy();
   return (
-    <AuthLayout title={t("Set up the authenticator app")} back={{ onClick: onBack }}>
+    <AuthLayout title={t("Set up the authenticator app")} back={{ label: backLabel, onClick: onBack }}>
       <ol className="flex flex-col gap-6">
         <li className="flex flex-col gap-3">
           <StepTitle n={1}>{t("Scan the QR code with your authenticator app")}</StepTitle>

@@ -62,29 +62,28 @@ export function PasswordInput({ icon = <Lock />, showName, ...props }: Omit<Reac
   );
 }
 
-/** Two letters for an address's avatar: the first two letters or digits of the part before @. */
+/** Two letters for an address's avatar, as in the classic console: anna.rossi@example.org is AR, sara@example.org is SE. */
 export function initials(email: string): string {
-  return ([...(email.split("@")[0] ?? "")].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 2).join("") || "?").toUpperCase();
+  const [local = "", domain = ""] = email.split("@");
+  const words = local.split(/[._+-]+/).filter(Boolean);
+  return `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? domain[0] ?? ""}`.toUpperCase() || "?";
 }
 
 /** Whose account the step is for, after the password, with a way to another one. */
 export function AccountChip({ email, onChange }: { email: string; onChange: () => void }) {
   const { t } = useI18n();
   return (
-    // "Change account" goes under the address where both do not fit (a phone, large text), so the address shows whole.
-    <div className="mb-5.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5">
-      <div className="flex min-w-0 grow basis-52 items-center gap-3">
-        <Avatar className="size-9" aria-hidden="true">
-          <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 flex-1 leading-snug">
-          <strong dir="auto" className="block truncate text-sm font-semibold text-heading">
-            {email}
-          </strong>
-          <span className="text-xs text-muted-foreground">{t("Password correct")}</span>
-        </div>
+    <div className="signin-account border">
+      <Avatar className="size-9" aria-hidden="true">
+        <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
+      </Avatar>
+      <div>
+        <strong dir="auto" title={email} className="block truncate text-sm font-semibold text-heading">
+          {email}
+        </strong>
+        <span className="text-muted-foreground">{t("Password correct")}</span>
       </div>
-      <Button wrap type="button" variant="link" size="inline" className="ms-auto" onClick={onChange}>
+      <Button type="button" variant="link" size="inline" onClick={onChange}>
         {t("Change account")}
       </Button>
     </div>

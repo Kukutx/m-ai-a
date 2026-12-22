@@ -97,7 +97,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const { invitation } = await byToken(request, "POST", "/operators", { email, name: "Olga Neri", role: "platform_owner", send: false });
     // The invitation opens in the new console: their first sign-in ends in the browser's session.
     await page.goto(invitation.url.replace(/^.*#/, "/console/#"));
-    await page.getByLabel("New password", { exact: true }).fill(PW);
+    await page.getByLabel("Password", { exact: true }).fill(PW);
     await page.getByLabel("Repeat the password").fill(PW);
     await page.getByRole("button", { name: "Activate the account" }).click();
     await page.getByRole("button", { name: "Set up the authenticator app" }).click();

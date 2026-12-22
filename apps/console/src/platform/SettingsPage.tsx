@@ -265,7 +265,7 @@ function KeysSection() {
       head: t("Name"),
       cell: (k) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{k.name}</span>
+          <span className="font-medium break-words">{k.name}</span>
           <span className="font-mono text-xs text-muted-foreground">{k.prefix}…</span>
         </div>
       ),

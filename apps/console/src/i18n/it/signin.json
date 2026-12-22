@@ -82,6 +82,7 @@
   "The code must have 6 digits.": "Il codice deve avere 6 cifre.",
   "The console could not be opened": "Non è stato possibile aprire la console",
   "The key is sent to the server once and is not kept in this browser.": "La chiave viene inviata al server una sola volta e non resta in questo browser.",
+  "The password is wrong.": "La password non è corretta.",
   "The server cannot be reached. Check the connection and try again.": "Il server non è raggiungibile. Controlla la connessione e riprova.",
   "The server is busy. Try again in a moment.": "Il server è occupato. Riprova tra un momento.",
   "The sign-out did not reach the server. Check the connection and try again before you leave this computer.": "L'uscita non è arrivata al server. Controlla la connessione e riprova prima di lasciare questo computer.",

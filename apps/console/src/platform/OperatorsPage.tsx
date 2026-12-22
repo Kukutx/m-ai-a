@@ -74,7 +74,7 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       head: t("Operator"),
       cell: (o) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{o.name ?? o.email}</span>
+          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? o.email}</span>
           {o.name ? <span className="text-sm wrap-anywhere text-muted-foreground">{o.email}</span> : null}
         </div>
       ),

@@ -80,7 +80,7 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
 
   const again = page.getByRole("dialog", { name: "Sign in again" });
   await expect(again).toBeVisible();
-  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.")).toBeVisible();
+  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").last()).toBeVisible();
   // The page under it is out of reach: inert (screen readers, pointer and keyboard, live regions included), and the
   // keyboard stays in the sign-in.
   await expect.poll(() => confirm.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);

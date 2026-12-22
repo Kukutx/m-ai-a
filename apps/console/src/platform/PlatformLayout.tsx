@@ -2,13 +2,17 @@
  * The platform area (/console/platform/…): the provider's console over every customer organisation, for its operators
  * (design: provider and customer consoles, §6). Loaded only when an operator opens it, so customers never download it.
  *
+ * It is the whole console for an operator: signing in leads to the customers, first through the authenticator app's
+ * set-up where there is none (SecondFactorSetup), and an address of the organisation's area leads here too
+ * (OperatorElsewhere), never to the pages of the provider's own organisation.
+ *
  * Its guard reads who is calling the platform API (GET /v1/platform/me); the server is the control: every platform
  * call is refused to anyone else, and an operator's session reaches no customer's /v1/admin.
  */
 import * as React from "react";
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import type { Me, PlatformMe } from "@m-ai-a/protocol";
+import type { Me, PlatformMe, PlatformRole } from "@m-ai-a/protocol";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Button } from "@m-ai-a/ui/components/button";
 import {
@@ -41,39 +45,69 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, LogOut, ShieldAlert, UserRound } from "lucide-react";
+import { ChevronsUpDown, ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
-import { NotFoundPage } from "../pages/ClassicPage";
+import { ClassicPage, NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
-import { ApiError, api } from "../session/api";
+import { ApiError, CLASSIC_CONSOLE, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
-import { PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
+import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
 import { BrandMark } from "../signin/AuthLayout";
-import { PlatformProvider } from "./platformSession";
+import { ACCOUNT_IN_CLASSIC } from "./account";
+import { PlatformProvider, usePlatformMe } from "./platformSession";
+import { SecondFactorSetup } from "./SecondFactorSetup";
 import { PLATFORM_ROLE } from "./words";
 
 export function PlatformLayout() {
-  const { t } = useI18n();
   const { state } = useSession();
-  const key = useQueryKey();
   const me = state.status === "signed-in" ? state.me : null;
-  const operator = me?.type === "operator";
+  if (!me) return null;
+  // A customer's person never calls the platform API from here: for them the area does not exist.
+  if (me.type !== "operator")
+    return (
+      <AppShell>
+        <NotFoundPage />
+      </AppShell>
+    );
+  return (
+    <OperatorArea me={me}>
+      <Outlet />
+    </OperatorArea>
+  );
+}
+
+/** The provider's own page for the same matter as a page of the organisation's area; every other one: the customers. */
+const PLATFORM_PAGE_FOR: Readonly<Record<string, string>> = { team: "operators", log: "log", settings: "settings" };
+
+/**
+ * An operator at an address outside the platform area (the console's start, a page of the organisation's area typed or
+ * kept as a bookmark): the provider's page for it, else the customers. `missing`: an address that is nowhere.
+ */
+export function OperatorElsewhere({ missing = false }: { missing?: boolean }) {
+  const { state } = useSession();
+  const me = state.status === "signed-in" ? state.me : null;
+  const id = useRouterState({ select: (s) => s.location.pathname.replace(/^\/(console\/)?/, "").split("/")[0] ?? "" });
+  if (!me) return null;
+  return <OperatorArea me={me}>{missing ? <NotFoundPage /> : id === ACCOUNT_PAGE.id ? <ClassicPage page={ACCOUNT_PAGE} /> : <ToPlatformPage id={PLATFORM_PAGE_FOR[id]} />}</OperatorArea>;
+}
+
+function ToPlatformPage({ id }: { id: string | undefined }) {
+  const { permissions } = usePlatformMe();
+  const page = PLATFORM_GROUPS.flatMap((g) => g.pages).find((p) => p.id === id && permissions.includes(p.perm));
+  return <Navigate to={page?.to ?? "/platform"} replace />;
+}
+
+/** What an operator opens, in the provider's frame: once the platform API says who they are, or why it cannot. */
+function OperatorArea({ me, children }: { me: Me; children: React.ReactNode }) {
+  const { t } = useI18n();
+  const key = useQueryKey();
   const platform = useQuery({
     queryKey: key("platform", "me"),
     queryFn: ({ signal }) => api<PlatformMe>("/v1/platform/me", { signal }),
-    enabled: operator,
     staleTime: 60_000,
   });
-  if (!me) return null;
-  // A customer's person never calls the platform API from here: for them the area does not exist.
-  const notFound = (
-    <AppShell>
-      <NotFoundPage />
-    </AppShell>
-  );
-  if (!operator) return notFound;
   if (platform.isPending)
     return (
       <div className="flex min-h-svh items-center justify-center" role="status" aria-label={t("Loading")}>
@@ -82,19 +116,19 @@ export function PlatformLayout() {
     );
   if (platform.isError) {
     const err = platform.error instanceof ApiError ? platform.error : null;
-    if (err?.reason === "second_factor_required") return <SecondFactorFirst />;
-    // The platform API off (404), or refused: as any address that is not there.
-    if (err && err.status >= 400 && err.status < 500) return notFound;
+    if (err?.reason === "second_factor_required") return <SecondFactorSetup me={me} onDone={() => platform.refetch()} />;
+    // The platform API off (404), or refused: nothing here to open, and a way on.
+    const off = err !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
     return (
-      <AppShell>
-        <LoadFailed retry={() => void platform.refetch()} />
-      </AppShell>
+      <PlatformShell me={me} platform={null}>
+        {off ? <NotOpen /> : <LoadFailed retry={() => void platform.refetch()} />}
+      </PlatformShell>
     );
   }
   return (
     <PlatformProvider value={platform.data}>
       <PlatformShell me={me} platform={platform.data}>
-        <Outlet />
+        {children}
       </PlatformShell>
     </PlatformProvider>
   );
@@ -118,28 +152,23 @@ function LoadFailed({ retry }: { retry: () => void }) {
   );
 }
 
-/** An operator without a second factor: the server opens no platform call until one is set up (My account). */
-function SecondFactorFirst() {
+function NotOpen() {
   const { t } = useI18n();
   return (
-    <AppShell>
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ShieldAlert aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>{t("Set up an authenticator app first")}</EmptyTitle>
-          <EmptyDescription>{t("The provider console opens only for operators with an authenticator app: entering a customer's console and changing its management ask for its code. Set it up in My account, then come back.")}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button asChild>
-            <Link to="/$pageId" params={{ pageId: "account" }}>
-              {t("My account")}
-            </Link>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </AppShell>
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ShieldAlert aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{t("The provider console is not open to you here")}</EmptyTitle>
+        <EmptyDescription>{t("It is off on this server, or your account is no longer an operator's. Your organization's pages are in the classic console.")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button asChild>
+          <a href={CLASSIC_CONSOLE}>{t("Open the classic console")}</a>
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -147,9 +176,10 @@ const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block:
 
 /**
  * The platform area's frame: its own menu (PLATFORM_GROUPS) beside the page, a bar with the menu on phones, the
- * operator's account at the foot. The product's neutral theme: no organisation's colour on top.
+ * operator's account at the foot. The product's neutral theme: no organisation's colour on top. `platform` null: the
+ * platform API did not say who they are, so the menu has no pages.
  */
-function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformMe; children: React.ReactNode }) {
+function PlatformShell({ me, platform, children }: { me: Me; platform: PlatformMe | null; children: React.ReactNode }) {
   const { t } = useI18n();
   const [theme] = useThemeChoice();
   const themeName = (me.brand as { theme?: string | null }).theme;
@@ -201,7 +231,7 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
   );
 }
 
-function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe }) {
+function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null }) {
   const { t } = useI18n();
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -216,7 +246,7 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe }) {
       <SidebarContent>
         <nav aria-label={t("Pages")}>
           {PLATFORM_GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => platform.permissions.includes(p.perm));
+            const pages = group.pages.filter((p) => platform?.permissions.includes(p.perm));
             if (!pages.length) return null;
             return (
               <SidebarGroup key={group.label ?? "home"}>
@@ -246,19 +276,22 @@ function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe }) {
         </nav>
       </SidebarContent>
       <SidebarFooter>
-        <OperatorMenu platform={platform} />
+        <OperatorMenu me={me} role={platform?.role ?? null} />
       </SidebarFooter>
     </Sidebar>
   );
 }
 
-/** The operator: name and platform role; My account, language and theme, sign out. */
-function OperatorMenu({ platform }: { platform: PlatformMe }) {
+/**
+ * The operator: their name (the session's: the platform API answers with the e-mail in its place) and platform role;
+ * My account, language and theme, sign out.
+ */
+function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
   const { t } = useI18n();
   const { signOut } = useSession();
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
-  const label = platform.name ?? platform.email ?? "";
+  const label = me.name?.trim() || (me.email ?? "");
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -272,7 +305,7 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
                 <span className="truncate text-sm font-semibold text-heading" title={label}>
                   {label}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">{platform.role ? t(PLATFORM_ROLE[platform.role]) : ""}</span>
+                <span className="truncate text-xs text-muted-foreground">{role ? t(PLATFORM_ROLE[role]) : ""}</span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
             </SidebarMenuButton>
@@ -281,15 +314,16 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
             <DropdownMenuLabel>
               <div className="grid leading-tight">
                 <span className="truncate">{label}</span>
-                {platform.email && platform.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{platform.email}</span> : null}
+                {me.email && me.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+              <a {...ACCOUNT_IN_CLASSIC} onClick={() => setOpenMobile(false)}>
                 <UserRound aria-hidden="true" />
                 {t("My account")}
-              </Link>
+                <ExternalLink aria-hidden="true" className="ms-auto" />
+              </a>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <PrefsItems />

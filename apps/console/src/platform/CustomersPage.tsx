@@ -17,7 +17,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
+import { Building2, CircleCheck, Columns2, List, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
@@ -63,62 +63,81 @@ export function CustomersPage() {
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const filtered = Boolean(search.q || search.status || search.management);
   const view = search.view ?? "board";
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
+  /** The choices that hide customers, said on the button that keeps them folded. */
+  const choices = [search.status, search.management].filter(Boolean).length;
 
   return (
     <>
       <PlatformHeading
         title={t("Customers")}
-        description={t("Every organisation you serve: its state, its activity and what needs a look. Figures only: no conversations, visitors or people's addresses.")}
+        description={t("Every organisation you serve: its state, its activity and what needs a look.")}
+        more={t("Figures only: no conversations, visitors or people's addresses.")}
       />
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <SearchBox value={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={search.status ?? "all"}
-            onValueChange={(v) => v && go({ status: v === "all" ? undefined : (v as CustomerStatus) })}
-            aria-label={t("State")}
-          >
-            <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
-            <ToggleGroupItem value="active">{t("Active")}</ToggleGroupItem>
-            <ToggleGroupItem value="suspended">{t("Suspended")}</ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={search.management ?? "all"}
-            onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
-            aria-label={t("Management")}
-            className="flex-wrap"
-          >
-            {/* As wide as its words (not equal thirds), so that on a narrow screen the choices wrap whole. */}
-            <ToggleGroupItem value="all" className="flex-auto">
-              {t("All")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="managed" className="flex-auto">
-              {t(MANAGEMENT.managed)}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="status_only" className="flex-auto">
-              {t(MANAGEMENT.status_only)}
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={view}
-            onValueChange={(v) => v && go({ view: v === "board" ? undefined : "list" })}
-            aria-label={t("View")}
-          >
-            <ToggleGroupItem value="board">
-              <Columns2 aria-hidden="true" />
-              {t("Cards")}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="list">
-              <List aria-hidden="true" />
-              {t("List")}
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {/* On a phone the search and one button; the choices unfold under them, so the first customer is near the top. */}
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <SearchBox value={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
+            <Button variant="outline" className="sm:hidden" aria-expanded={filtersOpen} aria-controls="customers-filters" onClick={() => setFiltersOpen((v) => !v)}>
+              <SlidersHorizontal aria-hidden="true" />
+              {choices ? t("Filters ({0})", choices) : t("Filters")}
+            </Button>
+          </div>
+          <div id="customers-filters" className={`${filtersOpen ? "flex" : "hidden"} w-full flex-col gap-3 sm:contents`}>
+            <Choice label={t("State")}>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={search.status ?? "all"}
+                onValueChange={(v) => v && go({ status: v === "all" ? undefined : (v as CustomerStatus) })}
+                aria-label={t("State")}
+              >
+                <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
+                <ToggleGroupItem value="active">{t("Active")}</ToggleGroupItem>
+                <ToggleGroupItem value="suspended">{t("Suspended")}</ToggleGroupItem>
+              </ToggleGroup>
+            </Choice>
+            <Choice label={t("Management")}>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={search.management ?? "all"}
+                onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
+                aria-label={t("Management")}
+                className="flex-wrap"
+              >
+                {/* As wide as its words (not equal thirds), so that on a narrow screen the choices wrap whole. */}
+                <ToggleGroupItem value="all" className="flex-auto">
+                  {t("All")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="managed" className="flex-auto">
+                  {t(MANAGEMENT.managed)}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="status_only" className="flex-auto">
+                  {t(MANAGEMENT.status_only)}
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </Choice>
+            <Choice label={t("View")}>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={view}
+                onValueChange={(v) => v && go({ view: v === "board" ? undefined : "list" })}
+                aria-label={t("View")}
+              >
+                <ToggleGroupItem value="board">
+                  <Columns2 aria-hidden="true" />
+                  {t("Cards")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="list">
+                  <List aria-hidden="true" />
+                  {t("List")}
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </Choice>
+          </div>
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             {list.isPlaceholderData ? (
               <>
@@ -172,6 +191,18 @@ export function CustomersPage() {
   );
 }
 
+/** A group of choices: under its name on a phone, on its own in the row where there is room (its name is read out). */
+function Choice({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-1.5 sm:contents">
+      <span aria-hidden="true" className="text-sm font-medium sm:hidden">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 const clean = (s: CustomersSearch): CustomersSearch => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined && v !== "")) as CustomersSearch;
 
 function CustomerTable({ rows }: { rows: readonly Customer[] }) {
@@ -181,11 +212,12 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Customer"),
       cell: (c) => (
-        <div className="flex min-w-0 flex-col gap-1">
+        // The name's longest word holds the column open: a name wraps between words, never inside one.
+        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-40">
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: c.id, tab: "overview" }}
-            className="font-medium wrap-anywhere text-primary underline-offset-4 hover:underline"
+            className="font-medium break-words text-primary underline-offset-4 hover:underline"
           >
             {c.name}
           </Link>
@@ -193,7 +225,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
         </div>
       ),
     },
-    { head: t("State"), cell: (c) => <StatusBadge customer={c} /> },
+    { head: t("State"), cell: (c) => <StatusBadge customer={c} stacked /> },
     { head: t("Management"), cell: (c) => <ManagementBadge value={c.management} /> },
     {
       head: t("Last activity"),
@@ -218,7 +250,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     {
       head: t("Needs a look"),
       stack: true,
-      cell: (c) => (c.health ? <Signals h={c.health} customerId={c.id} /> : "—"),
+      cell: (c) => (c.health ? <SignalLines h={c.health} customerId={c.id} /> : "—"),
     },
   ];
   return <DataTable label={t("Customers")} rows={rows} rowKey={(c) => c.id} columns={columns} wide />;
@@ -235,7 +267,12 @@ function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: Custom
   return (
     <div className={`grid grid-cols-1 gap-4 ${groups.length > 1 ? "lg:grid-cols-2" : ""}`}>
       {groups.map(({ management: m, items }) => (
-        <section key={m} aria-labelledby={`board-${m}`} className="@container/column flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3">
+        // One under the other, a column without customers comes after the one with them.
+        <section
+          key={m}
+          aria-labelledby={`board-${m}`}
+          className={`@container/column flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3 ${items.length ? "" : "order-last lg:order-none"}`}
+        >
           <header className="flex flex-col gap-1 px-1">
             <h2 id={`board-${m}`} className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
               {t(MANAGEMENT[m])}
@@ -361,26 +398,7 @@ function AllInOrder() {
   );
 }
 
-function Signals({ h, customerId }: { h: TenantHealth; customerId: string }) {
-  const i18n = useI18n();
-  const list = signals(i18n, h);
-  if (!list.length) return <AllInOrder />;
-  return (
-    <ul className="flex flex-wrap gap-1.5">
-      {list.map((s) => (
-        <li key={s.text}>
-          <Badge variant={s.tone} asChild>
-            <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: customerId, tab: s.tab }}>
-              {s.text}
-            </Link>
-          </Badge>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The same signals on a card, one per line: a long one wraps on a narrow screen instead of leaving the card. */
+/** What needs a look, one per line, each leading to the tab that shows it: a long one wraps where there is no room. */
 function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string }) {
   const i18n = useI18n();
   const list = signals(i18n, h);
@@ -415,7 +433,7 @@ function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) =
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={<Search />} className="w-full sm:w-72">
+    <InputGroup icon={<Search />} className="min-w-0 flex-1 sm:w-72 sm:flex-none">
       <Input
         type="search"
         value={text}
