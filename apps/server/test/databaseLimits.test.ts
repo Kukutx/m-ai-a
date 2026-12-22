@@ -11,7 +11,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiSourceConfig } from "@m-ai-a/protocol";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { connectionFree, createSql, databaseProbe, statementStopped, type Sql } from "../src/db/pool.js";
@@ -290,6 +290,7 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
 
   it("with every connection of the pool held, refuses a request as busy before it does anything, and /readyz still answers", async () => {
     const before = rejected("database_wait");
+    const warned = vi.spyOn(s.log, "warn");
     const release = await fillPool();
     try {
       const started = performance.now();
@@ -306,6 +307,8 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
       expect(performance.now() - started).toBeGreaterThan(WAIT_MS - 50);
       expect(performance.now() - started).toBeLessThan(WAIT_MS + 1500);
       expect(rejected("database_wait")).toBe(before + 2);
+      // The log names the routes, never the paths (they can hold a visitor's or a conversation's id).
+      expect(warned.mock.calls.map(([fields]) => (fields as unknown as { route: string }).route).sort()).toEqual(["/v1/admin/assistants", "/v1/sessions"]);
       expect(limited.stats.waiting).toBe(0);
       // Readiness asks on its own connection: the database itself answers.
       const ready = await within(app.request("/readyz"), 3000);
@@ -313,6 +316,7 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
       expect((ready as Response).status).toBe(200);
     } finally {
       release();
+      warned.mockRestore();
     }
     expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
     expect((await admin("GET", "/widgets")).status).toBe(200);

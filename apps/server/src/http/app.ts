@@ -218,7 +218,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     if (statementStopped(err)) {
       // Rolled back: the server's normal "busy, try again" answer instead of an internal error.
       metrics.rejected.inc({ reason: "database_statement" });
-      s.log.warn({ requestId, path: c.req.path }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
+      s.log.warn({ requestId, route: c.req.routePath }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
       c.header("Retry-After", String(DATABASE_BUSY_RETRY_SECONDS));
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server is busy: try again in a moment", requestId } };
       return c.json(body, 503);
