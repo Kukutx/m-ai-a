@@ -52,6 +52,10 @@ const widgetId = /\/demo\?widget=(wgt_\w+)/.exec(seeded)?.[1];
 // The output holds the admin key and widget secrets, so it is not repeated in the error.
 if (!adminKey || !widgetId) throw new Error(`the seed output has no ${adminKey ? "demo widget link" : "admin key"}; check apps/server/src/cli/seed.ts`);
 writeFileSync(join(root, "e2e", `.seed${suffix}.json`), JSON.stringify({ adminKey, widgetId }), { mode: 0o600 });
+// The tests start past the first run, whose card asks the language and the organization's name (the server's tests cover it).
+const db = postgres(url.href, { max: 1, onnotice: () => {} });
+await db`INSERT INTO instance_settings (key, value) VALUES ('installation', '{"setUp": true}') ON CONFLICT (key) DO NOTHING`;
+await db.end();
 
 const child = spawn(process.execPath, [join(server, "dist", "main.js")], { env, stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));

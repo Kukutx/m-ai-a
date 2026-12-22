@@ -49,7 +49,8 @@ async function everyCategory(dialog, what) {
     }
     expect.soft(await audit(panel), `${name}, as it opens`).toEqual([]);
     if (!titles.length) continue;
-    for (const fold of await folds.all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
+    // A fold shown only after a choice (hidden until then) cannot be opened, as in console-forms.spec.js.
+    for (const fold of await panel.locator("details.fm-more:visible").all()) if ((await fold.getAttribute("open")) === null) await fold.locator("summary").click();
     expect.soft(await audit(panel), `${name}, with Advanced settings open`).toEqual([]);
   }
 }

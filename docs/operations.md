@@ -648,7 +648,17 @@ schedule. No downtime, no lost sessions:
    ask the people who sign in with a password to make new ones in **My
    account** (**Make new recovery codes**) before you remove it.
 4. After the longest session lifetime (`SESSION_TTL_SECONDS`, 12 hours by
-   default), remove `SECRET_KEY_PREVIOUS` and redeploy.
+   default), remove `SECRET_KEY_PREVIOUS` and redeploy. Where messaging
+   channels are in use, keep it until the date `rotateSecrets` prints instead
+   (8 days after the newest channel erasure kept at that moment): a channel
+   person's erasure is remembered for 8 days as a keyed hash that only the key
+   that wrote it matches, and once that key is removed, a message from before
+   the erasure that the provider delivers again can bring the person back as a
+   new thread.
+   The audit log names an erased visitor or user by a hash keyed with
+   `SECRET_KEY`: once the former key is removed, erasures recorded before the
+   rotation are found by action and date, no longer by the person's id
+   (`?targetId=`). Look up the ones you still need to show before removing it.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with
@@ -678,6 +688,7 @@ environments), fully isolated in every query. The provider's staff, the
 | `GET`, `POST /v1/platform/operators`, `PATCH`, `DELETE /v1/platform/operators/{id}` | The operators and their platform roles: invite, change, disable, remove (1.0.55). |
 | `GET`, `POST /v1/platform/keys`, `DELETE /v1/platform/keys/{id}` | Named platform keys for automation, with a role and an expiry (1.0.55). |
 | `GET /v1/platform/log` | The platform log: every operator's, key's and the token's action (1.0.55). |
+| `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 **Operators (1.0.55).** Operators are the people of one reserved organization,
 the *platform organization* (made on first need, named «Platform operators»).
@@ -752,7 +763,8 @@ token works).
 
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
-(set-password links, forgot password, notices), set `SMTP_URL` and
+(set-password links, forgot password, notices) and the e-mail to the office
+about requests for a person, set `SMTP_URL` and
 `MAIL_FROM` ([configuration](configuration.md#data)); without them, admins copy
 links and hand them over. Behind a reverse proxy, set `TRUST_PROXY`: sign-in
 attempts are held per client address, and without it every person shares the

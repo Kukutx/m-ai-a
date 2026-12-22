@@ -149,6 +149,17 @@ describe.skipIf(!DB)("audit log search by name (postgres)", () => {
     expect(ids).toEqual(["aud_r00000020"]);
   });
 
+  it("finds a group's entries by its name now (1.0.55), never another organization's group of the same name", async () => {
+    const t = await createTenant(sql, "Comune g");
+    const other = await createTenant(sql, "Comune h");
+    await sql`INSERT INTO teams (id, tenant_id, name) VALUES ('team_srch_a', ${t}, 'Ufficio tributi'), ('team_srch_b', ${other}, 'Ufficio tributi')`;
+    // Entries that name nothing themselves (a change of members, of the order).
+    await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status) VALUES
+      ('aud_team_a', ${t}, 'api_key', 'teams.update', 'PUT', '/v1/admin/teams/:id', 'teams', 'team_srch_a', 200),
+      ('aud_team_b', ${other}, 'api_key', 'teams.update', 'PUT', '/v1/admin/teams/:id', 'teams', 'team_srch_b', 200)`;
+    expect((await listAudit(sql, t, { limit: 50, q: "tributi" })).items.map((e) => e.id)).toEqual(["aud_team_a"]);
+  });
+
   it("finds every entry about what is named so now, however many things are", async () => {
     const t = await createTenant(sql, "Comune d");
     const n = 1005;

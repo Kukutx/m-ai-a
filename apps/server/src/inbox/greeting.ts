@@ -9,6 +9,7 @@ import type { ConversationRow } from "../db/store.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { LanguageAddress } from "../i18n/languages/types.js";
 import { addressOf, defaultLanguage, languageOf, latestLanguage, messages } from "../i18n/messages.js";
+import { conversationAnswerLanguages, listedLanguages, spokenLanguage } from "../runs/runLanguage.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -59,8 +60,9 @@ export const fillGreeting = (text: string, operator: string): string =>
 
 /**
  * The greeting for this take-over by `operator` (the person's own name for visitors), in the language the visitor last
- * wrote in (else the widget's) and the team's form of address (teamForm), the same as the example quick replies; null
- * when the organization turned it off.
+ * wrote in (else the widget's; within the widget's answer languages when it lists them, as the answers and the handoff
+ * text) and the team's form of address (teamForm), the same as the example quick replies; null when the organization
+ * turned it off.
  */
 export async function greetingFor(tx: Tx, conv: ConversationRow, operator: string): Promise<string | null> {
   const [row] = await tx<{ greeting: unknown; default_locale: string | null; locale: string | null }[]>`
@@ -72,7 +74,11 @@ export async function greetingFor(tx: Tx, conv: ConversationRow, operator: strin
   if (!setting.enabled) return null;
   const visitor = await tx<{ content: string }[]>`
     SELECT content FROM messages WHERE conversation_id = ${conv.id} AND role = 'user' ORDER BY created_at DESC, id DESC LIMIT 3`;
-  const language = latestLanguage(visitor.map((m) => m.content), row?.locale, row?.default_locale);
+  const newestFirst = visitor.map((m) => m.content);
+  const policy = await conversationAnswerLanguages(tx, conv.tenant_id, conv.id);
+  const language = listedLanguages(policy)
+    ? spokenLanguage(policy, newestFirst, [row?.locale, null, row?.default_locale]).language
+    : latestLanguage(newestFirst, row?.locale, row?.default_locale);
   const text = setting.texts[language] ?? messages(language, teamForm(await assistantForms(tx, conv.tenant_id), language)).takeoverGreeting;
   return fillGreeting(text, operator);
 }

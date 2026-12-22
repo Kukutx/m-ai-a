@@ -1,0 +1,791 @@
+/**
+ * Channels, 1.0.55 extras, against the simulator adapter on a real database: waiting for a person without a time limit,
+ * a person's copy and erasure by chat command, options as buttons only where they fit, buttons taken off once pressed,
+ * the provider's message asking the person to write again after the window, words sent with a photo, a photo or
+ * document passed to the person handling the chat, and the assistant's form of address in a channel's lines.
+ */
+import { createHmac } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { simulatorLog } from "../src/channels/adapters/simulator.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { messages } from "../src/i18n/messages.js";
+import { erasuresKept } from "../src/channels/erasure.js";
+import { enqueueJob } from "../src/knowledge/jobs.js";
+import { deriveKey } from "../src/lib/crypto.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const KEY = "test-secret-key-0123456789abcdefghijkl";
+/** A former SECRET_KEY, still listed while rotating. */
+const OLD = "former-secret-key-0123456789abcdefghij";
+const EN = messages("en");
+const T = EN.channel;
+const FEATURES = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false };
+const TIMING = { quietMs: 250, batchMaxMs: 1200, refusedForMs: 800, retryBaseMs: 50, retryMaxMs: 200 };
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
+
+/** Answers «Answer to: <question>» and records every request. */
+class EchoModel implements ChatModel {
+  readonly provider = "test";
+  readonly model = "echo";
+  readonly id = "echo";
+  requests: ChatRequest[] = [];
+  available() {
+    return true;
+  }
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    this.requests.push(req);
+    yield { type: "text", text: `Answer to: ${req.question}` };
+    yield { type: "usage", inputTokens: 1, outputTokens: 1 };
+  }
+}
+
+const sign = (secret: string, body: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 10_000, what = "condition"): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as T;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(40);
+  }
+}
+
+describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let assistantId: string;
+  const model = new EchoModel();
+  let seq = 0;
+
+  const admin = async (method: string, path: string, body?: unknown, status?: number) => {
+    const r = await app.request(`/v1/admin${path}`, {
+      method,
+      headers: { authorization: `Bearer ${adminKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  type W = { id: string; secret: string };
+  const play = (w: W, msgs: Record<string, unknown>[]) => {
+    const raw = JSON.stringify({ messages: msgs });
+    return app.request(`/v1/channels/${w.id}/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-simulator-signature": sign(w.secret, raw) }, body: raw });
+  };
+  const msg = (from: string, text: string | null, extra: Record<string, unknown> = {}) => ({ id: `x${++seq}-${Date.now()}`, from, text, ...extra });
+  const sent = (w: W, address: string) => simulatorLog.sent(w.id).filter((x) => x.address === address);
+  const sentTo = (w: W, address: string) => sent(w, address).map((x) => x.text);
+  const optionsOf = (w: W, address: string) => sent(w, address).at(-1)?.choices ?? [];
+  const pickOption = (w: W, address: string, label: string) => {
+    const c = optionsOf(w, address).find((x) => x.label === label);
+    if (!c) throw new Error(`no option "${label}" in ${JSON.stringify(optionsOf(w, address))}`);
+    return play(w, [msg(address, c.id, { kind: "choice" })]);
+  };
+  const threadOf = async (w: W, address: string) =>
+    (await sql<{ id: string; conversation_id: string | null; opted_out_at: Date | null }[]>`SELECT id, conversation_id, opted_out_at FROM channel_threads WHERE widget_id = ${w.id} AND address = ${address}`)[0];
+
+  /** A channel widget on the simulator, switched on. */
+  async function channelWidget(name: string, settings: Record<string, unknown> = {}, features: Partial<typeof FEATURES> = {}, opts: { assistant?: string; locale?: string } = {}): Promise<W> {
+    const w = await admin("POST", "/widgets", { kind: "channel", assistantId: opts.assistant ?? assistantId, name, defaultLocale: opts.locale ?? "en", theme: { privacyUrl: "https://example.com/privacy" }, features: { ...FEATURES, ...features } }, 201);
+    await admin("PUT", `/widgets/${w.widget.id}/channel`, { provider: "simulator", settings: { markup: "stars", ...settings } }, 200);
+    await admin("POST", `/widgets/${w.widget.id}/resume`, undefined, 200);
+    return { id: w.widget.id as string, secret: (await admin("POST", `/widgets/${w.widget.id}/channel/reveal`, undefined, 200)).generated.secret as string };
+  }
+
+  /** One webhook for `subject.erased`, made once: each erasure then queues one delivery. */
+  let erasedHook: Promise<unknown> | undefined;
+  const hookErased = () => (erasedHook ??= admin("POST", "/webhooks", { url: "https://hooks.example/erased", events: ["subject.erased"] }, 201));
+  type Erased = { subjectId: string; by: string; deletedConversations: number; conversationIds: string[]; deletedMemories: number; deletedChannelThreads?: number };
+  const erasedEvents = async (subjectId: string) =>
+    (await sql<{ payload: { body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'subject.erased' ORDER BY created_at, id`)
+      .map((j) => ({ body: j.payload.body, ...(JSON.parse(j.payload.body) as { type: string; data: Erased }) }))
+      .filter((e) => e.data.subjectId === subjectId);
+  const eventOf = async (subjectId: string) => {
+    const events = await erasedEvents(subjectId);
+    expect(events).toHaveLength(1);
+    return events[0]!;
+  };
+
+  /** Ask for a person and say yes: the request waits for the team. */
+  async function askPerson(w: W, address: string) {
+    await play(w, [msg(address, "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, address).length === 1, 10_000, "offer");
+    await pickOption(w, address, EN.handoffCard.yes);
+    await waitFor(() => sentTo(w, address).length === 2, 10_000, "request");
+    return (await threadOf(w, address))!;
+  }
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 8);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    const cfg = loadConfig({ SECRET_KEY: KEY, SECRET_KEY_PREVIOUS: OLD, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true", PUBLIC_BASE_URL: "https://assistant.example.com" });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } });
+    models.register(model, ["standard"]);
+    s = createServices(cfg, { sql, log: createLogger("silent"), models });
+    await s.bus.listen();
+    app = createApp(s);
+    s.channels!.start({ timing: TIMING });
+    const tenantId = await createTenant(sql, "Office");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    adminKey = k.key;
+    const a = await admin("POST", "/assistants", { name: "Help", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+    assistantId = a.id;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    await s.channels?.stop(1000);
+    await s.executor.shutdown(1000);
+    await sql.end({ timeout: 5 });
+  });
+
+  it("waits for a person with no time limit where the channel queues requests, and says the answer comes in the chat", async () => {
+    const limit = await channelWidget("Limit desk");
+    const tl = await askPerson(limit, "+391001");
+    // Today's behaviour by default: the wait has its limit.
+    expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${tl.conversation_id}`).toHaveLength(1);
+    expect(sentTo(limit, "+391001")[1]).not.toContain(T.more.queued);
+
+    const queue = await channelWidget("Queue desk", { handoffWait: "queue" });
+    const tq = await askPerson(queue, "+391002");
+    expect(sentTo(queue, "+391002")[1]).toContain(T.more.queued);
+    // No limit: nothing ends the wait but a person, or the person cancelling.
+    expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${tq.conversation_id}`).toHaveLength(0);
+    const [c] = await sql`SELECT handoff_at, handoff_resolved_at FROM conversations WHERE id = ${tq.conversation_id}`;
+    expect(c!.handoff_at).not.toBeNull();
+    expect(c!.handoff_resolved_at).toBeNull();
+  });
+
+  it("sends a person's copy of their conversation on «export», erases it after a yes, and keeps it after a no", async () => {
+    const w = await channelWidget("Data desk", { dataCommands: true });
+    const first = msg("+391010", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [first]);
+    await waitFor(() => sentTo(w, "+391010").length === 1, 10_000, "answer");
+    // Another person on the same channel: nothing of theirs is in the first one's copy.
+    await play(w, [msg("+391012", "My tax code is on file")]);
+    await waitFor(() => sentTo(w, "+391012").length === 1, 10_000, "other person's answer");
+    const asked = model.requests.length;
+
+    await play(w, [msg("+391010", "Export")]);
+    const copy = await waitFor(() => sentTo(w, "+391010").length >= 2 && sentTo(w, "+391010").slice(1).join("\n"), 10_000, "copy");
+    expect(copy).toContain(T.more.exportHeader.replace("{days}", "30").replace("{count}", "2"));
+    expect(copy).toContain("When is the office open?");
+    expect(copy).toContain("Answer to: When is the office open?");
+    expect(copy).not.toContain("tax code");
+    // A command, not a question.
+    expect(model.requests.length).toBe(asked);
+    // One copy a day by default: a second ask gets that line, not another copy.
+    const copies = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", "export")]);
+    await waitFor(() => sentTo(w, "+391010").length === copies + 1, 10_000, "limit line");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.exportLimit);
+
+    const before = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", "delete my data!")]);
+    await waitFor(() => sentTo(w, "+391010").length === before + 1, 10_000, "confirmation");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.eraseConfirm);
+    expect(optionsOf(w, "+391010").map((c) => c.label)).toEqual([T.more.eraseYes, T.more.eraseNo]);
+    await pickOption(w, "+391010", T.more.eraseNo);
+    await waitFor(() => sentTo(w, "+391010").length === before + 2, 10_000, "kept");
+    expect(sentTo(w, "+391010").at(-1)).toBe(T.more.eraseKept);
+    const t = (await threadOf(w, "+391010"))!;
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(1);
+
+    await play(w, [msg("+391010", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391010").length === before + 3, 10_000, "confirmation again");
+    const yes = optionsOf(w, "+391010").find((c) => c.label === T.more.eraseYes)!;
+    await play(w, [msg("+391010", yes.id, { kind: "choice" })]);
+    await waitFor(() => sentTo(w, "+391010").at(-1) === T.more.erased, 10_000, "erased line");
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id}`).length === 0, 10_000, "thread gone");
+    expect(await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${t.id}`}`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${t.id}`).toHaveLength(0);
+    const [audit] = await sql<{ action: string; actor_name: string }[]>`SELECT action, actor_name FROM audit_log WHERE target_id = ${`channel:${t.id}`}`;
+    expect(audit).toMatchObject({ action: "subjects.erase", actor_name: "channels" });
+    expect(model.requests.length).toBe(asked);
+
+    // A second tap on Yes, and the provider repeating the first message: neither brings the person back.
+    const erasedLines = sentTo(w, "+391010").length;
+    await play(w, [msg("+391010", yes.id, { kind: "choice" })]);
+    await play(w, [first]);
+    await sleep(800);
+    expect(await threadOf(w, "+391010")).toBeUndefined();
+    expect(await sql`SELECT 1 FROM messages WHERE content = 'When is the office open?'`).toHaveLength(0);
+    expect(sentTo(w, "+391010")).toHaveLength(erasedLines);
+    expect(model.requests.length).toBe(asked);
+    // Writing again afterwards starts afresh.
+    await play(w, [msg("+391010", "Hello again")]);
+    await waitFor(() => sentTo(w, "+391010").length > erasedLines, 10_000, "a fresh start");
+    expect((await threadOf(w, "+391010"))!.id).not.toBe(t.id);
+
+    // Off by default: the same words are a question.
+    const off = await channelWidget("No commands desk");
+    await play(off, [msg("+391011", "export")]);
+    await waitFor(() => sentTo(off, "+391011").length === 1, 10_000, "answer");
+    expect(sentTo(off, "+391011")[0]).toContain("Answer to: export");
+    // A connection saved before the setting existed (no value): off too.
+    await sql`UPDATE channel_connections SET settings = settings - 'dataCommands' WHERE widget_id = ${off.id}`;
+    await play(off, [msg("+391011", "export my data")]);
+    await waitFor(() => sentTo(off, "+391011").length === 2, 10_000, "second answer");
+    expect(sentTo(off, "+391011")[1]).toContain("Answer to: export my data");
+  }, 60_000);
+
+  it("never brings an erased person back: a press arriving during the erasure, or one answering no option, starts nothing", async () => {
+    const w = await channelWidget("Erase race desk", { dataCommands: true });
+    await play(w, [msg("+391060", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391060").length === 1, 10_000, "answer");
+    await play(w, [msg("+391060", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391060").length === 2, 10_000, "confirmation");
+    const yes = optionsOf(w, "+391060").find((c) => c.label === T.more.eraseYes)!;
+    const t = (await threadOf(w, "+391060"))!;
+    // An erasure in progress (as eraseData: the address held, the thread deleted, not yet committed) when a second tap
+    // on Yes arrives: the tap waits for it and then finds no thread.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let ready!: () => void;
+    const holding = new Promise<void>((r) => (ready = r));
+    const erasing = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel:${w.id}\n+391060`}, 0))`;
+      await tx`DELETE FROM channel_threads WHERE id = ${t.id}`;
+      ready();
+      await held;
+    });
+    await holding;
+    const tap = play(w, [msg("+391060", yes.id, { kind: "choice" })]);
+    await sleep(400);
+    release();
+    await erasing;
+    await tap;
+    await sleep(600);
+    expect(await threadOf(w, "+391060")).toBeUndefined();
+
+    // A press that answers no option of the chat, after a day of silence: no new conversation is made for it.
+    await play(w, [msg("+391061", "Hello")]);
+    await waitFor(() => sentTo(w, "+391061").length === 1, 10_000, "answer");
+    const t2 = (await threadOf(w, "+391061"))!;
+    await sql`UPDATE messages SET created_at = now() - interval '2 days' WHERE conversation_id = ${t2.conversation_id}`;
+    await play(w, [msg("+391061", "no-such-option", { kind: "choice" })]);
+    await sleep(800);
+    expect(await sql`SELECT id FROM conversations WHERE subject_id = ${`channel:${t2.id}`}`).toHaveLength(1);
+    expect((await threadOf(w, "+391061"))!.conversation_id).toBe(t2.conversation_id);
+  }, 60_000);
+
+  it("keeps a person erased however they were erased: under a former key, by an operator, the address held until each erasure is done", async () => {
+    const w = await channelWidget("Erasure desk", { dataCommands: true });
+    const hashUnder = (secret: string, address: string) => createHmac("sha256", deriveKey(secret, "channel-erasure")).update(`${w.id}\n${address}`).digest("hex");
+    const erasedWith = async (address: string) =>
+      (await sql<{ address_hash: string }[]>`SELECT address_hash FROM channel_erasures WHERE widget_id = ${w.id} AND address_hash = ANY(${[KEY, OLD].map((k) => hashUnder(k, address))})`).map((r) => r.address_hash);
+    /** The address held as by another writer, until released. */
+    const hold = async (address: string) => {
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let ready!: () => void;
+      const holding = new Promise<void>((r) => (ready = r));
+      const done = sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel:${w.id}\n${address}`}, 0))`;
+        ready();
+        await released;
+      });
+      await holding;
+      return async () => {
+        release();
+        await done;
+      };
+    };
+    const someoneWaits = () => waitFor(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).length > 0, 5_000, "a writer waiting for the address");
+
+    // Erased before SECRET_KEY was rotated (its record kept under the former key): what they sent before, delivered
+    // again, is still dropped.
+    const before = msg("+391070", "When is the office open?", { sentAt: new Date(Date.now() - 60_000).toISOString() });
+    await play(w, [before]);
+    await waitFor(() => sentTo(w, "+391070").length === 1, 10_000, "answer");
+    await sql`DELETE FROM channel_threads WHERE id = ${(await threadOf(w, "+391070"))!.id}`;
+    await sql`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) SELECT tenant_id, id, ${hashUnder(OLD, "+391070")} FROM widgets WHERE id = ${w.id}`;
+    await play(w, [before]);
+    await sleep(600);
+    expect(await threadOf(w, "+391070")).toBeUndefined();
+    expect(sentTo(w, "+391070")).toHaveLength(1);
+
+    // The person's own erasure waits for their address and keeps it held until done; its record is under the current key.
+    await play(w, [msg("+391071", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391071").length === 1, 10_000, "answer");
+    await play(w, [msg("+391071", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391071").length === 2, 10_000, "confirmation");
+    const yes = optionsOf(w, "+391071").find((c) => c.label === T.more.eraseYes)!;
+    const t1 = (await threadOf(w, "+391071"))!;
+    let release = await hold("+391071");
+    // The Yes stored as the webhook stores it (not through it: storing waits for the address too), then worked on.
+    await sql`
+      INSERT INTO channel_inbound (id, tenant_id, widget_id, thread_id, provider_message_id, kind, text, sent_at)
+      SELECT ${`cin_t${++seq}`}, tenant_id, widget_id, id, ${`x${seq}`}, 'choice', ${yes.id}, now() FROM channel_threads WHERE id = ${t1.id}`;
+    s.channels!.wake(t1.id);
+    await someoneWaits();
+    expect(await threadOf(w, "+391071")).toBeDefined();
+    await release();
+    await waitFor(async () => !(await threadOf(w, "+391071")), 10_000, "erased");
+    expect(await erasedWith("+391071")).toEqual([hashUnder(KEY, "+391071")]);
+
+    // A number change, the same.
+    await play(w, [msg("+391072", "Hello")]);
+    await waitFor(() => sentTo(w, "+391072").length === 1, 10_000, "answer");
+    release = await hold("+391072");
+    const moving = play(w, [msg("+391072", null, { kind: "moved" })]);
+    await someoneWaits();
+    expect(await threadOf(w, "+391072")).toBeDefined();
+    await release();
+    await moving;
+    await waitFor(async () => !(await threadOf(w, "+391072")), 10_000, "thread ended");
+    expect(await erasedWith("+391072")).toEqual([hashUnder(KEY, "+391072")]);
+
+    // An operator's erasure (the console's button): the same, and what the person sent before, delivered again, is dropped.
+    const said = msg("+391073", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [said]);
+    await waitFor(() => sentTo(w, "+391073").length === 1, 10_000, "answer");
+    const t3 = (await threadOf(w, "+391073"))!;
+    release = await hold("+391073");
+    const erasing = admin("DELETE", `/subjects/${encodeURIComponent(`channel:${t3.id}`)}`, undefined, 200);
+    await someoneWaits();
+    expect(await threadOf(w, "+391073")).toBeDefined();
+    await release();
+    expect(await erasing).toMatchObject({ deletedConversations: 1, deletedChannelThreads: 1 });
+    expect(await erasedWith("+391073")).toEqual([hashUnder(KEY, "+391073")]);
+    await play(w, [said]);
+    await sleep(600);
+    expect(await threadOf(w, "+391073")).toBeUndefined();
+    expect(sentTo(w, "+391073")).toHaveLength(1);
+  }, 60_000);
+
+  it("tells webhooks whose data was erased, by the person or by an admin, with no content and no address", async () => {
+    await hookErased();
+    const w = await channelWidget("Erased hook desk", { dataCommands: true });
+
+    // By the person, with the chat command.
+    await play(w, [msg("+391080", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391080").length === 1, 10_000, "answer");
+    const t = (await threadOf(w, "+391080"))!;
+    await play(w, [msg("+391080", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391080").length === 2, 10_000, "confirmation");
+    await pickOption(w, "+391080", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391080").at(-1) === T.more.erased, 10_000, "erased line");
+    const mine = await eventOf(`channel:${t.id}`);
+    expect(mine.type).toBe("subject.erased");
+    expect(mine.data).toEqual({ subjectId: `channel:${t.id}`, by: "person", deletedConversations: 1, conversationIds: [t.conversation_id], deletedMemories: 0, deletedChannelThreads: 1 });
+    expect(mine.body).not.toContain("391080");
+    expect(mine.body).not.toContain("office");
+
+    // By an admin (the console's button): a channel person, then a visitor of the website with nothing left.
+    await play(w, [msg("+391081", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391081").length === 1, 10_000, "answer");
+    const t2 = (await threadOf(w, "+391081"))!;
+    await admin("DELETE", `/subjects/${encodeURIComponent(`channel:${t2.id}`)}`, undefined, 200);
+    const theirs = await eventOf(`channel:${t2.id}`);
+    expect(theirs.data).toEqual({ subjectId: `channel:${t2.id}`, by: "admin", deletedConversations: 1, conversationIds: [t2.conversation_id], deletedMemories: 0, deletedChannelThreads: 1 });
+    expect(theirs.body).not.toContain("391081");
+    await admin("DELETE", `/subjects/${encodeURIComponent("user:someone-1")}`, undefined, 200);
+    expect((await eventOf("user:someone-1")).data).toEqual({ subjectId: "user:someone-1", by: "admin", deletedConversations: 0, conversationIds: [], deletedMemories: 0 });
+  }, 60_000);
+
+  it("drops the deliveries waiting or being sent that carry an erased person's data, and no other", async () => {
+    await hookErased();
+    const w = await channelWidget("Waiting deliveries desk", { dataCommands: true });
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM widgets WHERE id = ${w.id}`;
+    const person = async (address: string) => {
+      await play(w, [msg(address, "When is the office open?")]);
+      await waitFor(() => sentTo(w, address).length === 1, 10_000, "answer");
+      return (await threadOf(w, address))!;
+    };
+    const [a, b, other] = [await person("+391084"), await person("+391085"), await person("+391086")];
+    const queued = (event: string, data: Record<string, unknown>, org = tenant) =>
+      enqueueJob(sql, org, "deliver_webhook", { webhookId: "wh_test", eventId: `evt_t${++seq}`, event, body: JSON.stringify({ type: event, timestamp: new Date().toISOString(), data }) });
+    /** A delivery of an earlier event that failed once and waits for its retry (the receiver answered 503). */
+    const waiting = async (event: string, data: Record<string, unknown>, org = tenant) => {
+      const id = await queued(event, data, org);
+      await sql`UPDATE jobs SET attempts = 1, last_error = 'HTTP 503 Service Unavailable', run_after = now() + interval '8 minutes' WHERE id = ${id}`;
+      return id;
+    };
+    /** A delivery being sent right now (claimed by the job runner). */
+    const sending = async (event: string, data: Record<string, unknown>) => {
+      const id = await queued(event, data);
+      await sql`UPDATE jobs SET status = 'running', attempts = 2, locked_at = now(), locked_by = 'test' WHERE id = ${id}`;
+      return id;
+    };
+    const elsewhere = await createTenant(sql, "Another office");
+    const subjectOf = (t: { id: string }) => ({ id: `channel:${t.id}`, kind: "anonymous", name: null });
+    // Each names the person in one way only: by a conversation's id, by its `conversation`, or by the subject.
+    const jobs = {
+      aFeedback: await waiting("feedback.submitted", { conversationId: a.conversation_id, messageId: "msg_1", rating: -1, comment: "my tax code" }),
+      aSubject: await waiting("message.completed", { subject: subjectOf(a), answer: "an answer" }),
+      bExpired: await waiting("handoff.expired", { conversation: { id: b.conversation_id }, reason: "timeout" }),
+      bSending: await sending("message.received", { conversationId: b.conversation_id, message: { content: "my address" }, subject: subjectOf(b) }),
+      userOne: await waiting("message.completed", { subject: { id: "user:1", kind: "user", name: "A user" }, answer: "an answer" }),
+      otherMessage: await waiting("message.received", { conversationId: other.conversation_id, message: { content: "hello" }, subject: subjectOf(other) }),
+      // Another organization's user with the same id: not the one erased here.
+      otherOrgUserOne: await waiting("message.completed", { subject: { id: "user:1", kind: "user", name: "Someone else" }, answer: "an answer" }, elsewhere),
+    };
+    // By the person.
+    await play(w, [msg("+391084", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391084").length === 2, 10_000, "confirmation");
+    await pickOption(w, "+391084", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391084").at(-1) === T.more.erased, 10_000, "erased line");
+    // By an admin.
+    await admin("DELETE", `/subjects/${encodeURIComponent(`channel:${b.id}`)}`, undefined, 200);
+    await admin("DELETE", `/subjects/${encodeURIComponent("user:1")}`, undefined, 200);
+    const left = (await sql<{ id: string }[]>`SELECT id FROM jobs WHERE id = ANY(${Object.values(jobs)}) ORDER BY id`).map((r) => r.id);
+    expect(left).toEqual([jobs.otherMessage, jobs.otherOrgUserOne].sort());
+    await eventOf(`channel:${a.id}`);
+    await eventOf(`channel:${b.id}`);
+  }, 60_000);
+
+  it("names at most 1,000 conversations, with the full count", async () => {
+    await hookErased();
+    const w = await channelWidget("Many conversations desk");
+    const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM widgets WHERE id = ${w.id}`;
+    await sql`
+      INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind)
+      SELECT 'cnv_many_' || g, ${tenant}, ${assistantId}, ${w.id}, 'user:many-1', 'user' FROM generate_series(1, 1001) g`;
+    expect(await admin("DELETE", `/subjects/${encodeURIComponent("user:many-1")}`, undefined, 200)).toMatchObject({ deletedConversations: 1001 });
+    const { data } = await eventOf("user:many-1");
+    expect(data.deletedConversations).toBe(1001);
+    expect(data.conversationIds).toHaveLength(1000);
+    expect(new Set(data.conversationIds).size).toBe(1000);
+    expect(data.conversationIds.every((id) => id.startsWith("cnv_many_"))).toBe(true);
+  });
+
+  it("tells nobody of an erasure that fails at its end: nothing is erased and no event is sent", async () => {
+    await hookErased();
+    const w = await channelWidget("Failed erasure desk", { dataCommands: true });
+    // Checked when the transaction commits, after every statement of the erasure: these two people cannot be erased.
+    await sql.unsafe(`
+      CREATE OR REPLACE FUNCTION test_refuse_erasure() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF OLD.address IN ('+391090', '+391091') THEN RAISE EXCEPTION 'refused for the test'; END IF; RETURN NULL; END $$;
+      CREATE CONSTRAINT TRIGGER test_refuse_erasure AFTER DELETE ON channel_threads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_refuse_erasure();`);
+    try {
+      // By an admin.
+      await play(w, [msg("+391090", "When is the office open?")]);
+      await waitFor(() => sentTo(w, "+391090").length === 1, 10_000, "answer");
+      const t = (await threadOf(w, "+391090"))!;
+      await admin("DELETE", `/subjects/${encodeURIComponent(`channel:${t.id}`)}`, undefined, 500);
+      expect(await threadOf(w, "+391090")).toBeDefined();
+      expect(await erasedEvents(`channel:${t.id}`)).toEqual([]);
+
+      // By the person.
+      await play(w, [msg("+391091", "When is the office open?")]);
+      await waitFor(() => sentTo(w, "+391091").length === 1, 10_000, "answer");
+      const t2 = (await threadOf(w, "+391091"))!;
+      await play(w, [msg("+391091", "delete my data")]);
+      await waitFor(() => sentTo(w, "+391091").length === 2, 10_000, "confirmation");
+      await pickOption(w, "+391091", T.more.eraseYes);
+      await sleep(2000);
+      expect(await threadOf(w, "+391091")).toBeDefined();
+      expect(sentTo(w, "+391091")).not.toContain(T.more.erased);
+      expect(await erasedEvents(`channel:${t2.id}`)).toEqual([]);
+    } finally {
+      await sql.unsafe("DROP TRIGGER IF EXISTS test_refuse_erasure ON channel_threads; DROP FUNCTION IF EXISTS test_refuse_erasure();");
+    }
+  }, 60_000);
+
+  it("tells a key rotation how long its erasure records still need the former key", async () => {
+    const w = await channelWidget("Rotation desk");
+    const before = await erasuresKept(sql);
+    // A record past its 8 days does not count; the newest one sets the date.
+    await sql`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash, erased_at) SELECT tenant_id, id, 'old', now() - interval '9 days' FROM widgets WHERE id = ${w.id}`;
+    expect((await erasuresKept(sql)).count).toBe(before.count);
+    const [{ at }] = await sql<{ at: Date }[]>`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) SELECT tenant_id, id, 'new' FROM widgets WHERE id = ${w.id} RETURNING erased_at AS at`;
+    const kept = await erasuresKept(sql);
+    expect(kept.count).toBe(before.count + 1);
+    expect(kept.until!.getTime()).toBe(at.getTime() + 8 * 86_400_000);
+  });
+
+  it("copies only the last 30 days, the most recent lines within its byte limit", async () => {
+    const w = await channelWidget("Copy limits desk", { dataCommands: true, exportsPerDay: 2 });
+    await play(w, [msg("+391050", "First question")]);
+    await waitFor(() => sentTo(w, "+391050").length === 1, 10_000, "answer");
+    const t = (await threadOf(w, "+391050"))!;
+    const [{ tenant_id }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM conversations WHERE id = ${t.conversation_id}`;
+    // The thread began 60 days ago; a message of 31 days ago (outside the window), then 40 of 1 KB each in the last hour.
+    await sql`UPDATE channel_threads SET created_at = now() - interval '60 days' WHERE id = ${t.id}`;
+    await sql`
+      INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+      VALUES (${`msg_old_${t.id}`}, ${tenant_id}, ${t.conversation_id}, 'user', 'A question from long ago', 'complete', now() - interval '31 days')`;
+    await play(w, [msg("+391050", "export")]);
+    const first = await waitFor(() => sentTo(w, "+391050").length >= 2 && sentTo(w, "+391050").slice(1).join("\n"), 10_000, "first copy");
+    expect(first).toContain("First question");
+    expect(first).not.toContain("A question from long ago");
+    const before = sentTo(w, "+391050").length;
+    for (let n = 0; n < 40; n++) {
+      await sql`
+        INSERT INTO messages (id, tenant_id, conversation_id, role, content, status, created_at)
+        VALUES (${`msg_kb_${t.id}_${n}`}, ${tenant_id}, ${t.conversation_id}, 'user', ${`Line ${n} ${"x".repeat(1000)}`}, 'complete', now() - make_interval(mins => ${50 - n}))`;
+    }
+    await play(w, [msg("+391050", "export")]);
+    await waitFor(() => sentTo(w, "+391050").slice(before).join("\n").includes(T.more.exportRecent.split("{count}")[0]), 10_000, "copy");
+    const copy = sentTo(w, "+391050").slice(before).join("\n");
+    expect(copy).not.toContain("A question from long ago");
+    // The newest lines are there, the oldest of the 40 are not: at most 16,000 bytes of lines.
+    expect(copy).toContain("Line 39 ");
+    expect(copy).not.toContain("Line 0 ");
+    const shown = (copy.match(/Line \d+ /g) ?? []).length;
+    expect(shown).toBeGreaterThan(10);
+    expect(shown).toBeLessThan(17);
+    // With the first question and its answer, the newest of all.
+    expect(copy).toContain(T.more.exportRecent.replace("{count}", String(shown + 2)));
+  }, 60_000);
+
+  it("asks again when an erase confirmation is old or another question came after it; what follows Yes starts afresh", async () => {
+    const w = await channelWidget("Erase twice desk", { dataCommands: true });
+    await play(w, [msg("+391030", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391030").length === 1, 10_000, "answer");
+    await play(w, [msg("+391030", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391030").length === 2, 10_000, "confirmation");
+    const oldYes = optionsOf(w, "+391030").find((c) => c.label === T.more.eraseYes)!;
+    // Another question with options came since: the old Yes asks again, and erases nothing.
+    await play(w, [msg("+391030", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391030").length === 3, 10_000, "offer");
+    await play(w, [msg("+391030", oldYes.id, { kind: "choice" })]);
+    await waitFor(() => sentTo(w, "+391030").length === 4, 10_000, "asked again");
+    expect(sentTo(w, "+391030")[3]).toBe(T.more.eraseConfirm);
+    const t = (await threadOf(w, "+391030"))!;
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(1);
+    // Asked more than 10 minutes ago: asked again too.
+    await sql`
+      UPDATE channel_outbound SET choices = (
+        SELECT jsonb_agg(CASE WHEN c->'action'->>'type' = 'erase' THEN jsonb_set(c, '{action,at}', to_jsonb((extract(epoch from now()) * 1000 - 11 * 60000)::bigint)) ELSE c END)
+        FROM jsonb_array_elements(choices) c)
+      WHERE thread_id = ${t.id} AND choices::text LIKE '%"erase"%'`;
+    await pickOption(w, "+391030", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391030").length === 5, 10_000, "asked again after the limit");
+    expect(sentTo(w, "+391030")[4]).toBe(T.more.eraseConfirm);
+    expect(await threadOf(w, "+391030")).toBeDefined();
+    // A recent Yes erases; a message sent right after it, in the same call, starts a new thread and is answered.
+    const yes = optionsOf(w, "+391030").find((c) => c.label === T.more.eraseYes)!;
+    await play(w, [msg("+391030", yes.id, { kind: "choice" }), msg("+391030", "One more question")]);
+    await waitFor(() => sentTo(w, "+391030").some((x) => x.includes("Answer to: One more question")), 10_000, "a fresh start");
+    expect(sentTo(w, "+391030")).toContain(T.more.erased);
+    expect((await threadOf(w, "+391030"))!.id).not.toBe(t.id);
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(0);
+  }, 60_000);
+
+  it("keeps a person's data to their own private chat: a group is refused, a confirmation after the switch-off erases nothing, a new provider or number starts afresh", async () => {
+    const w = await channelWidget("Private data desk", { dataCommands: true });
+    // A group chat: no copy and no question there, one line saying to write privately.
+    await play(w, [msg("group7:+391020", "export")]);
+    await waitFor(() => sentTo(w, "group7:+391020").length === 1, 10_000, "private only");
+    expect(sentTo(w, "group7:+391020")[0]).toBe(T.more.privateOnly);
+    await play(w, [msg("group7:+391020", "delete my data")]);
+    await waitFor(() => sentTo(w, "group7:+391020").length === 2, 10_000, "private only again");
+    expect(sentTo(w, "group7:+391020")[1]).toBe(T.more.privateOnly);
+    expect(optionsOf(w, "group7:+391020")).toEqual([]);
+
+    // Asked to erase, then the setting goes off: Yes erases nothing.
+    const before = msg("+391021", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [before]);
+    await waitFor(() => sentTo(w, "+391021").length === 1, 10_000, "answer");
+    await play(w, [msg("+391021", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391021").length === 2, 10_000, "confirmation");
+    await admin("PUT", `/widgets/${w.id}/channel`, { provider: "simulator", settings: { markup: "stars", dataCommands: false } }, 200);
+    await pickOption(w, "+391021", T.more.eraseYes);
+    await sleep(800);
+    const kept = (await threadOf(w, "+391021"))!;
+    expect(kept).toBeDefined();
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${kept.conversation_id}`).toHaveLength(1);
+    expect(sentTo(w, "+391021")).not.toContain(T.more.erased);
+
+    // The person moved to another number: the old number's thread ends (its conversation stays).
+    await play(w, [msg("+391021", null, { kind: "moved" })]);
+    await waitFor(async () => !(await threadOf(w, "+391021")), 10_000, "thread ended");
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${kept.conversation_id}`).toHaveLength(1);
+    // What the old number sent, delivered again, is not answered again.
+    const lines = sentTo(w, "+391021").length;
+    await play(w, [before]);
+    await sleep(600);
+    expect(await threadOf(w, "+391021")).toBeUndefined();
+    expect(sentTo(w, "+391021")).toHaveLength(lines);
+
+    // Another provider: the old one's people are not this one's; their threads end, their conversations stay.
+    await play(w, [msg("+391022", "Hello")]);
+    await waitFor(() => sentTo(w, "+391022").length === 1, 10_000, "answer");
+    const old = (await threadOf(w, "+391022"))!;
+    await admin("POST", `/widgets/${w.id}/pause`, { mode: "notice" }, 200);
+    await admin("PUT", `/widgets/${w.id}/channel`, { provider: "messenger", settings: { pageId: "100200300" }, secrets: { pageAccessToken: "PAGE-TOKEN", appSecret: "APP-SECRET" } }, 200);
+    expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${w.id}`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${old.conversation_id}`).toHaveLength(1);
+  }, 60_000);
+
+  it("shows options as buttons only when every label fits, else numbered; a number picks only numbered options", async () => {
+    // Buttons of at most 5 characters: the offer's labels are longer.
+    const w = await channelWidget("Short buttons", { buttonLabelMax: 5 });
+    await play(w, [msg("+391020", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391020").length === 1, 10_000, "offer");
+    const [offer] = sent(w, "+391020");
+    expect(offer!.choices).toEqual([]);
+    expect(offer!.text).toContain(`1. ${EN.handoffCard.yes}\n2. ${EN.handoffCard.no}`);
+    expect(offer!.text).toContain(T.chooseNumber);
+    await play(w, [msg("+391020", "1")]);
+    await waitFor(() => sentTo(w, "+391020").length === 2, 10_000, "request");
+    expect(sentTo(w, "+391020")[1]).toContain("A person will write to you here.");
+
+    // As buttons, a number typed is a question, not a pick.
+    const b = await channelWidget("Buttons");
+    await play(b, [msg("+391021", "I want to talk to a person")]);
+    await waitFor(() => sentTo(b, "+391021").length === 1, 10_000, "offer");
+    expect(optionsOf(b, "+391021").map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no]);
+    await play(b, [msg("+391021", "1")]);
+    await waitFor(() => sentTo(b, "+391021").length === 2, 10_000, "answer");
+    expect(sentTo(b, "+391021")[1]).toContain("Answer to: 1");
+  });
+
+  it("takes the buttons off a message once one of them is pressed", async () => {
+    const w = await channelWidget("Clear desk");
+    await play(w, [msg("+391030", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391030").length === 1, 10_000, "offer");
+    // The provider's id of the message with the buttons, once its send is recorded.
+    const offerRow = await waitFor(async () => {
+      const [r] = await sql<{ provider_message_id: string | null }[]>`
+        SELECT o.provider_message_id FROM channel_outbound o JOIN channel_threads t ON t.id = o.thread_id WHERE t.widget_id = ${w.id} AND o.kind = 'offer'`;
+      return r?.provider_message_id ? r : null;
+    }, 10_000, "the offer's id");
+    await pickOption(w, "+391030", EN.handoffCard.no);
+    await waitFor(() => simulatorLog.cleared(w.id).length === 1, 10_000, "buttons cleared");
+    expect(simulatorLog.cleared(w.id)).toEqual([offerRow!.provider_message_id]);
+  });
+
+  it("asks the person to write again once per closed window, tries again when it fails for now, and its button releases what was kept", async () => {
+    const w = await channelWidget("Reopen desk", { reopen: true });
+    const t = await askPerson(w, "+391040");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+    // The first try fails for now: it is tried again.
+    simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503" });
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+    await waitFor(() => simulatorLog.reopened(w.id).length === 1, 10_000, "asked to write again");
+    const rowsOf = async (id: string) => [...(await sql<{ kind: string; state: string; attempts: number }[]>`SELECT kind, state, attempts FROM channel_outbound WHERE thread_id = ${id} AND kind = 'reopen'`)];
+    const rows = () => rowsOf(t.id);
+    await waitFor(async () => (await rows())[0]?.state === "sent", 10_000, "reopen sent");
+    expect(await rows()).toEqual([{ kind: "reopen", state: "sent", attempts: 2 }]);
+    // Another reply in the same closed window: no second paid message.
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "And the receipt too.", displayName: "Marco" }, 201);
+    await sleep(600);
+    expect(simulatorLog.reopened(w.id)).toHaveLength(1);
+    expect(sentTo(w, "+391040")).toHaveLength(2);
+
+    // The template's button: the kept replies go, and nothing is asked.
+    const asked = model.requests.length;
+    await play(w, [msg("+391040", null, { kind: "reopen" })]);
+    await waitFor(() => sentTo(w, "+391040").length === 5, 10_000, "kept replies");
+    expect(sentTo(w, "+391040").slice(2)).toEqual([T.joined.replace("{name}", "Marco"), "Marco: Your document is ready.", "Marco: And the receipt too."]);
+    await sleep(600);
+    // Nothing more: the press is neither a question nor a message the channel does not read.
+    expect(sentTo(w, "+391040")).toHaveLength(5);
+    expect(model.requests.length).toBe(asked);
+
+    // Off (the default): the reply waits, and nothing is sent.
+    const off = await channelWidget("No reopen desk");
+    const t2 = await askPerson(off, "+391041");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t2.id}`;
+    await admin("POST", `/conversations/${t2.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t2.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
+    await sleep(300);
+    expect(simulatorLog.reopened(off.id)).toEqual([]);
+
+    // No answer from the provider (a timeout): it may have sent it, and each one is billed, so it is not tried again.
+    const once = await channelWidget("Reopen once desk", { reopen: true });
+    const t3 = await askPerson(once, "+391042");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t3.id}`;
+    simulatorLog.failNext(once.id, { ok: false, retry: true, unanswered: true, error: "timeout" });
+    await admin("POST", `/conversations/${t3.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await rowsOf(t3.id))[0]?.state === "failed", 10_000, "failed once");
+    expect(await rowsOf(t3.id)).toEqual([{ kind: "reopen", state: "failed", attempts: 1 }]);
+    // Silent for longer than a kept reply waits (CHANNEL_KEPT_DAYS): no paid message.
+    const t4 = await askPerson(once, "+391043");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '30 days' WHERE id = ${t4.id}`;
+    await admin("POST", `/conversations/${t4.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t4.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
+    await sleep(300);
+    expect(await rowsOf(t4.id)).toEqual([]);
+  }, 90_000);
+
+  it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
+    const w = await channelWidget("Caption desk");
+    await play(w, [msg("+391050", "Is this the right form?", { kind: "image" })]);
+    await waitFor(() => sentTo(w, "+391050").length === 2, 10_000, "line and answer");
+    expect(sentTo(w, "+391050")[0]).toBe(T.more.captionOnly);
+    expect(sentTo(w, "+391050")[1]).toContain("Answer to: Is this the right form?");
+    // A photo with no words: the usual line, once per conversation for photos (already said).
+    await play(w, [msg("+391050", null, { kind: "image" })]);
+    await sleep(600);
+    expect(sentTo(w, "+391050")).toHaveLength(2);
+  });
+
+  it("passes a photo, with its words, to the person handling the chat, and says what can be sent when it cannot be taken", async () => {
+    const w = await channelWidget("Files desk", {}, { attachmentsToPerson: true });
+    const t = await askPerson(w, "+391060");
+    await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Send me the document.", displayName: "Giulia" }, 201);
+    await waitFor(() => sentTo(w, "+391060").length === 4, 10_000, "person's reply");
+    simulatorLog.putMedia("photo-1", PNG, "image/png");
+    await play(w, [msg("+391060", "Here it is", { kind: "image", media: { ref: "photo-1", mime: "image/png" } })]);
+    const [posted] = await waitFor(
+      async () => {
+        const r = await sql<{ content: string; files: string }[]>`
+          SELECT m.content, (SELECT count(*) FROM attachments a WHERE a.message_id = m.id)::text AS files
+          FROM messages m WHERE m.conversation_id = ${t.conversation_id} AND m.role = 'user' AND m.content = 'Here it is'`;
+        return r.length && r;
+      },
+      10_000,
+      "the photo posted",
+    );
+    expect(posted).toEqual({ content: "Here it is", files: "1" });
+    // Nothing said back to the person: the file reached the team.
+    expect(sentTo(w, "+391060")).toHaveLength(4);
+
+    // Gone at the provider: one line on what can be sent, and the words still reach the person.
+    await play(w, [msg("+391060", "And the second page", { kind: "file", media: { ref: "gone", mime: "application/pdf", name: "page2.pdf" } })]);
+    await waitFor(() => sentTo(w, "+391060").length === 5, 10_000, "failed line");
+    expect(sentTo(w, "+391060")[4]).toBe(T.more.mediaFailed);
+    await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t.conversation_id} AND content = 'And the second page'`).length === 1, 10_000, "words posted");
+
+    // Files to a person off: the photo is not fetched; its words still reach the person.
+    const off = await channelWidget("No files desk");
+    const t2 = await askPerson(off, "+391061");
+    await admin("POST", `/conversations/${t2.conversation_id}/reply`, { content: "Hello.", displayName: "Giulia" }, 201);
+    await waitFor(() => sentTo(off, "+391061").length === 4, 10_000, "person's reply");
+    simulatorLog.putMedia("photo-2", PNG, "image/png");
+    await play(off, [msg("+391061", "My photo", { kind: "image", media: { ref: "photo-2", mime: "image/png" } })]);
+    await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${t2.conversation_id} AND content = 'My photo'`).length === 1, 10_000, "words posted");
+    expect(await sql`SELECT 1 FROM attachments WHERE conversation_id = ${t2.conversation_id}`).toHaveLength(0);
+  }, 60_000);
+  it("writes a channel's lines in the assistant's form of address (the Italian «Lei»), the usual form by default", async () => {
+    const IT = messages("it");
+    const LEI = messages("it", "formal");
+    // Only the lines that change; the rest are the language's usual ones.
+    expect(LEI.channel.unread.audio).not.toBe(IT.channel.unread.audio);
+    expect(LEI.channel.more.menu).toBe(IT.channel.more.menu);
+    expect(LEI.channel.stopWords).toEqual(IT.channel.stopWords);
+    const formal = await admin("POST", "/assistants", { name: "Formale", disclaimer: "Assistente IA: le risposte possono essere sbagliate.", style: { address: "formal" }, handoff: { enabled: true, message: "Un operatore le scriverà qui.", url: null, label: null }, followUps: false, queryRewrite: false }, 201);
+    const lei = await channelWidget("Lei desk", {}, {}, { assistant: formal.id, locale: "it" });
+    await play(lei, [msg("+391070", null, { kind: "audio" })]);
+    await waitFor(() => sentTo(lei, "+391070").length === 1, 10_000, "unread line");
+    expect(sentTo(lei, "+391070")[0]).toBe(LEI.channel.unread.audio);
+    await play(lei, [msg("+391070", "stop")]);
+    await waitFor(() => sentTo(lei, "+391070").length === 2, 10_000, "stopped line");
+    expect(sentTo(lei, "+391070")[1]).toBe(LEI.channel.stopped);
+
+    const tu = await channelWidget("Tu desk", {}, {}, { locale: "it" });
+    await play(tu, [msg("+391071", null, { kind: "audio" })]);
+    await waitFor(() => sentTo(tu, "+391071").length === 1, 10_000, "unread line");
+    expect(sentTo(tu, "+391071")[0]).toBe(IT.channel.unread.audio);
+  });
+});

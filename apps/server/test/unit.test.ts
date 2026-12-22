@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { isOriginAllowed } from "../src/auth/origin.js";
 import { forwardedClientIp } from "../src/http/middleware.js";
 import { verifyUserToken } from "../src/auth/userToken.js";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, pdfPageHeading } from "../src/knowledge/chunk.js";
 import { extractPage, pageTitle, parseSitemap } from "../src/knowledge/html.js";
 import { isPrivateAddress, safeFetch } from "../src/knowledge/safeFetch.js";
 import { queryTokens, searchTokens, stem, termMatches, toTsQuery } from "../src/knowledge/tokenize.js";
@@ -1021,6 +1021,21 @@ describe("run traces", () => {
     expect(trace.timeline.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 11]);
     expect(trace.timeline.at(-1)).toEqual({ seq: 11, type: "message.completed", atMs: 1490 });
   });
+
+  it("an offer of a person while nobody from the team could answer (1.0.54) is told apart from one that asked", async () => {
+    const { toTrace } = await import("../src/runs/trace.js");
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const row = {
+      id: "run_1", status: "completed", user_message_id: "msg_q", assistant_message_id: "msg_a", model_alias: "standard", deployment_id: null,
+      assistant_version: 1, created_at: t0, started_at: t0, finished_at: t0, first_token_ms: null, input_tokens: 0, output_tokens: 0,
+      retrieval_query: null, guardrail: null, guardrail_detail: null, error_code: null, error_message: null,
+    };
+    const offer = (data: Record<string, unknown>) => toTrace(row, [{ run_id: "run_1", seq: 1, type: "handoff.proposed", data: { messageId: "msg_a", question: "Q", line: "L", yes: "Y", no: "N", ...data }, created_at: t0 }]);
+    expect(offer({})).toMatchObject({ handoff: false, handoffProposed: true });
+    expect(offer({})).not.toHaveProperty("handoffAway");
+    expect(offer({ availability: "Nobody is available.", away: "A", leave: "Leave", stay: "Stay" })).toMatchObject({ handoffProposed: true, handoffAway: true });
+    expect(toTrace(row, [])).not.toHaveProperty("handoffAway");
+  });
 });
 
 describe("assistant versions", () => {
@@ -1406,6 +1421,9 @@ describe("answer language", () => {
     const text = await run("it", [both, other, third]);
     expect(text).toContain("**Mensa › Costi** [1]\n\nUn pasto costa 4 euro.\n\n**Mensa › A chi è rivolto** [1]\n\nAi genitori.\n\n**Trasporto** [2]");
     expect(text).not.toContain("Pre scuola");
+    // A PDF page in a quoted heading is named in the run's language.
+    const page = { ...passage, title: "Regolamento", matched: { heading: `Regolamento › ${pdfPageHeading(4)}`, content: "Le domande si presentano entro marzo." } };
+    expect(await run("it", [page])).toContain("**Regolamento › Pagina 4** [1]");
   });
 
   it("quotes a table's rows as sentences, and a verified answer further down without the other ways its question is asked", async () => {
