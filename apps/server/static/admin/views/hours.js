@@ -133,8 +133,8 @@ export function timeSelect(value, end, attrs) {
   const minutes = (t) => (end && t === "00:00" ? 1440 : Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
   const times = end ? [...QUARTERS.slice(1), "00:00"] : QUARTERS;
   // As wide as a time («24:00»: 5ch, the padding, the border and the arrow), not as «Other time…», the longest choice,
-  // which shows only in the open list: a range and its remove button stay on one line on a phone with larger text.
-  const el = h("select", { ...attrs, style: "width:calc(5ch + 48px);min-width:0" });
+  // which shows only in the open list; narrower still where its range has less room (a phone with larger text).
+  const el = h("select", { ...attrs, style: "width:calc(5ch + 48px);min-width:0;flex:0 1 auto" });
   const fill = (v) => {
     const list = v && !times.includes(v) ? [...times, v].sort((a, b) => minutes(a) - minutes(b)) : times;
     el.replaceChildren(
@@ -319,7 +319,8 @@ export function weekBox(s, { write, changed }) {
           return h(
             "span",
             // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
-            { class: "hours-range", "data-own-validity": "" },
+            // One line, its times narrowing to the room it has: the × never goes under them, alone.
+            { class: "hours-range", "data-own-validity": "", style: "flex-wrap:nowrap;min-width:0" },
             from,
             h("span", { "aria-hidden": "true", text: "–" }),
             to,

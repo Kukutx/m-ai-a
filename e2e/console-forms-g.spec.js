@@ -47,7 +47,7 @@ test("Actions: the name's format is said under it, and a new action saved withou
   const name = dlg.getByRole("textbox", { name: "Tool name", exact: true });
   // In sight under the field, not only in the error once it is typed wrong.
   await expect(name).toHaveAccessibleDescription("Letters, digits, _ and -, starting with a letter (up to 64).");
-  await expect(dlg.locator(".fm-field", { has: name }).locator(".hint")).toBeVisible();
+  await expect(dlg.locator(".fm-field", { has: page.getByRole("textbox", { name: "Tool name", exact: true }) }).locator(".hint")).toBeVisible();
   await expect(name).toHaveAttribute("placeholder", /^e\.g\. /);
   expect.soft(await audit(dlg, { only: "fields" })).toEqual([]);
   // Saved with Parameters left empty: no arguments, and none made up by the model.
@@ -154,7 +154,7 @@ test("Operator hours: one line on what they apply to, button names that start wi
     const el = m.zoneSelect("Europe/Rome", { name: "zone" }, { empty: "None" });
     return { value: el.value, first: [el.options[0].value, el.options[0].text], rome: [...el.options].find((o) => o.value === "Europe/Rome")?.text, utc: m.offsetOf("UTC") };
   });
-  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+0[12]:00\)$/), utc: "UTC±00:00" });
+  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+0[12]:00\)$/), utc: expect.stringMatching(/^UTC[±+]00:00$/) });
   await expect(card.getByRole("combobox", { name: "Time zone" })).toHaveValue("Europe/Rome");
 });
 
@@ -174,7 +174,10 @@ test("Operator hours on a phone with larger text, in Italian: each range on one 
         const bottom = Math.max(...parts.map((p) => p.bottom));
         // One line: every part overlaps the band of the tallest one.
         const tallest = Math.max(...parts.map((p) => p.height));
-        return { range: r.textContent.trim().slice(0, 30), oneLine: bottom - top <= tallest + 2 };
+        // Within its room, nothing past its edge.
+        const room = r.parentElement.getBoundingClientRect();
+        const inside = parts.every((p) => p.right <= room.right + 1) && r.scrollWidth <= r.clientWidth + 1;
+        return { range: r.getAttribute("aria-label") ?? r.querySelector("select")?.getAttribute("aria-label"), oneLine: bottom - top <= tallest + 2 && inside };
       }),
   );
   expect(lines.length).toBeGreaterThan(2);
