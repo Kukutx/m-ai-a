@@ -74,7 +74,7 @@ label{gap:6px}
 th{font-size:var(--text-xs);font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);padding-block:var(--space-2)}
 td{padding-block:var(--space-3)}
 /* A choice in a row: its text on the row's first line, so the cell starts higher by what the control has over it. */
-@media (min-width:761px){td:has(>select:first-child){padding-top:calc(var(--space-3) - 7px)}}
+@media (min-width:761px){td:has(>select:first-child){padding-block:calc(var(--space-3) - 7px)}}
 /* The pill stands on the line's text without making the line taller above it: a row's values stay on one line. */
 .badge{padding:2px 9px;font-weight:500;line-height:1.4}
 /* In a line of text the pill grows upwards, not the line: rows with one are as tall as the others. */
