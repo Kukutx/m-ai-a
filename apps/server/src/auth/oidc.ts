@@ -19,9 +19,14 @@ export interface ProviderMetadata {
   jwks_uri: string;
   token_endpoint_auth_methods_supported?: string[];
   id_token_signing_alg_values_supported?: string[];
+  /** RFC 9207: the provider names itself (`iss`) in every answer to an authorization request. */
+  authorization_response_iss_parameter_supported?: boolean;
 }
 
 export class OidcError extends Error {}
+
+/** A sign-in whose single sign-on settings were saved again (or switched off) before it finished: it starts over. */
+export const SSO_SETTINGS_CHANGED = "the single sign-on settings changed while you were signing in; try again";
 
 const TTL_MS = 3600_000;
 const discovery = new Map<string, { at: number; meta: ProviderMetadata }>();
@@ -100,11 +105,51 @@ export function authorizationUrl(meta: ProviderMetadata, o: { clientId: string; 
   return u.toString();
 }
 
+/** What the sign-in expects of the provider's answer: the issuer it was sent to, and whether that one always names itself. */
+export interface ExpectedIssuer {
+  issuer: string;
+  /** The provider's metadata says it sends `iss` with every answer (RFC 9207). */
+  issParameter: boolean;
+}
+
+export const expectedIssuer = (meta: ProviderMetadata): ExpectedIssuer => ({
+  issuer: meta.issuer,
+  issParameter: meta.authorization_response_iss_parameter_supported === true,
+});
+
+/**
+ * The answer to the authorization request comes from the provider it was sent to (RFC 9207 §2.4): an `iss` it carries
+ * is that provider's issuer, compared as a plain string, and comes once (RFC 6749 §3.1); a provider that says it always
+ * sends one has sent it. `iss`: every value of the parameter in the answer. Checked before anything else in the answer
+ * is read, an error included.
+ */
+export function checkResponseIssuer(expected: ExpectedIssuer, iss: string[] | undefined): void {
+  if (iss?.length) {
+    if (iss.length > 1 || iss[0] !== expected.issuer) throw new OidcError("the answer came from another identity provider than the one the sign-in started with; try again");
+  } else if (expected.issParameter) {
+    throw new OidcError("your identity provider did not say who it is (iss); try again");
+  }
+}
+
+/**
+ * Whether the provider says the e-mail address is verified: `email_verified`, or Microsoft Entra ID's optional
+ * `xms_edov` ("the e-mail domain's owner is verified"). Yes is true or 1, also as a string, whatever its case and outer
+ * spaces. Any other value of a claim that is there means not verified, one nobody knows included, and wins over the
+ * other claim's yes. null only when neither claim is there (or is null): the provider says nothing, which is not a
+ * verified address either unless an owner said it never does (see omitsEmailVerified).
+ */
+export function emailVerifiedClaim(payload: JWTPayload): boolean | null {
+  const claims = [payload.email_verified, payload.xms_edov].filter((v) => v !== undefined && v !== null);
+  if (claims.length === 0) return null;
+  return claims.every((v) => v === true || v === 1 || (typeof v === "string" && /^(true|1)$/i.test(v.trim())));
+}
+
 export interface OidcIdentity {
   issuer: string;
   subject: string;
   email: string | null;
-  emailVerified: boolean;
+  /** The provider says the address is verified (true) or not (false); null: it says nothing (emailVerifiedClaim). */
+  emailVerified: boolean | null;
   name: string | null;
   claims: JWTPayload;
 }
@@ -147,10 +192,7 @@ export async function completeLogin(
   if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== o.clientId) throw new OidcError("invalid ID token: azp mismatch");
   if (!payload.sub) throw new OidcError("invalid ID token: no subject");
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : null;
-  // Microsoft Entra ID omits email_verified; it marks unverified domains with xms_edov=false
-  // when that optional claim is enabled. Only an explicit "false" from either counts as unverified.
-  const emailVerified =
-    email !== null && payload.email_verified !== false && payload.email_verified !== "false" && payload.xms_edov !== false && payload.xms_edov !== "false";
+  const emailVerified = email === null ? false : emailVerifiedClaim(payload);
   const name = typeof payload.name === "string" ? payload.name : null;
   return { issuer: meta.issuer, subject: payload.sub, email, emailVerified, name, claims: payload };
 }

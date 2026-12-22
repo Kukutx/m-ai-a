@@ -43,7 +43,7 @@ import {
   ssoReady,
   wouldLeaveNoSsoOwner,
 } from "../../auth/localPasswords.js";
-import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
+import { authorizationUrl, checkResponseIssuer, completeLogin, discover, expectedIssuer, newAuthRequest, OidcError, SSO_SETTINGS_CHANGED, type AuthRequest, type ExpectedIssuer } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
@@ -79,8 +79,14 @@ const HOST_STATE_COOKIE = "__Host-ga_oidc";
 const OLD_STATE_COOKIE = "ea_oidc"; // alias until 1.0.48
 const STATE_PATH = "/auth/oidc";
 
-interface PendingLogin extends AuthRequest {
+/**
+ * A sign-in in flight, signed into its state cookie: the organization, the provider the browser was sent to, and the
+ * single sign-on settings it started with (`revision`: their `updated_at`). The callback finishes it with those
+ * settings only: saved again meanwhile, the sign-in starts over.
+ */
+interface PendingLogin extends AuthRequest, ExpectedIssuer {
   tenantId: string;
+  revision: string;
 }
 
 export function authRoutes(app: Hono<AppEnv>, s: Services): void {
@@ -235,7 +241,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       ssoClientSecret(s.secretsKey, sso, s.log);
       const meta = await discover(sso.issuer, allowPrivate);
       const req = newAuthRequest();
-      const pending: PendingLogin = { ...req, tenantId };
+      const pending: PendingLogin = { ...req, ...expectedIssuer(meta), tenantId, revision: sso.updated_at.toISOString() };
       const jwt = await new SignJWT({ ...pending }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(stateKey);
       setCookie(c, state.name, jwt, { path: state.path, httpOnly: true, secure, sameSite: "Lax", maxAge: 600 });
       const hint = c.req.query("login_hint");
@@ -263,6 +269,13 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
       return fail("the sign-in expired; try again");
     }
     if (c.req.query("state") !== pending.state) return fail("the sign-in could not be verified (state mismatch); try again");
+    // A sign-in started before the settings it ran with were kept in its state (1.0.56) starts over once.
+    if (typeof pending.issuer !== "string" || typeof pending.issParameter !== "boolean" || typeof pending.revision !== "string") return fail("the sign-in expired; try again");
+    try {
+      checkResponseIssuer(pending, c.req.queries("iss"));
+    } catch (err) {
+      return fail((err as OidcError).message);
+    }
     const idpError = c.req.query("error");
     if (idpError) return fail(`your identity provider refused the sign-in: ${(c.req.query("error_description") ?? idpError).slice(0, 200)}`);
     const code = c.req.query("code");
@@ -270,6 +283,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     try {
       const sso = await getSso(sql, pending.tenantId);
       if (!sso?.enabled) return fail("single sign-on is not set up for this organization");
+      // The settings the sign-in started with, or none: its code is sent only to the provider it came from.
+      if (sso.updated_at.toISOString() !== pending.revision) return fail(SSO_SETTINGS_CHANGED);
       const meta = await discover(sso.issuer, allowPrivate);
       const identity = await completeLogin(meta, {
         clientId: sso.client_id,
