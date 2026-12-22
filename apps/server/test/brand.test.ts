@@ -18,7 +18,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
 import { auditAction } from "../src/lib/audit.js";
-import { DEFAULT_BRAND, logoProblem, mergeBrand, pictureWithoutMetadata, toBrand } from "../src/lib/brand.js";
+import { DEFAULT_BRAND, logoImage, logoProblem, mergeBrand, pictureWithoutMetadata, toBrand } from "../src/lib/brand.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -123,6 +123,10 @@ describe("console brand checks", () => {
     expect(pictureWithoutMetadata(png)).toBe(png);
     expect(pictureWithoutMetadata(`data:image/jpeg;base64,${b64(jpegWhole)}`)).toBeNull();
     expect(() => mergeBrand(DEFAULT_BRAND, { logo: `data:image/jpeg;base64,${b64(jpegWhole)}` })).toThrow(/invalid body/);
+    // A logo saved before (stored with its metadata) is served without it.
+    const served = logoImage(url)!;
+    expect(served.bytes).toEqual(base);
+    expect(served.hash).toBe(logoImage(png)!.hash);
   });
 
   it("merges changes and keeps a damaged stored value at the default", () => {

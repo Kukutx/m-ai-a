@@ -21,6 +21,7 @@ import {
   checkFramePatch,
   EMPTY_FRAME,
   forgetConsoleFrame,
+  frameShownTo,
   IMAGE_LIMITS,
   slotFromPath,
   slotPath,
@@ -538,9 +539,19 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { backgroundDark: null, bandLogo2: null, bandLogo2Name: null, background: png });
   });
 
+  it("shows only the installation's frame or the organization's own, never one whose saver was deleted", () => {
+    const at = new Date();
+    expect(frameShownTo({ updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toBe(true);
+    expect(frameShownTo({ updatedAt: at, updatedBy: "platform operator", updatedByTenant: null }, "t1")).toBe(true);
+    expect(frameShownTo({ updatedAt: at, updatedBy: "Ada", updatedByTenant: "t1" }, "t1")).toBe(true);
+    expect(frameShownTo({ updatedAt: at, updatedBy: "Ada", updatedByTenant: "t1" }, "t2")).toBe(false);
+    // Deleting a tenant keeps its save without an author: the organization left alone does not get its marks.
+    expect(frameShownTo({ updatedAt: at, updatedBy: null, updatedByTenant: null }, "t2")).toBe(false);
+  });
+
   it("is the operator's once the installation has a second organization, and shows in another organization's console only once the operator saved it", async () => {
     // Saved by the only organization: its own frame, with its marks.
-    expect((await admin("PATCH", "/settings/console-frame", { footerText: "A project of the first" })).updatedBy).toBe("test");
+    expect((await admin("PATCH", "/settings/console-frame", { footerText: "A project of the first", bandLogo: png, bandLogoName: "First mark" })).updatedBy).toBe("test");
     const other = await createTenant(sql, "Second Example");
     const k = generateAdminKey();
     await insertAdminKey(sql, other, "test", k.hash, k.prefix);
@@ -552,6 +563,13 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     // The first organization's console keeps it; the second's never shows the first's logos, their names or its footer.
     expect((await me(adminKey)).frame).toMatchObject({ enabled: true, footerText: "A project of the first" });
     expect((await me(k.key)).frame).toBeNull();
+    // Nor do its Settings: not the texts, nor the pictures' addresses (which serve them while the frame is off).
+    const seen = (await call(app, k.key, "GET", "/v1/admin/settings/console-frame")).body;
+    expect(seen).toMatchObject({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, editable: false });
+    expect(JSON.stringify(seen)).not.toMatch(/First mark|A project of the first|\/auth\/frame/);
+    // The operator changing only the band's colour takes the frame over: the first organization's marks and footer go.
+    expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { bandColor: "#0a3d62" })).body.frame).toMatchObject({ enabled: true, bandColor: "#0a3d62", bandLogo: null, bandLogoName: null, footerText: null });
+    for (const key of [adminKey, k.key]) expect((await me(key)).frame).toMatchObject({ enabled: true, bandColor: "#0a3d62", bandLogo: null, bandLogoName: null, footerText: null });
     // The installation's frame, saved by the operator: both organizations' consoles carry it.
     expect((await call(platformApp, PLATFORM, "PATCH", "/v1/platform/console-frame", { footerText: "Both" })).status).toBe(200);
     expect((await me(adminKey)).frame.footerText).toBe("Both");

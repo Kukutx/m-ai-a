@@ -623,7 +623,9 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     const failures: string[] = [];
     let calls = 0;
     for (const r of routes) {
-      if (isPlatform(r) || !namesAnObject(r)) continue;
+      // Walked with B's ids: every route with a parameter in its path, but those whose every parameter names nothing of an
+      // organisation's (NOT_AN_OBJECT_IN_PATH). One of a NAMESPACE kind is walked too: it answers and changes nothing of B's.
+      if (isPlatform(r) || !r.params.length || r.params.every((p) => paramKind(r, p.name, p.of) === null)) continue;
       const kinds = r.params.map((p) => paramKind(r, p.name, p.of)!);
       const objects = kinds.filter(ofAnOrganisation).length;
       // B's ids everywhere; then, for a nested route, A's parent with B's child.
