@@ -399,14 +399,12 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cv-filters{display:contents}
 .cv-filters-btn,.cv-export-menu{display:none}
 @media (max-width:600px){
-  .cv-toolbar>input[type=search]{flex:1 1 100%;max-width:none}
   .cv-filters-btn,.cv-export-menu{display:inline-flex}
   .cv-filters-btn.on{border-color:var(--accent);color:var(--accent)}
   /* Gmail's and GitHub's phone filters: the row of buttons stays where it is, the panel opens under it with one
-     filter to a line, as wide as the page's content. */
-  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+     filter to a line («Filters above a list»). */
+  .cv-filters{display:none;order:1;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:var(--space-3);min-width:0}
   .cv-filters.open{display:flex}
-  .cv-filters>select,.cv-filters>.btn{width:100%;min-width:0;max-width:none!important}
   .cv-toolbar>[aria-live]{order:2;flex:1 1 100%}
   .cv-toolbar>[aria-live]:empty{display:none}
   .cv-toolbar>.cv-gap,.cv-export{display:none!important}
@@ -1322,6 +1320,33 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:reduce){button.row-head::after{transition:none}}
+/* Filters above a list (1.0.56, lib/filters.js): on a wide screen they share a row, and one without its name beside it
+   says what it is by its first choice or its placeholder. On a phone every filter's name stands over it and its field is
+   as wide as the list below, whatever width its page gives it on a wide screen; from 601 px two share a line. */
+.filter{display:contents;font-size:inherit;font-weight:inherit}
+.filter-name{display:none}
+.filter>select{width:auto;max-width:16em}
+.filter-days{display:flex;flex-wrap:wrap;gap:8px}
+@media screen and (max-width:760px){
+  .filters:is(.row,.ib-filters){align-items:end;gap:var(--space-3) var(--space-2)}
+  .filters :where(.filter,label.check:has(>:is(select,input:not([type=checkbox],[type=radio])))){display:grid;flex:1 1 calc(50% - var(--space-2)/2);gap:5px;min-width:0;font-size:.8125rem;font-weight:550}
+  .filters label>:where(select,input:not([type=checkbox],[type=radio])){width:100%!important;min-width:0!important;max-width:none!important;font-weight:400}
+  .filter-name{display:inline}
+  .filter-name+input::placeholder{color:transparent}
+  .filter-short>.filter-name{display:none}
+  .filter-short>input::placeholder{color:var(--placeholder)}
+  /* Two days side by side where both show whole; the room before Chrome's calendar mark goes to the date. */
+  .filters>.filter-days{flex:1 1 calc(50% - var(--space-2)/2);gap:var(--space-3) var(--space-2)}
+  .filters>.filter-days>label{flex:1 1 calc(50% - var(--space-2)/2);min-width:min-content}
+  .filters>.filter-days>label>input{width:auto!important}
+  .filter-days ::-webkit-calendar-picker-indicator{margin-inline-start:var(--space-1)}
+}
+@media screen and (max-width:600px){.filters>:is(.filter,.filter-days,label.check:has(>:is(select,input:not([type=checkbox],[type=radio])))){flex-basis:100%}}
+/* Text at twice its size on a phone: a short placeholder is cut too, and its words stand over the field. */
+@media screen and (max-width:16em){
+  .filter-short>.filter-name{display:inline}
+  .filter-short>input::placeholder{color:transparent}
+}
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}
