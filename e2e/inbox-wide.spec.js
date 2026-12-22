@@ -24,6 +24,12 @@ const made = { assistant: null, widgets: [], open: null, resolved: null, newest:
 
 test.describe.configure({ mode: "serial" });
 
+/** The page of the test that runs: closed before its requests are deleted (see drop). */
+let open = null;
+test.beforeEach(async ({ page }) => {
+  open = page;
+});
+
 test.beforeAll(async ({ request }) => {
   const admin = async (method, path, data) => {
     const res = await request.fetch(`/v1/admin${path}`, { method, headers: headers(), ...(data === undefined ? {} : { data }) });
@@ -510,9 +516,9 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await expect(dlg.locator(".row.end .btn.primary")).toHaveText("Save");
   await dlg.locator('input[name="publicName"]').fill("Anna");
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
+  const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Saved with Enter: the line is drawn again with the name and «Change» keeps the focus.
   await dlg.locator('input[name="publicName"]').press("Enter");
@@ -548,9 +554,9 @@ test("«Unanswered after» in its dialog: Cancel and Save at its foot; a number 
   const before = await hours.inputValue();
   await hours.fill(String(Number(before) + 1));
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
+  const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Cancel is the choice to drop it: closed, nothing saved.
   await dlg.locator(".row.end .btn", { hasText: "Cancel" }).click();
@@ -583,7 +589,15 @@ async function oneRequest(widget, age, title, extra = {}) {
   await withTestDatabase((sql) => sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: made.tenantId, assistant_id: made.assistant.id, widget_id: widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, ...extra })}`);
   return cid;
 }
-const drop = (ids) => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql(ids)}`);
+/**
+ * Deletes a test's requests, at its end. The console open on them keeps reading them (the request's stream, its
+ * messages, the channel's state while a text is on its way): it is closed first, so none of its reads lands after they
+ * are gone, as a 404 in its console.
+ */
+const drop = async (ids) => {
+  await open?.close();
+  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id IN ${sql(ids)}`);
+};
 
 test("the link to the request waiting longest keeps the focus across refreshes, its address following the oldest", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -615,9 +629,6 @@ test("Take over keeps the request open, in its list, with the focus in the reply
     await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${cid}$`));
     await expect(page.locator(`section.page:not(.pending)[data-route="#/inbox?tab=waiting&c=${cid}"] .ib-input`)).toBeFocused();
   } finally {
-    // The open page keeps reading the request (its messages, its stream, its answers' details): closed first, so none
-    // of its reads lands after the request is deleted.
-    await page.close();
     await drop([cid]);
   }
 });
@@ -996,15 +1007,17 @@ test("on a phone, opened from another page while the request loads slowly, it op
       await page.goto("/admin/#/overview");
       await expect(page.locator("section.page:not(.pending):not([aria-busy])[data-route='#/overview']")).toBeAttached();
       // The request's own reads take 700 ms: the page shows early, with «Loading…» above it, and moves when done.
+      // Its event streams are not reads and go on at once.
       await page.route(/\/v1\/admin\/conversations\//, async (route) => {
-        await new Promise((r) => setTimeout(r, 700));
+        if (!/\/events(\?|$)/.test(route.request().url())) await new Promise((r) => setTimeout(r, 700));
         await route.continue();
       });
       await page.goto(`/admin/#/inbox?tab=waiting&c=${cid}`);
       await expect(page.locator(".loading")).toBeVisible();
       const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`);
       await expect(shown.locator(".ib-thread .ib-msg").last()).toBeAttached({ timeout: 15_000 });
-      await page.unroute(/\/v1\/admin\/conversations\//);
+      // A read still held (a refresh after the first) finishes before the route goes.
+      await page.unroute(/\/v1\/admin\/conversations\//, { behavior: "wait" });
       return shown;
     };
     expectNewest(await (await slowly()).evaluate(phoneView), "slowly from the Overview");
@@ -1049,9 +1062,12 @@ test("a phone turned, or a window made wider or narrower across 900 px, keeps wh
         const top = own ? thread.getBoundingClientRect().top : sticks ? row.getBoundingClientRect().bottom : document.querySelector(".mobilebar").getBoundingClientRect().bottom;
         return Math.round(m.getBoundingClientRect().top - top);
       });
-    await fourth.evaluate((m) => {
+    // Scrolled as a reader does, and seen by the page (its scroll event comes with the next frame) before it turns: a
+    // turn in the same frame would find what the reader was at noted before the scroll.
+    await fourth.evaluate(async (m) => {
       const row = m.closest(".ib-pane").querySelector(".ib-head-top");
       scrollBy(0, m.getBoundingClientRect().top - row.getBoundingClientRect().bottom - 30);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     });
     const at = await under();
     expect(Math.abs(at - 30)).toBeLessThanOrEqual(1);
@@ -1123,7 +1139,11 @@ test("on a phone a channel conversation's refresh does not move the page after i
       lines = Math.max(2, lines + Math.round((20 - p.end) / p.line));
       await reply(lines);
       await expect(msgs).toHaveCount(count + 1);
+      // Measured once the reply's line says what became of it: the reply shows at once from the stream, «Invio in corso…»
+      // under it, and the channel's state, read again within seconds, then takes its place (here «In attesa…» with
+      // «Ritira la risposta», a line taller): measured before that, the length chosen next missed the room by that much.
       await expect(msgs.last().locator(".delivery")).toBeAttached();
+      await expect(msgs.last().locator(".delivery")).not.toHaveText("Invio in corso…", { timeout: 10_000 });
       await page.waitForTimeout(300);
       p = await past(lines);
     }
@@ -1138,6 +1158,8 @@ test("on a phone a channel conversation's refresh does not move the page after i
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => Math.round(scrollY)), "the refresh moved the page").toBe(v.y);
   } finally {
+    // Closed first, as drop does.
+    await page.close();
     await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE widget_id = ${widgetId}`);
     await request.delete(`/v1/admin/widgets/${widgetId}`, { headers: headers() });
   }
@@ -1198,7 +1220,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await (size.width > 900 ? mine.locator('.ib-view[data-view="mine"]') : mine.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      await leave.getByRole("button", { name: "Annulla" }).click();
+      await leave.getByRole("button", { name: "Continua a modificare" }).click();
       await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
       await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
@@ -1261,7 +1283,7 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await mine.locator(".ib-input").fill("Testo da non riportare");
       await mine.locator(".ib-head-top .ib-main").click();
       const resolved = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
-      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       await expect(resolved.locator(".ib-input"), what).toHaveValue("Testo da non riportare");
       await (size.width > 900 ? resolved.locator('.ib-view[data-view="waiting"]') : resolved.locator(".ib-back")).click();
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
@@ -1269,7 +1291,7 @@ test("leaving a request while «Prendi in carico» takes a moment, what was writ
       await leave.getByRole("button", { name: "Esci senza salvare" }).click();
       await expect(page, what).not.toHaveURL(/c=/);
       await page.evaluate((hash) => (location.hash = hash), `#/inbox?tab=resolved&c=${cid}`);
-      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(resolved.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       expect(Date.now() - left2, `${what}: back within 10 s`).toBeLessThan(10_000);
       await expect(resolved.locator(".ib-input"), what).toHaveValue("");
     }
@@ -1338,13 +1360,13 @@ test("the quick reply's dialog ends in «Annulla» beside «Aggiungi»: «Annull
     await page.keyboard.press("Escape");
     await expect(dialog, what).toHaveCount(0);
     await expect(opener, what).toBeFocused();
-    // Something typed: «Annulla» asks first; staying keeps it, leaving closes.
+    // Something typed: «Annulla» asks first; «Continua a modificare» keeps it, leaving closes.
     await opener.click();
     await dialog.getByLabel("Titolo").fill("Saluto e2e");
     await foot.getByRole("button", { name: "Annulla" }).click();
     const ask = page.locator("dialog[open]", { hasText: "Uscire senza salvare le modifiche?" });
     await expect(ask, what).toBeVisible();
-    await ask.getByRole("button", { name: "Annulla" }).click();
+    await ask.getByRole("button", { name: "Continua a modificare" }).click();
     await expect(dialog.getByLabel("Titolo"), what).toHaveValue("Saluto e2e");
     await page.keyboard.press("Escape");
     await expect(ask, what).toBeVisible();
@@ -1557,7 +1579,7 @@ test("text typed at once after «Prendi in carico» lands whole in the reply box
   }
 });
 
-test("«Segna come risolta» with nothing being written goes back to the list, which says «Richiesta risolta» with a link to it; with text being written the request stays open in Risolte; a resolved request's «Prendi in carico» is not the main green button; on a phone at 20 px and on a laptop", async ({ page }) => {
+test("«Segna come risolta» with nothing being written goes back to the list, which says «Richiesta risolta» with a link to it; with text being written the request stays open in Risolte; a resolved request's «Riapri» (1.0.55: it takes the request over and opens it again) is not the main green button; on a phone at 20 px and on a laptop", async ({ page }) => {
   const w = made.widgets[6];
   const ids = [];
   for (let n = 0; n < 4; n++) ids.push(await withMessages(await oneRequest(w, (330 + n) * MIN, `Da risolvere ${n + 1}`), [Q, A]));
@@ -1580,7 +1602,7 @@ test("«Segna come risolta» with nothing being written goes back to the list, w
       await expect(note, what).toHaveText(`Richiesta risolta: Da risolvere ${n}. Apri`);
       await note.getByRole("link", { name: "Apri" }).click();
       const opened = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=resolved&c=${cid}"]`);
-      await expect(opened.locator(".ib-head-top .ib-main"), what).toHaveText("Prendi in carico");
+      await expect(opened.locator(".ib-head-top .ib-main"), what).toHaveText("Riapri");
       await expect(opened.locator(".ib-head-top .ib-main"), what).not.toHaveClass(/\bprimary\b/);
       // Something written: the request stays open, in Risolte, with it.
       const other = ids[n++];
@@ -1617,6 +1639,9 @@ test("written, taken over, left without saving and opened again before the answe
     await shown.locator('.ib-view[data-view="resolved"]').click();
     await page.locator("dialog[open]").getByRole("button", { name: "Esci senza salvare" }).click();
     await expect(page).toHaveURL(/tab=resolved&site=[^&]+$/);
+    // Left: the resolved list on screen, the request's page gone (it has the address of the one opened again).
+    await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route*="tab=resolved"]')).toHaveCount(1);
+    await expect(page.locator(`section.page[data-route="${hash}"]`)).toHaveCount(0);
     await page.evaluate((h) => (location.hash = h), hash);
     const again = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
     await again.locator(".ib-input").click();

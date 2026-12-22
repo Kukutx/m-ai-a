@@ -429,14 +429,24 @@ The page has two tables:
 ### Connect a model with an API key
 
 1. Create the key in your provider's account. Check with your DPO the provider's terms and the region where data is processed.
-2. **Connect a model** → **Provider**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
+2. **Connect a model** → **Provider**: **Anthropic (Claude)**, **AWS Bedrock (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
 3. **Model**: the recommended one is already chosen (for Claude, **Claude Opus 5.5**). Pick another from the list, or **Other…** to type the name your provider gives. Once the key is pasted, the list is the server's own.
-4. **Server address** (not for Claude): filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
+4. **Server address** (not for **Anthropic (Claude)**): filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
 5. **API key**: paste it. It is stored encrypted and never shown again; later you see only its last characters. It goes only to the provider and server it was pasted for: if you change **Provider** or the server address afterwards, it is removed and you enter the one for the new service.
 6. **Test the connection**: the model is asked for a one-word reply. You should read **Works** and "Replied in …" (milliseconds or seconds) with the reply. Otherwise "It did not work:" with the reason.
 7. Press **Connect**. The rest is under **Advanced settings**, closed, and usually needs no change: **Name** (the model's name until you change it; only shown in this list); **Used for** (**Standard** is ticked: if this is your only model, that is enough; **Another type** for an alias of your own); **Approved for confidential data**; **Where it processes the data**; **Price per million tokens**, **Input** and **Output** (for a model the console knows, the provider's list price in USD, which you can change to your contract's; used only for **Estimated cost** on the Overview); **AI marking**; **Available until**; for a server other than Claude, **Context window (tokens)** (only for a small local model) and **The model can see images** (needed when visitors attach screenshots); and **Use this model**, ticked.
 
 A model that processes the data outside the EU (Claude, for example) shows a note under **Provider**: check with your DPO that the provider's contract allows it.
+
+For **Claude on AWS Bedrock** (to keep the data in the EU), whoever manages your AWS account first creates the API key and its permissions, and enables the model for the account once ([configuration](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); then:
+
+- **Provider**: **AWS Bedrock (Claude)**.
+- **Model**: Claude Opus 5.5 through its EU inference profile is already chosen; pick Claude Sonnet 5.5 or Claude Haiku 5.5 from the list, or **Other…** to type another inference profile id. Bedrock does not list its models here, so the list stays the same once the key is pasted. A profile starting with `eu.` keeps the data in the EU; **In the EU** under **Where it processes the data** is refused for a `global.` or `us.` profile, and for a Region outside the EU (London or Zurich, say).
+- **Server address**: required, and filled in with Bedrock's address in `eu-south-1`, `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`. Change the Region to the one your API key was made for; the address ends in `/anthropic`.
+- **API key**: the Bedrock API key.
+- **Available until**: the day the API key expires.
+- **Test the connection** says in plain words what to fix on AWS (the key, its permissions, access to the model, the profile id).
+- Claude on Bedrock has no web search tool: an assistant that searches official websites needs another model that has one, and the **Readiness check** says so.
 
 For a **local model**, the address must be reachable from the assistant server, not from your computer: `localhost` means the assistant server itself. Servers on your internal network must also be allowed in the server's configuration: ask technical support. Until then the model is marked "cannot be called".
 
@@ -509,7 +519,7 @@ Click its title. You see who wrote each message (**Anonymous person** or **Signe
 
 1. the assistant offers the handoff (**Assistants → Edit → Human handoff**), with a message that sets expectations (for example when someone will answer), a **Maximum wait** your team can keep, and a **Contact link**, **Office phone** or **Office e-mail** for times when nobody is available (visitors get them when nobody joins in time);
 2. the people who answer have the **Agent** role (or **Owner** / **Admin**): **Editor** and **Analyst** can read the Inbox but not answer;
-3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Above the list you can turn on **Sound when someone starts waiting** and **Browser notification when someone starts waiting**: they work only in that browser, while the console is open in a tab;
+3. someone keeps the Inbox open during opening hours: requests appear there only, with no e-mail (unless technical support connects a help desk through webhooks). Each person who answers can turn on **notifications on this computer** (the bell beside the list's title, or **My account**): a notification when a request comes on their channels, also with the console closed while they stay signed in there, and a sound while the console is open; both apply to that computer only;
 4. the **Team name people see** is set if your organization prefers a team name to personal names.
 
 A request that ends without a person leaves **Waiting** and is listed under **Resolved**, marked **Nobody joined in time** (the **Maximum wait** passed) or **Cancelled by the person**, with how long the person waited. On a website's chat a reply still reaches the person while their chat is open, and the reply box says so; on a messaging channel the reply goes out on that channel, as the line above the reply box says.
@@ -655,24 +665,24 @@ Press **Save**. Expired data is deleted for good by an hourly job.
 
 Makes the console look like your organization's own tool. Everyone who signs in sees it, whatever their role; only **Owner** and **Admin** can change it.
 
-- **Name**: shown in the menu, on the sign-in page and in the browser tab ("Settings · *your name*"). Up to 60 characters. Empty: the name of the logo on the sign-in page (**Name beside the logo** under **Theme and sign-in page**), else "M-AI-A".
+- **Name**: shown in the menu, on the sign-in page and in the browser tab ("Settings · *your name*"). Up to 60 characters. Empty: the name of the logo on the sign-in page (**Name beside the logo** under **Sign-in page**), else "M-AI-A".
 - **Subtitle**: the line under the name. Empty shows "Admin console" in each person's language.
 - **Logo or icon**: **Choose an image…** (PNG, JPEG or WebP, up to 200 KB; SVG is not accepted). It appears next to the name and as the browser tab icon. A square image works best; other shapes are fitted on a white tile. **Remove logo** brings back the logo of the sign-in page (**Logo above the texts**), or the built-in icon without one. A picture that cannot be loaded gives way to the built-in icon. Widgets can show the same logo on their button and header (**Widgets → Edit → Icon of the button and the header → Organization logo**).
-- **Accent color**: buttons, links and highlights. The text color on buttons and a lighter shade for the dark theme are worked out automatically. If the color is too light to read on white, a warning says so: choose a darker shade. **Default** brings back the colour of the theme chosen under **Theme and sign-in page**.
+- **Accent color**: buttons, links and highlights. The text color on buttons and a lighter shade for the dark theme are worked out automatically. If the color is too light to read on white, a warning says so: choose a darker shade. **Default** brings back the colour of the theme chosen under **Theme**.
 - **Support contact**: whom to ask for help, for example "IT help desk, ext. 1234". It appears in the account menu and on the sign-in page as "Need help? …". An e-mail address or an `https://` address becomes a link.
 
 The **Preview** shows the top of the menu as you type. Press **Save**: the console changes at once, without reloading. **Restore the default look** removes everything set here. Every change is recorded in the **Audit log**.
 
-The sign-in page shows your look when this server serves only your organization; on a server shared by several organizations it keeps the standard look. With a logo set under **Theme and sign-in page**, that logo stays above the texts and your name and logo head the sign-in form.
+The sign-in page shows your look when this server serves only your organization; on a server shared by several organizations it keeps the standard look. With a logo set under **Sign-in page**, that logo stays above the texts and your name and logo head the sign-in form.
 
-### Theme and sign-in page
+### Theme and Sign-in page
 
-How the console and its sign-in page look for everyone on this server. On a server shared by several organizations the operator of the server sets them, and you read them with "Set by the operator of this server.".
+Two cards, each with its own **Save**: how the console and its sign-in page look for everyone on this server. On a server shared by several organizations the operator of the server sets them, and you read them with "Set by the operator of this server.".
 
 - **Theme**: colours, fonts, corners and buttons of the console and of the sign-in page. **M-AI-A** (teal, buttons with a gradient, rounded corners) is the default; **Institutional** (blue, the device's own fonts, flat buttons, small corners) suits a public administration's sober look. The accent colour under **Console look** stays on top of either theme. People see the new theme the next time they open a page.
 - **Sign-in page**: what the page shows beside the form. Under **Texts beside the form**, **Title** and **Sentence under the title** replace the product's own texts ("Manage your digital assistant", "Sign in to set up the assistant and follow its work."), and **Service line** (for example whose service this is) shows under them. **Language of these texts** says which language you wrote them in (at first the server's language, which is also the language of texts saved before version 1.0.52); **+ Add a language** adds a tab with the same three texts in another language of the console. Each person sees the texts of their console's language, and for a language without texts, or a text left empty, the console's own text in their language: never two languages on one page. **Logo above the texts** with **Name beside the logo** (read out in place of the logo; names are not translated): where an organization set no name or logo of its own under **Console look**, the console's menu and browser tab show them too; **Picture beside the form** (a mascot, with a greeting: "Welcome!", or "Welcome back!" in a browser that has signed in before; small in the header on phones); **Page background** (light pages only); **Logo of the service line**; **"Powered by" name** and **"Powered by" logo**, under the form.
 
-Images are addresses on this server that start with `/`, such as `/images/logo.png`: technical support publishes the files on the console's own address. Any field can stay empty: the page is complete without images, and without a picture the texts and the form stand side by side. Press **Save**; every change is recorded in the **Audit log**.
+Images are addresses on this server that start with `/`, such as `/images/logo.png`: technical support publishes the files on the console's own address. Any field can stay empty: the page is complete without images, and without a picture the texts and the form stand side by side. Press **Save** in the card you changed; every change is recorded in the **Audit log**.
 
 ### Vendor details
 

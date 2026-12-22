@@ -2,8 +2,8 @@
  * The mascot preset's own look (1.0.55), after every area file, under the preset's host attribute (data-ga-preset,
  * theme.ts). Its pictures come from the widget's settings, else the installation's (lib/mascotLook.ts on the server):
  * the header's own mark 40px, whole, on the solid header's disc in the panel's colour (panel.ts, 1.0.54), so a mark
- * drawn in the accent (an SVG of the widget's server: dom.ts) or a logo in the brand colour stays visible on the bar in
- * the accent, light and dark; the mark beside the answers, on the panel, without the disc; the character above the
+ * drawn in the accent (an SVG of the widget's server: dom.ts; at 3:1 on the panel's colour, --ga-accent-ui, panel.ts) or
+ * a logo in the brand colour stays visible on the bar in the accent, light and dark; the mark beside the answers, on the panel, without the disc; the character above the
  * greeting, 120px high (less on a short window, so the suggestions stay in view; 96px on a phone, none on a very
  * short screen: across.ts). Tokens in presets-full.ts.
  * Test: e2e/mascot-look.spec.js.

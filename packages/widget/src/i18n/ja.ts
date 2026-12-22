@@ -72,6 +72,8 @@ export default {
   stepHandoff: "担当者に連絡中",
   stepPlaybook: "手順を確認中",
   stepPage: "ページを確認中",
+  stepOfficial: "公式サイトを確認しています",
+  stepLaw: "法令を読んでいます",
   memoryTitle: "覚えていること",
   memoryHint: "会話をまたいで覚えている、あなたから聞いた情報です。覚えてほしくないものは削除できます。",
   memoryEmpty: "まだ何も覚えていません。",

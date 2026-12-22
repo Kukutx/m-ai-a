@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { AnswerWritten, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -557,6 +557,16 @@ export const MessageList = z.object({
 });
 export type MessageList = z.infer<typeof MessageList>;
 
+/**
+ * A conversation as the console reads it (GET /v1/admin/conversations/{id}/messages): `corrections` (1.0.55) lists the
+ * assistant replies of this page that a verified answer was saved for afterwards, from «Correct this answer» or with
+ * the same question, so the console can say so. Absent when there are none, and from older servers.
+ */
+export const AdminMessageList = MessageList.extend({
+  corrections: z.array(AnswerWritten.extend({ messageId: z.string().min(1).max(64) })).optional(),
+});
+export type AdminMessageList = z.infer<typeof AdminMessageList>;
+
 /** Context the host page passes along (current page, product area...). */
 export const PageContext = z
   .object({
@@ -720,11 +730,17 @@ export type PostMessageRequest = z.infer<typeof PostMessageRequest>;
  * Conversation events (Server-Sent Events on GET /v1/conversations/{id}/events):
  * messages written outside a run (by the visitor in another tab, or by a person
  * on the team) and changes to the conversation such as a person joining.
- * Each frame has `id: <event id>`; reconnect with Last-Event-ID to resume.
+ * Each frame has `id: <position>`, an opaque string; reconnect with Last-Event-ID to resume after it.
  */
+/**
+ * The event's own id: the same each time the event is sent (while the server's SECRET_KEY is unchanged), to keep each
+ * event once. An opaque string from servers of 1.0.55 on, which says nothing of order; a number from older servers.
+ * Resume with the frame's `id:` (preferably as Last-Event-ID), never with it.
+ */
+const ConversationEventId = z.union([z.string().min(1).max(64), z.number().int().positive()]);
 export const ConversationEvent = z.discriminatedUnion("type", [
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
-  z.object({ id: z.number().int().positive(), conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("message.created"), data: z.object({ message: Message }) }),
+  z.object({ id: ConversationEventId, conversationId: Id, ts: Timestamp, type: z.literal("conversation.updated"), data: z.object({ conversation: Conversation }) }),
 ]);
 export type ConversationEvent = z.infer<typeof ConversationEvent>;
 export type ConversationEventType = ConversationEvent["type"];
