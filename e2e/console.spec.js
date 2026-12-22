@@ -1784,7 +1784,7 @@ test("names the model of an answer in words, keeps long values inside their card
   const name = page.locator(".side .who .name");
   await expect(name).toHaveText("Admin Example");
   await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com\nAmministratore$/);
-  // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  // Without a name, the e-mail: whole, on as many lines as it takes, and in the title.
   expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
   await page.reload();
   await expect(title(page)).toBeVisible();
@@ -1792,8 +1792,11 @@ test("names the model of an answer in words, keeps long values inside their card
   await expect(name).toHaveText(/@example\.com$/);
   const email = (await name.textContent()) ?? "";
   expect(email).toMatch(/@example\.com$/);
-  const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
-  expect(footer).toEqual({ cut: true, lines: 1, ellipsis: "ellipsis" });
+  const footer = await name.evaluate((el) => {
+    const [r, card] = [el, el.closest(".who")].map((e) => e.getBoundingClientRect());
+    return { cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight, inside: r.left >= card.left && r.right <= card.right && r.bottom <= card.bottom };
+  });
+  expect(footer).toEqual({ cut: false, inside: true });
   expect(await page.locator(".side summary.who").getAttribute("title")).toBe(`${email}\nAmministratore`);
 
   const details = page.getByRole("dialog", { name: "Dettagli della risposta" });
