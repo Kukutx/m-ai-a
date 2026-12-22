@@ -95,7 +95,7 @@ function DialogContent({
       <DialogOverlay />
       {/* m-ai-a: never taller than the screen; a dialog that is (phone held sideways, large text, zoom) scrolls inside.
           On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
-          footer's height, a button + pb-6 + its top padding and hairline, about 19 steps, 30 with the buttons stacked,
+          footer's height, a button + pb-6 + its top padding and hairline, about 19 steps (21 from sm up), 30 stacked,
           and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
           below it. On a taller one its header stays in view too (DialogHeader), and the scroll padding keeps a focused
           item below it (its height, measured, with the focus ring and 2 steps of air). Its one column is the dialog's
@@ -109,8 +109,8 @@ function DialogContent({
           size === "screen"
             ? "inset-0"
             : size === "reader"
-              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-23",
           className
         )}
         onOpenAutoFocus={focusOnOpen(onOpenAutoFocus, opensOn)} // m-ai-a: lib/open-focus.ts
@@ -200,7 +200,8 @@ function DialogFooter({
     // in view at its foot, on the dialog's background; on a shorter one (400 % zoom) the whole dialog scrolls, so
     // the footer does not take most of it. The negative margins take the footer to the dialog's edges (its padding,
     // 6) and over the gap above it (4) less the focus ring (its width and offset), so a focused control just above
-    // keeps its whole ring; the top padding is the same, so the buttons stay 4 steps below the content. A sticky box
+    // keeps its whole ring; the top padding is the same, so the buttons stay 4 steps below the content (6 from sm up,
+    // the space between a form's groups there, FORM_STACK: the last group no closer to the buttons). A sticky box
     // keeps off its scroller's padding, so -bottom-6 lets it reach the edge. Its top hairline is always there and
     // transparent; while more content is below the footer it takes the border colour (where the browser has
     // scroll-state queries), so nothing moves. It stays above a focused item scrolled under it (toggle-group items
@@ -208,7 +209,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
+        "-bottom-6 z-10 -mx-6 -mt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] -mb-6 flex flex-col-reverse gap-2 border-t border-transparent bg-background px-6 pt-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] pb-6 sm:pt-[calc(--spacing(6)-var(--focus-width)-var(--focus-offset))] tall:sticky tall:[@container_scroll-state(scrollable:bottom)]:border-border sm:flex-row sm:justify-end",
         className
       )}
       {...props}
