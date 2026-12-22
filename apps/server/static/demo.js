@@ -101,8 +101,42 @@ function embed(widget) {
   s.src = "/widget/loader.js";
   s.async = true;
   s.dataset.widgetId = widget;
-  for (const k of ["locale", "mode", "position", "accentColor", "open"]) if (params.get(k)) s.dataset[k] = params.get(k);
+  for (const k of ["locale", "mode", "position", "accentColor", "open", "preset"]) if (params.get(k)) s.dataset[k] = params.get(k);
   document.body.appendChild(s);
+  lookWidget = widget;
+  lookChoices();
+}
+
+// The widget's looks to compare on the same assistant (1.0.55): as its settings say, or the Mascot design (?preset=mascot,
+// the page's data-preset: the widget's own pictures, else the installation's). A link each, so the choice stays in the
+// address; in the page's language, English for another. Drawn again when the page changes language. Offered only when
+// the Mascot look has a picture to show for the widget (its own, or the installation's): without one it would be the
+// same chat with a coloured header.
+const LOOKS = {
+  en: { title: "Widget look:", set: "As set", mascot: "Mascot" },
+  it: { title: "Aspetto del widget:", set: "Come impostato", mascot: "Mascotte" },
+};
+let lookWidget = null;
+let lookPictured = null;
+const mascotPictured = () =>
+  (lookPictured ??= fetch(`/v1/widgets/${encodeURIComponent(lookWidget)}/config?preset=mascot`, { credentials: "omit" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((c) => !!(c?.theme?.iconUrl || c?.theme?.headerIconUrl || c?.theme?.welcomeImageUrl))
+    .catch(() => false));
+async function lookChoices() {
+  const chosen = params.get("preset") === "mascot" ? "mascot" : "";
+  if (!lookWidget || (!chosen && !(await mascotPictured()))) return;
+  const t = LOOKS[document.documentElement.lang] ?? LOOKS.en;
+  const links = [["", t.set], ["mascot", t.mascot]].map(([preset, text]) => {
+    const u = new URLSearchParams(params);
+    if (preset) u.set("preset", preset);
+    else u.delete("preset");
+    const a = el("a", { href: `?${u}` }, text);
+    if (preset === chosen) a.setAttribute("aria-current", "true");
+    return a;
+  });
+  document.getElementById("lookChoices").replaceChildren(el("strong", {}, t.title), ...links);
+  document.getElementById("looks").hidden = false;
 }
 
 async function start() {
