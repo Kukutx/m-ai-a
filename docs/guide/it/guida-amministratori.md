@@ -542,7 +542,7 @@ Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati 
 
 Per ogni ufficio (**Nuovo ufficio**):
 
-- **Nome**, come lo vedono i visitatori, e **Di cosa si occupa**: una frase (per esempio «TARI, IMU e tasse locali») con cui l'assistente suggerisce l'ufficio giusto; i visitatori non la vedono;
+- **Nome**, come lo vedono i visitatori, e **Di cosa si occupa**: una frase (per esempio «TARI, IMU e tasse locali») con cui l'assistente suggerisce l'ufficio giusto; i visitatori non la vedono, ma viene inviata al modello di IA insieme alle parole del visitatore, quindi non scriverci nulla di riservato;
 - **Utenti**: chi ne fa parte, tra le persone che possono rispondere ai visitatori. Ricevono gli avvisi delle sue richieste; senza membri, gli avvisi vanno a tutti. In questa versione **tutti continuano a vedere tutte le richieste**;
 - **Orari**: **Come gli orari generali** oppure **Orari propri**, con fuso orario e fasce settimanali; i giorni particolari degli orari generali valgono anche qui. Con almeno un ufficio, **Orari degli operatori** diventa **Orari generali**: vale per le richieste senza ufficio e per gli uffici senza orari propri;
 - **Contatti quando nessuno può rispondere**: pagina, telefono ed e-mail mostrati a chi ha scelto l'ufficio quando nessuno dei suoi è collegato o è fuori dai suoi orari (vuoti: quelli dell'assistente). Se l'[e-mail all'ufficio](#e-mail-allufficio) è attiva, le e-mail sulle sue richieste vanno a questo indirizzo invece che a quelli generali, e «nessuno collegato» si legge tra i suoi membri.
