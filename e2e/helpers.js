@@ -40,6 +40,18 @@ export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_U
 }
 
 /**
+ * The same in one transaction with the triggers off, to put a row back from a final state: the database refuses that, or
+ * leaves the row as it is (migration 107).
+ */
+export const withTriggersOff = (fn) =>
+  withTestDatabase((sql) =>
+    sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return fn(tx);
+    }),
+  );
+
+/**
  * Clears the per-address limits of signing in (auth/limits.ts PER_IP): password sign-ins and code steps, set-password
  * links, the ways to sign in, and the console's cookie (asking who it is, setting it, confirming again). Every sign-in of
  * the run comes from one address, so a spec that signs in starts each test with them unused, also when it is repeated

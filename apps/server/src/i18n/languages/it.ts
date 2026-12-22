@@ -93,6 +93,11 @@ export default {
     availableUntil: "Una persona del team è disponibile fino alle {time}.",
     handoffRecorded: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna {when}: la risposta arriverà qui.",
     handoffRecordedSoon: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.",
+    handoffTo: {
+      sent: "Ho inoltrato la richiesta a: {team}. La risposta arriverà il prima possibile.",
+      back: "Ho inoltrato la richiesta a: {team}. Al momento non c'è nessuno disponibile. Il servizio riprende {when}: la risposta arriverà qui.",
+      soon: "Ho inoltrato la richiesta a: {team}. Al momento non c'è nessuno disponibile. La risposta arriverà qui quando qualcuno sarà disponibile.",
+    },
     when: {
       at: { today: "oggi alle {time}", tomorrow: "domani alle {time}", weekday: "{weekday} alle {time}", date: "{weekday} {date} alle {time}" },
       atOne: { today: "oggi all'{time}", tomorrow: "domani all'{time}", weekday: "{weekday} all'{time}", date: "{weekday} {date} all'{time}" },
@@ -148,6 +153,10 @@ export default {
       offerNo: "Si continua con l'assistente virtuale.",
       moved: "La richiesta è stata passata a: {team}. La risposta arriverà qui appena possibile.",
       movedQueue: "La richiesta è stata passata a un'altra persona del team. La risposta arriverà qui appena possibile.",
+      movedBack: "La richiesta è stata passata a: {team}. Al momento non c'è nessuno disponibile. Il servizio riprende {when}: la risposta arriverà qui.",
+      movedSoon: "La richiesta è stata passata a: {team}. Al momento non c'è nessuno disponibile. La risposta arriverà qui quando qualcuno sarà disponibile.",
+      movedQueueBack: "La richiesta è stata passata al team. Al momento non c'è nessuno disponibile. Il team torna {when}: la risposta arriverà qui.",
+      movedQueueSoon: "La richiesta è stata passata al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.",
       contactPage: "Pagina dei contatti",
       phone: "Telefono",
       email: "E-mail",
