@@ -14,6 +14,18 @@ test.afterAll(async ({ request }) => {
   await town?.remove(request);
 });
 
+/** The preview's frame of a picture at `src` (/admin/preview-picture). */
+const frameOf = (page, src) => page.frames().find((f) => f.url().includes("/admin/preview-picture?") && new URL(f.url()).searchParams.get("src") === src);
+/** What a frame shows: its picture drawn, or failed and the picture frame and caption under it seen. */
+const inFrame = (page, src) =>
+  frameOf(page, src)
+    ?.evaluate(() => {
+      const img = document.querySelector("img");
+      const visible = (el) => !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+      return { drawn: img.complete && img.naturalWidth > 0, failed: img.complete && img.naturalWidth === 0, picture: img.getBoundingClientRect().width, frame: visible(document.querySelector(".f svg")), caption: visible(document.querySelector(".c")) };
+    })
+    .catch((err) => err.message);
+
 /**
  * The pictures, served at https://images.example.test/, a second origin (the demo page allows images from https sites;
  * the console's preview frames them). Interception reaches the requests of the preview's frames too.
@@ -77,6 +89,10 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect.poll(() => [...loadedInFrame].sort()).toEqual([MARK, MASCOT]);
   expect(frameAnswers.length).toBeGreaterThan(0);
   expect(frameAnswers.every((status) => status === 200)).toBe(true);
+  // Drawn in its frame, over the picture frame.
+  await expect.poll(async () => (await inFrame(page, MASCOT))?.drawn).toBe(true);
+  expect(await inFrame(page, MARK)).toMatchObject({ drawn: true });
+  await preview.screenshot({ path: info.outputPath("console-preview-framed.png") });
   await form.locator('.sf-panel[data-section="images"]').screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
@@ -137,7 +153,7 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);
 });
 
-test("the preview draws a picture on the console's own server or framed from an https site, and a picture frame for any other or one that fails", async ({ page, request, baseURL }) => {
+test("the preview draws a picture on the console's own server or framed from an https site, and a picture frame for any other or one that fails", async ({ page, request, baseURL }, info) => {
   await town.widget(request, {}, { name: "Pictures own e2e" });
   // The console loads only its own images (img-src 'self'): its icon is one; a missing one fails to load.
   const csp = (await request.get("/admin/")).headers()["content-security-policy"];
@@ -172,6 +188,16 @@ test("the preview draws a picture on the console's own server or framed from an 
   await expect(preview.locator(".wl-welcome svg")).toBeVisible();
   await expect(preview.locator(".wl-welcome img")).toHaveCount(0);
   await expect(caption).toBeVisible();
+  // On an https site but not there: its frame shows the picture frame and the caption in its place.
+  const gone = "https://images.example.test/missing.svg";
+  allowConsoleError(page, /status of 404 .*missing\.svg/);
+  await page.route(gone, (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "missing" }));
+  await form.getByLabel("Picture in the welcome message (optional)").fill(gone);
+  await expect(preview.locator(".wl-welcome iframe")).toHaveCount(1);
+  await preview.scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await inFrame(page, gone))?.failed).toBe(true);
+  expect(await inFrame(page, gone)).toMatchObject({ picture: 0, frame: true, caption: true });
+  await preview.locator(".wl-welcome iframe").screenshot({ path: info.outputPath("console-frame-missing.png") });
   // The frame's address itself, visited: refused, so it cannot show any picture under the product's address.
   allowConsoleError(page, /status of 400/);
   const frameSrc = `/admin/preview-picture?${new URLSearchParams({ src: MARK, caption: "Icon" })}`;
