@@ -104,7 +104,8 @@ export type ChoiceAction =
   | { type: "ack"; version: string }
   | { type: "cancel" }
   | { type: "leave" }
-  | { type: "erase" }
+  /** `at`: when the question was asked (1.0.55): an old confirmation asks again. */
+  | { type: "erase"; at?: number }
   | { type: "keep" };
 
 export interface StoredChoice extends Choice {
@@ -157,6 +158,8 @@ export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** The messages a copy carries at most: the most recent. */
 const EXPORT_MAX_MESSAGES = 300;
+/** How long a question to erase can be confirmed (1.0.55). */
+const ERASE_CONFIRM_MS = 10 * 60_000;
 /** A copy covers the last EXPORT_DAYS days, at most EXPORT_MAX_BYTES of text (1.0.55). */
 const EXPORT_DAYS = 30;
 const EXPORT_MAX_BYTES = 16_000;
@@ -685,7 +688,7 @@ export class ChannelService {
     const conv = await this.currentConversation(ctx);
     const needsAck = () => !!ctx.ack && !ackHeld(ctx.conv!, ctx.ack);
     const texts: { row: InboundRow; text: string }[] = [];
-    for (const r of rows) {
+    for (const [i, r] of rows.entries()) {
       if (late(r)) {
         // Arrived after its window (the provider repeated it for days): stored and shown, not answered.
         if (r.text && r.kind === "text") {
@@ -742,8 +745,17 @@ export class ChannelService {
             continue;
           }
           await this.act(ctx, r, picked);
-          // Erased: the thread and what came with it are gone; nothing more is read or queued.
-          if (ctx.erased) return;
+          if (ctx.erased) {
+            // Erased: the thread is gone. What the person sent after Yes (in the same call) starts a new one, as writing
+            // again does (1.0.55).
+            const after = rows.slice(i + 1);
+            if (after.length) {
+              const now = new Date();
+              const threads = await this.storeIncoming(ctx.widget, after.map((x) => ({ id: x.provider_message_id, address: ctx.t.address, name: ctx.t.display_name, locale: ctx.t.locale, kind: x.kind as InboundMessage["kind"], text: x.text, sentAt: now, ...(x.media ? { media: x.media } : {}) })));
+              for (const id of threads) this.wake(id);
+            }
+            return;
+          }
           continue;
         }
         const words = (picked?.label ?? r.text ?? "").trim();
@@ -920,8 +932,21 @@ export class ChannelService {
     }
     if (a.type === "erase") {
       // Only while the setting is on: a confirmation pressed after it was switched off erases nothing.
-      if (!ctx.dataCommands) await this.mark([r.id], "dropped");
-      else await this.eraseData(ctx);
+      if (!ctx.dataCommands) {
+        await this.mark([r.id], "dropped");
+        return;
+      }
+      // Only a recent question that is still the chat's last one with options: an old Yes pressed by mistake (WhatsApp's
+      // buttons stay) asks again instead of erasing (1.0.55).
+      const [latest] = await sql<{ choices: StoredChoice[] }[]>`
+        SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND jsonb_typeof(choices) = 'array' AND jsonb_array_length(choices) > 0
+        ORDER BY seq DESC LIMIT 1`;
+      if (Date.now() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest?.choices.some((c) => c.id === picked.id)) {
+        await this.askErase(ctx, r.id);
+        await this.mark([r.id], "told");
+        return;
+      }
+      await this.eraseData(ctx);
       return;
     }
     if (a.type === "cancel") {
@@ -1239,7 +1264,7 @@ export class ChannelService {
       kind: "note",
       parts: [{ text: t.eraseConfirm, convert: this.plain(ctx) }],
       choices: [
-        { id: choiceId(), label: t.eraseYes, action: { type: "erase" } },
+        { id: choiceId(), label: t.eraseYes, action: { type: "erase", at: Date.now() } },
         { id: choiceId(), label: t.eraseNo, action: { type: "keep" } },
       ],
     });
@@ -1362,6 +1387,9 @@ export class ChannelService {
    */
   private async askToWriteAgain(ctx: Ctx): Promise<void> {
     if (!ctx.reopen || ctx.t.opted_out_at || !ctx.t.last_in_at || this.windowOpen(ctx)) return;
+    // Not for someone silent longer than a kept text waits (CHANNEL_KEPT_DAYS; 0: no limit): a paid message (1.0.55).
+    const days = this.s.cfg.CHANNEL_KEPT_DAYS;
+    if (days > 0 && Date.now() - ctx.t.last_in_at.getTime() > days * 86_400_000) return;
     const { sql } = this.s;
     const [worth] = await sql`
       SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind IN ('answer', 'reply', 'offer', 'handoff') LIMIT 1`;
@@ -1397,7 +1425,7 @@ export class ChannelService {
       await this.pace(ctx);
       const result: SendResult = await ctx.adapter
         .reopen!(ctx.conn, ctx.t.address, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
-        .catch((): SendResult => ({ ok: false, retry: true, error: "the send failed unexpectedly" }));
+        .catch((): SendResult => ({ ok: false, retry: true, unanswered: true, error: "the send failed unexpectedly" }));
       if (this.abort.signal.aborted && !result.ok) return;
       if (result.ok) {
         await sql`UPDATE channel_outbound SET state = 'sent', sent_at = now(), provider_message_id = ${result.id}, attempts = attempts + 1, error = NULL WHERE id = ${row.id}`;
@@ -1407,7 +1435,9 @@ export class ChannelService {
       await noteConnection(sql, ctx.widget.id, { error: result.error });
       if (result.optedOut) await this.saveThread(ctx, { opted_out_at: new Date() });
       const attempts = row.attempts + 1;
-      if (result.retry && attempts < this.timing.maxAttempts) {
+      // Tried again only when the provider answered that it could not take it now: with no answer (a timeout) it may
+      // have sent it, and each one is billed.
+      if (result.retry && !result.unanswered && attempts < this.timing.maxAttempts) {
         const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
         await sql`UPDATE channel_outbound SET attempts = ${attempts}, error = ${result.error}, next_attempt_at = now() + make_interval(secs => ${wait / 1000}) WHERE id = ${row.id}`;
         this.wake(ctx.t.id, wait + 20);

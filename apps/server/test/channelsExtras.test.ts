@@ -226,6 +226,40 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(sentTo(off, "+391011")[1]).toContain("Answer to: export my data");
   }, 60_000);
 
+  it("asks again when an erase confirmation is old or another question came after it; what follows Yes starts afresh", async () => {
+    const w = await channelWidget("Erase twice desk", { dataCommands: true });
+    await play(w, [msg("+391030", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391030").length === 1, 10_000, "answer");
+    await play(w, [msg("+391030", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391030").length === 2, 10_000, "confirmation");
+    const oldYes = optionsOf(w, "+391030").find((c) => c.label === T.more.eraseYes)!;
+    // Another question with options came since: the old Yes asks again, and erases nothing.
+    await play(w, [msg("+391030", "I want to talk to a person")]);
+    await waitFor(() => sentTo(w, "+391030").length === 3, 10_000, "offer");
+    await play(w, [msg("+391030", oldYes.id, { kind: "choice" })]);
+    await waitFor(() => sentTo(w, "+391030").length === 4, 10_000, "asked again");
+    expect(sentTo(w, "+391030")[3]).toBe(T.more.eraseConfirm);
+    const t = (await threadOf(w, "+391030"))!;
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(1);
+    // Asked more than 10 minutes ago: asked again too.
+    await sql`
+      UPDATE channel_outbound SET choices = (
+        SELECT jsonb_agg(CASE WHEN c->'action'->>'type' = 'erase' THEN jsonb_set(c, '{action,at}', to_jsonb((extract(epoch from now()) * 1000 - 11 * 60000)::bigint)) ELSE c END)
+        FROM jsonb_array_elements(choices) c)
+      WHERE thread_id = ${t.id} AND choices::text LIKE '%"erase"%'`;
+    await pickOption(w, "+391030", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391030").length === 5, 10_000, "asked again after the limit");
+    expect(sentTo(w, "+391030")[4]).toBe(T.more.eraseConfirm);
+    expect(await threadOf(w, "+391030")).toBeDefined();
+    // A recent Yes erases; a message sent right after it, in the same call, starts a new thread and is answered.
+    const yes = optionsOf(w, "+391030").find((c) => c.label === T.more.eraseYes)!;
+    await play(w, [msg("+391030", yes.id, { kind: "choice" }), msg("+391030", "One more question")]);
+    await waitFor(() => sentTo(w, "+391030").some((x) => x.includes("Answer to: One more question")), 10_000, "a fresh start");
+    expect(sentTo(w, "+391030")).toContain(T.more.erased);
+    expect((await threadOf(w, "+391030"))!.id).not.toBe(t.id);
+    expect(await sql`SELECT 1 FROM conversations WHERE id = ${t.conversation_id}`).toHaveLength(0);
+  }, 60_000);
+
   it("keeps a person's data to their own private chat: a group is refused, a confirmation after the switch-off erases nothing, a new provider or number starts afresh", async () => {
     const w = await channelWidget("Private data desk", { dataCommands: true });
     // A group chat: no copy and no question there, one line saying to write privately.
@@ -311,7 +345,8 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503" });
     await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
     await waitFor(() => simulatorLog.reopened(w.id).length === 1, 10_000, "asked to write again");
-    const rows = async () => sql<{ kind: string; state: string; attempts: number }[]>`SELECT kind, state, attempts FROM channel_outbound WHERE thread_id = ${t.id} AND kind = 'reopen'`;
+    const rowsOf = async (id: string) => [...(await sql<{ kind: string; state: string; attempts: number }[]>`SELECT kind, state, attempts FROM channel_outbound WHERE thread_id = ${id} AND kind = 'reopen'`)];
+    const rows = () => rowsOf(t.id);
     await waitFor(async () => (await rows())[0]?.state === "sent", 10_000, "reopen sent");
     expect(await rows()).toEqual([{ kind: "reopen", state: "sent", attempts: 2 }]);
     // Another reply in the same closed window: no second paid message.
@@ -338,7 +373,23 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t2.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
     await sleep(300);
     expect(simulatorLog.reopened(off.id)).toEqual([]);
-  }, 60_000);
+
+    // No answer from the provider (a timeout): it may have sent it, and each one is billed, so it is not tried again.
+    const once = await channelWidget("Reopen once desk", { reopen: true });
+    const t3 = await askPerson(once, "+391042");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t3.id}`;
+    simulatorLog.failNext(once.id, { ok: false, retry: true, unanswered: true, error: "timeout" });
+    await admin("POST", `/conversations/${t3.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await rowsOf(t3.id))[0]?.state === "failed", 10_000, "failed once");
+    expect(await rowsOf(t3.id)).toEqual([{ kind: "reopen", state: "failed", attempts: 1 }]);
+    // Silent for longer than a kept reply waits (CHANNEL_KEPT_DAYS): no paid message.
+    const t4 = await askPerson(once, "+391043");
+    await sql`UPDATE channel_threads SET last_in_at = now() - interval '30 days' WHERE id = ${t4.id}`;
+    await admin("POST", `/conversations/${t4.conversation_id}/reply`, { content: "Ready.", displayName: "Marco" }, 201);
+    await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t4.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
+    await sleep(300);
+    expect(await rowsOf(t4.id)).toEqual([]);
+  }, 90_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
     const w = await channelWidget("Caption desk");

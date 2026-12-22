@@ -110,7 +110,7 @@ export async function downloadFromProvider(
 export function networkFailure(err: unknown, allowPrivate: boolean): SendResult {
   if (err instanceof ProviderAddressRefused || err instanceof ProviderRedirected) return { ok: false, retry: false, error: err.message };
   const p = outboundProblem(err, allowPrivate);
-  return { ok: false, retry: p.code !== "blocked_address", error: p.message };
+  return { ok: false, retry: p.code !== "blocked_address", unanswered: true, error: p.message };
 }
 
 /** Seconds from a Retry-After header, in ms. */

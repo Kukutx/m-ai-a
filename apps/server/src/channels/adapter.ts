@@ -108,6 +108,8 @@ export type SendResult =
       windowClosed?: boolean | undefined;
       /** The person blocked the channel or asked for nothing more. */
       optedOut?: boolean | undefined;
+      /** No answer came (a network failure, a timeout): the provider may have taken the message (1.0.55). */
+      unanswered?: boolean | undefined;
       /** What went wrong, without secrets, for the console. */
       error: string;
     };
