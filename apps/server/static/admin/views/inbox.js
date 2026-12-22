@@ -75,6 +75,12 @@ const subjectText = (c) => (c.channel ? personText(c.channel) : c.subjectKind ==
 const titleText = (c) => maskedText(c?.title) || tx("A person asks to talk to someone on the team");
 
 /**
+ * Whether a request's group and its history show (1.0.55): with groups, or when it is in one, or when it had one (the
+ * server's `hasTeamHistory`: its group deleted since, or every group gone; the moves stay readable).
+ */
+export const showsTeam = (state, teams = me?.teams?.count) => !!(teams || state?.team || state?.hasTeamHistory);
+
+/**
  * Whether a request's reason only repeats its title: the same words, or the title and more (spaces and case aside). The
  * whole reason stays in the conversation's header.
  */
@@ -1539,7 +1545,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
   const siteLabel = ctx.src.siteName.get(state?.widgetId);
   const asstLabel = ctx.src.assistantName.get(state?.assistantId);
   // With groups (1.0.55): what happened to its group, read once for the header and the details.
-  const teamEvents = me?.teams?.count || state?.team ? teamEventsOf(id) : null;
+  const teamEvents = showsTeam(state) ? teamEventsOf(id) : null;
   const detail = (label, ...value) => (value.some(Boolean) ? [h("dt", { text: label }), h("dd", { dir: "auto" }, ...value)] : []);
   const details = h(
     "aside",
@@ -1552,7 +1558,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       ...detail(tx("Channel"), siteLabel ? siteDot(state.widgetId) : null, siteLabel),
       ...detail(tx("Assistant"), asstLabel),
       ...detail(tx("Status"), waitState(state)),
-      ...(me?.teams?.count || state?.team ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
+      ...(showsTeam(state) ? detail(teamWords().one, state?.team?.name ?? teamWords().none) : []),
       ...detail(tx("Reason"), state?.handoffReason ? maskedText(state.handoffReason) : null),
     ),
     state?.handoffContact ? contactLine(state.handoffContact, state.channel) : null,

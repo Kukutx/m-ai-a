@@ -542,7 +542,7 @@ When the page says this server does not send e-mail, the addresses are saved but
 
 For each group (**New group**):
 
-- **Name**, as visitors see it, and **What it handles**: one sentence (for example "local taxes and payments") the assistant uses to suggest the right group; visitors do not see it;
+- **Name**, as visitors see it, and **What it handles**: one sentence (for example "local taxes and payments") the assistant uses to suggest the right group; visitors do not see it, but it is sent to the AI model with the visitor's words, so write nothing confidential in it;
 - **People**: who is in it, among those who may reply to visitors. They get its requests' alerts; with no members, everyone gets them. In this version **everyone still sees every request**;
 - **Hours**: **Same as the general hours** or **Its own hours**, with a time zone and weekly ranges; the special days of the general hours hold here too. With at least one group, **Operator hours** become **General hours**: they hold for requests in no group and for groups without hours of their own;
 - **Contacts when nobody can answer**: a page, phone and e-mail shown to people who chose the group while nobody of it is online or it is outside its hours (empty: the assistant's). When [E-mail to the office](#e-mail-to-the-office) is on, the e-mails about its requests go to this address instead of the general ones, and "nobody online" is read among its members.
