@@ -38,8 +38,8 @@ export function answerFor<A extends { question: string }>(answers: readonly A[],
   return answers.find((a) => a.question.split("\n").some((l) => questionKey(l) === key));
 }
 
-/** Said while the first question line is still a visitor's words, in Insights' words. */
-export const VISITOR_WORDS = msg("A visitor's words: rewrite them as the team would ask.");
+/** Said while the first question line is still a visitor's words (VisitorWords.tsx). */
+export const VISITOR_WORDS = msg("These are a visitor's words: rewrite them as your team would say them.");
 
 /** A file that is not text (a spreadsheet saved as such, or a binary file). */
 export const NOT_TEXT = msg("This is not a text file. Save the spreadsheet as \"CSV UTF-8\" and import that file.");

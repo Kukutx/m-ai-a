@@ -349,5 +349,6 @@
   "A JSON object of texts, sent with each request (GET). Stored encrypted and never shown again: to change them, write them all again.": "Un oggetto JSON di testi, inviato con ogni richiesta (GET). Le intestazioni vengono salvate cifrate e non vengono più mostrate: per cambiarle, scrivile di nuovo tutte.",
   "An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days.": "Un elemento si vede solo finché le fonti dell'assistente vi rispondono. Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni.",
   "Word files as .docx. A scanned PDF needs text recognition (OCR) first.": "I file Word in formato .docx. Un PDF scansionato va prima passato al riconoscimento del testo (OCR).",
-  "Add a document": "Aggiungi un documento"
+  "Add a document": "Aggiungi un documento",
+  "These are a visitor's words: rewrite them as your team would say them.": "Sono parole di un visitatore: riscrivile come le direbbe il tuo team."
 }

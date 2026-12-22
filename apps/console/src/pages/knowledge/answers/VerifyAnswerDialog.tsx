@@ -18,8 +18,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, AlertTriangle } from "lucide-react";
-import { answerFor, firstQuestion, mergeLines, VISITOR_WORDS } from "../../../knowledge/answers";
+import { AlertCircle } from "lucide-react";
+import { answerFor, firstQuestion, mergeLines } from "../../../knowledge/answers";
+import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -217,14 +218,7 @@ export function VerifyAnswerDialog({ question: asked, answer: suggested = "", as
                   more={t(QUESTION_LINES_MORE)}
                   refused={refused}
                 />
-                <p role="status" className="flex items-start gap-2 text-sm font-medium not-empty:mt-3">
-                  {visitors ? (
-                    <>
-                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                      {t(VISITOR_WORDS)}
-                    </>
-                  ) : null}
-                </p>
+                <VisitorWords shown={visitors} />
               </div>
               <AreaField
                 form={FORM}

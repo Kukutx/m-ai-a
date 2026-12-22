@@ -304,7 +304,7 @@ test.describe("Knowledge, computer", () => {
 
       // The visitor's words stay marked until the first line is rewritten.
       await dialog.getByRole("button", { name: "Edit the answer to my tax code is wrong help" }).click();
-      const mark = "A visitor's words: rewrite them as the team would ask.";
+      const mark = "These are a visitor's words: rewrite them as your team would say them.";
       await expect(dialog.getByText(mark, { exact: false })).toBeVisible();
       await dialog.getByLabel("Question", { exact: true }).fill("How do I correct my tax code?");
       await expect(dialog.getByText(mark, { exact: false })).toHaveCount(0);
