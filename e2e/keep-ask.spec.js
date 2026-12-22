@@ -382,7 +382,7 @@ for (const choice of ["No", "Sì, conserva"])
       await card(panel).getByRole("button", { name: choice, exact: true }).click();
       await expect(panel).not.toHaveClass(/ga-open/);
       expect(await kept(page, wid)).toEqual(choice === "No" ? [] : [waiting]);
-      expect(await w.admin("GET", `/conversations/${waiting}`)).toMatchObject({ handoffEnded: null, handoffWaitingSince: expect.any(String) });
+      expect(await w.admin("GET", `/conversations/${waiting}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
 
       let tab = page;
       if (choice !== "No") {
