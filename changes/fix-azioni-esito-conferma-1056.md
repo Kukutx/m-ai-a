@@ -4,7 +4,7 @@
   - On a channel (WhatsApp, Telegram and the like) nobody can be asked, so an action that asks is never performed there: one meant to run on a channel needs `confirm: false`.
   - Changing the method of a saved action from GET to one that writes, without `confirm` in the same save, makes it ask.
 - **An action that only reads with POST counts as one that writes.** There is no setting yet that says otherwise. When it gets no answer in time, its outcome is now «not known»: the model does not call it again in the same answer, where before it could. Once it was done, «Try again» does not call it again either and has no result to show: the visitor asks in other words. Use GET where the other system offers it.
-- **Going back to 1.0.55 loses nothing.** Actions keep the setting they were saved with. 1.0.55 does not read the outcome kept with an answer's steps: it shows an unknown one as failed, and may call an action again after a time-out, as before.
+- **Going back to 1.0.56 loses nothing.** Actions keep the setting they were saved with. 1.0.56 does not read the outcome kept with an answer's steps: it shows an unknown one as failed, and may call an action again after a time-out, as before.
 
 ### New
 
@@ -24,6 +24,7 @@
 - **A call that never left is a plain error.** When no connection could be made (also when the wait for it ran out), nothing was sent, so the step counts as not done and may be tried again.
 - **An answer that was stored is not shown as failed.** When the connection to the database is lost just as an answer is stored, the server reads what was stored: when the answer is there, it goes on as usual, and the visitor gets the answer without «Try again», which would have repeated what it did.
 - **An answer whose failure cannot be stored either no longer stays «being written».** The run and its answer now end together; when the database refuses that, another pass ends both within seconds, with the line on the steps done.
+- **Quality tests: a score named only for what it would need does not count** («a score of 1 would need a contradiction»), so it no longer lowers a good one; in any other sentence it does. A reply of exactly the form asked for keeps its own score also in a code fence.
 
 ## Per i clienti
 

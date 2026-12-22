@@ -3273,7 +3273,7 @@ export const ActionInput = z.object({
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
   /**
-   * Ask the visitor before each call. Left out, it follows the method (1.0.56): an action that writes (POST, PUT, PATCH,
+   * Ask the visitor before each call. Left out, it follows the method (1.0.57): an action that writes (POST, PUT, PATCH,
    * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
    */
   confirm: ActionFields.confirm.optional(),
@@ -5264,7 +5264,7 @@ export const RunTrace = z.object({
     startedMs: z.number().int(),
     durationMs: z.number().int().nullable(),
     isError: z.boolean().nullable(),
-    /** The step may have been done, but no clear answer came back (1.0.56); `isError` is true too. Absent otherwise. */
+    /** The step may have been done, but no clear answer came back (1.0.57); `isError` is true too. Absent otherwise. */
     outcome: z.literal("unknown").optional(),
   })),
   handoff: z.boolean(),

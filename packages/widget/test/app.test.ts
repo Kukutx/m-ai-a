@@ -889,7 +889,7 @@ describe("focus", () => {
     const [allow, deny] = w.$$(".ga-confirm .ga-btn") as HTMLButtonElement[];
     return { w, allow: allow!, deny: deny! };
   }
-  it("shows what the server says before the visitor decides, plain text, and reads it out with the card; nothing without it (1.0.56)", async () => {
+  it("shows what the server says before the visitor decides, plain text, and reads it out with the card; nothing without it (1.0.57)", async () => {
     const note = "A request like this was already sent, and it may have been done. <b>Check</b>.";
     for (const sent of [note, undefined]) {
       const { w, s } = streaming();

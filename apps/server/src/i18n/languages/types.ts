@@ -16,13 +16,13 @@ export interface Messages {
   /** run.cancelled of a question cut off by a pause of the widget (reason `widget_paused`): not a failure. */
   paused: string;
   /**
-   * Under an answer that no model finished after it acted elsewhere (1.0.56): the steps done, and those that may have
+   * Under an answer that no model finished after it acted elsewhere (1.0.57): the steps done, and those that may have
    * been, by title in {steps}; then how to have one done again: the same words sent again do not (callsBefore).
    */
   stepsDone: string;
   stepsUnknown: string;
   stepsAgain: string;
-  /** On the card that asks before a request sent before whose outcome is unknown (1.0.56; `note` of tool.input_required). */
+  /** On the card that asks before a request sent before whose outcome is unknown (1.0.57; `note` of tool.input_required). */
   stepMaybeDone: string;
   /**
    * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the

@@ -1123,7 +1123,7 @@ export const RunEvent = z.discriminatedUnion("type", [
     type: z.literal("run.failed"),
     data: z.object({ code: z.string(), message: z.string() }),
   }),
-  /** Stopped before it finished: not a failure. With `reason` when the server stopped it. `message` is safe to show, in the answer's language: why, and (1.0.56) the steps it had done or may have done. */
+  /** Stopped before it finished: not a failure. With `reason` when the server stopped it. `message` is safe to show, in the answer's language: why, and (1.0.57) the steps it had done or may have done. */
   z.object({ ...base, type: z.literal("run.cancelled"), data: z.object({ reason: z.string().optional(), message: z.string().optional() }) }),
   /** A tool started running (server-side). `title` is a human-readable label. */
   z.object({
@@ -1151,7 +1151,7 @@ export const RunEvent = z.discriminatedUnion("type", [
        */
       labels: z.record(z.string(), z.string()).optional(),
       /**
-       * A confirmation's sentence for the visitor to read before deciding, in the chat's language, plain text (1.0.56):
+       * A confirmation's sentence for the visitor to read before deciding, in the chat's language, plain text (1.0.57):
        * the same request was sent before and may already have been done. Show it with the title.
        */
       note: z.string().optional(),
@@ -1166,7 +1166,7 @@ export const RunEvent = z.discriminatedUnion("type", [
       name: z.string(),
       isError: z.boolean(),
       /**
-       * The step may have been done, but no clear answer came back (1.0.56): a time-out, a dropped connection, a server
+       * The step may have been done, but no clear answer came back (1.0.57): a time-out, a dropped connection, a server
        * error, a page closed meanwhile. `isError` is true too, for a client that does not read this. Absent otherwise.
        */
       outcome: z.literal("unknown").optional(),

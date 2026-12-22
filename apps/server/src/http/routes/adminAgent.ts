@@ -160,7 +160,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "An HTTP endpoint the assistant may call as a tool. Requests are signed with the widget identity secret " +
         "(`GA-Signature: t=<unix>,v1=<hex HMAC-SHA256 of \"<t>.<METHOD>.<url>.<GA-User-Id>.<body>\">`). Attach it to an assistant via actionIds. " +
         "The scheme, host and port of `url` cannot be `{placeholders}` (the model would choose where it calls): 400 with `details[].reason: \"placeholder_in_host\"` (1.0.45); the path and query may hold them. " +
-        "Without `confirm`, an action that writes (POST, PUT, PATCH, DELETE) asks the visitor before each call and a GET does not (1.0.56).",
+        "Without `confirm`, an action that writes (POST, PUT, PATCH, DELETE) asks the visitor before each call and a GET does not (1.0.57).",
       auth: "admin", body: ActionInput, response: { status: 201, schema: Action },
     },
     async (c, { body }) => {
@@ -185,7 +185,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Leave out `headers` to keep the saved ones; `{}` removes them. Saved headers are sent only to the origin they were saved for: a `url` on another origin without `headers` is a 400 with `details[].reason: \"secret_origin_changed\"` at `headers` (1.0.45). " +
         "A new `url` whose scheme, host or port is a `{placeholder}` is a 400 with `placeholder_in_host` at `url`. " +
-        "Without `confirm` the saved setting stays, except when `method` goes from GET to one that writes: the action then asks first (1.0.56). " +
+        "Without `confirm` the saved setting stays, except when `method` goes from GET to one that writes: the action then asks first (1.0.57). " +
         REVISION_CHECK,
       auth: "admin", body: ActionPatch, response: { status: 200, schema: Action },
     },

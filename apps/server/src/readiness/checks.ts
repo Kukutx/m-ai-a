@@ -227,7 +227,7 @@ export interface ReadinessContext {
   };
   /** Where visitors' data goes besides the conversation itself (the data-protection review covers it). */
   dataFlows: ReadinessDataFlows;
-  /** The assistant's actions that are on, with whether each asks the visitor first (1.0.56). */
+  /** The assistant's actions that are on, with whether each asks the visitor first (1.0.57). */
   actions?: { id: string; title: string; method: string; url: string; confirm: boolean }[];
   /** The template the assistant was created from, if it still exists. */
   template: { id: string; moderation?: boolean; promptInjection?: boolean; redactPii?: boolean } | null;
@@ -642,7 +642,7 @@ export const CHECKS: CheckDef[] = [
       return todo("nobody");
     },
   },
-  // 1.0.56: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
+  // 1.0.57: an action that may write asks the visitor before each call by default (decision rule 9). One turned off
   // is listed, as advice; a POST that only reads may stay so, and an admin accepts the list as it is (what it calls
   // included). Not on a channel, which has the item after this one.
   {
@@ -658,7 +658,7 @@ export const CHECKS: CheckDef[] = [
       return open.length ? todo("not_asking", named(open)) : ok();
     },
   },
-  // 1.0.56: a channel shows texts only, so an action that asks first is never performed there, and since a new action
+  // 1.0.57: a channel shows texts only, so an action that asks first is never performed there, and since a new action
   // that writes asks unless told otherwise, somebody must hear of it. Advice: the step may be meant for the website.
   {
     id: "actions_channel",
