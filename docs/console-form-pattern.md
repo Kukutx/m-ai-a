@@ -57,7 +57,8 @@ stays formal and plain.
    invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a
    `data-label` on each cell after the first): each row shows its name, its state and one value, and a tap on it opens
    the other values and the row's actions under it. `lib/foldRows.js` does it for every list, with nothing to mark in
-   the view; a new column whose value is worth a glance goes into its `columnKinds()`. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
+   the view; a new column whose value is worth a glance goes into its `columnKinds()`. What the closed row says is not
+   repeated in what it opens; a line under the name that is not a second name or a description gets a `data-label`. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
    Docs' «All changes saved»; Material's snackbars and bottom app bars; GitHub's mobile lists.*
 
 ## Helpers (`lib/form.js`)
