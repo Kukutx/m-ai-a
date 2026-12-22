@@ -1123,7 +1123,7 @@ export class RunExecutor {
         question: { id: job.userMessage.id, content: job.userMessage.content },
         answer,
         tools: toolLog,
-        sourceCount: sources.length,
+        sourceCount: withoutListTotals(sources).length,
         deploymentId,
         usage: total,
         guardrail,
