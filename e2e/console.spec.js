@@ -231,15 +231,16 @@ test("writes an assistant's texts in another language, under a language bar, and
     await openCategory(page, "Texts for visitors");
     await expect(messageHint).toContainText("Empty: visitors who write in this language read the built-in message, in this language.");
     await expect(messageHint).not.toContainText("as written");
-    // The tab counts the main texts it lacks: name, greeting, suggestions, disclaimer.
+    // The tab counts the main texts it lacks: name, greeting, suggestions. Not the disclaimer: the demo widget, a new
+    // one, does not show the AI notice (1.0.56; the next test has the widgets that do).
     const count = italian.locator(".badge");
-    await expect(count).toHaveText("4");
-    await greeting.fill(it.greeting);
     await expect(count).toHaveText("3");
-    await expect(italian).toHaveAccessibleName(/^Italiano\W+3 main texts not yet in this language$/);
+    await greeting.fill(it.greeting);
+    await expect(count).toHaveText("2");
+    await expect(italian).toHaveAccessibleName(/^Italiano\W+2 main texts not yet in this language$/);
     // The handoff message is edited here too, and the notes above Save list what to check.
     await panel.locator('[name="handoff.messages.it"]').fill(it.message);
-    await expect(dialog.locator(".notice.lines")).toContainText("Italiano: 3 texts are only in the main language.");
+    await expect(dialog.locator(".notice.lines")).toContainText("Italiano: 2 texts are only in the main language.");
     // As the readiness check counts: a template's refusal message reaches each visitor in their language, one's own does not.
     const refusal = dialog.locator('[name="guardrails.refusalMessage"]');
     await openCategory(page, "Guardrails");
@@ -247,15 +248,15 @@ test("writes an assistant's texts in another language, under a language bar, and
     const [template] = (await adminApi(page, "GET", "/assistant-templates?locale=it")).filter((t) => t.assistant.refusalMessage);
     await refusal.fill(template.assistant.refusalMessage);
     await openCategory(page, "Texts for visitors");
-    await expect(count).toHaveText("3");
+    await expect(count).toHaveText("2");
     await openCategory(page, "Guardrails");
     await refusal.fill("We cannot help with this here: please call the office.");
     await openCategory(page, "Texts for visitors");
-    await expect(count).toHaveText("4");
+    await expect(count).toHaveText("3");
     await openCategory(page, "Guardrails");
     await refusal.fill(ownRefusal);
     await openCategory(page, "Texts for visitors");
-    await expect(count).toHaveText("3");
+    await expect(count).toHaveText("2");
     // Texts only the server picks (here the handoff message) need no language for the main texts, and the chat does
     // not offer their language, so none is missing on screen (the tab still counts them); a greeting needs both.
     const notes = dialog.locator(".notice.lines");
@@ -263,12 +264,12 @@ test("writes an assistant's texts in another language, under a language bar, and
     await greeting.fill("");
     await tabs.first().click();
     await mainLanguage.selectOption("");
-    await expect(count).toHaveText("4");
+    await expect(count).toHaveText("3");
     await expect(notes).toBeHidden();
     await italian.click();
     await greeting.fill(it.greeting);
     await expect(notes).toContainText("Choose the language of the main texts");
-    await expect(notes).toContainText("Italiano: 3 texts are only in the main language.");
+    await expect(notes).toContainText("Italiano: 2 texts are only in the main language.");
     await tabs.first().click();
     await mainLanguage.selectOption("en");
     await expect(notes).not.toContainText("Choose the language of the main texts");
@@ -297,8 +298,8 @@ test("writes an assistant's texts in another language, under a language bar, and
     await dialog.getByRole("button", { name: "Save" }).click();
     await checked;
     const readiness = page.getByRole("dialog", { name: /^Readiness check: / });
-    // It gives the notes above Save as advice, for what is saved.
-    await expect(readiness.locator('[data-check="assistant_languages"]').first()).toContainText("Italiano: 3 texts are only in the main language.");
+    // It gives the notes above Save as advice, for what is saved: the same number.
+    await expect(readiness.locator('[data-check="assistant_languages"]').first()).toContainText("Italiano: 2 texts are only in the main language.");
     await readiness.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     const saved = (await adminApi(page, "GET", "/assistants")).find((a) => a.id === first.id);
@@ -350,6 +351,64 @@ test("writes an assistant's texts in another language, under a language bar, and
   } finally {
     // The other tests (and the widget's) expect the seed's assistant as it was.
     await adminApi(page, "PATCH", `/assistants/${first.id}`, { texts: {}, mainLanguage: first.mainLanguage, handoff: { ...first.handoff, messages: {} } });
+  }
+});
+
+test("the assistant's form and the readiness check ask for the same texts: the AI notice's only where it shows", async ({ page }) => {
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const send = async (method, path, data) => {
+    const r = await page.request.fetch(`/v1/admin${path}`, { method, headers, data });
+    expect(r.ok(), await r.text()).toBe(true);
+    return r.status() === 204 ? null : r.json();
+  };
+  const name = `Same texts e2e ${Date.now()}`;
+  const a = await send("POST", "/assistants", { name, greeting: "Hello!", suggestions: ["Opening hours?"], disclaimer: "Answers are written by AI.", mainLanguage: "en", texts: { it: { greeting: "Ciao!" } } });
+  const widgets = {};
+  const add = async (key, data) => (widgets[key] = (await send("POST", "/widgets", { assistantId: a.id, name: `${name} ${key}`, defaultLocale: "en", ...data })).widget.id);
+  /** The texts the check asks for in Italian on a widget. */
+  const asked = async (key) => (await send("GET", `/widgets/${widgets[key]}/readiness`)).items.find((i) => i.id === "assistant_languages").params.lines;
+  const lacks = (...texts) => [{ reason: "missing", language: "it", texts }];
+  /** The form asks for these and no others: it counts them, one less for each one written, and none is left. */
+  const formAsks = async (...texts) => {
+    await openPage(page, "assistants");
+    await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.locator("dialog[open]");
+    await openCategory(page, "Texts for visitors");
+    const italian = dialog.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ });
+    await italian.click();
+    const notes = dialog.locator(".notice.lines");
+    for (let left = texts.length; left > 0; left--) {
+      await expect(italian.locator(".badge")).toHaveText(String(left));
+      await expect(notes).toContainText(left === 1 ? "Italiano: 1 text is only in the main language." : `Italiano: ${left} texts are only in the main language.`);
+      await dialog.locator(`[name="texts.it.${texts[left - 1]}"]`).fill("Testo di prova");
+    }
+    await expect(italian.locator(".badge")).toBeHidden();
+    await expect(notes).toBeHidden();
+    // Closed without saving: the assistant stays as it is for the next case.
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  };
+  try {
+    await signIn(page);
+    // Off, as on every new widget: nobody reads the notice, so nobody is asked to translate it.
+    await add("first", {});
+    expect(await asked("first")).toEqual(lacks("name", "suggestions"));
+    await formAsks("name", "suggestions");
+    // Shown on one of two widgets: that widget needs it, so the assistant does.
+    await add("second", { theme: { aiNotice: "start" } });
+    expect(await asked("first")).toEqual(lacks("name", "suggestions"));
+    expect(await asked("second")).toEqual(lacks("name", "suggestions", "disclaimer"));
+    await formAsks("name", "suggestions", "disclaimer");
+    // Off on both, and a channel, which opens each conversation with the notice whatever its theme says.
+    await send("PATCH", `/widgets/${widgets.second}`, { theme: { aiNotice: "off" } });
+    await formAsks("name", "suggestions");
+    await add("channel", { kind: "channel", theme: { aiNotice: "off" } });
+    expect(await asked("second")).toEqual(lacks("name", "suggestions"));
+    expect(await asked("channel")).toEqual(lacks("name", "suggestions", "disclaimer"));
+    await formAsks("name", "suggestions", "disclaimer");
+  } finally {
+    await send("DELETE", `/assistants/${a.id}`);
   }
 });
 
@@ -1910,7 +1969,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
   // does not run when an attempt times out).
   const name = `Readiness e2e ${Date.now()}`;
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, followUps: false, queryRewrite: false } })).json();
-  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name } });
+  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, theme: { aiNotice: "always" } } });
   expect(created.status()).toBe(201);
   const widgetId = (await created.json()).widget.id;
   try {
@@ -2052,7 +2111,7 @@ async function readyButTheNotice(page, name) {
   const settings = await get("/settings");
   if (settings.retentionDays === null) expect((await page.request.patch("/v1/admin/settings", { headers: auth, data: { retentionDays: 90 } })).status()).toBe(200);
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
-  const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
+  const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"], theme: { aiNotice: "always" } } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
   // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
   // confirmed as shown.

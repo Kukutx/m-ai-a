@@ -38,7 +38,7 @@ export default {
   searchOne: "نتيجة واحدة",
   contactEmailInvalid: "يرجى التحقق من عنوان البريد الإلكتروني.",
   contactPhoneInvalid: "يرجى التحقق من رقم الهاتف.",
-  disclaimerShort: "إجابات الذكاء الاصطناعي: يرجى التحقق منها",
+  disclaimerShort: "قد يخطئ الذكاء الاصطناعي",
   retry: "إعادة المحاولة",
   thinking: "جارٍ إعداد الإجابة…",
   searching: "جارٍ البحث في المصادر…",
