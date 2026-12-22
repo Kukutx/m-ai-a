@@ -31,7 +31,7 @@ import {
 /**
  * m-ai-a: the icon of each action, one for the whole console: a page says what its button does (RowAction's and
  * RowMenu's `action`), not which picture it has. Two actions never share a picture (test/row-actions.test.tsx). A new
- * action is a line here. The classic console draws the same ones.
+ * action is a line here. The classic console has drawings of its own (static/admin/lib/ui.js) until it takes this table.
  */
 export const ACTION_ICONS = {
   // Changes
@@ -57,7 +57,7 @@ export const ACTION_ICONS = {
   // Tries
   /** «Test»: runs it here (an action, a set of tests, a source's address) and shows the result on this page. */
   test: Play,
-  /** «Try it»: opens the widget's test page, in a tab of its own. Nothing is run or sent from this page. */
+  /** «Try» («Apri la prova»): opens the widget's test page, in a tab of its own. Nothing is run or sent from this page. */
   tryIt: ExternalLink,
   /** «Send a test»: a message leaves for a webhook or a channel. */
   sendTest: Send,
