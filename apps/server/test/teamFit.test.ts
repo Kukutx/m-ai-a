@@ -81,9 +81,9 @@ describe("what the request is not about, in every language, in full and as chats
     expect(LANGUAGES.filter((l) => !DENIALS[l]?.denied.length)).toEqual([]);
   });
 
-  it.each(Object.entries(DENIALS))("%s: never the office the visitor rules out, also when the assistant names it", (_language, { topic, denied, about }) => {
+  it.each(Object.entries(DENIALS))("%s: never the office the visitor rules out or is done with, also when the assistant names it", (_language, { topic, denied, aside, about }) => {
     const sent = (said: string) => fitTeam(offices(topic), { now: [said], before: [] }).team ?? fitTeam(offices(topic), { now: [], before: [said] }).team ?? fitTeam(offices(topic), { now: [said], before: [] }, "ruled out").team;
-    expect(denied.filter(sent)).toEqual([]);
+    expect([...denied, ...aside].filter(sent)).toEqual([]);
     // The same words where they deny nothing, or only that something works or came.
     expect(about.filter((said) => sent(said) !== "ruled out")).toEqual([]);
   });

@@ -44,14 +44,17 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     other:
       "altro, altra, altri, altre, altrove, altrimenti, diverso, diversa, a parte, tranne, eccetto, salvo, escluso, esclusa, fuorche, invece di, invece del, invece dello, invece della, invece dell, " +
       "invece dei, invece che, al posto, oltre a, oltre al, oltre alla, oltre all, oltre allo, oltre ai, oltre alle, lascia stare, lasci stare, lasciamo stare, lasciate stare, lascia perdere, lasci perdere, lasciamo perdere, " +
-      "dimentica, dimentichi, dimenticate, dimentichiamo",
+      "dimentica, dimentichi, dimenticate, dimentichiamo, " +
+      "apparte, oltre la, oltre il, oltre le, oltre i, oltre l, piuttosto che, piuttosto di, lasciala, lascialo, lasciamola, lasciamolo, lascia xdere, lascia star, dimenticati, dimentichiamoci, basta, stop, " +
+      "lasciamo la, lasciamo il, lasciamo le, lasciamo i, mettiamo da parte, messo da parte, messa da parte, tolta la, tolto il, al di la, scordati, scordiamoci",
     over:
       "gia, risolto, risolta, grazie per, grazie del, grazie dello, grazie della, grazie dell, grazie dei, grazie delle, parlato con, parlato col, parlato coi, sentito, stato a, stato al, stato alla, stato all, " +
-      "stata a, stata al, stata alla, stata all, andato a, andato al, andato alla, andato all, andata a, andata al, andata alla, andata all, prima ho, prima avevo, prima chiedevo, prima parlavo",
+      "stata a, stata al, stata alla, stata all, andato a, andato al, andato alla, andato all, andata a, andata al, andata alla, andata all, prima ho, prima avevo, prima chiedevo, prima parlavo, " +
+      "a posto, e ok, sistemato, sistemata, chiuso il discorso, discorso chiuso, capitolo chiuso, grazie x, grz per, grz x, parlato cn, parlato dei, parlato della, parlato di",
     settled: "capito, chiaro, chiarito, tutto a posto, tutto ok",
     beside: "davanti, vicino, vicina, vicini, vicine, accanto, di fronte, a fianco, di fianco, dietro, presso, fuori, nei pressi, intorno, attorno, lungo, dopo, durante, prima di, prima del, prima della, prima dell, sotto, sopra",
     fixed: "in visita, per conto",
-    own: "nun, n si, n mi, n per",
+    own: "nun, n si, n mi, n per, stop",
     talk: "parlare, passarmi, passami, passatemi, mi passa, mi passi, mi passate, contattare, scrivere",
     empty:
       "aiuto, aiutarmi, aiutare, aiutami, aiutatemi, aiutate, passate, passatemi, passi, passa, rivolgo, rivolgermi, rivolgere, chiedo, dico, risponde, rispondere, risponda, rispondermi, rispondi, subito, urgente, " +
@@ -67,8 +70,13 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
       "can t, cant, cannot, couldn t, couldnt, work, works, working, worked, receive, received, arrive, arrived, arriving, get, got, gotten, come, came, find, found, understand, load, loads, loading, open, opens, opening, clear, pay, paid, " +
       "show, shows, showing, see, help, helped, answer, answered, know how, know when, know where, know what, know which",
     other:
-      "other, others, another, else, different, elsewhere, apart from, aside from, except, besides, instead of, rather than, forget, never mind, nevermind, ignore, leave aside, unrelated, nothing to do, to do with, can t be, cant be, cannot be, couldn t be, couldnt be",
-    over: "already, previously, thanks for, thank you for, resolved, solved, sorted, spoke to, spoke with, spoken to, spoken with, talked to, talked with, been to",
+      "other, others, another, else, different, elsewhere, apart from, aside from, except, besides, instead of, rather than, forget, never mind, nevermind, ignore, leave aside, unrelated, nothing to do, to do with, can t be, cant be, cannot be, couldn t be, couldnt be, " +
+      "4get, nvm, skip, enough about, enough of, enough with, stop with, stop the, stop about, stop asking, stop talking, anything but, everything but, leave it, leave that, leave the, " +
+      "aside, drop the, drop it, moving on, move on",
+    over:
+      "already, previously, thanks for, thank you for, resolved, solved, sorted, spoke to, spoke with, spoken to, spoken with, talked to, talked with, been to, " +
+      "alrdy, alredy, allready, is done, is fine, is ok, is okay, is good, is over, is sorted, done with, thx for, thnx for, tnx for, ty for, thanks 4, spoke about, spoken about, talked about, asked about, " +
+      "all done, got my answer, cheers for",
     settled: "understood, all clear, all good, got it, makes sense",
     beside: "in front of, near, nearby, next to, beside, behind, opposite, outside, across from, close to, around, after, during, before, along",
     fixed: "in order to, in order for, in order that, out of order, in return",
@@ -80,8 +88,10 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     trouble:
       "funciona, funcionan, puedo, podemos, puede, entiendo, entendido, recibido, recibi, recibo, llega, llegan, llegado, encuentro, encontrado, consigo, pagado, claro, ayuda, ayudado, respondido, se como, se cuando, se cuanto, se donde, se que",
     other:
-      "otro, otra, otros, otras, distinto, distinta, diferente, aparte, excepto, salvo, en vez de, en vez del, en lugar de, en lugar del, ademas de, ademas del, olvida, olvide, olvidad, olvidate, deja, dejemos",
-    over: "ya, resuelto, resuelta, solucionado, gracias por, he hablado con, hable con, ya hable",
+      "otro, otra, otros, otras, distinto, distinta, diferente, aparte, excepto, salvo, en vez de, en vez del, en lugar de, en lugar del, ademas de, ademas del, olvida, olvide, olvidad, olvidate, deja, dejemos, " +
+      "basta, dejate, dejad, dejemonos, menos el, menos la, menos los, menos las, quitando, " +
+      "dejando",
+    over: "ya, resuelto, resuelta, solucionado, gracias por, he hablado con, hable con, ya hable, arreglado, arreglada, gracias x, grax por",
     settled: "entendido, claro, aclarado",
     beside: "delante, frente a, frente al, enfrente, cerca, junto a, junto al, al lado, detras, fuera, despues, durante, antes de, antes del, alrededor",
     talk: "hablar, paseme, pasame, paseenme, contactar, comunicarme, escribir",
@@ -92,12 +102,15 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     deny:
       "pas, jamais, jms, rien, ri1, aucun, aucune, aucuns, aucunes, auc, nullement, nul, nulle, guere, personne ne, non, nan, ni, cpas, jpas, spas, " +
       "c pa, est pa, cest pa, concerne pa, veux pa, veu pa, parle pa, suis pa, ai pa, pa pour, pa la, pa le, pa les, pa de, pa du, pa sur",
-    own: "nan, ni, nul, nulle, auc, pa la, pa le, pa de, pa sur",
+    own: "nan, ni, nul, nulle, auc, pa la, pa le, pa de, pa sur, stop, hors, termine",
     trouble:
       "recu, recue, recus, fonctionne, fonctionnent, marche, marchent, peux, pouvons, arrive, arrivent, arrivee, comprends, compris, trouve, trouvee, paye, payee, clair, claire, aide, repondu, sais comment, sais quand, sais ou, sais combien",
     other:
-      "autre, autres, sauf, hormis, excepte, a part, au lieu de, au lieu du, a la place, plutot que, oubliez, oublie, laissez tomber, laisse tomber, different, differente, ailleurs, en dehors de",
-    over: "deja, resolu, resolue, merci pour, merci de la, merci du, parle avec",
+      "autre, autres, sauf, hormis, excepte, a part, au lieu de, au lieu du, a la place, plutot que, oubliez, oublie, laissez tomber, laisse tomber, different, differente, ailleurs, en dehors de, " +
+      "laisse la, laisse le, laisse les, laissez la, laissez le, laissez les, laissons, stop, assez de, mis a part, hors",
+    over:
+      "deja, resolu, resolue, merci pour, merci de la, merci du, parle avec, est regle, est reglee, c regle, cest regle, c bon, c est bon, cest bon, dja, termine, terminee, mrc pour, " +
+      "est fini, cest fini, c fini, merci pr",
     settled: "compris, clair",
     beside: "devant, pres, a cote, derriere, en face, dehors, apres, durant, pendant, avant, autour, le long, proche",
     talk: "parler, joindre, contacter, passez, transferez, ecrire",
@@ -111,8 +124,9 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     trouble:
       "funktioniert, funktionieren, kann, konnen, konnte, erhalten, bekommen, angekommen, gekommen, kommt, verstehe, verstanden, finde, gefunden, bezahlt, bezahlen, klar, geholfen, geantwortet, weiss wie, weiss wann, weiss wo, weiss was",
     other:
-      "andere, anderen, anderer, anderes, anderem, anders, ausser, abgesehen, statt, anstatt, anstelle, vergessen sie, vergiss, lassen wir, sondern, sonstiges",
-    over: "schon, bereits, erledigt, gelost, danke fur, vielen dank fur, gesprochen",
+      "andere, anderen, anderer, anderes, anderem, anders, ausser, abgesehen, statt, anstatt, anstelle, vergessen sie, vergiss, lassen wir, sondern, sonstiges, " +
+      "lass die, lass das, lass den, lasst, genug, schluss mit, stopp",
+    over: "schon, bereits, erledigt, gelost, danke fur, vielen dank fur, gesprochen, fertig mit, danke fuer, geklart, geklaert",
     settled: "verstanden, klar",
     beside: "vor, neben, hinter, gegenuber, in der nahe, nahe, nach, wahrend, ausserhalb, entlang",
     talk: "sprechen, verbinden, kontaktieren, reden, schreiben, erreichen",
@@ -125,8 +139,9 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     trouble:
       "funciona, funcionam, consigo, conseguimos, entendo, entendi, percebo, percebi, recebi, recebido, chegou, chega, encontro, encontrei, posso, podemos, paguei, claro, ajuda, ajudou, respondeu, sei como, sei quando, sei onde, sei quanto, sei o que",
     other:
-      "outro, outra, outros, outras, diferente, alem de, alem do, alem da, exceto, salvo, a parte, em vez de, em vez do, em vez da, ao inves, esqueca, esquece, tirando",
-    over: "ja, resolvido, resolvida, obrigado pela, obrigado pelo, obrigada pela, obrigada pelo, falei com",
+      "outro, outra, outros, outras, diferente, alem de, alem do, alem da, exceto, salvo, a parte, em vez de, em vez do, em vez da, ao inves, esqueca, esquece, tirando, " +
+      "basta, chega de, deixa a, deixa o, deixe a, deixe o, deixa la, menos a, menos o",
+    over: "ja, resolvido, resolvida, obrigado pela, obrigado pelo, obrigada pela, obrigada pelo, falei com, obg pela, obg pelo, obrigado por, obrigada por",
     settled: "entendi, percebi, claro",
     beside: "em frente, perto, ao lado, atras, fora, depois, durante, antes de, antes do, antes da, junto a, junto ao",
     talk: "falar, conversar, passe, contactar, contatar, escrever",
@@ -136,29 +151,29 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
   ro: {
     deny:
       "nu, nui, nici, nimic, nimica, nimeni, niciun, nicio, niciodata, nicidecum, deloc, n am, n ai, n are, n avem, n aveti, n au, n as, n ar, n a, n o, nam, nai, nare, nau",
-    other: "alt, alta, altul, altele, altceva, altcineva, alte, alti, in afara, in loc de, lasati, uitati",
-    over: "deja, rezolvat, rezolvata, multumesc pentru, vorbit cu",
+    other: "alt, alta, altul, altele, altceva, altcineva, alte, alti, in afara, in loc de, lasati, uitati, alt ceva, decat, lasa, uita, gata",
+    over: "deja, rezolvat, rezolvata, multumesc pentru, vorbit cu, mersi pentru",
     beside: "in fata, langa, aproape, in spatele, dupa, inainte de",
     talk: "vorbi, vorbesc, contacta, contactez",
     empty: "ajutor, ajuta, urgent, imediat, multumesc, mersi, bine, foarte bine, buna, buna ziua, perfect, desigur",
-    own: "alt, alta, alte, n a, n o, nam, nai, nare, nau",
+    own: "alt, alta, alte, n a, n o, nam, nai, nare, nau, uita, gata",
   },
   sq: {
     deny:
       "nuk, nk, jo, mos, s, as, asgje, asnje, asnjehere, askush, askend, askujt, aspak, kurre, kurrsesi, hic, ska, skam, skemi, skane, skisha, sdua, sdi, seshte, sjam, sjane, skerkoj",
-    other: "tjeter, tjera, pervec, ne vend te, harroje, harrojeni",
-    over: "tashme, zgjidhur, faleminderit per",
+    other: "tjeter, tjera, pervec, ne vend te, harroje, harrojeni, lere, lereni, boll, mjaft, pos",
+    over: "tashme, zgjidhur, faleminderit per, mbaroi",
     beside: "perballe, perpara, afer, prane, mbrapa",
     talk: "flas, kontaktoj, kontaktoje",
     empty: "ndihme, urgjent, menjehere, faleminderit, shume, mire, dakord, pershendetje",
-    own: "jo, mos, s, as, ska",
+    own: "jo, mos, s, as, ska, pos",
   },
   sl: {
     deny:
       "ne, ni, nisem, nism, nisi, nisva, nismo, niste, niso, nocem, nocm, nimam, nimamo, nima, nic, nc, nikoli, nihce, nikogar, nikakor, nikakrsen, nikakrsna, niti, nebi, nebom, nej, " +
       "noben, nobena, nobenega, nobene, nobenih",
-    other: "drug, drugo, drugi, druga, druge, drugega, drugem, drugje, razen, namesto, pozabite",
-    over: "ze, reseno, hvala za, sem govoril, sem govorila, govoril sem, govorila sem",
+    other: "drug, drugo, drugi, druga, druge, drugega, drugem, drugje, razen, namesto, pozabite, pozabi, pozabimo, pusti, pustite, pustimo, dovolj",
+    over: "ze, reseno, hvala za, sem govoril, sem govorila, govoril sem, govorila sem, urejeno, koncano",
     beside: "pred, blizu, poleg, zraven, nasproti, med",
     talk: "govoriti, govoril, govorila, kontaktirati",
     empty: "pomoc, nujno, takoj, hvala, najlepsa, lepa, dobro, v redu, dober dan, zdravo",
@@ -168,8 +183,8 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     deny:
       "не, нє, ні, ніт, ніколи, нічого, нічо, ніхто, нікого, ніякий, ніяка, ніяке, ніякого, ніякої, ніяких, ніяк, жоден, жодна, жодне, жодні, жодного, жодної, жодних, немає, нема, неє, " +
       "нехочу, нетреба, непотрібно, непотрібен, непотрібна",
-    other: "інше, інший, інша, інші, іншого, іншої, іншу, іншому, крім, окрім, замість, забудьте",
-    over: "вже, уже, вирішено, дякую за",
+    other: "інше, інший, інша, інші, іншого, іншої, іншу, іншому, крім, окрім, замість, забудьте, забудь, забудьмо, облиш, облиште, залиш, залиште, досить, годі",
+    over: "вже, уже, вирішено, дякую за, вирішив, вирішила, вирішили",
     beside: "перед, біля, поруч, поряд, навпроти, після, поблизу",
     talk: "поговорити, говорити, зв'язатися, з'єднайте",
     empty: "допомога, допоможіть, терміново, дякую, добре, добрий день, вітаю, гаразд, зрозуміло",
@@ -177,8 +192,8 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
   ru: {
     deny:
       "не, нет, нету, неа, ни, никогда, ничего, ниче, ничо, никто, никого, никакой, никакая, никакое, никакие, никакого, никаких, никак, нехочу, ненадо, ненужно, ненужен, ненужна",
-    other: "другой, другая, другое, другие, другого, другую, другом, иначе, кроме, вместо, забудьте",
-    over: "уже, решено, спасибо за",
+    other: "другой, другая, другое, другие, другого, другую, другом, иначе, кроме, вместо, забудьте, забудь, забудем, оставь, оставьте, оставим, хватит, довольно",
+    over: "уже, решено, спасибо за, решил, решила, решили, разобрались, разобрался, разобралась",
     beside: "перед, возле, около, рядом, напротив, после, вблизи",
     talk: "поговорить, говорить, связаться, соедините",
     empty: "помощь, помогите, срочно, спасибо, хорошо, здравствуйте, добрый день, ладно, понятно",
@@ -188,8 +203,8 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
       "لا, ولا, ليس, ليست, لست, وليس, مش, مو, موش, مب, مهب, ماهب, غير, لم, لن, لاعلاقة, لااريد, لاأريد, " +
       "ما أبي, ما أبغى, ما ابغي, ما أريد, ما بدي, ما أحتاج, ما أقصد, ما أسأل, ما سألت, ما طلبت, ما قلت, ما كنت, ما عندي, ما لي, ما له, ما لها, ما يخص, ما تخص, ما يتعلق, ما تتعلق, ما يهمني, ما تهمني, " +
       "مابي, ماابي, ماابغى, مابغى, مابغي, مااريد, مابدي, ماعندي, ماعنديش, معنديش, مالي, ماله, مالها, مالوش, ملوش, مالهاش, ملهاش, مايخص, مايهمني, ماتهمني, ماني, ماكو, مافي, مافيش, مفيش",
-    other: "آخر, أخرى, باستثناء, بدلا, ماعدا, انس",
-    over: "سبق, بالفعل, شكرا على",
+    other: "آخر, أخرى, باستثناء, بدلا, ماعدا, انس, انسى, انسي, انسوا, اترك, اتركي, اتركوا, كفى, كفاية, خلاص, سيبك, دعنا",
+    over: "سبق, بالفعل, شكرا على, انتهى, انتهت, انحلت",
     beside: "أمام, قرب, بجانب, خلف, بعد, مقابل",
     talk: "التحدث, التواصل, أتحدث, أتواصل",
     empty: "مساعدة, عاجل, فورا, شكرا, حسنا, مرحبا, تمام",
@@ -204,15 +219,15 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
  */
 const NO_SPACES: Readonly<Record<string, { doubt: RegExp; harmless?: RegExp }>> = {
   zh: {
-    doubt: /[不没沒非无無别別甭勿唔冇]|(?<!\d)8[是要想]|莫[提说說]|其他|其它|另外|另一|除了|已经|已經|忘了|算了|解决了|解決了|谢谢你关于|附近|旁边|旁邊|对面|對面|门口|門口|前面/u,
+    doubt: /[不没沒非无無别別甭勿唔冇]|(?<!\d)8[是要想]|莫[提说說]|其他|其它|另外|另一|除了|以外|已经|已經|已解|忘了|忘掉|算了|够了|夠了|解决了|解決了|搞定|清楚了|[说說]完|[换換][个個]?[话話][题題]|[办辦]好了|[处處]理好了|放一[边邊]|撇[开開]|谢谢你关于|附近|旁边|旁邊|对面|對面|门口|門口|前面/u,
     harmless:
       /不能|不了|不到|不会|不會|不知道|不懂|不明白|不清楚|不好意思|不见|不見|不动产|不動產|不燃|不可回收|[没沒](?:有)?(?:收到|到账|到賬|寄到|来|來)|[无無](?:法|障碍|障礙|线|線)|非(?:常|法|机动|機動|居民)|[特区區性级級分类類][别別](?!的)/gu,
   },
   ja: {
     doubt:
-      /な[いく]|ませ[んぬ]|ねえ|ちゃ(?:う|いま)|違(?:う|い|って|くて)|ちが[うい]|無関係|別の|他の|ほかの|以外|もう|すでに|既に|不要|結構です|忘れて|の前|の近く|の隣/u,
+      /な[いく]|ませ[んぬ]|ねえ|ちゃ(?:う|いま)|違(?:う|い|って|くて)|ちが[うい]|無関係|別の|他の|ほかの|以外|もう|すでに|既に|済[みん]|終わ|解決(?:しま|済|した(?!い))|別件|[件は]ありがと|不要|結構です|いいから|やめて|おしまい|さておき|置いとい|置いておい|忘れて|の前|の近く|の隣/u,
     harmless:
-      /すみません|(?:ない|ません)(?:の|ん)?(?:でしょう|です)?か|(?:わから|分から|でき|出来|届か|届き|届いてい?|もらえ|受け取れ|受け取ってい?|来て?い?|動か|動き|使え|払え|払ってい?|知ら|知り|しれ|なら|なり|いけ)(?:ない|ません)|少ない|危ない|なく(?:し|な[っり])/gu,
+      /すみません|つない|(?:ない|ません)(?:の|ん)?(?:でしょう|です)?か|(?:わから|分から|でき|出来|届か|届き|届いてい?|もらえ|受け取れ|受け取ってい?|来て?い?|動か|動き|使え|払え|払ってい?|知ら|知り|しれ|なら|なり|いけ)(?:ない|ません)|少ない|危ない|なく(?:し|な[っり])/gu,
   },
 };
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
