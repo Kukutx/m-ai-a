@@ -190,6 +190,8 @@ describe("console: an offer of a person and the wait (1.0.47)", () => {
     // is not known.
     expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75, assignee: { id: "u1", name: "Anna" } })).toBe("handled by Anna · waited 1 min");
     expect(waitState({ mode: "human", waitingSince: null, handoffEnded: null, handoffWaitedSeconds: 75 })).toBe("handled by someone on the team · waited 1 min");
-    expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffWaitedSeconds: null })).toBe("");
+    // Resolved (1.0.55): it says so, with when where known.
+    expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffWaitedSeconds: null })).toBe("Resolved request");
+    expect(waitState({ mode: "assistant", handoffEnded: "resolved", handoffResolvedAt: at(-60_000), handoffWaitedSeconds: 75 })).toMatch(/^Resolved: \S.* · waited 1 min$/);
   });
 });

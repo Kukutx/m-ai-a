@@ -1,12 +1,18 @@
 // ------------------------------------------------------------------ requests waiting for a person
-// Their number in the tab title and on the Inbox menu item, for whoever can read conversations; and,
-// when turned on in this browser, a sound and a browser notification for each new one. Open tabs share
-// one check: the last answer is kept in localStorage, and a tab asks the server only when it is old.
+// Their number in the tab title and on the Inbox menu item, for whoever can read conversations, at once through the
+// inbox's stream (1.0.55; checked every 25 s besides). For people who answer: a sound when turned on in this browser,
+// and a notification when they turned alerts on for this computer (alerts.js) and the tab is not in front, for a new
+// request and for a visitor's message in a request they handle; never with what the visitor wrote. The page shows it
+// even where the browser's worker shows the same by push, with the same tag (one notification), so an alert never
+// depends on the push service alone. Open tabs share one check: the last answer is kept in localStorage, and a tab
+// asks the server only when it is old.
+import { alertsOn, answers, showAlert } from "./alerts.js";
 import { allowed, me } from "./auth.js";
 import { titleCount } from "./brand.js";
+import { followEvents } from "./follow.js";
 import { plural, tx } from "./i18n.js";
 import { onIdentityChange } from "./session.js";
-import { api, fmtNumber, h, srOnly } from "./ui.js";
+import { announce, api, fmtNumber, h, signedInHere, srOnly } from "./ui.js";
 
 /** How often to check while the tab is in view, and while it is hidden (only with alerts on). */
 const EVERY = 25_000;
@@ -27,12 +33,12 @@ let audio = null;
 const watching = () => !!me && allowed("conversations:read");
 const hidden = () => document.visibilityState === "hidden";
 
-/** Sound and notification, as chosen in this browser (both off at first). */
+/** The sound, as chosen in this browser (off at first). The browser notification of 1.0.54 is alerts.js now, per person. */
 export function alertSettings() {
   try {
-    return { sound: false, notify: false, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
+    return { sound: false, ...JSON.parse(localStorage.getItem(SETTINGS) ?? "{}") };
   } catch {
-    return { sound: false, notify: false };
+    return { sound: false };
   }
 }
 export function saveAlertSettings(changes) {
@@ -85,23 +91,85 @@ export function chime() {
   } catch {}
 }
 
-function announceNew(ids) {
-  const s = alertSettings();
-  if (s.sound) chime();
-  if (s.notify && "Notification" in window && Notification.permission === "granted") {
-    try {
-      // No visitor text: notifications can show on a locked or shared screen.
-      const n = new Notification(plural(ids.length, tx("A request is waiting for a person"), tx("{0} requests are waiting for a person", fmtNumber(ids.length))), {
-        body: tx("Open the Inbox to answer."),
-        tag: "m-ai-a-waiting",
-      });
-      n.onclick = () => {
-        window.focus();
-        location.hash = `#/inbox?tab=waiting&c=${encodeURIComponent(ids[0])}`;
-        n.close();
-      };
-    } catch {}
+/** The names of the sites and channels, for the notifications (read once per person, when the first one is shown). */
+let siteNames = null;
+const siteName = async (widgetId) => {
+  siteNames ??= allowed("config:read") ? api("GET", "/widgets").then((ws) => new Map(ws.map((w) => [w.id, w.name])), () => new Map()) : Promise.resolve(new Map());
+  return (await siteNames).get(widgetId) ?? "";
+};
+
+/** Each alert once in this browser: the open tabs follow the same stream. */
+const ALERTED = () => `m-ai-a-admin-alerted:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+function firstToAlert(key) {
+  try {
+    const now = Date.now();
+    const seen = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(ALERTED()) ?? "{}")).filter(([, at]) => now - at < 60_000));
+    if (seen[key]) return false;
+    seen[key] = now;
+    localStorage.setItem(ALERTED(), JSON.stringify(seen));
+  } catch {}
+  return true;
+}
+
+const inFront = () => document.visibilityState === "visible" && document.hasFocus();
+/** This tab shows the request, in view (also beside another window that has the focus). */
+const showing = (conversationId) =>
+  document.visibilityState === "visible" && location.hash.startsWith("#/inbox") && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") === conversationId;
+
+// The tabs of this person tell each other which one is in front: an alert is said by the tab in front, or by one that
+// shows its request, never as a notification from a tab in the background while the person reads it in another.
+const FRONT = () => `m-ai-a-admin-front:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+let fronts = null;
+function hearFronts() {
+  if (fronts || !watching() || !("BroadcastChannel" in window)) return;
+  fronts = new BroadcastChannel(FRONT());
+  fronts.addEventListener("message", ({ data }) => {
+    const a = data?.ask;
+    if (!a || !(inFront() || showing(a.conversationId))) return;
+    fronts.postMessage({ mine: a.key });
+    void alertHere(a.kind, a.conversationId, a.widgetId, a.key, true);
+  });
+}
+/** Asks the other tabs whether one is in front or shows the request; that one says it (answers `mine`). */
+function saidElsewhere(alert) {
+  const channel = fronts;
+  if (!channel) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (v) => {
+      clearTimeout(t);
+      channel.removeEventListener("message", hear);
+      resolve(v);
+    };
+    const hear = ({ data }) => data?.mine === alert.key && done(true);
+    const t = setTimeout(() => done(false), 300);
+    channel.addEventListener("message", hear);
+    channel.postMessage({ ask: alert });
+  });
+}
+
+/**
+ * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
+ * a notification when alerts are on here and no tab of this person is in front or shows the request; words for a screen
+ * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `asked`: another tab
+ * handed it to this one, in front.
+ */
+async function alertHere(kind, conversationId, widgetId, key, asked = false) {
+  if (!answers()) return;
+  if (!asked && !inFront() && !showing(conversationId) && (await saidElsewhere({ kind, conversationId, widgetId, key }))) return;
+  if (!firstToAlert(key)) return;
+  if (alertSettings().sound) chime();
+  const title = kind === "message" ? tx("New message in a request") : tx("New request");
+  const site = widgetId ? await siteName(widgetId) : "";
+  const front = inFront();
+  if (front || showing(conversationId) || !alertsOn()) {
+    if (front) announce([title, site].filter(Boolean).join(": "));
+    return;
   }
+  await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind });
+}
+
+function announceNew(fresh) {
+  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${c.id}:${c.waitingSince ?? ""}`);
 }
 
 let running = null;
@@ -115,24 +183,28 @@ async function runCheck(force) {
   if (!watching()) return show(null);
   const s = alertSettings();
   // A hidden tab waits for its next visit, unless someone asked to be told meanwhile.
-  if (hidden() && !s.sound && !s.notify) return;
+  if (hidden() && !s.sound && !alertsOn()) return;
   const before = readShared();
   if (!force && before && Date.now() - before.at < EVERY - 3000) show(before);
-  else {
+  // Signed out of this tab under the page ("Sign in again", open or closed): nothing is asked, so a check in the
+  // background never asks the person to sign in again; their next step does, and the checks go on once signed in.
+  else if (signedInHere()) {
     try {
       const ids = [];
+      const items = [];
       let cursor = null;
       // Page after page in the server's stable order, so every waiting request is counted once.
       do {
         const r = await api("GET", `/conversations?handoff=waiting&sort=waiting_oldest&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
         ids.push(...r.items.map((c) => c.id));
+        items.push(...r.items);
         cursor = r.nextCursor;
       } while (cursor && ids.length < MOST);
       if (!watching()) return show(null);
       // Read again: another tab may have answered meanwhile, and told about the same requests.
       const prev = readShared();
       const known = new Set(prev?.ids ?? []);
-      const fresh = prev && Date.now() - prev.at < RECENT ? ids.filter((id) => !known.has(id)) : [];
+      const fresh = prev && Date.now() - prev.at < RECENT ? items.filter((c) => !known.has(c.id)) : [];
       const state = { at: Date.now(), ids, more: !!cursor };
       writeShared(state);
       show(state);
@@ -141,8 +213,51 @@ async function runCheck(force) {
       // Tried again at the next check.
     }
   }
-  // A little random, so tabs opened together do not ask together.
-  timer = setTimeout(() => check(), (hidden() ? HIDDEN_EVERY : EVERY) + Math.random() * 5000);
+  // A little random, so tabs opened together do not ask together. With the stream open, it says what changed.
+  timer = setTimeout(() => check(), (hidden() || stream?.live() ? HIDDEN_EVERY : EVERY) + Math.random() * 5000);
+}
+
+// ------------------------------------------------------------------ the inbox's stream (1.0.55)
+let stream = null;
+let soon = null;
+/**
+ * A change: the count asked again shortly (changes come in bursts) by the tab that follows the stream, and read from
+ * what it keeps by the others (`told`); a visitor's message to this person said at once.
+ */
+function changed(e, told = false) {
+  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.conversationId}:${e.id ?? Date.now()}`);
+  clearTimeout(soon);
+  soon = setTimeout(() => check(!told), told ? 1500 : 400);
+}
+/**
+ * One tab of this person follows the stream and tells the others (BroadcastChannel): a browser opens only a few
+ * connections to one server over HTTP/1.1, and a stream per tab would use them up. When that tab closes, another takes
+ * over (Web Locks). `live()`: followed here, or heard from the tab that follows it within the last 90 s.
+ */
+function follow() {
+  if (stream || !watching()) return;
+  const name = `m-ai-a-admin-inbox:${me?.tenantId ?? ""}:${me?.id ?? ""}`;
+  const shared = "BroadcastChannel" in window && navigator.locks ? new BroadcastChannel(name) : null;
+  const stopper = new AbortController();
+  let own = null;
+  let heard = 0;
+  shared?.addEventListener("message", (m) => {
+    heard = Date.now();
+    changed(m.data, true);
+  });
+  const lead = () => {
+    own = followEvents("/conversations/events", {
+      onOpen: () => (changed(null), shared?.postMessage(null)),
+      onEvent: (e) => (changed(e), shared?.postMessage(e)),
+    });
+    return new Promise((resolve) => stopper.signal.addEventListener("abort", () => (own.stop(), resolve()), { once: true }));
+  };
+  if (shared) navigator.locks.request(name, { signal: stopper.signal }, lead).catch(() => {});
+  else void lead();
+  stream = {
+    stop: () => (stopper.abort(), shared?.close()),
+    live: () => (own ? own.live() : Date.now() - heard < 90_000),
+  };
 }
 
 /** Starts (or, after the menu was drawn again, shows again) the count. Safe to call many times. */
@@ -164,6 +279,8 @@ export function watchWaiting() {
   }
   const known = readShared();
   show(known && Date.now() - known.at < RECENT ? known : null);
+  hearFronts();
+  follow();
   check();
 }
 
@@ -173,11 +290,17 @@ export const checkWaitingNow = () => watching() && check(true);
 /** Signed out: no count and no checks. */
 export function stopWaiting() {
   clearTimeout(timer);
+  clearTimeout(soon);
   timer = null;
+  stream?.stop();
+  stream = null;
+  fronts?.close();
+  fronts = null;
   titleCount("");
 }
 // Someone else signs in: the check of the one before never answers (see changeIdentity), and theirs starts afresh.
 onIdentityChange(() => {
   stopWaiting();
   running = null;
+  siteNames = null;
 });
