@@ -8,6 +8,7 @@ import { PAGE_TEXT_MAX, pageParts } from "./pages.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { textLanguage } from "../i18n/messages.js";
 import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary, unitKey } from "./glossary.js";
+import { anyTermQuery, byTermsHeld, countingTerms, holdsWord, searchTerms, termQuery, type SearchTerm } from "./keywordRank.js";
 import { foldLanguage, queryParts, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
@@ -112,7 +113,7 @@ const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]
   return hit;
 };
 /** Whether a passage's words hold a term itself, every word of a term of several. */
-const holdsItself = (t: string, words: Set<string>) => t.split(" ").every((w) => termMatches(w, words));
+const holdsItself = (t: string, words: Set<string>) => t.split(" ").every((w) => holdsWord(w, words));
 
 /**
  * How many of `plain` (the question's words no glossary term matched, folded as the search's terms are) a passage holds
@@ -491,17 +492,31 @@ export async function retrieve(
   // place in it, then of their source (copies of one page in two sources: chunk ids change at every sync, source ids
   // do not); by id only as a last resort. Random ids alone made the same pages read twice rank differently, and let
   // another passage in at the cut. The vector search breaks its ties the same way.
-  const keywordSearch = (tsq: string | null): Promise<Candidate[]> =>
-    tsq
-      ? sql<Candidate[]>`
-        SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified
-        FROM chunks c JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${tsq}) q
+  // First by what they hold of the question (keywordRank.ts), then by how closely its words stand, which costs the
+  // database most: it is read only for passages that hold as much as the last one kept. The titles count here and not
+  // in the database, which gives twice the passages needed (the same order, measured, and no title read there).
+  const keywordSearch = async (counting: SearchTerm[]): Promise<Candidate[]> => {
+    const tsq = anyTermQuery(counting);
+    if (!tsq) return [];
+    const most = 2 * PER_SOURCE_LIMIT;
+    const found = await sql<(Candidate & { held: number })[]>`
+      WITH term AS MATERIALIZED (
+        SELECT to_tsquery('simple', t.q) AS q, t.weight FROM unnest(${counting.map(termQuery)}::text[], ${counting.map((t) => t.weight)}::float8[]) t(q, weight)),
+      hit AS MATERIALIZED (
+        SELECT c.id, (SELECT coalesce(sum(t.weight), 0) FROM term t WHERE c.tsv @@ t.q) AS held
+        FROM chunks c, to_tsquery('simple', ${tsq}) q
         WHERE c.tenant_id = ${p.tenantId} AND c.source_id = ANY(${p.sourceIds})
-          AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[])
-        ORDER BY ts_rank_cd(c.tsv, q, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
-        LIMIT ${PER_SOURCE_LIMIT}`
-      : Promise.resolve([]);
-  const keywordP = keywordSearch(toTsQuery(tokens));
+          AND c.access && ${p.access} AND c.tsv @@ q AND c.id <> ALL(${excluded(p)}::text[]))
+      SELECT c.id, c.document_id, c.source_id, d.title, d.url, c.heading, c.content, d.published_at, d.modified_at, d.event_start, d.event_end, EXISTS (SELECT 1 FROM verified_answers va WHERE va.document_id = d.id) AS verified,
+        h.held
+      FROM hit h JOIN chunks c ON c.id = h.id JOIN documents d ON d.id = c.document_id, to_tsquery('simple', ${tsq}) q
+      WHERE h.held >= coalesce((SELECT held FROM hit ORDER BY held DESC OFFSET ${most - 1} LIMIT 1), 0)
+      ORDER BY h.held DESC, ts_rank_cd(c.tsv, q, 1) DESC, d.external_id COLLATE "C", c.ord, c.source_id COLLATE "C", c.id
+      LIMIT ${most}`;
+    return byTermsHeld(found, counting).slice(0, PER_SOURCE_LIMIT);
+  };
+  const terms = countingTerms(searchTerms(p.query));
+  const keywordP = keywordSearch(terms);
   // The organization's search glossary (1.0.55), read beside the question's own search: when the question holds a term of a
   // group, the group's other terms are searched on their own (passages holding one, ranked with the question's other
   // words), so they never take the places of the question's own hits. A failure searches without it (logged).
@@ -532,9 +547,10 @@ export async function retrieve(
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
-  const forms = queryTokens(p.query, foldLanguage(p.query));
-  const folds = forms.join(" ") !== tokens.join(" ");
-  const foldsP = folds && !embeddings ? keywordSearch(toTsQuery(forms)) : null;
+  const forms = countingTerms(searchTerms(p.query, foldLanguage(p.query)));
+  const wordsOnly = (list: SearchTerm[]) => list.map((t) => t.word);
+  const folds = wordsOnly(forms).join(" ") !== wordsOnly(terms).join(" ");
+  const foldsP = folds && !embeddings ? keywordSearch(forms) : null;
   // Awaited below; when the other searches fail first, its own failure is theirs.
   foldsP?.catch(() => {});
 
@@ -607,8 +623,8 @@ export async function retrieve(
 
   const [keyword, { hits: vector, offTopic }, described] = await Promise.all([keywordP, vectorP, describedP]);
 
-  const queryTokenSet = new Set(tokens);
-  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(toTsQuery(forms)));
+  const termSet = new Set(wordsOnly(terms));
+  const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(forms));
   const scores = new Map<string, { c: Candidate; score: number }>();
   const add = (list: Candidate[], filter: (c: Candidate) => boolean) =>
     list.forEach((c, rank) => {
@@ -617,11 +633,11 @@ export async function retrieve(
       scores.set(c.id, { c, score: (prev?.score ?? 0) + 1 / (RRF_K + rank + 1) });
     });
   add(vector, () => true);
-  const own = formsFound ? withWordForms(keyword, tokens, formsFound, forms) : keyword;
+  const own = formsFound ? withWordForms(keyword, wordsOnly(terms), formsFound, wordsOnly(forms)) : keyword;
   const ownFilter = (c: Candidate) =>
     // Word forms' hits are filtered already. With a similarity threshold, keyword hits must cover the question too, so an
     // off-topic question finds nothing; without vectors, weak keyword matches (e.g. a single common word) are dropped.
-    !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, queryTokenSet);
+    !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, termSet);
   add(own, ownFilter);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;

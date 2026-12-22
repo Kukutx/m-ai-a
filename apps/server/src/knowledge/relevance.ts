@@ -98,6 +98,25 @@ function numberPair(a: string, b: string, one: string, many: string): boolean {
   return root.length >= 3 && root === b.slice(0, b.length - many.length);
 }
 
+/**
+ * The other number of a word, as sameWord knows it, for searches that match whole words ("orari" and "orario", "multa" and
+ * "multe", "library" and "libraries"). Not the forms a search by prefix finds already (an added -s or -es). Some are no
+ * word at all ("orarii"): they find nothing.
+ */
+export function numberForms(word: string): string[] {
+  if (word.length < 4 || !/^[a-z]+$/.test(word)) return [];
+  const forms = new Set<string>();
+  for (const [one, many] of NUMBER_ENDINGS) {
+    if (one === "") continue;
+    for (const [from, to] of [[one, many], [many, one]] as const) {
+      const other = word.slice(0, word.length - from.length) + to;
+      if (numberPair(word, other, from, to)) forms.add(other);
+    }
+  }
+  forms.delete(word);
+  return [...forms];
+}
+
 /** A word of the question as the search folds it without a language (`word`), and its root in the question's `language`. */
 interface Term {
   word: string;
