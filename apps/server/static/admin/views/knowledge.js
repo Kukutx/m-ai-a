@@ -1,6 +1,8 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
+import { rowAction } from "../lib/ui.js";
+import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
@@ -19,10 +21,9 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
-  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
-  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
-  // of buttons four high.
+  // A row's actions (lib/ui.js rowAction): their words on a large screen, their icons on a phone, a tablet and a small
+  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. One set at every
+  // size: the icons take the room of one button, so nothing is moved into «⋯» on a narrow screen.
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -36,28 +37,30 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    // Each action once, for a button (an event) or a menu item (its «⋯»).
-    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
-    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
-    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    // Delete behind «⋯», asking first, as on Widgets and Conversations.
+    const main =
+      s.type === "answers"
+        ? rowAction("list", tx("Answers"), { onclick: () => answersDialog(s) })
+        : s.type === "suggestions"
+          ? null
+          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
+    const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
     const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
     // A menu item runs with its «⋯» as the button it was asked from.
-    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
     const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
       box?.classList.add(cls);
       return box;
     };
-    const first = editIt ?? main;
-    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
+    // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
+    // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
     return [
-      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
+      main,
+      upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
+      syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
       del ? menu([del], "row-wide") : null,
-      // One box, so the two stay on one line in a narrow column.
-      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
+      menu([upload, syncIt, del], "row-narrow"),
     ];
   };
   const badge = (src) => {
@@ -67,6 +70,9 @@ export async function knowledge(main) {
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
+  // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
+  // page above them: only these two cards go in columns.
+  const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
     canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
     h(
@@ -112,10 +118,11 @@ export async function knowledge(main) {
           )
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
-    list.length ? await searchTester() : null,
-    // The organization's, with or without sources: a change typed before the last source is removed stays on screen.
-    await glossaryCard(),
+    // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
+    // on screen.
+    tools.childElementCount ? tools : null,
   ));
+  cardColumns(tools);
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
     // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
     const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
@@ -425,7 +432,7 @@ function acceptShorterList(s) {
  * latest of another period, with a line that says which period it covers.
  */
 export async function topicsCard(days) {
-  const card = h("div", { class: "card", style: "margin-bottom:16px" });
+  const card = h("div", { class: "card" });
   const draw = async () => {
     const { items } = await api("GET", "/insights/topics").catch(() => ({ items: [] }));
     const latest = items[0];
@@ -460,12 +467,38 @@ export async function topicsCard(days) {
   return card;
 }
 
+/**
+ * A suggested article's outline: its first two points, the rest behind «Show all» (aria-expanded, the focus staying on
+ * it), so one long article does not make its row many times taller than the others.
+ */
+function outline(points) {
+  const SHOWN = 2;
+  const items = points.map((o, i) => h("li", { text: o, hidden: i >= SHOWN }));
+  const list = h("ul", { class: "small" }, ...items);
+  const all = points.length > SHOWN
+    ? h("button", {
+        class: "link-btn small",
+        type: "button",
+        "aria-expanded": "false",
+        text: tx("Show all"),
+        onclick: (e) => {
+          const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
+          items.slice(SHOWN).forEach((li) => (li.hidden = !open));
+          e.currentTarget.setAttribute("aria-expanded", String(open));
+          e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
+        },
+      })
+    : null;
+  return [list, all];
+}
+
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
   return h(
     "div",
     {},
-    h("p", { class: "small muted", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
+    // A line of facts, not a text to read: the whole card's width, not 66ch (admin.css, from 1600 px).
+    h("p", { class: "small muted", style: "max-width:none", text: tx("{0} – {1} · {2} distinct questions · grouped {3}{4}", fmtDate(r.from), fmtDate(r.to), fmtNumber(r.questionCount), r.method === "model" ? tx("by the AI model") : tx("by shared words"), r.trigger === "schedule" ? tx(" · weekly digest") : "") }),
     r.summary?.leftOutQuestions
       ? h("p", {
           class: "small notice",
@@ -519,7 +552,7 @@ function topicsTable(r) {
                         "div",
                         { dir: "auto" },
                         h("strong", { text: `${t.suggestion.action === "update" ? tx("Update") : tx("Write")}: ${t.suggestion.title}` }),
-                        t.suggestion.outline.length ? h("ul", { class: "small", "data-detail": "" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
+                        t.suggestion.outline.length ? outline(t.suggestion.outline) : null,
                       )
                     : h("span", { class: "muted small", text: "—" }),
                 ),
@@ -578,7 +611,7 @@ async function searchTester() {
     });
   return h(
     "div",
-    { class: "card", style: "margin-top:16px" },
+    { class: "card" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h(
@@ -745,7 +778,7 @@ async function glossaryCard() {
   const done = guardUnsaved(form);
   const card = h(
     "div",
-    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
+    { class: "card", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
       tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
@@ -962,8 +995,7 @@ function sourceForm(done) {
     more,
     apiBox.test,
     feedBox.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   guardUnsaved(form);
   // Adding and editing a source open at one size, whatever its type: the type chosen here can be an API, whose fields
@@ -1034,8 +1066,7 @@ function sourceEdit(s) {
     // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
     crawled ? advanced(sizing, apiBox?.more) : null,
     apiBox?.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   guardUnsaved(form);
   // The size of «Add knowledge», for every type.
@@ -1442,8 +1473,7 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    out,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg: out }),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());

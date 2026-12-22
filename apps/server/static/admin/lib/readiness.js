@@ -464,8 +464,7 @@ function confirmDialog(widgetId, item) {
       },
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") }), { msg }),
     );
     const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");

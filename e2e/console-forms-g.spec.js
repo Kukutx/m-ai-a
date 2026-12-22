@@ -39,6 +39,37 @@ const nameMismatch = (root) =>
       .map((b) => `«${b.textContent.trim()}» named «${b.getAttribute("aria-label")}»`),
   );
 
+test("Actions and MCP servers: a name's format under it, said once: the error takes the hint's place while the name breaks it", async ({ page }) => {
+  await signIn(page);
+  for (const [route, open, label, bad, rule] of [
+    ["actions", "New action", "Tool name", "1 bad name", "Letters, digits, _ and -, starting with a letter (up to 64)."],
+    ["mcp", "Connect MCP server", "Name", "Bad-Name", "Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk."],
+  ]) {
+    await openPage(page, route);
+    await shownPage(page).getByRole("button", { name: open }).click();
+    const dlg = page.locator("dialog[open]");
+    const name = dlg.getByRole("textbox", { name: label, exact: true });
+    // The field around it (a «has» locator is read from inside the field, so not through the dialog's).
+    const box = dlg.locator(".fm-field", { has: page.getByRole("textbox", { name: label, exact: true }) });
+    const hint = box.locator(".hint");
+    // Before anything is typed: the format in sight under the field.
+    await expect(hint, route).toBeVisible();
+    await expect(hint, route).toContainText(route === "mcp" ? "lowercase letters, digits and _" : rule);
+    await name.fill(bad);
+    await dlg.locator(".form-actions .btn.primary").click();
+    await expect(name, route).toBeFocused();
+    // The format once: in the error, the hint gone meanwhile.
+    await expect(box.locator("[data-field-error]"), route).toHaveText([rule]);
+    await expect(hint, route).toBeHidden();
+    await name.fill("fixed_name");
+    await expect(hint, route).toBeVisible();
+    await page.keyboard.press("Escape");
+    const leave = page.getByRole("button", { name: /Leave without saving|Discard/ });
+    if (await leave.count()) await leave.first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
 test("Actions: the name's format is said under it, and a new action saved without parameters has none", async ({ page, request }) => {
   await signIn(page);
   await openPage(page, "actions");
@@ -47,7 +78,7 @@ test("Actions: the name's format is said under it, and a new action saved withou
   const name = dlg.getByRole("textbox", { name: "Tool name", exact: true });
   // In sight under the field, not only in the error once it is typed wrong.
   await expect(name).toHaveAccessibleDescription("Letters, digits, _ and -, starting with a letter (up to 64).");
-  await expect(dlg.locator(".fm-field", { has: name }).locator(".hint")).toBeVisible();
+  await expect(dlg.locator(".fm-field", { has: page.getByRole("textbox", { name: "Tool name", exact: true }) }).locator(".hint")).toBeVisible();
   await expect(name).toHaveAttribute("placeholder", /^e\.g\. /);
   expect.soft(await audit(dlg, { only: "fields" })).toEqual([]);
   // Saved with Parameters left empty: no arguments, and none made up by the model.
@@ -142,7 +173,7 @@ test("Operator hours: one line on what they apply to, button names that start wi
   await expect(card).toHaveCount(1);
   // Not «When your team answers requests.» again above it: what the hours apply to, the details behind «?».
   await expect(card).not.toContainText("When your team answers requests.");
-  await expect(card.locator(".hint-line").first()).toHaveText(/^For every assistant with handoff to a person on\./);
+  await expect(card.locator(".hint-line").first()).toHaveText(/^Applies to every assistant with handoff to a person on\./);
   expect(await nameMismatch(card)).toEqual([]);
   await expect(card.getByRole("button", { name: /^Remove the day: Special day 1/ })).toBeVisible();
   // A range's remove button is named for the range; its × shows the name on hover.
@@ -152,49 +183,103 @@ test("Operator hours: one line on what they apply to, button names that start wi
   const zone = await page.evaluate(async () => {
     const m = await import("/admin/lib/timezones.js");
     const el = m.zoneSelect("Europe/Rome", { name: "zone" }, { empty: "None" });
-    return { value: el.value, first: [el.options[0].value, el.options[0].text], rome: [...el.options].find((o) => o.value === "Europe/Rome")?.text, utc: m.offsetOf("UTC") };
+    return { value: el.value, first: [el.options[0].value, el.options[0].text], rome: [...el.options].find((o) => o.value === "Europe/Rome")?.text, utc: m.offsetOf("UTC"), kolkata: m.offsetOf("Asia/Kolkata") };
   });
-  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+0[12]:00\)$/), utc: "UTC±00:00" });
+  expect(zone).toEqual({ value: "Europe/Rome", first: ["", "None"], rome: expect.stringMatching(/^Europe\/Rome \(UTC\+[12]\)$/), utc: "UTC+0", kolkata: "UTC+5:30" });
   await expect(card.getByRole("combobox", { name: "Time zone" })).toHaveValue("Europe/Rome");
 });
+
+/**
+ * Operator hours as drawn now: ranges not on one line (each part within the band of the tallest), controls past their
+ * group's border (the fieldset's padding edge: a parent that grows with its content cannot see an overflow), and times
+ * cut in their list.
+ */
+const hoursLayout = (page) =>
+  shownPage(page).evaluate((root) => {
+    const shown = (el) => el.getClientRects().length > 0;
+    const name = (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent.trim().slice(0, 40);
+    const split = [];
+    for (const r of [...root.querySelectorAll(".hours-range")].filter(shown)) {
+      const parts = [...r.children].filter(shown).map((c) => c.getBoundingClientRect());
+      const tallest = Math.max(...parts.map((p) => p.height));
+      if (Math.max(...parts.map((p) => p.bottom)) - Math.min(...parts.map((p) => p.top)) > tallest + 2) split.push(name(r.querySelector("select")));
+    }
+    const outside = [];
+    for (const box of [...root.querySelectorAll("fieldset.box")].filter(shown)) {
+      const b = box.getBoundingClientRect();
+      const cs = getComputedStyle(box);
+      const left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const right = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      for (const el of [...box.querySelectorAll("input:not([type=checkbox],[type=radio]), select, textarea, button, label.check")].filter(shown)) {
+        const r = el.getBoundingClientRect();
+        if (r.right > right + 1 || r.left < left - 1) outside.push(`${name(el)}: ${Math.round(r.left - left)}..${Math.round(r.right - right)} px`);
+      }
+    }
+    const cut = [...root.querySelectorAll(".hours-range select")]
+      .filter(shown)
+      .filter((el) => {
+        const cs = getComputedStyle(el);
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        // Chromium keeps about 4 px before the text and draws its arrow mostly over the padding after it (the 1.0.56
+        // shots at 3x): the text has the inner width less about 10 px.
+        const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 10;
+        return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > room;
+      })
+      .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
+    // A × on a line of its own, away from the end time it goes with.
+    const alone = [...root.querySelectorAll(".hours-range")]
+      .filter(shown)
+      .filter((r) => {
+        const x = r.querySelector("button");
+        const end = [...r.querySelectorAll("select, .hours-typed")].filter(shown).at(-1);
+        if (!x || !end) return false;
+        const mid = (el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+        return Math.abs(mid(x) - mid(end)) > 4;
+      })
+      .map((r) => name(r.querySelector("select")));
+    const ranges = root.querySelectorAll(".hours-range").length;
+    return { ranges, split, outside, cut, alone };
+  });
 
 test("Operator hours on a phone with larger text, in Italian: each range on one line with its remove button, its times whole", async ({ page }) => {
   await stubHours(page, HOURS);
   await signIn(page, { lang: "it" });
   await openPage(page, "hours");
   await phone(page);
-  const ranges = shownPage(page).locator(".hours-range");
-  await expect(ranges.first()).toBeVisible();
-  const lines = await ranges.evaluateAll((els) =>
-    els
-      .filter((r) => r.getClientRects().length)
-      .map((r) => {
-        const parts = [...r.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect());
-        const top = Math.min(...parts.map((p) => p.top));
-        const bottom = Math.max(...parts.map((p) => p.bottom));
-        // One line: every part overlaps the band of the tallest one.
-        const tallest = Math.max(...parts.map((p) => p.height));
-        return { range: r.textContent.trim().slice(0, 30), oneLine: bottom - top <= tallest + 2 };
-      }),
-  );
-  expect(lines.length).toBeGreaterThan(2);
-  expect(lines.filter((l) => !l.oneLine)).toEqual([]);
-  // Each time reads whole in its narrower list.
-  const cut = await ranges.locator("select").evaluateAll((els) =>
-    els
-      .filter((el) => el.getClientRects().length)
-      .filter((el) => {
-        const cs = getComputedStyle(el);
-        const ctx = document.createElement("canvas").getContext("2d");
-        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
-        return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > room;
-      })
-      .map((el) => `${el.getAttribute("aria-label")}: ${el.selectedOptions[0]?.textContent}`),
-  );
-  expect(cut).toEqual([]);
-  const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
-  expect(over).toBe(0);
+  await expect(shownPage(page).locator(".hours-range").first()).toBeVisible();
+  // 390 px: each range, a special day's too, on one line, and nothing past its group's border.
+  const at390 = await hoursLayout(page);
+  expect(at390.ranges).toBeGreaterThan(2);
+  expect(at390).toMatchObject({ split: [], outside: [], cut: [], alone: [] });
+  // Narrower, and with text twice as large: a range that has not the room wraps, each time's text still within its
+  // list's inner width, the week's and a special day's alike, and nothing past the border.
+  const cdp = await page.context().newCDPSession(page);
+  // One line also at 412 px with 125 % and at 360 px with the usual text, as on 1.0.56-g.
+  for (const [width, text, oneLine] of [[412, 20, true], [360, 16, true], [375, 20, false], [360, 20, false], [390, 32, false]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 800 });
+    const size = `${width} px, text ${(text / 16) * 100} %`;
+    await expect.poll(async () => (await hoursLayout(page)).outside, size).toEqual([]);
+    const now = await hoursLayout(page);
+    expect(now.cut, size).toEqual([]);
+    // Where a range wraps, its end goes under its start with the × beside it, never the × alone.
+    expect(now.alone, size).toEqual([]);
+    if (oneLine) expect(now.split, size).toEqual([]);
+    expect(now.ranges, size).toBe(at390.ranges);
+    // No card wider than itself: what runs past its right edge, by name.
+    const over = await shownPage(page).evaluate((el) =>
+      [...el.querySelectorAll(".card")]
+        .filter((c) => c.scrollWidth > c.clientWidth + 1)
+        .flatMap((c) => {
+          const edge = c.getBoundingClientRect().right;
+          return [...c.querySelectorAll("*")]
+            .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge + 1 && ![...x.children].some((k) => k.getBoundingClientRect().right > edge + 1))
+            .map((x) => `${x.tagName.toLowerCase()}.${[...x.classList].join(".")} «${(x.getAttribute("aria-label") ?? x.textContent).trim().slice(0, 40)}» +${Math.round(x.getBoundingClientRect().right - edge)} px`);
+        }),
+    );
+    expect(over, size).toEqual([]);
+  }
 });
 
 test("Channels: “typing…” in typographic quotes, Save at the dialog's foot, no link to Channels inside Channels", async ({ page, request }) => {
@@ -219,6 +304,74 @@ test("Channels: “typing…” in typographic quotes, Save at the dialog's foot
     expect(await form.evaluate((f) => [...f.children].filter((c) => c.getClientRects().length).at(-1).className)).toContain("form-actions");
     expect(await form.evaluate((f) => !!(f.querySelector(".rd-box").compareDocumentPosition(f.querySelector(".form-actions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     expect.soft(await audit(form, { only: "fields" })).toEqual([]);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Channels: Telegram's own sentence about “typing…” in typographic quotes", async ({ page, request }) => {
+  const name = `Forms-g telegram ${Date.now()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+    const text = await page.locator("dialog[open] form").first().textContent();
+    // The label every channel with the setting shows, and the sentence only Telegram's shows (WhatsApp's says more).
+    expect(text).toContain("Show “typing…”");
+    expect(text).toContain("While an answer is written the person sees “typing…”.");
+    expect(text).not.toMatch(/"typing/);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Channels: what Save answers shows in the dialog's foot, in sight where Save was pressed, and is read out", async ({ page, request }) => {
+  const name = `Forms-g foot ${Date.now()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "whatsapp", settings: {} } })).status()).toBe(200);
+    // Saved, and the provider refused the new settings: the longest answer Save has, with the provider's own words.
+    let puts = 0;
+    await page.route(`**/v1/admin/widgets/${widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      puts += 1;
+      const response = await route.fetch();
+      const detail = "The provider answered: (#100) Invalid parameter. The phone number ID does not belong to this business account. ".repeat(3);
+      await route.fulfill({ response, json: { ...(await response.json()), register: { ok: false, code: "refused", detail } } });
+    });
+    await signIn(page);
+    // Opened from the menu at a laptop's width (on a phone the menu folds away), then on a phone.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await openPage(page, "channels");
+    for (const size of [{ width: 1366 }, { width: 390, phone: true }]) {
+      if (size.phone) await phone(page);
+      await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+      const dlg = page.locator("dialog[open]");
+      // The fields the browser requires, filled (WhatsApp saves without calling Meta), so that Save sends the form.
+      const number = dlg.locator('input[name="settings.phoneNumberId"]');
+      if (!(await number.inputValue())) await number.fill("123456789012345");
+      const token = dlg.locator('input[name="secrets.accessToken"]');
+      if (await token.evaluate((i) => i.required)) await token.fill("forms-g-test-token");
+      // Pressed from the top of the form, as after changing its first fields.
+      await dlg.locator(".dlg-body").evaluate((b) => b.scrollTo(0, 0));
+      const sent = puts;
+      await dlg.getByRole("button", { name: "Save", exact: true }).click();
+      await expect.poll(() => puts, `${size.width} px: Save sent the form`).toBe(sent + 1);
+      const said = dlg.getByRole("alert");
+      await expect(said).toContainText("Saved, but the provider did not accept the new settings");
+      // Inside the dialog's foot with Save, and within what the dialog shows.
+      await expect(dlg.locator(".form-actions").getByRole("alert")).toHaveCount(1);
+      const [body, box, save] = await Promise.all([dlg.locator(".dlg-body").boundingBox(), said.boundingBox(), dlg.getByRole("button", { name: "Save", exact: true }).boundingBox()]);
+      expect(box.y, `${size.width} px`).toBeGreaterThanOrEqual(body.y - 1);
+      expect(box.y + box.height, `${size.width} px`).toBeLessThanOrEqual(body.y + body.height + 1);
+      expect(box.y + box.height, `${size.width} px: above Save`).toBeLessThanOrEqual(save.y + 1);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }

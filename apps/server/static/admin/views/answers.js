@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
@@ -96,11 +96,9 @@ export async function answersDialog(s, { answerId = null } = {}) {
           h(
             "td",
             { class: "row" },
+            // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
             write
-              ? h("button", {
-                  class: "btn",
-                  type: "button",
-                  text: tx("Edit"),
+              ? rowAction("edit", tx("Edit"), {
                   onclick: async () => {
                     // The answer already open with changes: back to them, kept. Another one: never over unsaved text.
                     if (editing?.id === a.id && drafted()) return f.question.focus();
@@ -529,8 +527,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
       useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
     ),
     { wide: true },
   );

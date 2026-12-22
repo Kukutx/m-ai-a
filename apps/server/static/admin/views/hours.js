@@ -2,7 +2,7 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, icon, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, icon, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine, rowAction } from "../lib/ui.js";
 import { field, narrow, saveBar } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { zoneSelect } from "../lib/timezones.js";
@@ -132,9 +132,9 @@ export function typedTime(text, end = false) {
 export function timeSelect(value, end, attrs) {
   const minutes = (t) => (end && t === "00:00" ? 1440 : Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
   const times = end ? [...QUARTERS.slice(1), "00:00"] : QUARTERS;
-  // As wide as a time («24:00»: 5ch, the padding, the border and the arrow), not as «Other time…», the longest choice,
-  // which shows only in the open list: a range and its remove button stay on one line on a phone with larger text.
-  const el = h("select", { ...attrs, style: "width:calc(5ch + 48px);min-width:0" });
+  // As wide as a time, not as «Other time…», the longest choice, which shows only in the open list (admin.css
+  // .hours-time); never narrower, so the time reads whole.
+  const el = h("select", { ...attrs, class: "hours-time" });
   const fill = (v) => {
     const list = v && !times.includes(v) ? [...times, v].sort((a, b) => minutes(a) - minutes(b)) : times;
     el.replaceChildren(
@@ -319,14 +319,21 @@ export function weekBox(s, { write, changed }) {
           return h(
             "span",
             // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
-            { class: "hours-range", "data-own-validity": "" },
-            from,
-            h("span", { "aria-hidden": "true", text: "–" }),
-            to,
-            // A × after the range, as working hours are edited elsewhere (Google Calendar, Calendly): one line with its
-            // times on a phone, where the word went under the end time alone and read as removing only that.
-            write
-              ? h("button", {
+            // One line on a phone with larger text (390 px at 125 %); on a narrower one it wraps, its times whole.
+            // Named by its API path and labelled, so that a refusal of the whole range (one that overlaps another of the
+            // same day) names it, with its day, and takes the focus to it (lib/ui.js errorNotice).
+            { class: "hours-range", "data-own-validity": "", role: "group", name: `${name}.${i}`, "data-label": tx("{0}, range {1}", label, i + 1), "aria-label": tx("{0}, range {1}", label, i + 1), tabindex: "-1" },
+            // Two parts that each keep together: where the range has not the room for one line, its end goes under
+            // its start with the × beside it, never the × alone.
+            h("span", {}, from, h("span", { "aria-hidden": "true", text: "–" })),
+            h(
+              "span",
+              {},
+              to,
+              // A × after the range, as working hours are edited elsewhere (Google Calendar, Calendly): one line with its
+              // times on a phone, where the word went under the end time alone and read as removing only that.
+              write
+                ? h("button", {
                   class: "btn ghost small icon-btn",
                   type: "button",
                   title: tx("Remove"),
@@ -338,15 +345,15 @@ export function weekBox(s, { write, changed }) {
                     box.querySelector("select, button")?.focus();
                   },
                 }, icon("close"))
-              : null,
+                : null,
+            ),
           );
         }),
         ranges.length ? null : h("span", { class: "muted", text: tx("Closed") }),
+        // «+» on a small screen, its words on a large one (rowAction), as a calendar's working hours; its name says which day.
         write && ranges.length < MAX_RANGES
-          ? h("button", {
-              class: "btn small",
-              type: "button",
-              text: tx("Add a range"),
+          ? rowAction("plus", tx("Add a range"), {
+              class: "small",
               "aria-label": tx("Add a range to {0}", label),
               onclick: (e) => {
                 const next = nextRange(ranges);
@@ -424,8 +431,9 @@ function draw(main, view, savedAt = null, orgZone = null) {
 
   const { el: days, rangesBox } = weekBox(s, { write, changed });
 
-  // Special days (holidays, days with other hours).
-  const exceptionList = h("div");
+  // Special days (holidays, days with other hours): each in the same columns (admin.css .hours-special), so the dates,
+  // the hours, the notes and the remove buttons line up from one day to the next; one line where the list is wide enough.
+  const exceptionList = h("div", { class: "hours-exceptions" });
   const addException = h("button", {
     class: "btn small",
     type: "button",
@@ -447,35 +455,29 @@ function draw(main, view, savedAt = null, orgZone = null) {
         yearly.addEventListener("change", () => (e.yearly = yearly.checked));
         const note = h("input", { name: `hours.exceptions.${i}.note`, value: e.note, maxlength: 100, placeholder: tx("e.g. Christmas"), "aria-label": tx("Special day {0}: note for the team (optional)", i + 1), "data-label": tx("Special day {0}: note for the team", i + 1) });
         note.addEventListener("input", () => (e.note = note.value));
+        note.classList.add("hours-note");
         return h(
           "div",
-          { class: "hours-day" },
-          h("div", { class: "hours-date" }, date, h("label", { class: "check small" }, yearly, tx("Every year"))),
-          h(
-            "div",
-            { class: "hours-date" },
-            rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
-            h(
-              "div",
-              { class: "row" },
-              h("span", { style: "flex:1 1 200px" }, note),
-              write
-                ? h("button", {
-                    class: "btn ghost small",
-                    type: "button",
-                    text: tx("Remove the day"),
-                    // Its name starts with what it shows (WCAG 2.5.3), then which day.
-                    "aria-label": tx("Remove the day: {0}", label),
-                    onclick: () => {
-                      s.exceptions.splice(i, 1);
-                      drawExceptions();
-                      changed();
-                      addException.focus();
-                    },
-                  })
-                : null,
-            ),
-          ),
+          { class: "hours-day hours-special" },
+          date,
+          h("label", { class: "check small hours-yearly" }, yearly, tx("Every year")),
+          rangesBox(e.ranges, `hours.exceptions.${i}.ranges`, label).el,
+          note,
+          write
+            ? h("button", {
+                class: "btn ghost small hours-remove",
+                type: "button",
+                text: tx("Remove the day"),
+                // Its name starts with what it shows (WCAG 2.5.3), then which day.
+                "aria-label": tx("Remove the day: {0}", label),
+                onclick: () => {
+                  s.exceptions.splice(i, 1);
+                  drawExceptions();
+                  changed();
+                  addException.focus();
+                },
+              })
+            : null,
         );
       }),
       s.exceptions.length ? null : h("p", { class: "muted small", style: "margin:0", text: tx("No special days.") }),
@@ -552,6 +554,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
   const form = h(
     "form",
     {
+      class: "hours-form",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -575,7 +578,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
     },
     h(
       "fieldset",
-      { class: "field" },
+      { class: "field hours-mode" },
       h("legend", { text: tx("When requests for a person are answered") }),
       h(
         "div",
@@ -615,7 +618,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
       "div",
       { class: "card" },
       // What the hours are is the form's first legend («When requests for a person are answered»): here, what they apply to.
-      helpLine(tx("For every assistant with handoff to a person on."), tx("The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
+      helpLine(tx("Applies to every assistant with handoff to a person on."), tx("The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
       // With groups (1.0.55): these are the general hours, for the general queue and every group without its own.
       me?.teams?.count ? h("p", { class: "muted small", text: tx("These are the general hours: for requests in no group, and for groups that do not have their own. A group's own hours are set on its page.") }) : null,
       view.status
