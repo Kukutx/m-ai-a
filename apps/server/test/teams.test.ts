@@ -1186,7 +1186,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       // An older page saves a group without topics: they stay. An empty list takes them away.
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", revision: 0 }, 200)).topics).toEqual(["TARI", "IMU"]);
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", topics: [], revision: 1 }, 200)).topics).toEqual([]);
-      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "sport"] }, 400);
+      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "PAS", "sport"] }, 400);
       expect(wrong.error.details).toMatchObject({ reason: "team_topic", topics: ["informazioni"] });
       await admin("GET", "/teams?days=8", undefined, 400);
       expect((await config("main")).handoff.auto).toBe(true);

@@ -9,6 +9,7 @@
  * only in a text clearly written in its own language («ne» is «not» in Slovene and «of it» in Italian); a denial also in a
  * text whose language is not clear, since a question costs less than the office a visitor rules out.
  */
+import { STOP_WORDS } from "../knowledge/stopwords.js";
 import { stripAccents } from "../knowledge/tokenize.js";
 
 interface Row {
@@ -55,7 +56,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     over:
       "gia, risolto, risolta, parlato con, parlato col, parlato coi, sentito, stato a, stato al, stato alla, stato all, stata a, stata al, stata alla, stata all, andato a, andato al, andato alla, andato all, " +
       "andata a, andata al, andata alla, andata all, prima ho, prima avevo, prima chiedevo, prima parlavo, a posto, e ok, sistemato, sistemata, chiuso il discorso, discorso chiuso, capitolo chiuso, parlato cn, " +
-      "parlato dei, parlato della, parlato di, finito, finita, concluso, conclusa, archiviato, archiviata",
+      "parlato dei, parlato della, parlato di, apposto, finito, finita, concluso, conclusa, archiviato, archiviata",
     settled: "capito, chiaro, chiarito, tutto a posto, tutto ok, capita, capite, capiti",
     beside: "davanti, vicino, vicina, vicini, vicine, accanto, di fronte, a fianco, di fianco, dietro, presso, fuori, nei pressi, intorno, attorno, lungo, dopo, durante, prima di, prima del, prima della, prima dell, sotto, sopra",
     fixed: "in visita, per conto",
@@ -133,7 +134,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     trouble:
       "funktioniert, funktionieren, kann, konnen, konnte, erhalten, bekommen, angekommen, gekommen, kommt, verstehe, verstanden, finde, gefunden, bezahlt, bezahlen, klar, geholfen, geantwortet, weiss wie, weiss wann, weiss wo, weiss was",
     other:
-      "andere, anderen, anderer, anderes, anderem, anders, ausser, abgesehen, statt, anstatt, anstelle, vergessen sie, vergiss, lassen wir, sondern, sonstiges, lasst, genug, stopp, lass, schluss, reicht, " +
+      "andere, anderen, anderer, anderes, anderem, anders, ausser, abgesehen, statt, anstatt, anstelle, vergessen sie, vergiss, lassen wir, sondern, sonstiges, lasst, genug, stopp, lass, schluss, reicht, egal, " +
       "stattdessen, lieber, spater, spaeter, kann warten",
     over: "schon, bereits, erledigt, gelost, gesprochen, geklart, geklaert, fertig, vorbei",
     settled: "verstanden, klar",
@@ -268,6 +269,8 @@ interface Phrase {
 
 /** Each kind's phrases by their first word. */
 const TABLE = new Map<Kind, Map<string, Phrase[]>>();
+/** The words of all the phrases, for each the languages whose phrases have it. */
+const LANGUAGES_OF = new Map<string, Set<string>>();
 for (const [language, row] of Object.entries(LANGUAGES)) {
   const own = new Set((row.own ?? "").split(",").map((p) => p.trim()));
   for (const [kind, list] of Object.entries(row) as [Kind | "own", string][]) {
@@ -276,6 +279,7 @@ for (const [language, row] of Object.entries(LANGUAGES)) {
     TABLE.set(kind, phrases);
     for (const text of list.split(",").map((p) => p.trim()).filter(Boolean)) {
       const words = stripAccents(text).split(/[\s']+/);
+      for (const w of words) LANGUAGES_OF.set(w, (LANGUAGES_OF.get(w) ?? new Set<string>()).add(language));
       const same = phrases.get(words[0]!)?.find((p) => p.words.join(" ") === words.join(" "));
       if (same) {
         if (!own.has(text)) same.only = null;
@@ -287,6 +291,27 @@ for (const [language, row] of Object.entries(LANGUAGES)) {
 
 /** Whether a language's denials are known: in another one nobody can tell what a visitor denies, so they are asked. */
 export const knowsLanguage = (language: string): boolean => Object.hasOwn(LANGUAGES, language) || Object.hasOwn(NO_SPACES, language);
+
+/** Whether a phrase of the table has this word: a topic with one is read before the phrases (teamFit.ts). */
+export const isCueWord = (word: string): boolean => LANGUAGES_OF.has(word) || LONG_NO.test(word);
+
+const STOPS = new Map<string, Set<string>>();
+/** Whether a word is an everyday one in a language: «pas» in French, not in Italian, where «PAS» is a building procedure. */
+export function isEveryday(word: string, language: string): boolean {
+  let stops = STOPS.get(language);
+  if (!stops) STOPS.set(language, (stops = new Set((STOP_WORDS as Readonly<Record<string, readonly string[]>>)[language]?.map(stripAccents))));
+  return stops.has(word) || !!LANGUAGES_OF.get(word)?.has(language) || LONG_NO.test(word);
+}
+
+/** Whether a word is an everyday one in a single language, English apart (read everywhere): in capitals it may be a name («PAS»). */
+export function mayBeAName(word: string): boolean {
+  const languages = Object.entries(STOP_WORDS).filter(([, stops]) => stops.includes(word));
+  return languages.length === 1 && languages[0]![0] !== "en";
+}
+
+/** «Né … né» with its accent denies in Italian; in French («né le 3 mai») and Portuguese («é aqui, né?») it does not. Without its accent it is «of it». */
+export const withNe = (text: string, language: string | null): string =>
+  language === "fr" || language === "pt" ? text : text.replace(/(?<![\p{L}\p{M}])n(?:[éè]|e[\u0300\u0301]|e['’`](?=\s))(?![\p{L}\p{M}])/giu, "non");
 
 /** Portuguese writes «in the» as «no» («no cartão»): there it denies nothing. */
 const NOT_A_DENIAL: Readonly<Record<string, string>> = { no: "pt" };

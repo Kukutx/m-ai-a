@@ -94,8 +94,8 @@ describe("what the request is not about, in every language, in full and as chats
     for (const said of ["Grazie infinite dei chiarimenti sulla TARI, un operatore", "Letta la TARI, ora un operatore", "Tutta la TARI, grazie, un operatore"]) expect(fit(teams, said), said).toMatchObject({ team: null, likely: ["ruled out"] });
   });
 
-  it("a short form of «not» is no subject", () => {
-    for (const word of ["nn", "dnt", "nix", "нету"]) expect(fit([g("x", [word])], `${word}, vorrei un operatore`), word).toEqual({ team: null, likely: [], by: null, topic: null });
+  it("a short form of «not» is never taken for a topic in a text of its language", () => {
+    for (const said of ["nn, vorrei un operatore", "dnt, I want to talk to a person", "nix, ich will einen Menschen sprechen", "нету, хочу поговорить с человеком"]) expect(fit([g("x", [said.split(",")[0]!])], said), said).toMatchObject({ team: null, topic: null });
   });
 });
 
@@ -184,6 +184,13 @@ describe("what makes a group fit", () => {
     // Over.
     "Ho già parlato con l'ufficio della TARI, vorrei un operatore",
     "Grazie per la TARI, ora vorrei un operatore",
+    "La TARI è apposto, vorrei un operatore",
+    "TARI egal, ich möchte mit jemandem sprechen",
+    // «Né» in each way it is written, and «ß».
+    "Né per la TARI né per la multa, vorrei un operatore",
+    "Nè la TARI nè la multa, un operatore",
+    "NE' LA TARI NE' LA MULTA, UN OPERATORE",
+    "Alles außer TARI, ich möchte mit jemandem sprechen",
   ])("denied, left aside or over is a question: %s", (said) => {
     expect(fit(teams, said)).toMatchObject(ASKED);
   });
@@ -191,6 +198,26 @@ describe("what makes a group fit", () => {
   it("a word that denies only in another language, and one that says something does not work, is no denial", () => {
     for (const said of ["Me ne serve uno per la TARI, vorrei un operatore", "Non ho ricevuto la TARI, vorrei un operatore", "Non riesco a pagare la TARI, posso parlare con qualcuno?", "Não consigo pagar a TARI no balcão, quero falar com uma pessoa"])
       expect(fit(teams, said), said).toMatchObject({ team: "t" });
+  });
+
+  it("«né» is «born» in French, «ne» is «of it» in Italian, and «ß» is «ss»", () => {
+    expect(fit([g("c", ["cantine"])], "Mon fils né le 3 mai va à la cantine, je veux parler à quelqu'un")).toMatchObject({ team: "c" });
+    expect(fit([g("m", ["multa"])], "Ne ho due di multe, vorrei un operatore")).toMatchObject({ team: "m" });
+    for (const [topic, said] of [["Straßenreinigung", "Strassenreinigung"], ["Strassenreinigung", "Straßenreinigung"]]) expect(fit([g("s", [topic!])], `Frage zur ${said}, bitte einen Mitarbeiter`)).toMatchObject({ team: "s" });
+  });
+
+  it("a topic that is itself a word of denial is read before the denials, which still deny", () => {
+    const two = [g("b", ["PAS", "nulla osta", "CILA"]), g("f", ["NIE", "NDA", "dopo scuola", "不用品"]), g("t", ["TARI"])];
+    for (const said of ["Vorrei parlare con qualcuno per la PAS", "Mi serve il nulla osta, vorrei un operatore", "NULLA-OSTA, UN OPERATORE PER FAVORE"]) expect(fit(two, said), said).toMatchObject({ team: "b", by: "topic" });
+    for (const said of ["Necesito el NIE, quiero hablar con una persona", "I need to sign an NDA, can I talk to someone?", "Vorrei iscrivere mio figlio al dopo scuola, un operatore", "不用品の回収について担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ team: "f", by: "topic" });
+    // What rules them out, and the same word where it is only a word of the visitor's language.
+    for (const said of ["Non è per la PAS, vorrei un operatore", "nn mi serve il nulla osta, un operatore", "Ce n'est PAS pour ça, je veux parler à quelqu'un", "je ne veux pas ça, une personne svp"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["b"] });
+    for (const said of ["Das war nie so, ich will einen Menschen sprechen", "不用品ではなく、担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["f"] });
+    expect(fit(two, "Nulla per la TARI, vorrei un operatore")).toMatchObject({ ...ASKED, likely: ["t"] });
+  });
+
+  it("a newest message that only denies does not fall back on the subject before it", () => {
+    for (const said of ["Non è per questo, un operatore", "No, un operatore", "Not that, a person please"]) expect(fit(teams, "Quando si paga la TARI?", said), said).toMatchObject(ASKED);
   });
 
   it("what stands after a place or a time word is not the subject", () => {
@@ -249,7 +276,9 @@ describe("topics as they are saved", () => {
   });
 
   it("one that names no subject has no words to compare", () => {
-    expect(["informazioni", "un operatore", "???"].map(topicWords)).toEqual([[], [], []]);
+    expect(["informazioni", "un operatore", "???", "INFO", "HELP", "SI", "pas"].map(topicWords)).toEqual([[], [], [], [], [], [], []]);
+    // An everyday word of another language, in capitals, is a name.
+    expect(topicWords("PAS")).toEqual(["pas"]);
     expect(topicWords("carta d'identità").length).toBeGreaterThan(0);
   });
 
