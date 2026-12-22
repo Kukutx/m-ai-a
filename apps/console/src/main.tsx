@@ -11,7 +11,7 @@ import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
 import { Opening } from "./session/Opening";
-import { SessionProvider, useSession } from "./session/session";
+import { pagesOf, SessionProvider, useSession } from "./session/session";
 import { holdMoves } from "./shell/unsaved";
 import { SignIn, takeLinkToken } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
@@ -54,8 +54,8 @@ function Root() {
   }
   return (
     <>
-      {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}
-      <RouterProvider key={`${state.me.tenantId}:${state.me.type}:${state.me.id}`} router={router} />
+      {/* Drawn afresh for another person, or the same one in another role; for the same one signing in again, it stays as it was. */}
+      <RouterProvider key={pagesOf(state.me)} router={router} />
       {expired ? (
         state.me.type === "support" ? (
           <React.Suspense fallback={null}>

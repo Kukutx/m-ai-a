@@ -81,6 +81,9 @@ const everyMs = (idleMinutes: number): number => (idleMinutes > 0 ? Math.min(KEE
 /** Says it, and learns whether the session still is there: an ended or replaced one is handled as for any request. */
 const keepAlive = (): Promise<void> => api<void>("/v1/admin/session/keep-alive", { method: "POST" }).catch(() => undefined);
 
+/** Whose pages these are: one person in one role of one organization. Another key is drawn afresh (main.tsx), with nothing kept. */
+export const pagesOf = (me: Me): string => [me.tenantId, me.type, me.id, me.role].join(":");
+
 /** Whether the browser's session is the one of the person on this tab's pages, in the same role (an operator is a person of their organization). */
 const samePerson = (me: Me, now: ConsoleSessionInfo): boolean =>
   now.tenantId === me.tenantId && now.actor.type === (me.type === "operator" ? "user" : me.type) && now.actor.id === me.id && now.actor.role === me.role;
@@ -143,8 +146,8 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       setIdleMinutes(idle);
       const s = now.current;
       const before = s.status === "signed-in" && s.expired ? s.me : null;
-      if (before && before.tenantId === me.tenantId && before.type === me.type && before.id === me.id) {
-        // The same person again: the pages go on as they were, and read their data again.
+      if (before && pagesOf(before) === pagesOf(me)) {
+        // The same person again: the pages go on as they were, and read their data again (their sites may have changed).
         setState({ status: "signed-in", me });
         void queryClient.invalidateQueries();
         return true;
@@ -220,12 +223,16 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       changed: (session) => {
         const s = now.current;
         if (s.status === "signed-in" && samePerson(s.me, session)) {
-          // The same person signed in again in another tab: this one goes on, and asks who they are now (their sites may
-          // have changed).
+          // The same person signed in again in another tab: this one goes on, asks who they are now and reads its data again
+          // (their sites may have changed).
           const move = ++moves.current;
           setIdleMinutes(session.idleMinutes);
           void api<Me>("/v1/admin/me", { session: session.id }).then(
-            (me) => move === moves.current && setState({ status: "signed-in", me }),
+            (me) => {
+              if (move !== moves.current) return;
+              setState({ status: "signed-in", me });
+              void queryClient.invalidateQueries();
+            },
             () => undefined,
           );
           return true;
@@ -238,7 +245,7 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     void open();
     return () => watchSession(null);
     // Once, as the console opens: every function here keeps its identity.
-  }, [ended, find, leaveTo, open, setState]);
+  }, [ended, find, leaveTo, open, queryClient, setState]);
 
   // What happened in the other tabs of this browser.
   React.useEffect(() => {

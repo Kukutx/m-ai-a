@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, download, runOn, sessionId } from "../src/session/api";
-import { SessionProvider, useQueryKey, useSession } from "../src/session/session";
+import { pagesOf, SessionProvider, useQueryKey, useSession } from "../src/session/session";
 import { browser, json, ME, refusal, type Who } from "./browser";
 
 interface Held {
@@ -159,6 +159,25 @@ describe("between two people on one tab", () => {
     await screen.findByText("Organisation C");
     expect(kept(client)).not.toContain("Organisation A");
     expect(session.state).toEqual({ status: "signed-in", me: ME.C });
+  });
+
+  it("starts afresh when the same person signs in again in another role: nothing read in the first one stays", async () => {
+    const seen = server({});
+    const { client } = await start();
+    await act(() => seen.enter("A"));
+    await screen.findByText("Organisation A");
+    client.setQueryData(["tenant-a", "user:user-a", "people"], { name: "Read as an owner" });
+    seen.end();
+    await act(() => client.refetchQueries());
+    await settle();
+    expect(session.state).toMatchObject({ expired: true });
+
+    await act(() => seen.enter("V"));
+    await settle();
+    expect(session.state).toEqual({ status: "signed-in", me: ME.V });
+    expect(kept(client)).not.toContain("Read as an owner");
+    // The pages are drawn afresh too (main.tsx keys them by this).
+    expect(pagesOf(ME.V as never)).not.toBe(pagesOf(ME.A as never));
   });
 
   it("lets the same person go on where they were after signing in again, the page's data read again and never dropped", async () => {

@@ -19,6 +19,8 @@ export interface Person {
 
 export const ME = {
   A: { type: "user", id: "user-a", name: "Anna (Org A)", email: "anna@a.example", role: "owner", permissions: [], tenantId: "tenant-a", brand: {} },
+  /** Anna again, in another role. */
+  V: { type: "user", id: "user-a", name: "Anna (Org A)", email: "anna@a.example", role: "viewer", permissions: [], tenantId: "tenant-a", brand: {} },
   B: { type: "user", id: "user-b", name: "Bruno (Org B)", email: "bruno@b.example", role: "admin", permissions: [], tenantId: "tenant-b", brand: {} },
   C: { type: "user", id: "user-c", name: "Carla (Org A)", email: "carla@a.example", role: "admin", permissions: [], tenantId: "tenant-a", brand: {} },
   O: { type: "operator", id: "user-o", name: "Olga (provider)", email: "olga@provider.example", role: "viewer", permissions: [], tenantId: "tenant-p", brand: {} },
