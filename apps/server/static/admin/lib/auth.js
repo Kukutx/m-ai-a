@@ -318,15 +318,17 @@ const askFor = (person) => {
   if (person || !writing(3000)) signInAgain(person);
   else putOff = setTimeout(() => !asking && !signedInHere() && askFor(false), 250);
 };
-/** The same once `ready`, and once the request has said for itself that it was refused (signInAgain takes that over). */
+/** The same once `ready`, and a turn later: what the request itself says of the refusal is there by then, and signInAgain takes it over. */
 function askOnce(ready, person) {
   asking = true;
   askedMeanwhile = person;
-  ready.then((session) => {
-    asking = false;
-    if (session) resumed(me).catch(() => askFor(askedMeanwhile));
-    else askFor(askedMeanwhile);
-  });
+  ready.then((session) =>
+    setTimeout(() => {
+      asking = false;
+      if (session) resumed(me).catch(() => askFor(askedMeanwhile));
+      else askFor(askedMeanwhile);
+    }),
+  );
 }
 // How the browser's console session that ended was signed in: a tab that found it never signed in itself.
 let endedWay = null;
@@ -346,7 +348,7 @@ function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
     // With neither a key nor that session (after "Sign in again" was closed, say), a refused request of the person's asks
     // again, one of the page's own does not; while the dialog is open, a late answer changes nothing.
     if (asking) askedMeanwhile ||= person;
-    else askOnce(new Promise((ok) => setTimeout(ok)), person);
+    else askOnce(Promise.resolve(), person);
     return true;
   }
   endedWay = null;

@@ -58,6 +58,7 @@ import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
+import { peopleAlerts, toldOfAlerts } from "../../inbox/alertsState.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
@@ -376,11 +377,18 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   // ------------------------------------------------------------------ users
-  route(app, { method: "get", path: "/v1/admin/users", tag: A, summary: "List console users", auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) } },
+  route(app, {
+      method: "get", path: "/v1/admin/users", tag: A, summary: "List console users",
+      description:
+        "`alertsOn` (1.0.56), for people who may answer requests and have signed in: whether alerts reach a computer of theirs now with the console closed. " +
+        "Left out through support access, and when the server sends no alerts.",
+      auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) },
+    },
     async (c) => {
       const users = await listUsers(sql, c.get("tenantId"));
       const held = await signIns(s).heldUsers(users);
-      return c.json(users.map((u) => toConsoleUser({ ...u, held: held.has(u.id) })));
+      const alerts = toldOfAlerts(c.get("actor")) ? await peopleAlerts({ sql, cfg, key: s.secretsKey, log: s.log }, c.get("tenantId")) : null;
+      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), ...(u.last_login_at && alerts?.has(u.id) ? { alertsOn: alerts.get(u.id)! } : {}) })));
     });
 
   route(app, {
