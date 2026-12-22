@@ -145,7 +145,7 @@ test("in the account's menu everything starts on one line down its side, and not
   await expectAccessible(page, { include: ".side" });
 });
 
-test("with text of 200 % the menu widens: no word breaks, and the number stays in it; up to 125 % it keeps its width", async ({ page, request }) => {
+test("with text of 200 % the menu, its icons and the number grow with it: no word breaks, nothing is cut; up to 125 % they keep their size", async ({ page, request }) => {
   await setFrame(request, false);
   await asPersonAnswering(page, CLASSIC, "admin");
   await signIn(page);
@@ -171,11 +171,13 @@ test("with text of 200 % the menu widens: no word breaks, and the number stays i
           if (new Set(parts.map((r) => Math.round(r.top))).size > 1) broken.push(word);
         }
       }
-      return { width: menu.width, broken, count: document.querySelector(".side .nav-count").getBoundingClientRect().right <= menu.right - 8 };
+      const sizes = Object.entries({ mark: ".brand .mark", icon: ".nav-item>.icon", number: ".nav-count" }).map(([k, part]) => [k, document.querySelector(`.side ${part}`).getBoundingClientRect().height]);
+      return { width: menu.width, broken, count: document.querySelector(".side .nav-count").getBoundingClientRect().right <= menu.right - 8, ...Object.fromEntries(sizes) };
     }, px);
     const label = `${width} px, text ${px} px: ${JSON.stringify(seen)}`;
     if (px < 32) expect(seen.width, label).toBe(248);
     expect(seen, label).toMatchObject({ broken: [], count: true });
+    for (const [part, size] of Object.entries({ mark: 36, icon: 18, number: 18 })) expect(seen[part], `${part}, ${label}`).toBeCloseTo(px < 32 ? size : size * 1.6, 1);
   }
 });
 

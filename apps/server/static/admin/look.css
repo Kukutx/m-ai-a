@@ -16,11 +16,13 @@
   .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
 }
-.side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
+.side .brand{--mark:max(36px,1.8rem);gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
 /* «Console di amministrazione» is on one line beside the larger mark; with larger text, or longer words, it goes on below. */
 .side .brand small{font-size:var(--text-2xs)}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
-.side .brand .mark svg{width:20px;height:20px}
+.side .brand .mark svg{width:max(20px,1rem);height:max(20px,1rem)}
+/* Icons, the mark and the number keep their size up to text of 125 % and then grow with it, as the menu's width does. */
+.side .icon,.mobilebar .icon,.mobilebar .brand .mark svg{width:max(18px,.9rem);height:max(18px,.9rem)}
 .side .brand .brand-text{padding-top:0}
 .nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{gap:1px;margin-top:var(--space-2)}
@@ -31,7 +33,7 @@
 .nav-item:hover>.icon{color:var(--fg)}
 .nav-item[aria-current="page"]{background:var(--menu-chosen);color:var(--active-fg)}
 .nav-item[aria-current="page"]>.icon{color:inherit}
-.nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
+.nav-count{min-width:max(18px,.9rem);padding:0 max(6px,.3rem);font-size:var(--text-2xs);line-height:max(18px,.9rem);font-weight:600}
 /* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}

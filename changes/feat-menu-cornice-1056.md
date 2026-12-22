@@ -16,7 +16,7 @@
 - **Phone, the button that opens the menu:** three lines in both consoles, and as large as a finger needs in the new one too.
 - **Phone and narrow window, classic console: the open menu keeps the keyboard.** Tab no longer goes on into the page behind it and scrolls it. In a window made wider the menu closes by itself.
 - **Phone, both consoles: Back closes the open menu** instead of leaving the page, where the browser tells the page of it (Chrome and the browsers built on it, on Android).
-- **Classic console, larger text:** the line under the name in the menu goes on to a second line instead of being cut, and with text beyond 125 % the menu widens with it: no word of the account card breaks, and the number of requests stays in the menu.
+- **Classic console, larger text:** the line under the name in the menu goes on to a second line instead of being cut, and with text beyond 125 % the menu, its icons, the mark and the number of requests grow with it: no word of the account card breaks, and the number is whole and stays in the menu.
 - **New console, accessibility of the menu.** It is a landmark of its own that holds the account card, each list has its group's name for screen readers, a long name (or one with a person's own text spacing) goes on to a second line instead of being cut, and on a phone the menu opens with the focus on the page open now.
 - **Opening a page never scrolls it to show its entry in the menu.** Only the phone's drawer, which scrolls by itself, brings the entry into sight.
 
