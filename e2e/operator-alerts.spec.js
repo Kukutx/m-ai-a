@@ -437,7 +437,7 @@ test("a click on a notification goes to the tab of the person it is for, not to 
   const tabs = context.pages().length;
   await worker.evaluate(async () => {
     const [notification] = await self.registration.getNotifications();
-    self.dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+    self.dispatchEvent(new self.NotificationEvent("notificationclick", { notification }));
   });
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${v.id}$`));
   await expect(page.locator(`section.page:not(.pending)[data-route$="c=${v.id}"]`)).toBeVisible();
