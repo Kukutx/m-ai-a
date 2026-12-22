@@ -432,7 +432,7 @@ export async function channels(main) {
                     "tr",
                     { "data-widget": w.id },
                     h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", "data-label": tx("Assistant"), text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
-                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
+                    h("td", { "data-label": tx("Channel") }, c ? h("div", { text: channelName(c.provider) }) : null, c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",
                       { class: "small", "data-label": tx("Activity") },
@@ -450,17 +450,15 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      // Icons on a small screen, words on a large one (rowAction); Switch on, the row's main action, and
-                      // Delete keep their words.
+                      // What only some channels have comes first, so the rest keeps one column down the list.
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      // Switch on, the row's main action, keeps its word.
+                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
                       // The sliders of Settings: the wrench is MCP servers' «Tools».
                       rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
-                        ? h("button", {
-                            class: "btn danger",
-                            type: "button",
-                            text: tx("Delete"),
+                        ? rowAction("trash", tx("Delete"), {
+                            danger: true,
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await deleteItem(`/widgets/${w.id}`);

@@ -87,10 +87,11 @@ on a phone its name stands over the field, as wide as the list below. `{ short: 
 whole on a phone: the name then comes only with very large text. Two days of one period go in a `filter-days`. No page
 styles its own filters.
 
-In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
-its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
-in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
-list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
+In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its icon on every screen, its word as
+its name for screen readers and, for the eyes, over it on hover, on keyboard focus and under a finger that stays on it (`lib/tip.js`). The names of the
+icons are `ICONS`' in the same file: the same action has the same icon on every page. What deletes, removes or revokes
+passes `danger: true` (red once pointed at) and asks first. An action no icon says by itself goes behind `rowMenu`'s «⋯»
+with its word, or keeps its word as a plain `btn`. Every row of a list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
 a card of 40rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
 look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
 two or three columns that end together on a wide screen; Settings uses it. On a phone the same call makes each card its

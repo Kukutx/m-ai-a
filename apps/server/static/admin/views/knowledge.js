@@ -1,7 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask } from "../lib/ui.js";
-import { rowAction } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, saveBar, setHint } from "../lib/form.js";
@@ -22,8 +21,7 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions (lib/ui.js rowAction): their words on a large screen, their icons on a phone, a tablet and a small
-  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
+  // A row's actions (lib/ui.js rowAction); Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
   // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
@@ -40,26 +38,27 @@ export async function knowledge(main) {
     });
     const main =
       s.type === "answers"
-        ? rowAction("list", tx("Answers"), { onclick: () => answersDialog(s) })
+        ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
         : s.type === "suggestions"
           ? null
           : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
     const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
     const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
+    const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
     // A menu item runs with its «⋯» as the button it was asked from.
     const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
       box?.classList.add(cls);
       return box;
     };
     // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
     // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
+    // What only some rows have comes first: the row ends at the right, so the others keep one column down the list.
     return [
-      main,
       upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
-      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
+      main,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       del ? menu([del], "row-wide") : null,
       menu([upload, syncIt, del], "row-narrow"),
     ];
@@ -455,11 +454,12 @@ export async function topicsCard(days) {
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
       // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      // The newest thing to know comes first; the analysis under it is an earlier one.
+      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
       ...(done && done.days !== days
         ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
         : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
-      ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
     if (running) setTimeout(() => card.isConnected && draw(), 3000);
   };
@@ -519,7 +519,7 @@ function topicsTable(r) {
       ? h(
           "table",
           // On phones each topic becomes a card, each value under its column's name.
-          { class: "stacked" },
+          { class: "stacked topics-table" },
           headRow(tx("Topic"), tx("Questions"), tx("Problems"), tx("Suggested article")),
           h(
             "tbody",
@@ -1551,10 +1551,8 @@ async function documentsDialog(s) {
         ? h(
             "td",
             { class: "row" },
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
                 const question = ask(

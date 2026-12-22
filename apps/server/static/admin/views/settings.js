@@ -26,6 +26,9 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
+  // Two cards that read their own data and may have nothing to show: read with the rest, before the page is drawn, or
+  // on a wide screen the cards would change column when one of them came.
+  const own = [supportCard(), recoveryCard()];
   const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
@@ -39,6 +42,7 @@ export async function settings(main) {
     api("GET", "/settings/updates").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
+    ...own.map((card) => card.ready),
   ]);
   // Empty fields use the server's defaults: show them, so an empty field is never a guess.
   const defaults = st.serverDefaults ?? {};
@@ -146,8 +150,7 @@ export async function settings(main) {
     ...(installed ? [installationCard(installed)] : []),
     frameCard(frame),
     ...(updates?.night ? [updatesCard(updates)] : []),
-    supportCard(),
-    recoveryCard(),
+    ...own.filter((card) => !card.hidden),
     keysCard(keys),
     eraseCard(),
   );
@@ -229,10 +232,8 @@ function keysCard(keys) {
             renameKey(k, reload),
             inUse(k)
               ? null
-              : h("button", {
-                  class: "btn danger",
-                  type: "button",
-                  text: tx("Revoke"),
+              : rowAction("trash", tx("Revoke"), {
+                  danger: true,
                   onclick: safely(async () => {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);

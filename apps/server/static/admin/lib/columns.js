@@ -58,8 +58,11 @@ export function place(heights, n, gap = 0) {
   return best.columns;
 }
 
-/** Puts the cards of `content` (its children `.card`, one after the other) in columns while the window is wide enough. */
-export function cardColumns(content) {
+/**
+ * Puts the cards of `content` (its children `.card`, one after the other) in columns while the window is wide enough;
+ * `most`: no more columns than these, for cards whose rows need the room.
+ */
+export function cardColumns(content, { most = Infinity } = {}) {
   foldCards(content);
   if (typeof ResizeObserver !== "function") return;
   const cards = [];
@@ -73,7 +76,7 @@ export function cardColumns(content) {
     const inPage = cards.filter((card) => content.contains(card));
     const shown = inPage.filter((card) => card.offsetHeight);
     if (!shown.length) return;
-    const n = Math.min(shown.length, STEPS.find(([width]) => matchMedia(width).matches)?.[1] ?? 1);
+    const n = Math.min(shown.length, most, STEPS.find(([width]) => matchMedia(width).matches)?.[1] ?? 1);
     const now = `${n} ${getComputedStyle(document.documentElement).fontSize} ${shown.map((card) => cards.indexOf(card))}`;
     if (now !== made) {
       made = now;

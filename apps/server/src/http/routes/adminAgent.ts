@@ -392,7 +392,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       dailyTokenBudget: t?.daily_token_budget ?? null,
       weeklyDigest: t?.weekly_digest ?? false,
       // What applies when a value is null; 0 in the configuration means none.
-      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg) },
+      serverDefaults: { retentionDays: s.cfg.DEFAULT_RETENTION_DAYS || null, dailyTokenBudget: s.cfg.DEFAULT_DAILY_TOKEN_BUDGET || null, mascot: mascotPictures(s.cfg), quotesMinRelevance: s.cfg.QUOTES_MIN_RELEVANCE },
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,

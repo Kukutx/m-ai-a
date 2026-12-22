@@ -68,14 +68,11 @@ export async function actions(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // Icons on a small screen, words on a large one (rowAction); Delete keeps its word.
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write ? rowAction("play", tx("Test"), { onclick: () => actionTest(x) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
                             await deleteItem(`/actions/${x.id}`);

@@ -83,16 +83,6 @@ export async function webhooks(main) {
                   h(
                     "td",
                     { class: "row" },
-                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: () => webhookForm(w) }),
-                    write
-                      ? rowAction("send", tx("Send test"), {
-                          onclick: safely(async () => {
-                            testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
-                            testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
-                          }),
-                        })
-                      : null,
-                    rowAction("list", tx("Deliveries"), { onclick: safely(() => deliveries(w)) }),
                     // A signing secret saved with another server key (SECRET_KEY) is replaced with a new one.
                     write && w.secretUnreadable
                       ? h("button", {
@@ -110,11 +100,19 @@ export async function webhooks(main) {
                           }),
                         })
                       : null,
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: () => webhookForm(w) }),
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("send", tx("Send test"), {
+                          onclick: safely(async () => {
+                            testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
+                            testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
+                          }),
+                        })
+                      : null,
+                    rowAction("list", tx("Deliveries"), { onclick: safely(() => deliveries(w)) }),
+                    write
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(tx("Delete this webhook?"), tx("Delete")))) return;
                             await deleteItem(`/webhooks/${w.id}`);

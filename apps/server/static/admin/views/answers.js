@@ -97,7 +97,6 @@ export async function answersDialog(s, { answerId = null } = {}) {
           h(
             "td",
             { class: "row" },
-            // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
             write
               ? rowAction("edit", tx("Edit"), {
                   onclick: async () => {
@@ -107,10 +106,8 @@ export async function answersDialog(s, { answerId = null } = {}) {
                   },
                 })
               : null,
-            write ? h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            write ? rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: (e) =>
                 busy(e.currentTarget, async () => {
                   if (!(await confirmAction(ask(tx("Delete the answer to \"{0}\"?"), main), tx("Delete")))) return;

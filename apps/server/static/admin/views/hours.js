@@ -350,7 +350,7 @@ export function weekBox(s, { write, changed }) {
           );
         }),
         ranges.length ? null : h("span", { class: "muted", text: tx("Closed") }),
-        // «+» on a small screen, its words on a large one (rowAction), as a calendar's working hours; its name says which day.
+        // «+», as a calendar's working hours have it; its name says which day.
         write && ranges.length < MAX_RANGES
           ? rowAction("plus", tx("Add a range"), {
               class: "small",

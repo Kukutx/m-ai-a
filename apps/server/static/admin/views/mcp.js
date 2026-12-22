@@ -10,8 +10,11 @@ import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
 import { formatHint } from "./actions.js";
 
-/** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
-function connectProblem(x) {
+/**
+ * Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. Also Overview's
+ * «Needs attention», so a fault has one sentence everywhere.
+ */
+export function connectProblem(x) {
   const code = x.lastErrorCode ?? x.lastError?.code;
   const why =
     code === "secret_unreadable"
@@ -98,8 +101,7 @@ export async function mcpServers(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // Icons on a small screen, words on a large one (rowAction); Remove alone under «⋯», as Delete in
-                    // Knowledge, so that it never falls on a line of its own.
+                    // Remove alone under «⋯», as Delete in Knowledge.
                     rowAction("tools", tx("Tools"), { onclick: opener((e, signal) => mcpTools(x, signal), forms) }),
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write
@@ -114,6 +116,7 @@ export async function mcpServers(main) {
                     write
                       ? rowMenu(tx("More actions for {0}", x.title), [
                           {
+                            glyph: "trash",
                             label: tx("Remove"),
                             danger: true,
                             run: safely(async () => {
@@ -134,7 +137,7 @@ export async function mcpServers(main) {
     // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
     h(
       "details",
-      { class: "fold box" },
+      { class: "card fold" },
       h("summary", {}, h("h2", { text: tx("Use this knowledge from other AI tools") })),
       helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
       h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),

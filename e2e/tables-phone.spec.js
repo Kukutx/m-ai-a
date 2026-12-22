@@ -26,7 +26,7 @@ async function lists(request) {
   made.push(`/evals/${suite.id}`);
   await post(`/evals/${suite.id}/cases`, { cases: [{ question: "When is the registry office open on Saturday mornings?" }] });
   await post(`/evals/${suite.id}/runs`, {});
-  made.push(`/webhooks/${(await post("/webhooks", { url: "https://hooks.example.com/phone-tables", events: ["conversation.created", "handoff.requested"] })).id}`);
+  made.push(`/webhooks/${(await post("/webhooks", { url: "https://hooks.example.com/phone-tables", events: ["conversation.created", "handoff.requested"] })).webhook.id}`);
   made.push(`/actions/${(await post("/actions", { name: `phone_tables_${stamp}`, title: "Look up an appointment", description: "Finds an appointment by its number.", url: "https://api.example.com/appointments" })).id}`);
   made.push(`/mcp-servers/${(await post("/mcp-servers", { name: `phone${stamp.slice(-5)}`, title: "Help desk", url: "http://127.0.0.1:9/mcp" })).id}`);
   return { suite, remove: () => Promise.all(made.map((p) => request.delete(`/v1/admin${p}`, { headers: headers() }))) };

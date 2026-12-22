@@ -67,19 +67,17 @@ export async function playbooks(main) {
                 h(
                   "tr",
                   { "data-id": x.id },
-                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : h("span", { class: "badge", style: "margin-inline-start:6px", text: tx("disabled") })),
+                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : [" ", h("span", { class: "badge", text: tx("disabled") })]),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
                   // «3 steps» on one line: the description beside it gives way first.
                   h("td", { class: "small muted", style: "white-space:nowrap", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
                   h(
                     "td",
                     { class: "row" },
-                    // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
                     rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     canWrite
-                      ? h("button", {
-                          class: "btn danger",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
                               if (!(await confirmAction(ask(tx("Delete playbook \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;
