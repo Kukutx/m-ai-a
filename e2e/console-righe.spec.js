@@ -448,6 +448,25 @@ test("Playbooks: «3 steps» and «1 step» on one line at 1366 and 1526 px; «d
     const name = shownPage(page).locator("tr", { hasText: "Righe one step" }).locator("td").first();
     const gap = await name.evaluate((td) => td.querySelector(".badge").getBoundingClientRect().left - td.querySelector("strong").getBoundingClientRect().right);
     expect(gap).toBeGreaterThanOrEqual(4);
+    // Wrapped to a line of its own, «disabled» starts where the title does (the room is after the title, not before it).
+    const flush = await name.evaluate((td) => {
+      const strong = td.querySelector("strong");
+      td.style.width = `${Math.ceil(strong.getBoundingClientRect().width) + 4}px`;
+      const badge = td.querySelector(".badge").getBoundingClientRect();
+      const title = strong.getBoundingClientRect();
+      const out = { below: badge.top >= title.bottom - 1, from: Math.round(badge.left - title.left) };
+      td.style.removeProperty("width");
+      return out;
+    });
+    expect(flush).toEqual({ below: true, from: 0 });
+    // On a phone «disabled» is said once, closed or open: in the row's head, not again under it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const row = shownPage(page).locator("tr", { hasText: "Righe one step" });
+    const said = () => row.getByText("disabled", { exact: true }).filter({ visible: true }).count();
+    await expect(row.locator(".row-head")).toBeVisible();
+    expect(await said(), "closed").toBe(1);
+    await openRow(row);
+    expect(await said(), "open").toBe(1);
   } finally {
     for (const x of made) if (x?.id) await request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
   }
@@ -470,6 +489,13 @@ test("MCP servers: a connected server says «Connected» in its chip and its pro
     await expect(status.getByText("Protocol 2025-11-25")).toHaveClass(/muted/);
     const [off, signedIn] = [await status.getByText("disabled").boundingBox(), await status.getByText("signed-in only").boundingBox()];
     expect(signedIn.x - (off.x + off.width) >= 4 || signedIn.y >= off.y + off.height, JSON.stringify([off, signedIn])).toBe(true);
+    // The version whole: a narrow column breaks the line before it, never inside the date.
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 1024 });
+      const version = status.locator("span", { hasText: "2025-11-25" });
+      await expect(version).toBeVisible();
+      expect(await version.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size), `${width} px`).toBe(1);
+    }
   } finally {
     await request.delete(`/v1/admin/mcp-servers/${made.id}`, { headers: auth() });
   }
@@ -562,6 +588,10 @@ test("Channels: a row's «Switch on» with fields to fill in opens the window at
     await expect(page.getByText("botToken")).toHaveCount(0);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     expect(writes).toEqual([]);
+    // Closed, the focus is back on the row's button that opened it.
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await expect(shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Switch on" })).toBeFocused();
   } finally {
     await ch.done();
   }
@@ -622,6 +652,102 @@ test("Channels: «Switch on» in the window goes quiet when a required field sav
   }
 });
 
+test("Channels: what a setting requires is counted as the window is typed: the signature's app secret, a template's language, the header's name", async ({ page, request }) => {
+  // Saved complete with the header check: nothing missing.
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
+  expect(ch.missing).toEqual([]);
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(on).toHaveClass(/primary/);
+    // The line is what the button is described by.
+    await expect(on).toHaveAttribute("aria-describedby", await line.evaluate((p) => p.id));
+    // Meta's signature chosen: the app secret is needed now.
+    const how = dlg.locator('select[name="settings.verification"]');
+    await how.evaluate((s) => (s.closest("details").open = true));
+    await how.selectOption("signature");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    await how.selectOption("header");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    // A template without its language: the language is needed; emptied, no more.
+    const template = dlg.locator('input[name="settings.reopenTemplate"]');
+    await template.fill("riapri_chat");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Template language");
+    // Both missing, the header chosen: the language stays named.
+    await how.selectOption("signature");
+    await expect(line).toHaveText("To fill in before switching on: App secret, Template language");
+    await how.selectOption("header");
+    await expect(line).toHaveText("To fill in before switching on: Template language");
+    await template.fill("");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+    // The header's name emptied: needed with the header check, as the server counts it.
+    await dlg.locator('input[name="settings.verifyHeader"]').fill("");
+    await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: Header with the verify token");
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: opened by the row's «Switch on», a field marked as missing loses its mark once a setting no longer needs it", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", {});
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Switch on" }).click();
+    const dlg = page.locator("dialog[open]");
+    const secret = dlg.locator('input[name="secrets.appSecret"]');
+    await expect(secret).toHaveAttribute("aria-invalid", "true");
+    await dlg.locator('input[name="settings.phoneNumberId"]').fill("1234567890");
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
+    const how = dlg.locator('select[name="settings.verification"]');
+    await how.evaluate((s) => (s.closest("details").open = true));
+    await how.selectOption("header");
+    await expect(dlg.getByRole("button", { name: "Switch on" })).toHaveClass(/primary/);
+    await expect(secret).not.toHaveAttribute("aria-invalid");
+    await expect(dlg.getByText("Required to switch the channel on.")).toHaveCount(0);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: secrets the server cannot read are to enter again; what it makes itself is not named", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header" }, secrets: { accessToken: "righe-test-token" } });
+  try {
+    // As the server answers when its key changed: every secret to enter again, the verify token too.
+    await page.route(`**/v1/admin/widgets/${ch.widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: { ...json, secretsUnreadable: true, secrets: {}, missing: ["accessToken", "verifyToken"] } });
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(line).toHaveText("To fill in before switching on: Access token");
+    await expect(on).not.toHaveClass(/primary/);
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
+    await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
+  } finally {
+    await ch.done();
+  }
+});
+
 test("Playbooks: who may only read sees a playbook's fields without typing in them, and leaves without a question", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/playbooks", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe read-only playbook", description: "When someone asks to change an appointment.", instructions: "Ask for the number." } })).json();
   try {
@@ -632,6 +758,10 @@ test("Playbooks: who may only read sees a playbook's fields without typing in th
     const dlg = page.locator("dialog[open]");
     for (const label of ["Title", "When to use", "Steps"]) await expect(dlg.getByLabel(label, { exact: true })).not.toBeEditable();
     await expect(dlg.getByLabel("Playbook enabled")).toBeDisabled();
+    // Typed into: nothing changes, so leaving asks nothing.
+    await dlg.getByLabel("Title", { exact: true }).press("x");
+    await dlg.getByLabel("Steps", { exact: true }).press("Enter");
+    await expect(dlg.getByLabel("Title", { exact: true })).toHaveValue("Righe read-only playbook");
     await page.keyboard.press("Escape");
     await expect(page.getByText("Leave without saving your changes?")).toHaveCount(0);
     await expect(dlg).toHaveCount(0);
@@ -925,11 +1055,18 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
       await expect(body).toBeVisible();
       // The advanced settings too.
       await body.evaluate((el) => el.querySelectorAll("details").forEach((d) => (d.open = true)));
+      // Each control, hint and name inside the inner edge of its own box (the box's padding and border are not room).
       const past = await body.evaluate((el) => {
-        const edge = el.getBoundingClientRect().right + 1;
+        const inner = (box) => {
+          const r = box.getBoundingClientRect();
+          const st = getComputedStyle(box);
+          return r.right - parseFloat(st.borderRightWidth) - parseFloat(st.paddingRight) + 1;
+        };
         return [...el.querySelectorAll("input:not([type=hidden]), select, textarea, .hint, label")]
-          .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge)
-          .map((x) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
+          .filter((x) => x.getClientRects().length)
+          .map((x) => [x, inner(x.parentElement.closest("fieldset") ?? el)])
+          .filter(([x, edge]) => x.getBoundingClientRect().right > edge)
+          .map(([x, edge]) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
       });
       expect(past, `${widget.name}, text ${text} px`).toEqual([]);
       await page.keyboard.press("Escape");

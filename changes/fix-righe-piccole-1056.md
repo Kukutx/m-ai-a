@@ -7,9 +7,11 @@
   with «Required to switch the channel on.», as the window's own button does. Before, WhatsApp answered «not possible»
   without naming a field and Telegram showed a code name under an error's title. Nothing is saved or switched on.
 - **Channels: «Switch on» in the window is the main action only when it can work.** It counts every field the provider
-  always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the choice of how calls
-  are checked: with the header check the app secret is not needed. Pressed, it still checks by itself. The line «To
-  fill in before switching on» above it names only what is missing now, and goes when nothing is.
+  always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the settings: with the
+  header check the app secret is not needed, with a template that reopens the chat its language is. Secrets the server
+  cannot read count as missing until entered again; a saved secret that a new provider address would clear counts as
+  missing too. Pressed, it still checks by itself. The line «To fill in before switching on» above it names only what is
+  missing now, and goes when nothing is.
 - **Dialogs: a field focused after a refused save stops with its name above it**, not right under the dialog's head with
   its name hidden.
 - **Channels on a 360 px phone with larger text: the fields of a channel's window stay inside their box.** 1.0.56 left
@@ -17,9 +19,17 @@
 - **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
   Actions, MCP servers and Channels.
 - **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
-  line in Playbooks starts where the title does; a name in a question about a channel or an assistant's model stands
-  between «» in Italian and “” in Chinese; in Quick setup, «Create» with no choice says so on a line above the cards
-  instead of moving every card one place (the same in every list of choices).
+  line in Playbooks starts where the title does; a channel's name in the questions about switching it off or deleting
+  it, and a model's name in the readiness check's lines about searching official websites, stand between «» in Italian
+  and “” in Chinese; in Quick setup, «Create» with no choice says so on a line above the cards instead of moving every
+  card one place (the same in every list of choices).
+
+### Changed
+
+- **Channel adapters: a field required only with some settings says so as data**, `neededWith: { field, value }` (any
+  value when `value` is absent) beside `onlyWith`, in the fields the API lists for each provider: the server counts it
+  as missing, and the console as the form is typed. It replaces an adapter's `requiredFor` (WhatsApp's app secret,
+  header name and template language).
 
 ## Per i clienti
 
@@ -28,15 +38,15 @@
 - **Azioni:** «Chiedi conferma al visitatore prima di ogni chiamata» è subito sotto Metodo e URL, dove si vede quando
   cambia.
 - **Canali:** «Accendi» nella riga di un canale a cui mancano dati apre la finestra del canale sul primo campo da
-  compilare, già segnalato; nulla viene salvato né acceso. Nella finestra «Accendi» diventa il pulsante principale solo
-  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate; la riga «Da compilare prima
-  di accendere» indica solo ciò che manca in quel momento.
+  compilare, già segnalato; nulla viene salvato né acceso. Nella finestra, «Accendi» diventa il pulsante principale solo
+  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate e il modello che riapre la
+  conversazione; la riga «Da compilare prima di accendere» indica solo ciò che manca in quel momento.
 - **Finestre:** dopo un salvataggio rifiutato il campo da correggere compare con il suo nome sopra, non nascosto sotto
   il titolo della finestra.
 - **Canali su un telefono da 360 px con il testo più grande:** i campi della finestra di un canale restano dentro il
   loro riquadro.
 - **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
   salvare.
-- **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria
-  parte dal margine del titolo; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le
-  schede senza spostarle.
+- **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria è
+  allineato al titolo; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le schede
+  senza spostarle.

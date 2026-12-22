@@ -775,8 +775,22 @@ function markFields(form, fields) {
 function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
+  // Its name in sight too, when it is a few lines: the focus scrolls a field half in sight by the least, which leaves a
+  // name of two lines under a dialog's head.
+  const name = nameOf(el);
+  if (name && name.getBoundingClientRect().height <= 4 * lineOf(name)) name.scrollIntoView({ block: "nearest" });
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
+}
+
+/** A control's name as the form shows it above it: its label's text, a group's legend. */
+function nameOf(el) {
+  return el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset")?.querySelector(":scope>legend") ?? null;
+}
+/** One line of an element's text, in px. */
+function lineOf(el) {
+  const style = getComputedStyle(el);
+  return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 20;
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -795,8 +809,10 @@ export function clearOfFooter(el, footer = ".sf-foot") {
   const said = document.getElementById(el.dataset.errorId ?? "");
   const bottom = Math.max((el.closest("label") ?? el).getBoundingClientRect().bottom, said?.getBoundingClientRect().bottom ?? 0);
   const free = foot.getBoundingClientRect().top - 8;
-  // Never so far that the control's own top leaves the view (a tall text box).
-  const room = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+  // Never so far that the control's name leaves the view (a tall text box): its name's top when it is a few lines.
+  const name = nameOf(el);
+  const top = name && name.getBoundingClientRect().height <= 4 * lineOf(name) ? Math.min(name.getBoundingClientRect().top, el.getBoundingClientRect().top) : el.getBoundingClientRect().top;
+  const room = top - scroller.getBoundingClientRect().top - 8;
   if (bottom > free && room > 0) scroller.scrollBy({ top: Math.min(bottom - free, room) });
 }
 
