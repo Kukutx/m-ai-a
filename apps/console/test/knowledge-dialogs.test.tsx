@@ -73,6 +73,16 @@ describe("the source form", () => {
     expect(screen.getByRole("textbox", { name: "Description (optional)" })).toBeTruthy();
   });
 
+  it("keeps «?» on the same field whatever the kind: every address has it, the kind's line never", async () => {
+    await newSource("website");
+    for (const type of ["website", "sitemap", "api", "suggestions"]) {
+      fireEvent.change(screen.getByRole("combobox", { name: "Type" }), { target: { value: type } });
+      expect(screen.getAllByRole("button", { name: "More about URL" }), type).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "More about Type" }), type).toBeNull();
+      expect(described(screen.getByRole("textbox", { name: "URL" })), type).toHaveLength(1);
+    }
+  });
+
   it("puts the settings every crawled source has first in the fold, for an API and a feed as for a website", async () => {
     await newSource("api");
     let { names } = fold();

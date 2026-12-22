@@ -223,7 +223,6 @@
   "The address is on a private or local network, which this server does not read.": "L'indirizzo è su una rete privata o locale, che questo server non legge.",
   "The address is reserved for the server's own services and is never read.": "L'indirizzo è riservato ai servizi del server stesso e non viene mai letto.",
   "The address kept asking to wait (error {0}), also after the sync waited and tried again.": "L'indirizzo ha continuato a chiedere di attendere (errore {0}), anche dopo che l'aggiornamento ha atteso e riprovato.",
-  "The address answers a GET request with JSON. Items removed from the API are removed here at the next sync.": "L'indirizzo risponde a una richiesta GET con un JSON. Gli elementi rimossi dall'API vengono rimossi anche qui al successivo aggiornamento.",
   "A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them.": "Un elenco JSON, come i contenuti più ricercati di un portale. Un assistente ne mostra gli elementi, da Domande suggerite, Mostra anche, finché le sue fonti vi rispondono.",
   "The address refused access (error {0}).": "L'indirizzo ha rifiutato l'accesso (errore {0}).",
   "The address refused the connection.": "L'indirizzo ha rifiutato la connessione.",
@@ -340,7 +339,6 @@
   "Each item of a JSON list becomes a document.": "Ogni elemento di un elenco JSON diventa un documento.",
   "Questions offered to visitors, never searched.": "Domande da proporre ai visitatori; l'assistente non le usa per rispondere.",
   "A JSON object of texts, sent with each request (GET). Stored encrypted and never shown again: to change them, write them all again.": "Un oggetto JSON di testi, inviato con ogni richiesta (GET). Le intestazioni vengono salvate cifrate e non vengono più mostrate: per cambiarle, scrivile di nuovo tutte.",
-  "An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days.": "Un elemento si vede solo finché le fonti dell'assistente vi rispondono. Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni.",
   "Word files as .docx. A scanned PDF needs text recognition (OCR) first.": "I file Word in formato .docx. Un PDF scansionato va prima passato al riconoscimento del testo (OCR).",
   "Add a document": "Aggiungi un documento",
   "These are a visitor's words: rewrite them as your team would say them.": "Sono parole di un visitatore: riscrivile come le direbbe il tuo team.",
@@ -351,5 +349,9 @@
   "No pagination": "Nessuna",
   "e.g. {0}": "ad es. {0}",
   "For items without their own address, e.g. {0}": "Per gli elementi senza un indirizzo proprio, ad es. {0}",
-  "This answer was deleted meanwhile.": "Nel frattempo questa risposta è stata eliminata."
+  "This answer was deleted meanwhile.": "Nel frattempo questa risposta è stata eliminata.",
+  "Every page the file lists is read, up to Max pages. A sitemap index is read through the sitemap files it lists.": "Si legge ogni pagina elencata nel file, fino al numero massimo di pagine. Un indice di sitemap si legge attraverso i file sitemap che elenca.",
+  "An address that answers a GET request with JSON.": "Un indirizzo che risponde a una richiesta GET con un JSON.",
+  "Items removed from the API are removed here at the next sync.": "Gli elementi rimossi dall'API vengono rimossi anche qui al successivo aggiornamento.",
+  "A feed that fails or returns an empty list keeps its last items for 7 days.": "Un feed che non risponde o restituisce un elenco vuoto conserva i suoi ultimi elementi per 7 giorni."
 }

@@ -145,7 +145,8 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
             {t("This item changed meanwhile: it is shown as it is now.")}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2 empty:hidden">
+        {/* On a phone the actions stack at one width (they stacked at their words' widths); beside each other above. */}
+        <div className="flex flex-col gap-2 empty:hidden sm:flex-row sm:flex-wrap">
           {item.state === "todo" && page ? (
             <Button variant="outline" size="sm" asChild>
               <PageLink pageId={page} open={item.fix.id}>
