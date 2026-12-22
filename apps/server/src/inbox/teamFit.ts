@@ -21,7 +21,7 @@ import { textLanguage } from "../i18n/messages.js";
 import { numberForms } from "../knowledge/relevance.js";
 import { isTopicWord, searchTokens, stripAccents } from "../knowledge/tokenize.js";
 import { asksForAPersonWord, isAboutWord, isRequestWord } from "../runs/personRequest.js";
-import { doubtfulWithoutSpaces, isCueWord, isEveryday, knowsLanguage, mayBeAName, phraseAt, withNe } from "./fitWords.js";
+import { doubtfulWithoutSpaces, hasCue, isEveryday, knowsLanguage, mayBeAName, phraseAt, withNe } from "./fitWords.js";
 
 /** What is read of a group to tell whether a request is its own. */
 export interface TeamSubject {
@@ -111,7 +111,7 @@ function topicOf(text: string): Topic {
     const words = all.filter(isSubjectWord);
     // «PAS» is a stop word of another language: a short word in capitals is a name.
     const name = !words.length && all.length === 1 && /^\s*\p{Lu}{2,4}\s*$/u.test(text) && mayBeAName(all[0]!) && !isRequestWord(all[0]!) && !asksForAPersonWord(all[0]!);
-    topic = { words: name ? all : words, first: name || (words.length && all.some(isCueWord)) ? all : null, whole: doubtfulWithoutSpaces(text) ? text.trim() : null };
+    topic = { words: name ? all : words, first: name || (words.length && hasCue(all)) ? all : null, whole: doubtfulWithoutSpaces(text) ? text.trim() : null };
     if (topicsSeen.size >= SUBJECTS_KEPT) topicsSeen.clear();
     topicsSeen.set(text, topic);
   }
@@ -203,7 +203,7 @@ function read(text: string, { by: first, whole }: First): Message {
       if (perhaps.has(i)) add(m.aside, word, place);
       if (topical.has(i)) {
         if (!isSubjectWord(word) && !first.get(word)?.some((topic) => topic.length === 1)) continue;
-        add(m.at, word, place);
+        add(i < beside ? m.aside : m.at, word, place);
         subjects.add(i);
         if (own < 0) own = place;
         place++;

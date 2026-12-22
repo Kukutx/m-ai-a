@@ -244,7 +244,7 @@ function teamForm(t, list, onSaved) {
     field(
       tx("Topics (optional)"),
       topics,
-      tx("One per line. The more precise, the safer: “change of residence” rather than “residence”. “Visit”, “refund” or “certificates” alone fit many requests: “guided visit”, “waste tax refund”, “birth certificate”."),
+      tx("One per line. The more precise, the safer: “change of residence” rather than “residence”. “Visit”, “refund” or “certificates” alone are too general: better “guided visit”, “waste tax refund”, “birth certificate”."),
       tx("When the choice is automatic, a request that names one of them comes here. When the person who writes chooses, they help the assistant suggest the right one. People who write do not see them."),
     ),
     members,

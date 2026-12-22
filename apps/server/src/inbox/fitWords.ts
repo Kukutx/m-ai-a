@@ -22,7 +22,7 @@ interface Row {
   /** What looks back at a subject that is over: «già», «risolto», «ho parlato con». */
   over: string;
   /**
-   * Thanks and «now», «so»: a courtesy where they open or close a request, a turn away from the subject where they thank for
+   * Thanks and «now» («so», «then» only join two parts, and are not here): a courtesy where they open or close a request, a turn away from the subject where they thank for
    * it or stand between it and the asking («la TARI è chiara, grazie, ora un operatore»). See teamFit.ts turnsAway.
    */
   thanks?: string;
@@ -67,7 +67,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
       "urgentemente, responsabile, tecnico, contattare, contattarmi, sentire, dipendente, vero, vera, reale, collega, assistente, chat, bot, robot, " +
       "bene, va bene, benissimo, perfetto, perfetta, ottimo, certo, certamente, d accordo, grazie mille, mille grazie, molte grazie, esatto, esattamente, giusto, capito, chiaro, pronto",
     thanks: "grazie, grz, grazieee, ringrazio, ringraziamo, thx",
-    now: "ora, adesso, dunque, quindi, allora",
+    now: "ora, adesso",
   },
   en: {
     deny:
@@ -90,7 +90,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "speak, talk, transfer, connect, contact, reach, write, put me through",
     empty: "help, anyone, urgent, urgently, asap, contact, reach, manager, supervisor, transfer, connect, through, immediately, pls, plz, wanna, gimme, else, chat, bot, great, perfect, alright, all right, sure, good, very good, nice, understand, a lot, very much, of course",
     thanks: "thanks, thank, thx, thnx, tnx, ty, tysm, cheers",
-    now: "now, so, next, then",
+    now: "now, next",
   },
   es: {
     deny: "no, nada, nda, nunca, nunk, jamas, nadie, ni, ningun, ninguno, ninguna, ningunos, ningunas, tampoco, tampco, tpc, tmpc, nop, nope, nel",
@@ -106,7 +106,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     empty: "ayuda, ayudarme, ayudar, urgente, urgentemente, responsable, encargado, paseme, pasame, contactar, inmediatamente, muchas gracias, mil gracias, vale, bien, muy bien, perfecto, de acuerdo, genial, entiendo, claro",
     own: "ya, ni, nel",
     thanks: "gracias, grax, grcs",
-    now: "ahora, entonces, pues",
+    now: "ahora",
   },
   fr: {
     deny:
@@ -124,7 +124,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "parler, joindre, contacter, passez, transferez, ecrire",
     empty: "aide, aider, aidez, urgent, responsable, joindre, contacter, passez, transferez, immediatement, merci beaucoup, d accord, bien, tres bien, parfait, super, comprends",
     thanks: "merci, mrc",
-    now: "maintenant, mtn, donc, ensuite",
+    now: "maintenant, mtn, ensuite",
   },
   de: {
     deny:
@@ -142,7 +142,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "sprechen, verbinden, kontaktieren, reden, schreiben, erreichen",
     empty: "hilfe, helfen, jemand, dringend, sofort, kontaktieren, kontakt, verantwortlichen, zustandigen, weiterleiten, vielen dank, gut, sehr gut, alles klar, in ordnung, super, genau, perfekt, prima, verstehe",
     thanks: "danke, dank, dankeschon",
-    now: "jetzt, nun, dann, also",
+    now: "jetzt, nun",
   },
   pt: {
     deny:
@@ -160,7 +160,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     empty: "ajuda, ajudar, urgente, responsavel, contactar, contatar, imediatamente, muito obrigado, muito obrigada, tudo bem, esta bem, muito bem, perfeito, otimo, certo, entendo",
     own: "ja, n",
     thanks: "obrigado, obrigada, obg, brigado, brigada",
-    now: "agora, entao",
+    now: "agora",
   },
   ro: {
     deny:
@@ -172,7 +172,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     empty: "ajutor, ajuta, urgent, imediat, multumesc, mersi, bine, foarte bine, buna, buna ziua, perfect, desigur",
     own: "alt, alta, alte, n a, n o, nam, nai, nare, nau, uita, gata",
     thanks: "multumesc, multumim, mersi",
-    now: "acum, atunci",
+    now: "acum",
   },
   sq: {
     deny:
@@ -197,7 +197,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     empty: "pomoc, nujno, takoj, hvala, najlepsa, lepa, dobro, v redu, dober dan, zdravo",
     own: "ne, ni, nc, nej, ze, drug, druge, med",
     thanks: "hvala",
-    now: "zdaj, sedaj, torej",
+    now: "zdaj, sedaj",
   },
   uk: {
     deny:
@@ -209,7 +209,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "поговорити, говорити, зв'язатися, з'єднайте",
     empty: "допомога, допоможіть, терміново, дякую, добре, добрий день, вітаю, гаразд, зрозуміло",
     thanks: "дякую, дякуємо, дяки",
-    now: "зараз, тепер, отже",
+    now: "зараз, тепер",
     settled: "зрозуміло, ясно",
   },
   ru: {
@@ -221,7 +221,7 @@ const LANGUAGES: Readonly<Record<string, Row>> = {
     talk: "поговорить, говорить, связаться, соедините",
     empty: "помощь, помогите, срочно, спасибо, хорошо, здравствуйте, добрый день, ладно, понятно",
     thanks: "спасибо, спс, благодарю",
-    now: "сейчас, теперь, тогда",
+    now: "сейчас, теперь",
     settled: "понятно, ясно",
   },
   ar: {
@@ -253,7 +253,7 @@ const NO_SPACES: Readonly<Record<string, { doubt: RegExp; harmless?: RegExp }>> 
   },
   ja: {
     doubt:
-      /な[いく]|ませ[んぬ]|ねえ|ちゃ(?:う|いま)|違(?:う|い|って|くて)|ちが[うい]|無関係|別の|他の|ほかの|以外|もう|すでに|既に|済[みん]|終わ|解決(?:しま|済|した(?!い))|別件|[、。,\s](?:次は|今度は|それより|それでは|さて)|\S{2}ありがと\S{0,6}[、。,\s]+\S|不要|結構です|いいから|やめて|おしまい|さておき|置いとい|置いておい|忘れて|の前|の近く|の隣/u,
+      /な[いく]|ませ[んぬ]|ねえ|ちゃ(?:う|いま)|違(?:う|い|って|くて)|ちが[うい]|無関係|別の|他の|ほかの|以外|もう|すでに|既に|済[みん]|終わ|解決(?:しま|済|した(?!い))|別件|[、。,\s](?:次は|今度は|それより|さて)|\S{2}ありがと\S{0,6}[、。,\s]+\S|不要|結構です|いいから|やめて|おしまい|さておき|置いとい|置いておい|忘れて|の前|の近く|の隣/u,
     harmless:
       /すみません|つない|(?:ない|ません)(?:の|ん)?(?:でしょう|です)?か|(?:わから|分から|でき|出来|届か|届き|届いてい?|もらえ|受け取れ|受け取ってい?|来て?い?|動か|動き|使え|払え|払ってい?|知ら|知り|しれ|なら|なり|いけ)(?:ない|ません)|少ない|危ない|なく(?:し|な[っり])/gu,
   },
@@ -269,7 +269,7 @@ interface Phrase {
 
 /** Each kind's phrases by their first word. */
 const TABLE = new Map<Kind, Map<string, Phrase[]>>();
-/** The words of all the phrases, for each the languages whose phrases have it. */
+/** The phrases of one word, for each the languages that have it. */
 const LANGUAGES_OF = new Map<string, Set<string>>();
 for (const [language, row] of Object.entries(LANGUAGES)) {
   const own = new Set((row.own ?? "").split(",").map((p) => p.trim()));
@@ -279,7 +279,7 @@ for (const [language, row] of Object.entries(LANGUAGES)) {
     TABLE.set(kind, phrases);
     for (const text of list.split(",").map((p) => p.trim()).filter(Boolean)) {
       const words = stripAccents(text).split(/[\s']+/);
-      for (const w of words) LANGUAGES_OF.set(w, (LANGUAGES_OF.get(w) ?? new Set<string>()).add(language));
+      if (words.length === 1) LANGUAGES_OF.set(words[0]!, (LANGUAGES_OF.get(words[0]!) ?? new Set<string>()).add(language));
       const same = phrases.get(words[0]!)?.find((p) => p.words.join(" ") === words.join(" "));
       if (same) {
         if (!own.has(text)) same.only = null;
@@ -292,8 +292,9 @@ for (const [language, row] of Object.entries(LANGUAGES)) {
 /** Whether a language's denials are known: in another one nobody can tell what a visitor denies, so they are asked. */
 export const knowsLanguage = (language: string): boolean => Object.hasOwn(LANGUAGES, language) || Object.hasOwn(NO_SPACES, language);
 
-/** Whether a phrase of the table has this word: a topic with one is read before the phrases (teamFit.ts). */
-export const isCueWord = (word: string): boolean => LANGUAGES_OF.has(word) || LONG_NO.test(word);
+/** Whether these words have a phrase of the table in them, of any language: such a topic is read before the phrases (teamFit.ts). */
+export const hasCue = (words: readonly string[]): boolean =>
+  words.some((w, i) => LONG_NO.test(w) || [...TABLE.values()].some((phrases) => phrases.get(w)?.some((p) => p.words.every((x, k) => words[i + k] === x))));
 
 const STOPS = new Map<string, Set<string>>();
 /** Whether a word is an everyday one in a language: «pas» in French, not in Italian, where «PAS» is a building procedure. */
