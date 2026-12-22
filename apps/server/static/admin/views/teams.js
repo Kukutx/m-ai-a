@@ -180,12 +180,12 @@ export async function teams(main) {
       write
         ? h(
             "div",
-            { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
-            rowAction("edit", tx("Edit"), { class: "ghost", "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
+            { class: "rp-tools row-acts" },
+            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
+            h("button", { class: "btn", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
+            rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
             h("button", {
-              class: "btn ghost danger",
+              class: "btn danger",
               type: "button",
               text: tx("Delete"),
               "aria-label": tx("Delete: {0}", t.name),
