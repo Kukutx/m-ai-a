@@ -1,5 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
-// Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
+// Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
+// the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
 import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
@@ -8,7 +9,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
-import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -108,7 +109,9 @@ async function route() {
       current.querySelector(".content")?.prepend(line);
       return;
     }
-    content.replaceChildren(errorNotice(err));
+    // A server still busy after the console asked again by itself: the person asks when they like, as if opening the page.
+    const again = () => ((shownView = null), route());
+    content.replaceChildren(errorNotice(err), serverBusy(err) ? h("button", { class: "btn", type: "button", text: tx("Try again"), onclick: again }) : "");
   }
   clearTimeout(slow);
   loading.remove();
