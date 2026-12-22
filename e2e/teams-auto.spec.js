@@ -114,10 +114,11 @@ test("a request goes to the office it concerns; the visitor reads which and chan
     await expect(panel.getByRole("button", { name: CHANGE })).toHaveCount(1);
     await expect(panel.locator(".ga-handoff").last().getByRole("button", { name: CHANGE })).toBeVisible();
 
-    // The operator reads how it got there; once taken, the visitor can no longer change it.
+    // The operator reads how it got there; once taken, the visitor can no longer change it. On a wide page the history is
+    // in the details beside the conversation; on a narrower one its header may fold it.
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await openPage(page, "inbox");
     await page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Anagrafe" }) }).locator(".ib-open").click();
-    // In the header or, on a wide page, in the details beside the conversation.
     const history = page.locator(".ib-team-history").filter({ visible: true });
     await history.getByText("Storico dell'ufficio").click();
     await expect(history.getByText("È andata a Tributi in automatico, per l'argomento «TARI»")).toBeVisible();
