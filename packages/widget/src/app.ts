@@ -990,6 +990,7 @@ class App {
       body,
       chrome: () => this.chrome(),
       banner: (text) => this.showBanner(text),
+      ask: (text, yes, run, back) => this.askFirst(text, yes, run, back),
       newChat: () => this.newChat(),
       announce: (text) => this.announce(text),
       ackVersion: () => this.ackVersion(),
@@ -1699,11 +1700,17 @@ class App {
   private confirmClear() {
     const t = this.env.t;
     const id = this.chat.conversationId;
-    const banner = this.showBanner(t.clearConfirm, true, [
-      // Only the conversation it asked about: another one opened meanwhile is not deleted by an old notice.
-      { label: t.clearChat, run: () => this.chat.conversationId === id && this.clearChat() },
-      { label: t.cancel, run: () => {} },
+    // Only the conversation it asked about: another one opened meanwhile is not deleted by an old notice.
+    this.askFirst(t.clearConfirm, t.clearChat, () => this.chat.conversationId === id && this.clearChat());
+  }
+
+  /** A question in a notice (Screen.ask): `yes` runs `run`; Cancel, focused, and the notice's close run `back`. */
+  private askFirst(text: string, yes: string, run: () => void, back?: () => void) {
+    const banner = this.showBanner(text, true, [
+      { label: yes, run },
+      { label: this.env.t.cancel, run: () => back?.() },
     ]);
+    if (back) banner?.lastElementChild?.addEventListener("click", back);
     banner?.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")[1]?.focus();
   }
 

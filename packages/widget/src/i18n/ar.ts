@@ -28,6 +28,7 @@ export default {
   transcriptHead: "محادثة مع {name} على {site}، نُزِّلت في {date}",
   transcriptFile: "محادثة",
   clearConfirm: "هل تريد حذف هذه المحادثة من هذا الجهاز؟ لن يمكن فتحها هنا مرة أخرى.",
+  deleteConfirm: "هل تريد حذف هذه المحادثة نهائيًا؟ لن يمكن استعادتها.",
   cancel: "إلغاء",
   attachedFile: "ملف مرفق",
   titleReply: "رد جديد",

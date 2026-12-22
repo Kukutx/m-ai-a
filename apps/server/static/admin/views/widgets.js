@@ -752,7 +752,7 @@ const BUILT_IN_ICONS = () => [
 ];
 /** Panel backgrounds of the widget (packages/widget/src/styles.ts), light and dark theme. */
 const WIDGET_BG = { light: "#ffffff", dark: "#17181b" };
-/** A picture frame, for an image at an address the preview cannot show: not a whole https address, or one that fails to load. */
+/** A picture frame, for an image at an address the console may not load: it loads only its own images (CSP img-src 'self'). */
 const IMAGE_GLYPH =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
@@ -764,25 +764,24 @@ const glyph = (cls) => {
 };
 
 /**
- * The address of an image the preview can show, as the widget shows it on a site: a whole address on the console's own
- * server or on an https site (the console's CSP takes images from both, 1.0.55), else null. Only a whole address: the
- * widget would read a partial one against the website it is on, not the console.
+ * The address of an image on the console's own server (the only images its CSP lets it load), else null. Only a whole
+ * address: the widget would read a partial one against the website it is on, not the console.
  */
-const previewImage = (raw) => {
+const ownImage = (raw) => {
   try {
     const u = new URL(raw.trim());
-    return u.origin === location.origin || u.protocol === "https:" ? u.href : null;
+    return u.origin === location.origin ? u.href : null;
   } catch {
     return null;
   }
 };
 
 /**
- * An image at an address, in a span of class `cls`: the image itself where the preview can show it, else the picture
- * frame, also when it fails to load (`failed` is told then).
+ * An image at an address, in a span of class `cls`: the image itself when it is on the console's own server, else the
+ * picture frame, also when it fails to load (`failed` is told then).
  */
 const addressImage = (raw, cls, failed) => {
-  const src = previewImage(raw);
+  const src = ownImage(raw);
   if (!src) return glyph(cls);
   const span = h("span", { class: `${cls} pic` });
   const img = h("img", { src, alt: "" });
@@ -920,12 +919,12 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     const hero = f.welcomeStyle.value === "hero";
     welcomeField.hidden = !hero;
     const greeting = hero && !!welcomeUrl;
-    // Said only for an image the preview cannot show: not a whole https address (or one on this server), or one that fails.
+    // Said only for an image the preview cannot show: one on another site (the console loads only its own), or one that fails.
     const framed = () => (caption.hidden = false);
     // The mascot's own button picture where the icon chosen draws none (a built-in icon, or the logo without one).
     const mascotButton = !!m.button && !(choice === "url" || (choice === "brand" && logo));
     caption.hidden = ![choice === "url" && f.iconUrl.value, mascotButton && m.button, header && headerUrl, answers && answersUrl, greeting && welcomeUrl].some(
-      (url) => url && !previewImage(url),
+      (url) => url && !ownImage(url),
     );
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
@@ -938,8 +937,8 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     // Preview: the header avatar and the floating button, drawn as the widget draws them.
     const image = (choice === "brand" && logo) || choice === "url" || mascotButton;
     const picture = (size) => {
-      // The logo, or an image at an address the preview can show; any other is a frame (below).
-      const src = mascotButton ? previewImage(m.button) : choice === "brand" ? logo : choice === "url" ? previewImage(f.iconUrl.value) : null;
+      // The logo, or an image at an address on the console's own server; one elsewhere is a frame (below).
+      const src = mascotButton ? ownImage(m.button) : choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
       if (src) {
         // A logo that is not square shows whole inside the ring, its corners on the inner circle, as in the widget.
         const img = h("img", { src, alt: "", width: size, height: size });
@@ -1008,7 +1007,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
-      // an address the preview cannot show, or that fails to load, is a frame.
+      // an address on another site is a frame, as the console loads only its own images.
       h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
       button,
     ];

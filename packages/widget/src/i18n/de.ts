@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Gespräch mit {name} auf {site}, heruntergeladen am {date}",
   transcriptFile: "gespraech",
   clearConfirm: "Dieses Gespräch von diesem Gerät löschen? Es kann hier nicht wieder geöffnet werden.",
+  deleteConfirm: "Dieses Gespräch endgültig löschen? Es kann nicht wiederhergestellt werden.",
   cancel: "Abbrechen",
   attachedFile: "Angehängte Datei",
   titleReply: "Neue Antwort",

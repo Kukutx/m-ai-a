@@ -28,6 +28,7 @@ export default {
   transcriptHead: "{site} での {name} との会話（{date} にダウンロード）",
   transcriptFile: "会話",
   clearConfirm: "この端末からこの会話を削除しますか？削除するとここで再び開くことはできません。",
+  deleteConfirm: "この会話を完全に削除しますか？元に戻すことはできません。",
   cancel: "キャンセル",
   attachedFile: "添付ファイル",
   titleReply: "新しい返信",

@@ -40,6 +40,8 @@ export interface Strings {
   transcriptFile: string;
   /** Asked before the menu's clearChat deletes the conversation from this device (1.0.55), with clearChat and `cancel` as its buttons. */
   clearConfirm: string;
+  /** History's delete asks first (1.0.55): the conversation goes from the server, for good. */
+  deleteConfirm: string;
   /** A button that goes back on a choice: in a notice (keeping, deleting). */
   cancel: string;
   /** In the downloaded conversation: a file the visitor sent (as attachedImage for a picture). */

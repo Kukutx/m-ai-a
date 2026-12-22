@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Pogovor z {name} na {site}, prenesen {date}",
   transcriptFile: "pogovor",
   clearConfirm: "Želite izbrisati ta pogovor iz te naprave? Tu ga ne bo več mogoče odpreti.",
+  deleteConfirm: "Želite ta pogovor trajno izbrisati? Ne bo ga mogoče obnoviti.",
   cancel: "Prekliči",
   attachedFile: "Priložena datoteka",
   titleReply: "Nov odgovor",

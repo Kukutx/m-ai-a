@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Bisedë me {name} në {site}, shkarkuar më {date}",
   transcriptFile: "biseda",
   clearConfirm: "Të fshihet kjo bisedë nga kjo pajisje? Nuk do të mund të hapet më këtu.",
+  deleteConfirm: "Të fshihet përgjithmonë kjo bisedë? Nuk do të mund të rikthehet.",
   cancel: "Anulo",
   attachedFile: "Skedar i bashkëngjitur",
   titleReply: "Përgjigje e re",
