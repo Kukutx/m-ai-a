@@ -1,7 +1,8 @@
 // The new console in a Windows contrast theme (forced colours; preview at /console/, e2e/preview.js). The browser drops
-// every shadow and fill there and repaints the borders, so only an outline shows where the keyboard is: Tab through the
-// kit's gallery, a field's own pages and an open menu. No control has an outline without the focus, each has one with
-// it, and on the screen it is a whole ring around the control (packages/ui/src/styles.css).
+// every shadow and fill there and repaints the borders (packages/ui/src/styles.css). So only an outline shows where the
+// keyboard is: Tab through the kit's gallery, a field's own pages and an open menu; no control has an outline without the
+// focus, each has one with it, and on the screen it is a whole ring around the control. And what a fill or a colour said
+// is said another way: what is on or chosen, a button's shape, the lines of a chart; read on the screen in the gallery.
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -51,42 +52,56 @@ const focused = (page) =>
   });
 
 /**
- * The share of the focused control's worst side along which the screen shows a line that is not there without the focus,
- * at 3:1 or more (WCAG 1.4.11): 1 for a whole ring, 0 for one missing, or cut off, on a side. The focus is taken away to
- * compare, and Tab goes on from there. `blank`: an empty page that reads the pictures (the console's content policy
- * does not allow it there).
+ * An empty page that reads pictures (the console's content policy does not allow it in the console's own): `picture(png)`
+ * gives the luminance of each point, `apart(a, b)` whether two of them reach 3:1 (WCAG 1.4.11), `ground(picture)` the
+ * most common one.
  */
-async function ringShown(page, blank) {
-  const control = await page.evaluateHandle(() => document.activeElement);
+async function reader(context) {
+  const page = await context.newPage();
+  await page.evaluate(() => {
+    const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    globalThis.picture = async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const { width, height } = bitmap;
+      const ctx = new OffscreenCanvas(width, height).getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      const { data } = ctx.getImageData(0, 0, width, height);
+      const lums = Array.from({ length: width * height }, (_, i) => 0.2126 * lin(data[i * 4]) + 0.7152 * lin(data[i * 4 + 1]) + 0.0722 * lin(data[i * 4 + 2]));
+      return { width, height, lums, at: (x, y) => lums[Math.floor(y) * width + Math.floor(x)] };
+    };
+    globalThis.apart = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3;
+    globalThis.ground = ({ lums }) => {
+      const count = new Map();
+      for (const l of lums) count.set(l, (count.get(l) ?? 0) + 1);
+      return [...count].reduce((most, one) => (one[1] > most[1] ? one : most))[0];
+    };
+  });
+  return page;
+}
+
+const png = async (target, options) => (await target.screenshot({ animations: "disabled", ...options })).toString("base64");
+
+/**
+ * The share of a control's worst side along which the screen shows a line that is not there after `undo`: 1 for a whole
+ * ring or border, 0 for one missing, or cut off, on a side.
+ */
+async function sidesShown(page, blank, control, undo) {
   const box = await control.evaluate((el) => {
     el.scrollIntoView({ block: "center" });
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
   });
   const clip = { x: Math.floor(box.x) - 8, y: Math.floor(box.y) - 8, width: Math.ceil(box.width) + 17, height: Math.ceil(box.height) + 17 };
-  const withFocus = await page.screenshot({ clip });
-  await control.evaluate((el) => el.blur());
-  const without = await page.screenshot({ clip });
+  const shown = await png(page, { clip });
+  await control.evaluate(undo);
   return blank.evaluate(
     async ([a, b, box]) => {
-      const pixels = async (png) => {
-        const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-        const ctx = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
-        ctx.drawImage(picture, 0, 0);
-        return ctx.getImageData(0, 0, picture.width, picture.height);
-      };
-      const [p, q] = [await pixels(a), await pixels(b)];
-      const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-      const lum = ({ data }, i) => 0.2126 * lin(data[i]) + 0.7152 * lin(data[i + 1]) + 0.0722 * lin(data[i + 2]);
-      const line = (x, y) => {
-        const i = (Math.floor(y) * p.width + Math.floor(x)) * 4;
-        const [light, dark] = [lum(p, i), lum(q, i)].sort((m, n) => n - m);
-        return (light + 0.05) / (dark + 0.05) >= 3;
-      };
+      const { picture, apart } = globalThis;
+      const [p, q] = [await picture(a), await picture(b)];
       // From 6 px outside each edge to 3 px inside it.
       const side = (length, at) => {
         let shown = 0;
-        for (let k = 0; k < length; k++) if (Array.from({ length: 10 }, (_, d) => d - 6).some((d) => line(...at(k, d)))) shown++;
+        for (let k = 0; k < length; k++) if (Array.from({ length: 10 }, (_, d) => at(k, d - 6)).some(([x, y]) => apart(p.at(x, y), q.at(x, y)))) shown++;
         return shown / length;
       };
       const [right, bottom] = [box.x + box.width - 1, box.y + box.height - 1];
@@ -97,13 +112,25 @@ async function ringShown(page, blank) {
         side(Math.floor(box.height), (k, d) => [right - d, box.y + k]),
       );
     },
-    [withFocus.toString("base64"), without.toString("base64"), { ...box, x: box.x - clip.x, y: box.y - clip.y }],
+    [shown, await png(page, { clip }), { ...box, x: box.x - clip.x, y: box.y - clip.y }],
   );
+}
+
+/** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
+const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur());
+
+/** The gallery's light and dark panels, each under a light and under a dark contrast theme: the person's choice of one does not follow the other. */
+async function* panels(page) {
+  await page.mouse.move(0, 0);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ forcedColors: "active", colorScheme });
+    for (const name of ["Light", "Dark"]) yield { panel: page.getByRole("region", { name, exact: true }), where: `${name} panel, ${colorScheme} contrast theme` };
+  }
 }
 
 test("a contrast theme: every control of the kit shows the keyboard's place, and only it", async ({ page, context }) => {
   test.setTimeout(120_000);
-  const blank = await context.newPage();
+  const blank = await reader(context);
   await page.emulateMedia({ forcedColors: "active" });
   await signIn(page, "/console/gallery");
   expect(await outlinedAtRest(page), "outlined without the focus").toEqual([]);
@@ -130,7 +157,7 @@ test("a contrast theme: every control of the kit shows the keyboard's place, and
 
 for (const colorScheme of ["light", "dark"]) {
   test(`a contrast theme, ${colorScheme}: the ring of the sign-in's field, a page's filters and the side menu; without one, the fields' own as before`, async ({ page, context }) => {
-    const blank = await context.newPage();
+    const blank = await reader(context);
     await page.emulateMedia({ forcedColors: "active", colorScheme });
     await openSignIn(page, "/console/conversations");
     await page.locator("#signin-key").focus();
@@ -186,4 +213,104 @@ test("a contrast theme: of an open menu, only the entry with the focus is outlin
   await page.keyboard.press("Home");
   await expect(entries.nth(0)).toBeFocused();
   expect(await outlined()).toEqual(["0, 2px at -2px"]);
+});
+
+test("a contrast theme: what is on, pressed, chosen or open reads without telling colours apart", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  await signIn(page, "/console/gallery");
+  // Each control on and off, and the least part of it that is light in one and dark in the other: a mark in a tick box
+  // and a radio, a switch's groove and knob, the whole fill of the others.
+  const states = {
+    checkbox: ["checked", "unchecked", 0.03],
+    "radio-group-item": ["checked", "unchecked", 0.1],
+    switch: ["checked", "unchecked", 0.2],
+    toggle: ["on", "off", 0.5],
+    "toggle-group-item": ["on", "off", 0.5],
+    "tabs-trigger": ["active", "inactive", 0.5],
+    "sidebar-menu-button": ["true", "false", 0.5],
+  };
+  const unread = [];
+  for await (const { panel, where } of panels(page))
+    for (const [slot, [on, off, least]] of Object.entries(states)) {
+      const [one, other] = [on, off].map((state) => panel.locator(`[data-slot="${slot}"][data-${slot === "sidebar-menu-button" ? "active" : "state"}="${state}"]`).first());
+      const { told, ink } = await blank.evaluate(
+        async (pngs) => {
+          const { picture, apart, ground } = globalThis;
+          const [p, q] = [await picture(pngs[0]), await picture(pngs[1])];
+          const [width, height] = [Math.min(p.width, q.width), Math.min(p.height, q.height)];
+          let told = 0;
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (apart(p.at(x, y), q.at(x, y))) told++;
+          const fill = ground(p);
+          return { told: told / (width * height), ink: p.lums.filter((l) => apart(l, fill)).length / p.lums.length };
+        },
+        [await png(one), await png(other)],
+      );
+      if (told < least) unread.push(`${slot}, ${where}: ${told.toFixed(2)} of it tells on from off`);
+      if (least < 0.5) continue;
+      // On the fill, the words and icons themselves: not hidden, not on a plate of their own, not in the brand's colours.
+      if (ink < 0.02 || ink > 0.25) unread.push(`${slot}, ${where}: ${ink.toFixed(2)} of it is words`);
+      const own = await one.evaluate((el) => [...el.querySelectorAll("*")].filter((c) => getComputedStyle(c).color !== getComputedStyle(el).color).map((c) => c.localName));
+      if (own.length) unread.push(`${slot}, ${where}: ${own} in a colour of their own`);
+    }
+  expect(unread).toEqual([]);
+});
+
+test("a contrast theme: a filled button and a switch's knob keep their shape, a button that is plain text stays so", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  await signIn(page, "/console/gallery");
+  const wrong = [];
+  for await (const { panel, where } of panels(page))
+    for (const [selector, shaped] of [
+      ...["default", "secondary", "destructive", "outline"].map((variant) => [`button[data-variant="${variant}"]`, true]),
+      ...["checked", "unchecked"].map((state) => [`[data-slot="switch-thumb"][data-state="${state}"]`, true]),
+      ['button[data-variant="ghost"]', false],
+    ]) {
+      const one = panel.locator(selector).first();
+      const shown = await sidesShown(page, blank, one, (el) => (el.style.visibility = "hidden"));
+      await one.evaluate((el) => (el.style.visibility = ""));
+      // Less than the whole side: its ends are round.
+      if (shaped ? shown < 0.5 : shown > 0.1) wrong.push(`${selector}, ${where}: ${shown.toFixed(2)} of its worst side`);
+    }
+  expect(wrong).toEqual([]);
+});
+
+test("a contrast theme: a trend's lines, and the marks that name them, are told apart by their shape", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const blank = await reader(context);
+  await signIn(page, "/console/gallery");
+  /** Along the middle of a mark, or along a line: the share that is drawn, and the gaps between the parts that are. */
+  const drawn = async (mark) => {
+    const points = await mark.evaluate((el) => {
+      el.scrollIntoView({ block: "center" });
+      const { x, y, width, height } = el.getBoundingClientRect();
+      if (!(el instanceof SVGPathElement)) return Array.from({ length: Math.floor(width) }, (_, k) => [x + k, y + height / 2]);
+      const onScreen = el.getScreenCTM();
+      return Array.from({ length: Math.floor(el.getTotalLength()) }, (_, k) => {
+        const at = el.getPointAtLength(k).matrixTransform(onScreen);
+        return [at.x, at.y];
+      });
+    });
+    return blank.evaluate(
+      async ([a, points]) => {
+        const { picture, apart, ground } = globalThis;
+        const p = await picture(a);
+        const paper = ground(p);
+        const ink = points.map(([x, y]) => (apart(p.at(x, y), paper) ? "x" : " ")).join("");
+        return { share: ink.replaceAll(" ", "").length / ink.length, gaps: ink.trim().split(/ +/).length - 1 };
+      },
+      [await png(page), points],
+    );
+  };
+  const wrong = [];
+  for await (const { panel, where } of panels(page)) {
+    const mark = panel.locator('[data-slot="trend-legend"] li > span');
+    const line = panel.locator('[data-slot="trend-chart"] svg path[fill="none"]');
+    for (const [name, one, whole] of [["the first mark", mark.nth(0), true], ["the first line", line.nth(0), true], ["the second mark", mark.nth(1), false], ["the second line", line.nth(1), false]]) {
+      const { share, gaps } = await drawn(one);
+      if (whole ? share < 0.9 || gaps : share < 0.3 || share > 0.9 || !gaps) wrong.push(`${name}, ${where}: ${share.toFixed(2)} drawn, ${gaps} gaps`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });

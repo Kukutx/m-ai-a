@@ -80,6 +80,65 @@
     outline: var(--focus-width) solid Highlight;
     outline-offset: var(--focus-offset);
   }
+  /* Fills go too. A button that is not plain text has a border there, whatever its variant. */
+  :is(button, a)[data-variant][data-size]:not([data-variant="ghost"], [data-variant="link"], [data-variant="quiet"], [data-slot="toggle-group-item"]) {
+    border: var(--control-border) solid ButtonText;
+  }
+  /* What is on, pressed, chosen or open is filled with the highlight colour, and what is not is empty: light against
+     dark, so it reads without telling colours apart. A switch also has its knob on one side or the other, a ring when
+     it is off. */
+  [data-slot="switch-thumb"] {
+    border: calc(var(--spacing) * 0.5) solid ButtonText;
+  }
+  [data-slot="switch"][data-state="checked"] {
+    border-color: Highlight;
+    background-color: Highlight;
+    [data-slot="switch-thumb"] {
+      border-color: HighlightText;
+      background-color: HighlightText;
+    }
+  }
+  :is([data-slot="toggle"], [data-slot="toggle-group-item"])[data-state="on"],
+  [data-slot="tabs-trigger"][data-state="active"],
+  [data-sidebar][data-active="true"] {
+    /* Without this the browser paints the words on a plate of its own, over the fill. */
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    box-shadow: none;
+    color: HighlightText;
+    * {
+      border-color: currentColor;
+      background: none;
+      color: inherit;
+    }
+  }
+  [data-sidebar][data-active="true"]:focus {
+    outline-color: HighlightText;
+  }
+  /* A radio's dot is drawn in the brand's colour, which may be close to the contrast theme's ground. */
+  [data-slot="radio-group-indicator"] svg {
+    fill: currentColor;
+  }
+  /* A trend's two series are told apart by their colours only: there the second line is dashed, and so is its mark in
+     the legend. */
+  [data-slot="trend-chart"] svg {
+    color: CanvasText;
+  }
+  .stroke-chart-1,
+  .stroke-chart-2 {
+    stroke: CanvasText;
+  }
+  path.stroke-chart-2 {
+    stroke-dasharray: 6 7;
+  }
+  .bg-chart-1 {
+    background-color: CanvasText;
+  }
+  .bg-chart-2 {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, CanvasText 37.5%, transparent 0 62.5%, CanvasText 0);
+  }
 }
 /* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item
    the pointer gave the focus to). */
