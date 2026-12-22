@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { parse } from "node-html-parser";
-import { extractPage, tableTotal } from "../src/knowledge/html.js";
+import { extractPage, tableTotal, TOTAL_WORDS } from "../src/knowledge/html.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
 
 const row = (name: string, cat: string) => `<tr><td><a href="/servizi/x/${encodeURIComponent(name)}">${name}</a></td><td>${cat}</td><td>Servizio attivo</td></tr>`;
@@ -267,7 +267,9 @@ describe("a total only when nothing on the page can make it wrong", () => {
     `<table><thead><tr>${head}</tr></thead><tbody>${Array.from({ length: n }, (_, k) => row(from + k, cat(from + k))).join("")}</tbody></table>`;
   const page = (body: string, lang = "it") => `<!doctype html><html lang="${lang}"><head><title>Servizi</title></head><body><main><h1>Elenco servizi</h1>${body}</main></body></html>`;
   const T11 = table(1, 11);
-  const total = (html: string) => /^(?:Totale|Total|Gesamt|合计): \d+/mu.exec(extractPage(html, "https://comune.example.it/servizi").text)?.[0] ?? null;
+  // The total line in any language ("Totale: 11", "Număr de elemente: 11").
+  const LINE = new RegExp(`^(?:${Object.values(TOTAL_WORDS).map((w) => w.total).join("|")}): \\d+`, "mu");
+  const total = (html: string) => LINE.exec(extractPage(html, "https://comune.example.it/servizi").text)?.[0] ?? null;
 
   it("states none under year tabs, year archives, year filters or a layout table's pager", () => {
     const cases: Record<string, string> = {
@@ -294,6 +296,12 @@ describe("a total only when nothing on the page can make it wrong", () => {
     for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
   });
 
+  it("states none when a table that lists things holds the list or is held in it", () => {
+    const outer = (inner: string) => `<table><thead><tr><th>Area</th></tr></thead><tbody><tr><td><a href="/aree/tributi">Tributi</a>${inner}</td></tr><tr><td><a href="/aree/anagrafe">Anagrafe</a></td></tr></tbody></table>`;
+    expect(total(page(outer(T11)))).toBeNull();
+    expect(total(page(T11.replace("<td>Tributi</td>", `<td>${outer("")}</td>`)))).toBeNull();
+  });
+
   it("states none beside a control that shows more, whatever element it is", () => {
     for (const more of [
       `<button type="button">Carica più servizi</button>`,
@@ -301,6 +309,7 @@ describe("a total only when nothing on the page can make it wrong", () => {
       `<div class="btn" role="button" tabindex="0">Carica altri</div>`,
       `<button>Altri servizi</button>`,
       `<span class="btn" onclick="more()">Mostra altri</span>`,
+      `<p><a>Carica altri</a></p>`,
     ]) expect(total(page(`${T11}${more}`)), more).toBeNull();
   });
 
@@ -308,19 +317,22 @@ describe("a total only when nothing on the page can make it wrong", () => {
     for (const [said, lang] of [
       [`<p>Totale servizi: 57</p>`, "it"],
       [`<p>Numero di servizi: 57</p>`, "it"],
-      [`<p>Ci sono 57 servizi</p>`, "it"],
-      [`<p>Elenco dei 57 servizi disponibili</p>`, "it"],
+      [`<p>Ci sono 57 pratiche</p>`, "it"],
+      [`<p>Elenco dei 57 procedimenti</p>`, "it"],
       [`<h2><a href="/servizi">Servizi (57)</a></h2>`, "it"],
       [`<h2>Servizi <span class="badge">57</span></h2>`, "it"],
       [`<h2>Servizi <small>(<span>57</span>)</small></h2>`, "it"],
       [`<h2>Servizi (57)<div class="sub">Tutti gli sportelli</div></h2>`, "it"],
       [`<div role="tablist"><button role="tab">Attivi (11)</button><button role="tab">Archiviati (46)</button></div>`, "it"],
       [`<p>57 services</p>`, "en"],
-      [`<p>There are 57 services</p>`, "en"],
-      [`<p>Es gibt 57 Dienstleistungen</p>`, "de"],
-      [`<p>Il y a 57 services</p>`, "fr"],
-      [`<p>Hay 57 servicios</p>`, "es"],
-      [`<p>Se encontraron 57 servicios</p>`, "es"],
+      [`<p>There are 57 forms</p>`, "en"],
+      [`<p>Es gibt 57 Formulare</p>`, "de"],
+      [`<p>Il y a 57 démarches</p>`, "fr"],
+      [`<p>Hay 57 trámites</p>`, "es"],
+      [`<p>Se encontraron 57 trámites</p>`, "es"],
+      [`<p>Existem 57 formulários</p>`, "pt"],
+      [`<p>Há 57 formulários</p>`, "pt"],
+      [`<p>Există 57 formulare</p>`, "ro"],
       [`<p>合计：57</p>`, "zh"],
       [`<p>共57项</p>`, "zh"],
     ] as const) expect(total(page(`${said}${T11}`, lang)), said).toBeNull();
@@ -333,12 +345,15 @@ describe("a total only when nothing on the page can make it wrong", () => {
 
   it("still states it when nothing on the page can make it wrong", () => {
     expect(total(page(T11))).toBe("Totale: 11");
+    for (const [lang, line] of [["en", "Total: 11"], ["de", "Gesamt: 11"], ["ro", "Număr de elemente: 11"], ["zh", "合计: 11"]]) expect(total(page(T11, lang)), lang).toBe(line);
     expect(total(page(`<p>11 risultati</p>${T11}`))).toBe("Totale: 11");
     expect(total(page(table(1, 11, (i) => (i <= 4 ? "Area 2" : i <= 8 ? "Tributi" : "Anagrafe"))))).toBe("Totale: 11");
     expect(total(page(T11.replace("</table>", `<tfoot><tr><td>Totale</td><td>1.234,00 €</td></tr></tfoot></table>`)))).toBe("Totale: 11");
     for (const amount of ["<p>Totale: 16,00 €</p>", "<p>Totale 120 €</p>", "<p>Totale € 57</p>"]) expect(total(page(`${T11}${amount}`)), amount).toBe("Totale: 11");
     expect(total(page(`<h2>Servizi (57)</h2>${table(1, 57)}`))).toBe("Totale: 57");
     expect(total(page(`<h2>Bandi 2026</h2>${T11}`))).toBe("Totale: 11");
+    // A link to other services is no part of this list; a button of that name shows more of it.
+    expect(total(page(`${T11}<footer><a href="/altri-servizi">Altri servizi</a></footer>`))).toBe("Totale: 11");
     expect(total(page(`<p>Servizi24 attivi, Area 2, COVID-19, Legge 241/90</p>${T11}`))).toBe("Totale: 11");
   });
 });
