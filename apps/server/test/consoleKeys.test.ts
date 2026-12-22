@@ -101,6 +101,8 @@ type Console = {
   ApiError: new (status: number, body: unknown) => Error;
 };
 let ui: Console;
+/** The changes the console sent (method, path, body), for a test to read. */
+const sent: { method: string; path: string; body: Record<string, unknown> | undefined }[] = [];
 /** Who GET /me says is signed in: set per test. */
 let role = "admin";
 let signedInWith: { type: "user" | "api_key"; id: string } = { type: "user", id: "usr_1" };
@@ -161,9 +163,17 @@ beforeAll(async () => {
       updatedAt: null,
       updatedBy: null,
     }),
+    "/v1/admin/settings/console-frame": () => ({
+      frame: { enabled: false, bandColor: null, background: null, backgroundDark: null, backgroundWidth: null, bandLogo: null, bandLogoName: null, bandLogo2: null, bandLogo2Name: null, footerText: null, footerLogo: null, footerLogoName: null },
+      editable: true,
+      updatedAt: null,
+      updatedBy: null,
+      limits: { picture: 524288, logo: 102400 },
+    }),
   };
-  g.fetch = async (url: string) => {
+  g.fetch = async (url: string, init?: { method?: string; body?: unknown }) => {
     const path = String(url).split("?")[0]!;
+    if (init?.method && init.method !== "GET") sent.push({ method: init.method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
     const body = answers[path]?.() ?? {};
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
@@ -297,5 +307,30 @@ describe("console: an action test that was not called", () => {
       expect(form.textContent, code).toContain(text);
       expect(form.textContent, code).not.toContain("HTTP 0");
     }
+  });
+});
+
+describe("console: the frame's band colour", () => {
+  it("sends a colour that is not a #rrggbb as typed, so the server's reason shows at the field, never the theme's colour in its place", async () => {
+    role = "owner";
+    signedInWith = { type: "user", id: "usr_1" };
+    await ui.signedIn();
+    const main = new El("main");
+    await ui.settings(main);
+    const form = main.all("form").find((f) => f.all("input").some((i) => i.attrs.name === "bandColor"))!;
+    const code = form.all("input").find((i) => i.attrs.name === "bandColor")!;
+    const save = async (typed: string) => {
+      code.value = typed;
+      sent.length = 0;
+      await form.listeners.submit!({ preventDefault() {}, currentTarget: form });
+      const patch = sent.find((r) => r.method === "PATCH" && r.path === "/v1/admin/settings/console-frame");
+      expect(patch, typed).toBeDefined();
+      return patch!.body!.bandColor;
+    };
+    expect(await save("#0a3d6")).toBe("#0a3d6");
+    expect(await save(" rgb(10,106,113) ")).toBe("rgb(10,106,113)");
+    expect(await save("#036")).toBe("#036");
+    expect(await save(" #0A3D62 ")).toBe("#0a3d62");
+    expect(await save("  ")).toBeNull();
   });
 });

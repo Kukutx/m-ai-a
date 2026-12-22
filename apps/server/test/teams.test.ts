@@ -1,0 +1,833 @@
+/**
+ * Groups of people who answer requests (1.0.55): the groups through the API (checks, who may change them, the word for
+ * them), the card's proposal and the visitor's choice, the request's group in the inbox and its filter, each group's
+ * hours and contacts, a request moved to another group (waiting, or taken by a person) with its note, and the walls
+ * between organizations. Without groups everything is as before. Needs TEST_DATABASE_URL (the schema is dropped and
+ * recreated) for all but the proposal; skipped otherwise.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { generateAdminKey } from "../src/auth/adminKey.js";
+import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { loadConfig } from "../src/config.js";
+import { createSql, type Sql } from "../src/db/pool.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createApp } from "../src/http/app.js";
+import type { Services } from "../src/http/env.js";
+import { alertRecipients } from "../src/inbox/alerts.js";
+import { hoursForTeam, proposeTeam } from "../src/inbox/teams.js";
+import { newId } from "../src/lib/ids.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { createServices } from "../src/services.js";
+
+const DB = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://www.example.org";
+const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.example.org/contatti", label: null };
+const NO_CONTACTS = { url: null, phone: null, email: null };
+
+describe("the group a visitor's words point to (no database)", () => {
+  const teams = [
+    { id: "team_a", name: "Anagrafe", description: "Certificati, residenza, carta d'identità" },
+    { id: "team_t", name: "Ufficio Tributi", description: "TARI, IMU e altre tasse locali" },
+    { id: "team_s", name: "Servizi sociali", description: "Contributi e aiuti alle famiglie" },
+  ];
+
+  it("proposes the group named, or the one whose sentence fits, accents and word forms aside", () => {
+    expect(proposeTeam(teams, ["Vorrei parlare con qualcuno dei tributi"])).toBe("team_t");
+    expect(proposeTeam(teams, ["Devo pagare la tari, chi mi aiuta?"])).toBe("team_t");
+    expect(proposeTeam(teams, ["Mi serve un certificato di residenza"])).toBe("team_a");
+    expect(proposeTeam(teams, ["Ho perso la CARTA D'IDENTITA"])).toBe("team_a");
+    expect(proposeTeam(teams, ["", "Vorrei un contributo per la mia famiglia"])).toBe("team_s");
+  });
+
+  it("a group's own week keeps the organization's special days, except a day it sets itself", () => {
+    const week = { mon: [{ from: "09:00", to: "12:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+    const general = { timeZone: "Europe/Rome", weekly: week, exceptions: [{ date: "2026-12-25", yearly: true, ranges: [], note: null }, { date: "2026-08-14", yearly: false, ranges: [], note: null }], outsideHours: "message" as const, message: "Torniamo presto" };
+    const own = { timeZone: "Europe/Rome", weekly: week, exceptions: [{ date: "2026-08-14", yearly: false, ranges: [{ from: "09:00", to: "10:00" }], note: null }] };
+    const h = hoursForTeam({ hours: own }, general as never)!;
+    expect(h.exceptions.map((e) => [e.date, e.ranges.length])).toEqual([["2026-08-14", 1], ["2026-12-25", 0]]);
+    expect([h.outsideHours, h.message]).toEqual(["message", "Torniamo presto"]);
+    expect(hoursForTeam({ hours: null }, general as never)).toBe(general);
+  });
+
+  it("proposes nothing when no group clearly fits: no subject, a tie, or no groups", () => {
+    expect(proposeTeam(teams, ["Vorrei parlare con una persona dell'ufficio"])).toBeNull();
+    expect(proposeTeam(teams, ["Un certificato e la TARI"])).toBeNull();
+    expect(proposeTeam(teams, [])).toBeNull();
+    expect(proposeTeam([], ["tributi"])).toBeNull();
+  });
+});
+
+type Ev = { type: string; data: Record<string, any> };
+
+describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
+  let sql: Sql;
+  let s: Services;
+  let app: ReturnType<typeof createApp>;
+  let adminKey: string;
+  let tenantId: string;
+  let otherTenant: string;
+  let otherKey: string;
+  let otherUserId: string;
+  const people: Record<"tributi" | "anagrafe" | "viewer", { id: string; token: string }> = {} as never;
+  const sites: Record<string, string> = {};
+  const log = createLogger("silent");
+
+  const req = (method: string, path: string, opts: { token?: string; body?: unknown; origin?: string | null } = {}) =>
+    app.request(path, {
+      method,
+      headers: {
+        ...(opts.origin === null ? {} : { origin: ORIGIN }),
+        ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
+        ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  const json = async (res: Response | Promise<Response>, status?: number) => {
+    const r = await res;
+    const text = await r.text();
+    if (status !== undefined) expect(r.status, text).toBe(status);
+    return text ? JSON.parse(text) : null;
+  };
+  const admin = (method: string, path: string, body?: unknown, status?: number, token = adminKey) => json(req(method, `/v1/admin${path}`, { token, body, origin: null }), status);
+  const session = async (site: string) =>
+    (await json(req("POST", "/v1/sessions", { body: { widgetId: sites[site]!, anonymousId: `visitor-${Math.random().toString(36).slice(2)}-abcdefghijkl` } }), 201)).token as string;
+  const conversation = async (token: string) => (await json(req("POST", "/v1/conversations", { token, body: {} }), 201)).id as string;
+  const ask = async (token: string, conv: string, content: string) => {
+    const run = (await json(req("POST", `/v1/conversations/${conv}/runs`, { token, body: { content } }), 202)).run.id as string;
+    const text = await (await req("GET", `/v1/runs/${run}/events`, { token })).text();
+    const events = text
+      .split("\n\n")
+      .map((f) => f.split("\n").find((l) => l.startsWith("data: ")))
+      .filter((l): l is string => !!l)
+      .map((l) => JSON.parse(l.slice(6)) as Ev);
+    return { events, of: (type: string) => events.find((e) => e.type === type) };
+  };
+  const handoff = (token: string, conv: string, body: Record<string, unknown> = {}, status = 200) => json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body }), status);
+  const contact = (token: string, conv: string, body: Record<string, unknown>, status = 200) => json(req("POST", `/v1/conversations/${conv}/handoff/contact`, { token, body }), status);
+  const contactForm = (site: string, on: boolean) => admin("PATCH", `/widgets/${sites[site]!}`, { features: { feedback: true, sources: true, history: true, contactForm: on } }, 200);
+  const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+  const openAllWeek = () =>
+    admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, outsideHours: "contact" } }, 200);
+  /** A group closed all this week (one range in three days' time). */
+  const closedHours = () => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] });
+  const row = async (conv: string) =>
+    (await sql<{ id: string; tenant_id: string; widget_id: string; mode: string; assignee_id: string | null; team_id: string | null }[]>`
+      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id FROM conversations WHERE id = ${conv}`)[0]!;
+  const visitorConv = (token: string, conv: string) => json(req("GET", `/v1/conversations/${conv}`, { token }), 200);
+  /** The conversation's newest stored event, and the conversations of its `conversation.updated` events after one (what open tabs get). */
+  const lastEvent = async (conv: string) => Number((await sql<{ id: string }[]>`SELECT coalesce(max(id), 0) AS id FROM conversation_events WHERE conversation_id = ${conv}`)[0]!.id);
+  const updatesSince = async (conv: string, id: number) =>
+    (await sql<{ data: { conversation: Record<string, unknown> } }[]>`SELECT data FROM conversation_events WHERE conversation_id = ${conv} AND type = 'conversation.updated' AND id > ${id} ORDER BY id`).map((e) => e.data.conversation);
+  const config = (site: string) => json(req("GET", `/v1/widgets/${sites[site]!}/config`), 200);
+  const team = (name: string, extra: Record<string, unknown> = {}) => admin("POST", "/teams", { name, description: "", hours: null, contacts: null, memberIds: [], ...extra }, 201);
+  const removeTeams = async () => {
+    for (const t of (await admin("GET", "/teams", undefined, 200)).teams) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
+  };
+  const ids = (list: { items: { id: string }[] }) => list.items.map((i) => i.id);
+  const online = (userId: string, on: boolean) => sql`UPDATE console_sessions SET last_seen_at = ${on ? sql`now()` : sql`now() - interval '1 hour'`} WHERE user_id = ${userId}`;
+  const person = async (tenant: string, name: string, role: string) => {
+    const u = await createUser(sql, tenant, { email: `${name}-${Math.random().toString(36).slice(2, 8)}@example.org`, name, role: role as "agent" });
+    const token = (await redeemLoginCode(sql, await createLoginCode(sql, u!.id), 1, { ip: null, userAgent: null }))!.token;
+    await online(u!.id, false);
+    return { id: u!.id, token };
+  };
+  /** A visitor of `site` whose request for a person waits, in group `teamId` (undefined: no card with groups). */
+  const waiting = async (site = "main", teamId?: string | null) => {
+    const token = await session(site);
+    const conv = await conversation(token);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+    const result = await handoff(token, conv, teamId === undefined ? {} : { teamId });
+    return { token, conv, result };
+  };
+
+  beforeAll(async () => {
+    sql = createSql(DB!, 8);
+    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+    await migrate(sql);
+    // Many requests for a person from one address: the per-address limit (1.0.55) is not what these tests check.
+    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", DEFAULT_LANGUAGE: "it", HANDOFFS_PER_HOUR_IP: "10000" });
+    const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } });
+    s = createServices(c, { sql, log, models });
+    await s.bus.listen();
+    app = createApp(s);
+    tenantId = await createTenant(sql, "Ente di prova");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);
+    adminKey = k.key;
+    people.tributi = await person(tenantId, "Tina", "agent");
+    people.anagrafe = await person(tenantId, "Aldo", "agent");
+    people.viewer = await person(tenantId, "Vera", "viewer");
+    const src = await admin("POST", "/sources", { name: "Servizi", type: "manual" }, 201);
+    for (const [site, extra] of Object.entries({ main: {}, direct: { confirm: false } })) {
+      const a = await admin("POST", "/assistants", { name: `Assistente ${site}`, sourceIds: [src.id], mainLanguage: "it", modelAlias: "standard", handoff: { ...HANDOFF, ...extra } }, 201);
+      const w = await admin("POST", "/widgets", { assistantId: a.id, name: `Sito ${site}`, allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201);
+      sites[site] = w.widget.id;
+    }
+    otherTenant = await createTenant(sql, "Altro ente");
+    const k2 = generateAdminKey();
+    await insertAdminKey(sql, otherTenant, "test", k2.hash, k2.prefix);
+    otherKey = k2.key;
+    otherUserId = (await person(otherTenant, "Olga", "agent")).id;
+  });
+
+  beforeEach(async () => {
+    await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    try {
+      await s?.executor.shutdown(1000);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
+  it("without groups everything is as before: no choice in the config or on the card, requests in the one queue", async () => {
+    expect(await admin("GET", "/teams", undefined, 200)).toMatchObject({ label: "groups", teams: [] });
+    // The console learns from /me whether to show groups at all.
+    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0 });
+    const cfg = await config("main");
+    expect(cfg.handoff).not.toHaveProperty("teams");
+    expect(cfg.languages.it.handoff).not.toHaveProperty("teams");
+    const token = await session("main");
+    const conv = await conversation(token);
+    const r = await ask(token, conv, "Vorrei parlare con una persona dei tributi");
+    expect(Object.keys(r.of("handoff.proposed")!.data).sort()).toEqual(["lang", "line", "messageId", "no", "question", "yes"]);
+    const result = await handoff(token, conv, { proposalId: r.of("handoff.proposed")!.data.messageId });
+    expect(result).not.toHaveProperty("contacts");
+    const row = await admin("GET", `/conversations/${conv}`, undefined, 200);
+    expect(row.team ?? null).toBeNull();
+    expect(await admin("GET", `/conversations/${conv}/teams`, undefined, 200)).toEqual([]);
+    expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
+  });
+
+  it("groups through the API: checked, in order, changed only by those who change settings, the word for them", async () => {
+    try {
+      const t = await team("Tributi", { description: "  TARI e IMU  ", memberIds: [people.tributi.id, people.tributi.id], contacts: { url: null, phone: "+39 06 1234 5678", email: "Tributi@Example.org" } });
+      expect(t).toMatchObject({ name: "Tributi", description: "TARI e IMU", memberIds: [people.tributi.id], contacts: { url: null, phone: "+39 06 1234 5678", email: "tributi@example.org" }, revision: 0 });
+      // All three contacts empty: none (the assistant's).
+      const a = await team("Anagrafe", { contacts: NO_CONTACTS });
+      expect(a.contacts).toBeNull();
+      // The same name in another letter case; a member who cannot reply, or of another organization.
+      expect(JSON.stringify(await admin("POST", "/teams", { name: "tributi" }, 409))).toContain("team_name");
+      expect(JSON.stringify(await admin("POST", "/teams", { name: "Sociale", memberIds: [people.viewer.id] }, 400))).toContain("team_member");
+      expect(JSON.stringify(await admin("POST", "/teams", { name: "Sociale", memberIds: [otherUserId] }, 400))).toContain("team_member");
+      expect(JSON.stringify(await admin("POST", "/teams", { name: "Sociale", hours: { timeZone: "UTC", weekly: {} } }, 400))).toContain("hours_never_open");
+      // A change on an older revision is refused; the new one counts up.
+      const changed = await admin("PUT", `/teams/${t.id}`, { name: "Ufficio tributi", description: "TARI e IMU", memberIds: [people.tributi.id], revision: 0 }, 200);
+      expect(changed).toMatchObject({ name: "Ufficio tributi", revision: 1, contacts: null });
+      await admin("PUT", `/teams/${t.id}`, { name: "Tributi", revision: 0 }, 409);
+      await admin("PUT", `/teams/${t.id}`, { name: "Anagrafe", revision: 1 }, 409);
+      // Order, and the word.
+      await admin("PUT", "/team-order", { ids: [a.id, t.id] }, 200);
+      expect((await admin("GET", "/teams", undefined, 200)).teams.map((x: { name: string }) => x.name)).toEqual(["Anagrafe", "Ufficio tributi"]);
+      await admin("PUT", "/team-settings", { label: "offices" }, 200);
+      expect((await admin("GET", "/teams", undefined, 200)).label).toBe("offices");
+      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2 });
+      // Who may be a member (those who may reply, by name), for those who change groups only.
+      expect((await admin("GET", "/teams", undefined, 200)).people.map((p: { name: string }) => p.name)).toEqual(["Aldo", "Tina"]);
+      expect(await admin("GET", "/teams", undefined, 200, people.tributi.token)).not.toHaveProperty("people");
+      // The public-services template names them offices (Quick setup sets it while there are none); the others do not.
+      const templates = await admin("GET", "/assistant-templates", undefined, 200);
+      expect(templates.filter((x: { teams?: unknown }) => x.teams).map((x: { id: string; teams: unknown }) => [x.id, x.teams])).toEqual([["public-services", { label: "offices" }]]);
+      await admin("PUT", "/team-settings", { label: "groups" }, 200);
+      // Everyone reads them; only those who change settings change them.
+      expect((await admin("GET", "/teams", undefined, 200, people.tributi.token)).teams).toHaveLength(2);
+      await admin("POST", "/teams", { name: "Sociale" }, 403, people.tributi.token);
+      await admin("DELETE", `/teams/${t.id}`, undefined, 403, people.viewer.token);
+      // Another organization neither sees nor changes them.
+      expect((await admin("GET", "/teams", undefined, 200, otherKey)).teams).toEqual([]);
+      await admin("PUT", `/teams/${t.id}`, { name: "Preso", revision: 1 }, 404, otherKey);
+      await admin("DELETE", `/teams/${t.id}`, undefined, 404, otherKey);
+    } finally {
+      await removeTeams();
+    }
+  });
+
+  it("the card proposes the group that fits and lists the others; the choice reaches the group, logged with the proposal", async () => {
+    const tributi = await team("Tributi", { description: "TARI, IMU e tasse locali", memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { description: "Certificati e residenza", memberIds: [people.anagrafe.id] });
+    try {
+      const cfg = await config("main");
+      expect(cfg.handoff.teams).toEqual([
+        { id: tributi.id, name: "Tributi", open: true },
+        { id: anagrafe.id, name: "Anagrafe", open: true },
+      ]);
+      expect(cfg.languages.it.handoff.teams).toEqual({ pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" });
+      // A site that does not ask first sends every request to the one queue: no choice there.
+      expect((await config("direct")).handoff).not.toHaveProperty("teams");
+
+      const token = await session("main");
+      const conv = await conversation(token);
+      const r = await ask(token, conv, "Vorrei parlare con qualcuno per la TARI");
+      const card = r.of("handoff.proposed")!.data;
+      expect(card).toMatchObject({ proposedTeamId: tributi.id, teams: [{ id: tributi.id, name: "Tributi", open: true }, { id: anagrafe.id, name: "Anagrafe", open: true }] });
+      expect(card.teamTexts).toMatchObject({ pick: "A chi scrivere?" });
+      // Nothing reaches anyone before the visitor chooses.
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).handoff).toBeFalsy();
+      // The visitor picks the other group.
+      await handoff(token, conv, { teamId: anagrafe.id, proposalId: card.messageId });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: anagrafe.id, name: "Anagrafe" });
+      const events = await admin("GET", `/conversations/${conv}/teams`, undefined, 200);
+      expect(events.map((e: { kind: string }) => e.kind)).toEqual(["proposed", "chosen"]);
+      expect(events[0]).toMatchObject({ team: { id: tributi.id, name: "Tributi" }, actor: { id: null } });
+      expect(events[1]).toMatchObject({ team: { id: anagrafe.id, name: "Anagrafe" }, proposedTeamId: tributi.id, actor: { id: null } });
+
+      // «Not sure»: the general queue, logged.
+      const plain = await waiting("main", null);
+      expect((await admin("GET", `/conversations/${plain.conv}`, undefined, 200)).team).toBeNull();
+      expect((await admin("GET", `/conversations/${plain.conv}/teams`, undefined, 200)).map((e: { kind: string; team: unknown }) => [e.kind, e.team])).toEqual([["chosen", null]]);
+
+      // The inbox's filter: one group, the general queue, or mine (my groups and the general queue). Everyone sees all.
+      const list = (q: string, token = adminKey) => admin("GET", `/conversations?handoff=waiting&${q}`, undefined, 200, token);
+      expect(ids(await list(`team=${anagrafe.id}`))).toEqual([conv]);
+      expect(ids(await list("team=none"))).toEqual([plain.conv]);
+      expect(ids(await list("team=mine", people.tributi.token))).toEqual([plain.conv]);
+      expect(ids(await list("team=mine", people.anagrafe.token)).sort()).toEqual([conv, plain.conv].sort());
+      expect(ids(await list("", people.tributi.token)).sort()).toEqual([conv, plain.conv].sort());
+      const counts = await admin("GET", "/conversations/counts?team=mine", undefined, 200, people.tributi.token);
+      expect(counts.waiting).toBe(1);
+      await admin("POST", `/conversations/${plain.conv}/close`, {}, 200).catch(() => undefined);
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("each group's hours and members: a closed or absent group says so with its own contacts", async () => {
+    const closed = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const shut = await team("Tributi", { hours: closed, contacts: own });
+    const away = await team("Anagrafe", { memberIds: [people.anagrafe.id], contacts: { url: null, phone: "+39 06 3333 4444", email: null } });
+    const open = await team("Sociale", { memberIds: [people.tributi.id] });
+    try {
+      // The general hours are open all day, someone is online: only the groups' own state counts.
+      const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+      await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, outsideHours: "contact" } }, 200);
+      // Every request by a person keeps them online: the earlier tests' are not.
+      await online(people.anagrafe.id, false);
+      await online(people.tributi.id, true);
+      const cfg = await config("main");
+      expect(cfg.handoff.teams.map((t: { name: string; open: boolean }) => [t.name, t.open])).toEqual([["Tributi", false], ["Anagrafe", false], ["Sociale", true]]);
+      const listed = (await admin("GET", "/teams", undefined, 200)).teams;
+      expect(listed.map((t: { status: { open: boolean; online: number } }) => [t.status.open, t.status.online])).toEqual([[false, 0], [false, 0], [true, 1]]);
+      expect(listed[0].status.opensAt).not.toBeNull();
+
+      // Closed group: nothing recorded, its contacts in place of the assistant's.
+      const a = await waiting("main", shut.id);
+      expect(a.result).toMatchObject({ available: false, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect((await admin("GET", `/conversations/${a.conv}`, undefined, 200)).handoff).toBeFalsy();
+      // Open, nobody of the group online: the request is left, with the group's contacts.
+      const b = await waiting("main", away.id);
+      expect(b.result).toMatchObject({ contacts: { phone: "+39 06 3333 4444", email: null }, url: HANDOFF.url });
+      expect((await admin("GET", `/conversations/${b.conv}`, undefined, 200)).team).toEqual({ id: away.id, name: "Anagrafe" });
+      // Open with a member online: as before, no contacts.
+      const c = await waiting("main", open.id);
+      expect(c.result).not.toHaveProperty("contacts");
+      expect(c.result.available).not.toBe(false);
+    } finally {
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("moves a waiting request to another group with a note the next group reads", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    try {
+      const { token, conv } = await waiting("main", anagrafe.id);
+      const moved = await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id, note: "  Chiede della TARI, non di anagrafe  " }, 200, people.anagrafe.token);
+      expect(moved).toMatchObject({ team: { id: tributi.id, name: "Tributi" }, mode: "assistant" });
+      const events = await admin("GET", `/conversations/${conv}/teams`, undefined, 200, people.tributi.token);
+      expect(events.at(-1)).toMatchObject({
+        kind: "transferred",
+        team: { id: tributi.id, name: "Tributi" },
+        from: { id: anagrafe.id, name: "Anagrafe" },
+        actor: { id: people.anagrafe.id, name: "Aldo" },
+        note: "Chiede della TARI, non di anagrafe",
+      });
+      // Still waiting, now in that group's queue; the visitor reads where it went (never the note).
+      expect(ids(await admin("GET", `/conversations?handoff=waiting&team=${tributi.id}`, undefined, 200))).toEqual([conv]);
+      expect(await visitorConv(token, conv)).toMatchObject({ handoffTransfer: { team: "Tributi" }, handoffExpiresAt: null });
+      expect(JSON.stringify(await visitorConv(token, conv))).not.toContain("TARI");
+      // To the group it is in; to a group that is not there; by someone who cannot reply.
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id }, 400))).toContain("same_team");
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: "team_nothere" }, 404);
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: null }, 403, people.viewer.token);
+      // To the general queue.
+      expect((await admin("POST", `/conversations/${conv}/transfer`, { teamId: null }, 200)).team).toBeNull();
+      // A conversation with no open request.
+      const idle = await conversation(await session("main"));
+      expect(JSON.stringify(await admin("POST", `/conversations/${idle}/transfer`, { teamId: tributi.id }, 409))).toContain("not_open");
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("moves a request a person has taken: it leaves them, waits in the new group's queue without a limit, the visitor reads it moved", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    try {
+      const { token, conv } = await waiting("main", anagrafe.id);
+      await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.anagrafe.token);
+      await admin("POST", `/conversations/${conv}/reply`, { content: "Buongiorno, la ascolto." }, 200, people.anagrafe.token).catch(() => undefined);
+      const moved = await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id, note: "Per la TARI" }, 200, people.anagrafe.token);
+      expect(moved).toMatchObject({ mode: "assistant", team: { id: tributi.id, name: "Tributi" } });
+      expect(moved.assignee ?? null).toBeNull();
+      // In the new group's waiting queue, from now, with no limit on the wait.
+      expect(ids(await admin("GET", `/conversations?handoff=waiting&team=${tributi.id}`, undefined, 200, people.tributi.token))).toEqual([conv]);
+      expect(await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).toHaveLength(0);
+      // The visitor reads that it moved and to whom (not that it was handed back).
+      const v = await visitorConv(token, conv);
+      expect(v.handoffTransfer).toMatchObject({ team: "Tributi" });
+      expect(v.mode).toBe("assistant");
+      // The next group's member reads the note; taking it ends the moved state for the visitor.
+      expect((await admin("GET", `/conversations/${conv}/teams`, undefined, 200, people.tributi.token)).at(-1)).toMatchObject({ kind: "transferred", note: "Per la TARI" });
+      const seenWaiting = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
+      await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.tributi.token);
+      expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
+      // Moved or closed only as the caller saw it handled: a colleague's request is theirs (409, nothing changes).
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.anagrafe.id }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: null }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect(JSON.stringify(await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seenWaiting }, 409, people.anagrafe.token))).toContain("already_handled");
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: tributi.id, name: "Tributi" });
+      // As seen by the one handling it: moved back, then closed as seen (waiting, nobody handles it).
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, ifHandledBy: people.tributi.id, note: "Era per l'anagrafe" }, 200, people.tributi.token);
+      const seen = (await admin("GET", `/conversations/${conv}`, undefined, 200, people.anagrafe.token)).assignment;
+      expect((await admin("POST", `/conversations/${conv}/release`, { resolve: true, ifAssignment: seen }, 200, people.anagrafe.token)).mode).toBe("assistant");
+    } finally {
+      await sql`UPDATE conversations SET mode = 'assistant', handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("the waiting list says whom the server alerts (alertMe), by the push alerts' rule; an admin key gets no such field", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    try {
+      const inGroup = await waiting("main", tributi.id);
+      const general = await waiting("main", null);
+      const marks = async (token: string) =>
+        Object.fromEntries(
+          (await admin("GET", "/conversations?handoff=waiting", undefined, 200, token)).items
+            .filter((i: { id: string }) => [inGroup.conv, general.conv].includes(i.id))
+            .map((i: { id: string; alertMe?: boolean }) => [i.id === inGroup.conv ? "group" : "general", i.alertMe]),
+        );
+      expect(await marks(people.tributi.token)).toEqual({ group: true, general: true });
+      expect(await marks(people.anagrafe.token)).toEqual({ group: false, general: true });
+      expect(await marks(adminKey)).toEqual({ group: undefined, general: undefined });
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("two moves from the same view: the first stands, the stale one is 409 changed with where the request is now", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    const sociale = await team("Sociale");
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      // Both saw it waiting in Tributi.
+      const seen = { fromTeamId: tributi.id, ifHandledBy: null };
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id, note: "Certificato", ...seen }, 200, people.tributi.token);
+      const stale = await admin("POST", `/conversations/${conv}/transfer`, { teamId: sociale.id, ...seen }, 409, people.anagrafe.token);
+      expect(stale.error.details).toMatchObject({ reason: "changed", team: { id: anagrafe.id, name: "Anagrafe" } });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: anagrafe.id, name: "Anagrafe" });
+      const moves = (await admin("GET", `/conversations/${conv}/teams`, undefined, 200)).filter((e: { kind: string }) => e.kind === "transferred");
+      expect(moves.map((e: { team: { id: string } }) => e.team.id)).toEqual([anagrafe.id]);
+      // From where it is now: moved.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: sociale.id, fromTeamId: anagrafe.id }, 200, people.anagrafe.token);
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("alerts a group's request to its members (to everyone when none of them may answer it), and the new group's on a move", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const empty = await team("Anagrafe");
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      const [row] = await sql<{ id: string; tenant_id: string; widget_id: string; mode: string; assignee_id: string | null; team_id: string | null }[]>`
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id FROM conversations WHERE id = ${conv}`;
+      expect(await alertRecipients(sql, row!)).toEqual([people.tributi.id]);
+      const everyone = [people.tributi.id, people.anagrafe.id].sort();
+      expect(await alertRecipients(sql, { ...row!, team_id: empty.id })).toEqual(everyone);
+      expect(await alertRecipients(sql, { ...row!, team_id: null })).toEqual(everyone);
+      // Its only member disabled: everyone who may answer.
+      await sql`UPDATE console_users SET disabled = true WHERE id = ${people.tributi.id}`;
+      try {
+        expect(await alertRecipients(sql, row!)).toEqual([people.anagrafe.id]);
+      } finally {
+        await sql`UPDATE console_users SET disabled = false WHERE id = ${people.tributi.id}`;
+      }
+      // Handled by a person: that person alone, whatever the group.
+      expect(await alertRecipients(sql, { ...row!, mode: "human", assignee_id: people.anagrafe.id })).toEqual([people.anagrafe.id]);
+      // A move queues the alert for the new group, as a new request does (with a computer where alerts are on).
+      const [session] = await sql<{ token_hash: Buffer }[]>`SELECT token_hash FROM console_sessions WHERE user_id = ${people.tributi.id} LIMIT 1`;
+      await sql`INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription)
+        VALUES (${newId("opd")}, ${tenantId}, ${people.tributi.id}, ${session!.token_hash}, ${Buffer.from(newId("opd"))}, 'x')`;
+      try {
+        await admin("POST", `/conversations/${conv}/transfer`, { teamId: empty.id }, 200);
+        const jobs = await sql<{ payload: { kind: string; conversationId: string } }[]>`SELECT payload FROM jobs WHERE type = 'operator_alert' AND payload->>'conversationId' = ${conv}`;
+        expect(jobs.map((j) => j.payload.kind)).toContain("request");
+      } finally {
+        await sql`DELETE FROM operator_push_devices WHERE tenant_id = ${tenantId}`;
+      }
+    } finally {
+      await removeTeams();
+    }
+  });
+
+  it("a contact left after a closed group's card goes to that group, reaches its people and shows its contacts; nothing is guessed", async () => {
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const shut = await team("Tributi", { hours: closedHours(), contacts: own, memberIds: [people.tributi.id] });
+    const other = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    try {
+      const token = await session("main");
+      const conv = await conversation(token);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+      // An earlier request in another group, done: its choice is in the log, minutes ago.
+      await handoff(token, conv, { teamId: other.id });
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;
+      // The closed group chosen: nothing recorded, its contacts.
+      const closed = await handoff(token, conv, { teamId: shut.id });
+      expect(closed).toMatchObject({ recorded: false, available: false, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      // The contact under its card names it: the request is in that group, for its people, with its contacts.
+      const left = await contact(token, conv, { email: "visitatore@example.org", teamId: shut.id });
+      expect(left).toMatchObject({ recorded: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: shut.id, name: "Tributi" });
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
+      const events = await sql<{ kind: string; team_id: string | null }[]>`SELECT kind, team_id FROM team_events WHERE conversation_id = ${conv} ORDER BY created_at, id`;
+      expect(events.at(-1)).toEqual({ kind: "chosen", team_id: shut.id });
+
+      // A contact with no group named (an older page, the general card): the general queue, never the last choice.
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${conv}`;
+      await contact(token, conv, { email: "visitatore@example.org" });
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toBeNull();
+    } finally {
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("with the general queue closed, an open group is still offered: the card asks, the start screen says someone can answer", async () => {
+    const ALL_WEEK = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, exceptions: [] };
+    const urgent = await team("Pronto intervento", { hours: ALL_WEEK, memberIds: [people.tributi.id] });
+    // The general hours: closed all this week, nothing passed on outside them.
+    await admin("PUT", "/operator-hours", { hours: { ...closedHours(), outsideHours: "contact" } }, 200);
+    await online(people.tributi.id, true);
+    try {
+      const cfg = await config("main");
+      expect(cfg.handoff.availability).toMatchObject({ open: true, recorded: true });
+      expect(cfg.handoff.teams).toEqual([{ id: urgent.id, name: "Pronto intervento", open: true }]);
+      const token = await session("main");
+      const conv = await conversation(token);
+      const r = await ask(token, conv, "Vorrei parlare con una persona");
+      expect(r.of("handoff.requested")).toBeUndefined();
+      expect(r.of("handoff.proposed")!.data).toMatchObject({ teams: [{ id: urgent.id, open: true }] });
+      // Chosen: the group's hours decide; the request is passed on.
+      const chosen = await handoff(token, conv, { teamId: urgent.id, proposalId: r.of("handoff.proposed")!.data.messageId });
+      expect(chosen.recorded).not.toBe(false);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toEqual({ id: urgent.id, name: "Pronto intervento" });
+      // The general queue chosen instead: closed, nothing recorded.
+      const other = await session("main");
+      const c2 = await conversation(other);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c2, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(await handoff(other, c2, { teamId: null })).toMatchObject({ recorded: false });
+    } finally {
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("takes only a group the assistant offers: another, or one gone, is 409 team_not_offered and records nothing", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    await contactForm("direct", true);
+    try {
+      // An assistant that does not ask first offers no groups: an id sent anyway is refused, by both routes.
+      const token = await session("direct");
+      const conv = await conversation(token);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(JSON.stringify(await handoff(token, conv, { teamId: tributi.id }, 409))).toContain("team_not_offered");
+      await contact(token, conv, { email: "visitatore@example.org", teamId: tributi.id }, 409);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).handoff).toBeFalsy();
+      // A group deleted after the card showed it: refused, and the card can ask again.
+      const main = await waiting("main");
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${main.conv}`;
+      await handoff(main.token, main.conv, { teamId: newId("team") }, 409);
+      expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${main.conv}`).toHaveLength(0);
+    } finally {
+      await contactForm("direct", false);
+      await removeTeams();
+    }
+  });
+
+  it("a request keeps its group: answered as it while open, its contacts with a timed wait, a contact after its limit goes to it", async () => {
+    const own = { url: "https://www.example.org/tributi", phone: "+39 06 1111 2222", email: "tributi@example.org" };
+    const tributi = await team("Tributi", { contacts: own, memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    await online(people.tributi.id, true);
+    try {
+      // Someone of the group can answer: a wait with a limit, and the group's page and contacts for when it ends there.
+      const { token, conv, result } = await waiting("main", tributi.id);
+      expect(result).toMatchObject({ available: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
+      expect(result.expiresAt).not.toBeNull();
+      // A run's reminder of it carries the same page and contacts: the end of the wait after it shows the group's.
+      const reminded = await ask(token, conv, "Vorrei parlare con una persona");
+      expect(reminded.of("handoff.requested")?.data).toMatchObject({ url: own.url, contacts: { phone: own.phone, email: own.email } });
+      // Nobody of the group online, someone of another: a reminder, or another choice sent with the open request, answers
+      // as the request's group, which stays.
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, true);
+      expect(await handoff(token, conv, {})).toMatchObject({ available: false, url: own.url, contacts: { phone: own.phone } });
+      expect(await handoff(token, conv, { teamId: anagrafe.id })).toMatchObject({ available: false, url: own.url });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      // The wait ends at its limit; the form under that end sends no group: the contact goes to that request's group.
+      await sql`UPDATE conversations SET handoff_resolved_at = now(), handoff_expired_at = now(), handoff_wait_ended_at = now() WHERE id = ${conv}`;
+      expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ url: own.url, contacts: { email: own.email } });
+      expect((await row(conv)).team_id).toBe(tributi.id);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.tributi.id]);
+
+      // An open request whose group was deleted: a contact sent under its notice with that group is still attached.
+      const gone = await team("Temporaneo", { memberIds: [people.tributi.id] });
+      const w = await waiting("main", gone.id);
+      await admin("DELETE", `/teams/${gone.id}`, undefined, 204);
+      await contact(w.token, w.conv, { email: "visitatore@example.org", teamId: gone.id });
+      const [kept] = await sql<{ handoff_contact: unknown; team_id: string | null }[]>`SELECT handoff_contact, team_id FROM conversations WHERE id = ${w.conv}`;
+      expect(kept).toMatchObject({ team_id: null, handoff_contact: { email: "visitatore@example.org" } });
+    } finally {
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, false);
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a waiting request moved to another group waits there with no limit: its first group's limit never ends it, and a contact goes to the new group", async () => {
+    const tributi = await team("Tributi", { contacts: { url: null, phone: "+39 06 1111 2222", email: null }, memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { contacts: { url: null, phone: "+39 06 3333 4444", email: null }, memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    await online(people.tributi.id, true);
+    try {
+      // The visitor picks Tributi, someone of which can answer: a wait with a limit.
+      const { token, conv, result } = await waiting("main", tributi.id);
+      expect(result.expiresAt).not.toBeNull();
+      // A person of Tributi moves it to Anagrafe without taking it.
+      const before = await lastEvent(conv);
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id }, 200, people.tributi.token);
+      expect((await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).length).toBe(0);
+      expect(await visitorConv(token, conv)).toMatchObject({ handoffTransfer: { team: "Anagrafe" }, handoffExpiresAt: null, handoffEnded: null });
+      // Every open tab learns of it at once, by the conversation's event: no limit, and as nobody of Anagrafe is online,
+      // that, with its phone (no page of its own), for the visitor's contacts and form.
+      expect(await updatesSince(conv, before)).toEqual([
+        expect.objectContaining({
+          handoffTransfer: { at: expect.any(String), team: "Anagrafe", available: false, opensAt: null, url: null, contacts: { phone: "+39 06 3333 4444", email: null } },
+          handoffExpiresAt: null,
+        }),
+      ]);
+      // A contact left with no group (the widget sends none under a request passed on): Anagrafe's request, its people.
+      expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ contacts: { phone: "+39 06 3333 4444" } });
+      expect((await row(conv)).team_id).toBe(anagrafe.id);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);
+    } finally {
+      await online(people.tributi.id, false);
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a waiting request moved to a group someone of which can answer now: the open tabs learn where it went, and nothing more", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { contacts: { url: null, phone: "+39 06 3333 4444", email: null }, memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await online(people.tributi.id, true);
+    await online(people.anagrafe.id, true);
+    try {
+      const { conv } = await waiting("main", tributi.id);
+      const before = await lastEvent(conv);
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id }, 200, people.tributi.token);
+      expect(await updatesSince(conv, before)).toEqual([expect.objectContaining({ handoffTransfer: { at: expect.any(String), team: "Anagrafe" }, handoffExpiresAt: null })]);
+    } finally {
+      await online(people.tributi.id, false);
+      await online(people.anagrafe.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a group deleted while it is chosen is 409 team_not_offered, never a server error", async () => {
+    const doomed = await team("Temporaneo", { memberIds: [people.tributi.id] });
+    const token = await session("main");
+    const conv = await conversation(token);
+    await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+    // The group's deletion is under way (not committed) when the visitor's choice arrives, and commits while it is read.
+    const deleting = await sql.reserve();
+    try {
+      await deleting`BEGIN`;
+      await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+      const chosen = req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { teamId: doomed.id } });
+      await new Promise((r) => setTimeout(r, 300));
+      await deleting`COMMIT`;
+      const res = await chosen;
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect(await res.text()).toContain("team_not_offered");
+      expect((await row(conv)).team_id).toBeNull();
+      expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${conv}`).toHaveLength(0);
+    } finally {
+      deleting.release();
+      await removeTeams();
+    }
+  });
+
+  it("a move to a group deleted at that moment is 404, never a server error, and the request stays where it was", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const doomed = await team("Temporaneo", { memberIds: [people.anagrafe.id] });
+    const { conv } = await waiting("main", tributi.id);
+    // The group's deletion is under way (not committed) when the move arrives, and commits while it is read.
+    const deleting = await sql.reserve();
+    try {
+      await deleting`BEGIN`;
+      await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+      const moving = req("POST", `/v1/admin/conversations/${conv}/transfer`, { token: people.tributi.token, body: { teamId: doomed.id }, origin: null });
+      await new Promise((r) => setTimeout(r, 300));
+      await deleting`COMMIT`;
+      const res = await moving;
+      expect(res.status, await res.clone().text()).toBe(404);
+      expect((await row(conv)).team_id).toBe(tributi.id);
+    } finally {
+      deleting.release();
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("counts only people who may answer on the request's site: presence, alerts and the office e-mail share the rule", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    await openAllWeek();
+    // Tina may answer only on the other site, and is online; Aldo, who may answer here, is not.
+    await sql`UPDATE console_users SET widget_scope = ${[sites.direct!]} WHERE id = ${people.tributi.id}`;
+    await online(people.tributi.id, true);
+    await online(people.anagrafe.id, false);
+    try {
+      const cfg = await config("main");
+      expect(cfg.handoff.teams.map((t: { name: string; open: boolean }) => [t.name, t.open])).toEqual([["Tributi", false]]);
+      // Her request on this site: nobody of the group may answer it, so it is everyone's who may (Aldo), with the
+      // group's contacts as nobody can answer now.
+      const { conv, result } = await waiting("main", tributi.id);
+      expect(result.available).toBe(false);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);
+      // In the console's list (no site), she counts.
+      const listed = (await admin("GET", "/teams", undefined, 200)).teams;
+      expect(listed.map((t: { status: { open: boolean; online: number } }) => [t.status.open, t.status.online])).toEqual([[true, 1]]);
+      // Disabled, she counts nowhere.
+      await sql`UPDATE console_users SET widget_scope = NULL, disabled = true WHERE id = ${people.tributi.id}`;
+      expect((await admin("GET", "/teams", undefined, 200)).teams[0].status.online).toBe(0);
+    } finally {
+      await sql`UPDATE console_users SET widget_scope = NULL, disabled = false WHERE id = ${people.tributi.id}`;
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("the start screen gives a return time only when the general queue and every group are closed by their hours", async () => {
+    const ALL_WEEK = { timeZone: "UTC", weekly: { mon: ALL_DAY, tue: ALL_DAY, wed: ALL_DAY, thu: ALL_DAY, fri: ALL_DAY, sat: ALL_DAY, sun: ALL_DAY }, exceptions: [] };
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const opensTomorrow = { timeZone: "UTC", weekly: {}, exceptions: [{ date: tomorrow, ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const availability = async () => (await config("main")).handoff.availability as { open: boolean; opensAt: string | null };
+    // Nobody is online.
+    await openAllWeek();
+    await team("Tributi", { hours: opensTomorrow });
+    try {
+      // Within the general hours with nobody online: nobody now (a request is recorded), not the group's later time.
+      expect(await availability()).toMatchObject({ open: false, opensAt: null });
+      // The general queue closed by its hours, a group within its own with nobody online: nobody now, not the general time.
+      await admin("PUT", "/operator-hours", { hours: { ...closedHours(), outsideHours: "contact" } }, 200);
+      const within = await team("Anagrafe", { hours: ALL_WEEK });
+      expect(await availability()).toMatchObject({ open: false, opensAt: null });
+      // Every one closed by its hours: the earliest reopening, the group's tomorrow before the general queue's.
+      await admin("DELETE", `/teams/${within.id}`, undefined, 204);
+      expect(await availability()).toMatchObject({ open: false, opensAt: `${tomorrow}T09:00:00.000Z` });
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await removeTeams();
+    }
+  });
+
+  it("the start screen and a request count only people who may answer on their site, without groups too (the alerts' rule)", async () => {
+    await openAllWeek();
+    // Tina may answer only on the other site, and is online; nobody else is.
+    await sql`UPDATE console_users SET widget_scope = ${[sites.direct!]} WHERE id = ${people.tributi.id}`;
+    await online(people.tributi.id, true);
+    try {
+      expect((await config("main")).handoff.availability).toMatchObject({ open: false });
+      expect((await config("direct")).handoff.availability).toMatchObject({ open: true });
+      // The assistant's card here says nobody is there.
+      const token = await session("main");
+      const r = await ask(token, await conversation(token), "Vorrei parlare con una persona");
+      expect(r.of("handoff.proposed")!.data.away).toBeTruthy();
+      // A request here: nobody who may answer it is there.
+      const { result } = await waiting("main");
+      expect(result.available).toBe(false);
+    } finally {
+      await sql`UPDATE console_users SET widget_scope = NULL WHERE id = ${people.tributi.id}`;
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
+  it("keeps organizations apart: another organization's group or person is never reached", async () => {
+    const mine = await team("Tributi");
+    const theirs = await admin("POST", "/teams", { name: "Tributi", memberIds: [otherUserId] }, 201, otherKey);
+    try {
+      // A visitor naming another organization's group: not offered here (409), and nothing is recorded.
+      const t = await session("main");
+      const c = await conversation(t);
+      await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: c, role: "user", content: "Buongiorno", status: "complete" })}`;
+      expect(JSON.stringify(await handoff(t, c, { teamId: theirs.id }, 409))).toContain("team_not_offered");
+      const { conv } = await waiting("main", null);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toBeNull();
+      // Moving to it: not there.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: theirs.id }, 404);
+      // Their filter and history do not reach this conversation.
+      await admin("GET", `/conversations/${conv}/teams`, undefined, 404, otherKey);
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: theirs.id }, 404, otherKey);
+      // The keys hold in the database too: a member, a request's group and a log line across organizations are refused.
+      await expect(sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${tenantId}, ${mine.id}, ${otherUserId})`).rejects.toThrow(/foreign key/);
+      await expect(sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${otherTenant}, ${mine.id}, ${otherUserId})`).rejects.toThrow(/foreign key/);
+      await expect(sql`UPDATE conversations SET team_id = ${theirs.id} WHERE id = ${conv}`).rejects.toThrow(/foreign key/);
+      await expect(sql`INSERT INTO team_events (id, tenant_id, conversation_id, kind) VALUES (${newId("tev")}, ${otherTenant}, ${conv}, 'chosen')`).rejects.toThrow(/foreign key/);
+      // A group deleted: its requests go back to the general queue, their history stays.
+      await sql`UPDATE conversations SET team_id = ${mine.id} WHERE id = ${conv}`;
+      await admin("DELETE", `/teams/${mine.id}`, undefined, 204);
+      expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).team).toBeNull();
+      expect((await admin("GET", `/conversations/${conv}/teams`, undefined, 200)).length).toBeGreaterThan(0);
+    } finally {
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+      await admin("DELETE", `/teams/${theirs.id}`, undefined, 204, otherKey);
+    }
+  });
+});

@@ -1,5 +1,7 @@
 /* The kit's stylesheet (Tailwind and the token theme) and the app's own files for Tailwind to read. */
 @import "@m-ai-a/ui/styles.css";
+/* The installation's frame (shell/Frame.tsx): one stylesheet for both consoles; nothing applies while it is off. */
+@import "@m-ai-a/tokens/frame.css";
 @source "./";
 
 /* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty
