@@ -19,7 +19,7 @@ export function presenceRoutes(app: Hono<AppEnv>, s: Services): void {
   /** A console user who answers requests: the only callers with a state of their own. */
   const answers = (c: Context<AppEnv>) => {
     const a = c.get("actor");
-    return a.type === "user" && can(a.role, "conversations:reply");
+    return a.type === "user" && can(a, "conversations:reply");
   };
 
   const view = async (c: Context<AppEnv>): Promise<MyPresence> => {

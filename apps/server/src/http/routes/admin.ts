@@ -1156,7 +1156,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       });
       const corrections = await correctedReplies(sql, tid(c), replies);
       // The address a reply went to by e-mail, as the visitor's contact: only for those who reply to visitors.
-      const contact = can(c.get("actor").role, "conversations:reply");
+      const contact = can(c.get("actor"), "conversations:reply");
       const list = items.map((r) => ({
         ...toMessage(r),
         ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}),

@@ -471,7 +471,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       await announce(row);
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
-      return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
+      return c.json(toAdminConversation(row, can(actor, "conversations:reply")));
     });
 
   route(app, {
