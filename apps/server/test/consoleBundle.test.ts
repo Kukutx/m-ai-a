@@ -153,9 +153,7 @@ describe("serving the bundle", () => {
 describe("the server's page", () => {
   const services: Services[] = [];
   const server = (env: Record<string, string>) => {
-    const db = process.env.TEST_DATABASE_URL;
-    if (!db) throw new Error("TEST_DATABASE_URL must be set (nothing in it is read)");
-    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", DATABASE_URL: db, PUBLIC_BASE_URL: "https://console.example.com", ...env });
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", PUBLIC_BASE_URL: "https://console.example.com", ...env });
     const s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
     services.push(s);
     return createApp(s);

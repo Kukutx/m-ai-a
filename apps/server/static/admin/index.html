@@ -30,16 +30,17 @@
     box = document.createElement("div");
     box.lang = lang;
     box.setAttribute("role", "alert");
-    // Its own look: the stylesheet may be what is missing.
-    box.style.cssText = `visibility:visible;position:fixed;inset:0;z-index:99;display:grid;grid-template-columns:minmax(0,26rem);place-content:center;justify-items:center;gap:1rem;padding:1rem;text-align:center;font:1rem/1.5 system-ui,sans-serif;color-scheme:${root.dataset.theme ?? "light dark"};background:Canvas;color:CanvasText`;
+    // Its own look, in the theme's colours when they are there: the stylesheet may be what is missing.
+    box.style.cssText = `visibility:visible;position:fixed;inset:0;z-index:99;display:grid;grid-template-columns:minmax(0,26rem);place-content:center;justify-items:center;gap:1.25rem;padding:1rem;text-align:center;text-wrap:balance;font:1rem/1.5 system-ui,sans-serif;color-scheme:${root.dataset.theme ?? "light dark"};background:var(--bg,Canvas);color:var(--fg,CanvasText)`;
     const again = document.createElement("button");
     again.type = "button";
     again.textContent = label;
-    again.style.cssText = "font:inherit;padding:.5rem 1.25rem;cursor:pointer";
+    again.style.cssText = "font:inherit;font-weight:600;padding:.625rem 1.5rem;border:0;border-radius:.5rem;background:var(--accent,CanvasText);color:var(--accent-fg,Canvas);cursor:pointer";
+    const asking = (on) => ((again.disabled = on), (again.style.opacity = on ? 0.5 : 1));
     // The page is asked for first: while the server still refuses it, this message stays instead of the host's error page.
     again.onclick = () => {
-      again.disabled = true;
-      fetch("", { cache: "no-cache" }).then((r) => r.ok && location.reload()).catch(() => {}).finally(() => (again.disabled = false));
+      asking(true);
+      fetch("", { cache: "no-cache" }).then((r) => r.ok && location.reload()).catch(() => {}).finally(() => asking(false));
     };
     box.append(text, again);
     root.append(box);
