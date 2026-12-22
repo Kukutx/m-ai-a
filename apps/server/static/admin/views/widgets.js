@@ -1663,7 +1663,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
   const pauseSlot = h("div");
-  const cats = widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
   const form = h(
     "form",
     {
@@ -1851,7 +1851,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).

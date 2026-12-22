@@ -710,7 +710,7 @@ async function mockedGroups(context, id, { teams, saved, refusal = null }) {
     if (method === "GET") {
       const response = await route.fetch();
       const a = await response.json();
-      const { teamIds, ...handoff } = a.handoff;
+      const { teamIds: _teamIds, ...handoff } = a.handoff;
       return route.fulfill({ response, json: { ...a, handoff: { ...handoff, confirm: true, ...(saved() === undefined ? {} : { teamIds: saved() }) } } });
     }
     if (method !== "PATCH") return route.fallback();
@@ -816,7 +816,7 @@ test("the groups an assistant offers: none on an older server or without groups;
     await page.context().route(`**/v1/admin/assistants/${a.id}/versions/*`, async (route) => {
       const response = await route.fetch();
       const v = await response.json();
-      const { teamIds, ...handoff } = v.config.handoff;
+      const { teamIds: _teamIds, ...handoff } = v.config.handoff;
       const later = v.version > 1;
       return route.fulfill({ response, json: { ...v, config: { ...v.config, handoff: later ? { ...handoff, teamIds: ["team_e2e_1", "team_gone"] } : handoff } } });
     });
