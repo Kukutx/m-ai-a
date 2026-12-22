@@ -123,6 +123,18 @@ describe("texts in the language and form of address (unit)", () => {
     for (const [key, value] of Object.entries(visitors)) if (!key.startsWith("draft")) for (const text of strings(value)) expect(text, `it ${key}`).not.toMatch(second.it!);
   });
 
+  it("catches placeholders a model translated, short and owned, and leaves ordinary words alone", () => {
+    const caught: [string, string][] = [
+      ["[Telefon]", "[phone]"], ["[Handy]", "[phone]"], ["[Ihre E-Mail-Adresse]", "[email]"], ["[Ihre Telefonnummer]", "[phone]"],
+      ["[votre adresse e-mail]", "[email]"], ["[courriel]", "[email]"], ["[correo]", "[email]"], ["[su correo electrónico]", "[email]"],
+      ["[móvil]", "[phone]"], ["[tu teléfono]", "[phone]"], ["[seu telefone]", "[phone]"], ["[telemóvel]", "[phone]"],
+      ["[手机号]", "[phone]"], ["[电话]", "[phone]"], ["[手机]", "[phone]"], ["[邮箱]", "[email]"], ["[您的电话号码]", "[phone]"], ["[电子邮件地址]", "[email]"],
+    ];
+    for (const [value, hit] of caught) expect(piiPlaceholderIn({ to: value }), value).toBe(hit);
+    for (const value of ["[Su consulta]", "[Ihr Antrag]", "[Ton avis]", "[Mail merge]", "[T-Mobile]", "[portable charger]", "[电话会议]", "[手机银行]", "[Telefono Azzurro]", "[tonnage]", "[Susan]"])
+      expect(piiPlaceholderIn({ to: value }), value).toBeNull();
+  });
+
   it("takes a label before the detail itself for a label, and a label alone for a placeholder", () => {
     for (const value of ["【电话】010-12345678", "【手机】13812345678", "【邮箱】info@example.org", "【電話】03-1234-5678", "【電話番号】03-1234-5678", "【联系电话】0471-123456", "[Telefon] +49 30 1234567", "[email]: info@example.org"])
       expect(piiPlaceholderIn({ contact: value }), value).toBeNull();
