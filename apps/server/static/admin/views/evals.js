@@ -403,7 +403,7 @@ async function evalSuite(main, id) {
                 h(
                   "tr",
                   {},
-                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", text: r.createdBy ?? "" })),
+                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", "data-label": tx("By"), text: r.createdBy ?? "" })),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
                   h("td", { "data-label": tx("Result") }, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(r.score) }),

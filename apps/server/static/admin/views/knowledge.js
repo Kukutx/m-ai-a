@@ -461,6 +461,8 @@ export async function topicsCard(days) {
 
 function topicsTable(r) {
   const pctOf = (x) => `${Math.round(x * 100)}%`;
+  // «Closest docs: A, B» in a line; on a phone the words before the colon are the label over the names (admin.css).
+  const closest = tx("Closest docs: {0}", "");
   return h(
     "div",
     {},
@@ -499,7 +501,7 @@ function topicsTable(r) {
                   t.name ? h("strong", { dir: "auto", text: t.name }) : h("strong", { class: "muted", text: tx("Group {0}", i + 1) }),
                   // Left out for roles that cannot read conversations.
                   t.examples.length ? h("div", { class: "small muted", dir: "auto", text: t.examples.slice(0, 3).map((e) => `“${e}”`).join(" · ") }) : null,
-                  t.relatedDocuments.length ? h("div", { class: "small", text: tx("Closest docs: {0}", t.relatedDocuments.map((d) => d.title).join(", ")) }) : null,
+                  t.relatedDocuments.length ? h("div", { class: "small", "data-label": closest.replace(/\s*[:：]\s*$/, "") }, h("span", { class: "said-wide", text: closest }), t.relatedDocuments.map((d) => d.title).join(", ")) : null,
                 ),
                 h("td", { "data-label": tx("Questions"), text: fmtNumber(t.questions) }),
                 h(
