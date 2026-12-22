@@ -767,6 +767,8 @@ export class ChannelService {
       SELECT id, provider_message_id, kind, text, media, sent_at, state, created_at FROM channel_inbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting'
       ORDER BY sent_at, created_at, id`;
     if (!rows.length) return;
+    // Some may have come after this pass read the chat: the reply window counts from the latest of them for all it sends.
+    ctx.t.last_in_at = new Date(Math.max(ctx.t.last_in_at?.getTime() ?? 0, ...rows.map((r) => r.sent_at.getTime())));
     const now = Date.now();
     const late = (r: InboundRow) => ctx.windowMs !== null && now - r.sent_at.getTime() > ctx.windowMs;
     // The person wrote: replies kept since the window closed go out now, before anything else (those kept too long not).
