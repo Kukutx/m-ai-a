@@ -78,14 +78,15 @@ export function KnowledgePage() {
         description={t("What your assistants answer from: websites, files, APIs and the answers your team checked.")}
         actions={
           <>
+            {/* Their words wrap where the screen is narrower than one (a phone at 200 % text): never wider than the page. */}
             {assistants.data?.length ? (
-              <Button variant="outline" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
+              <Button variant="outline" wrap className="max-w-full" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
                 <Search aria-hidden="true" />
                 {t("Test search")}
               </Button>
             ) : null}
             {rights.edit ? (
-              <Button onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
                 <Plus aria-hidden="true" />
                 {t("Add knowledge")}
               </Button>
@@ -113,7 +114,7 @@ export function KnowledgePage() {
           </EmptyHeader>
           {rights.edit ? (
             <EmptyContent>
-              <Button onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
                 <Plus aria-hidden="true" />
                 {t("Add knowledge")}
               </Button>
@@ -169,24 +170,27 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll.
-    <ul className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={t("Summary")}>
-      {items.map((it) => (
-        <li key={it.label} className="@container/figure">
-          <Card size="sm" className="h-full">
-            <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
-              <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                <it.icon className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
-                <p className="text-sm text-muted-foreground">{it.label}</p>
+    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll; one under the other
+    // where two would not hold their words (a phone at 150 % text or more: the page under 16rem, @3xs).
+    <div className="@container">
+      <ul className="grid grid-cols-1 gap-3 @3xs:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+        {items.map((it) => (
+          <li key={it.label} className="@container/figure">
+            <Card size="sm" className="h-full">
+              <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
+                <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
+                  <it.icon className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
+                  <p className="text-sm text-muted-foreground">{it.label}</p>
+                </div>
               </div>
-            </div>
-          </Card>
-        </li>
-      ))}
-    </ul>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
