@@ -1,7 +1,10 @@
 /**
- * The verified answers of one source (views/answers.js answersDialog): filter them, add, change and delete one,
+ * The verified answers of one source (views/answers.js answersDialog): search them, add, change and delete one,
  * import a file of them and export them as a file, both read and written by the server. The list and the editor take
- * turns in the dialog, so each has the whole width on a phone. Roles that only read see the answers and export them.
+ * turns in the dialog, so each has the whole width on a phone, and each has its own buttons at the foot: Close for the
+ * list, Cancel and Save for the editor (one place for a view's actions, as Linear's and GitHub's dialogs). Its title is
+ * the source's name, which reads well whatever the name is; one line says what the answers do, the rest is behind
+ * «?». Roles that only read see the answers and export them.
  */
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,20 +22,25 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertTriangle, Download, Plus, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
-import { firstQuestion, NOT_TEXT, rowPlace, skipReason, VISITOR_WORDS } from "../../../knowledge/answers";
+import { intoView } from "../../../inView";
+import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
+import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { DELETE_WORD } from "../../../shell/IconTip";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
-import { AreaField, focusRefused, labelsIn, refusedOf } from "../fields";
+import { FORM_STACK, HelpLine } from "../../../shell/form";
+import { AreaField, focusRefused, labelsIn, refusedOf } from "../../../shell/formFields";
 import { useKnowledgeRights } from "../rights";
+import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "answer";
 /** Rows of an import left out that are listed; the rest are counted. */
@@ -50,7 +58,22 @@ const revisionOf = (a: VerifiedAnswer | null): number | undefined => {
 
 type View = { kind: "list" } | { kind: "edit"; answer: VerifiedAnswer | null };
 
-export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source: KnowledgeSource; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
+/**
+ * `answerId`: opened on one answer («See the answer», from Conversations and Insights, as the classic console's
+ * openAnswer): in the editor for those who may change it, else the list searched for its first question; one deleted
+ * meanwhile is said above the list.
+ */
+export function AnswersDialog({
+  source: s,
+  answerId,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  source: KnowledgeSource;
+  answerId?: string;
+  onClose: () => void;
+  onCloseAutoFocus: (e: Event) => void;
+}) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -69,6 +92,8 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   const latest = React.useRef(draft);
   latest.current = draft;
   const guard = useUnsavedGuard(dirty);
+  /** The answer it was opened on, once the answers are read: found (and opened in the editor if it may be changed), or gone. */
+  const [onOne, setOnOne] = React.useState<{ answer: VerifiedAnswer | null } | null>(null);
 
   const finish = () => {
     // The list of sources counts the answers again.
@@ -92,6 +117,14 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   };
 
   React.useEffect(() => {
+    if (!answerId || onOne || !answers.data) return;
+    const a = answers.data.find((x) => x.id === answerId) ?? null;
+    setOnOne({ answer: a });
+    // Once, on the answers first read: a later refresh leaves the person where they are.
+    if (a && rights.edit) edit(a);
+  }, [answerId, answers.data]);
+
+  React.useEffect(() => {
     if (view.kind !== "list" || !focusNext || !body.current) return;
     const el = body.current.querySelector<HTMLElement>(`[data-focus="${focusNext}"]`) ?? body.current.querySelector<HTMLElement>(`[data-focus="add"]`);
     if (el) {
@@ -103,69 +136,80 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   return (
     <>
       <Dialog open onOpenChange={(o) => o || guard.leave(finish)}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
+        <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{t("{0} · verified answers", s.name)}</DialogTitle>
-            <DialogDescription>
-              {t(
-                "Questions with the answer your team checked. When a visitor's question matches one of them, assistants that read this source answer from it and follow it over other sources. Add other ways people ask as extra lines of the question; with an embedding model, differently worded questions match too.",
+            <DialogTitle>{s.name}</DialogTitle>
+            <HelpLine
+              id="answers-about"
+              line={DialogDescription}
+              more={t(
+                "When a person's question matches one of them, the assistants that read this source answer with it. Write other ways of asking as more lines of the question; with search by meaning, questions worded differently match too.",
               )}
-            </DialogDescription>
+            >
+              {t(ANSWERS_FIRST)}
+            </HelpLine>
           </DialogHeader>
-          <div ref={body} className="flex min-w-0 flex-col gap-4">
-            {view.kind === "edit" ? (
-              <AnswerEditor
-                source={s}
-                answer={view.answer}
-                draft={draft}
-                setDraft={setDraft}
-                onReloaded={(fresh, now) => {
-                  setOpened(now);
-                  setView({ kind: "edit", answer: fresh });
-                }}
-                onSaved={async (a, sent) => {
-                  await refresh();
-                  setSaved(true);
-                  // Still what was saved: back to the list, on its row. Changed while saving: the text stays, and later
-                  // saves change the answer just saved.
-                  if (latest.current.question === sent.question && latest.current.answer === sent.answer) toList(a.id);
-                  else {
-                    setOpened(sent);
-                    setView({ kind: "edit", answer: a });
-                  }
-                }}
-                onCancel={() => guard.leave(() => toList(view.answer?.id ?? null))}
-              />
-            ) : answers.isPending ? (
-              <div className="flex flex-col gap-2" role="status" aria-label={t("Loading")}>
-                {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="h-16 w-full" />
-                ))}
+          {view.kind === "edit" ? (
+            <AnswerEditor
+              source={s}
+              answer={view.answer}
+              draft={draft}
+              setDraft={setDraft}
+              onReloaded={(fresh, now) => {
+                setOpened(now);
+                setView({ kind: "edit", answer: fresh });
+              }}
+              onSaved={async (a, sent) => {
+                await refresh();
+                setSaved(true);
+                // Still what was saved: back to the list, on its row. Changed while saving: the text stays, and later
+                // saves change the answer just saved.
+                if (latest.current.question === sent.question && latest.current.answer === sent.answer) toList(a.id);
+                else {
+                  setOpened(sent);
+                  setView({ kind: "edit", answer: a });
+                }
+              }}
+              onCancel={() => guard.leave(() => toList(view.answer?.id ?? null))}
+            />
+          ) : (
+            <>
+              <div ref={body} className="flex min-w-0 flex-col gap-4">
+                {answers.isPending ? (
+                  <div className="flex flex-col gap-2" role="status" aria-label={t("Loading")}>
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} className="h-16 w-full" />
+                    ))}
+                  </div>
+                ) : answers.isError && !answers.data ? (
+                  <LoadError title={t("The answers could not be loaded")} error={answers.error} retry={() => void answers.refetch()} />
+                ) : (
+                  <AnswerList
+                    source={s}
+                    items={answers.data ?? []}
+                    gone={!!onOne && !onOne.answer}
+                    // Read when the list first shows, with the answers: before the effect above has run.
+                    initialFilter={answerId && !rights.edit ? firstQuestion(answers.data?.find((x) => x.id === answerId)?.question ?? "") : ""}
+                    write={rights.edit}
+                    saved={saved}
+                    onAdd={() => edit(null)}
+                    onEdit={edit}
+                    onDeleted={async (a) => {
+                      await refresh();
+                      setSaved(false);
+                      setFocusNext(a.id);
+                    }}
+                    onImported={refresh}
+                  />
+                )}
               </div>
-            ) : answers.isError && !answers.data ? (
-              <LoadError title={t("The answers could not be loaded")} error={answers.error} retry={() => void answers.refetch()} />
-            ) : (
-              <AnswerList
-                source={s}
-                items={answers.data ?? []}
-                write={rights.edit}
-                saved={saved}
-                onAdd={() => edit(null)}
-                onEdit={edit}
-                onDeleted={async (a) => {
-                  await refresh();
-                  setSaved(false);
-                  setFocusNext(a.id);
-                }}
-                onImported={refresh}
-              />
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => guard.leave(finish)}>
-              {t("Close")}
-            </Button>
-          </DialogFooter>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => guard.leave(finish)}>
+                  {t("Close")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
       {guard.prompt}
@@ -176,6 +220,8 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
 function AnswerList({
   source: s,
   items,
+  gone,
+  initialFilter,
   write,
   saved,
   onAdd,
@@ -185,6 +231,10 @@ function AnswerList({
 }: {
   source: KnowledgeSource;
   items: VerifiedAnswer[];
+  /** The answer the window was opened on was deleted meanwhile. */
+  gone: boolean;
+  /** The search it opens with: one answer's first question, for those who only read. */
+  initialFilter: string;
   write: boolean;
   saved: boolean;
   onAdd: () => void;
@@ -193,18 +243,24 @@ function AnswerList({
   onImported: () => Promise<void>;
 }) {
   const { t, lang } = useI18n();
-  const [filter, setFilter] = React.useState("");
+  const [filter, setFilter] = React.useState(initialFilter);
   const [deleting, setDeleting] = React.useState<VerifiedAnswer | null>(null);
   const q = filter.trim().toLowerCase();
   const shown = q ? items.filter((a) => `${a.question}\n${a.answer}`.toLowerCase().includes(q)) : items;
   const num = formats(lang).num;
   return (
     <>
+      {gone ? (
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden="true" />
+          <AlertDescription>{t("This answer was deleted meanwhile.")}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="answers-filter">{t("Filter")}</Label>
-          <Input id="answers-filter" type="search" className="sm:w-72" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
+        {/* The search of a list, as Conversations' (GitHub's and Linear's lists): a magnifier, no label above it. */}
+        <InputGroup icon={<Search />} className="sm:w-72">
+          <Input type="search" aria-label={t("Search the answers")} placeholder={t("Search…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </InputGroup>
         <div className="flex flex-wrap gap-2">
           {write ? (
             <Button data-focus="add" onClick={onAdd}>
@@ -250,12 +306,12 @@ function AnswerList({
                   </span>
                 </div>
                 {write ? (
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-2">
                     <Button variant="outline" size="sm" data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)}>
                       {t("Edit")}
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)}>
-                      <Trash2 aria-hidden="true" />
+                    <Button variant="outline" size="sm" aria-label={t("Delete the answer to {0}", main)} className={DELETE_WORD} onClick={() => setDeleting(a)}>
+                      {t("Delete")}
                     </Button>
                   </div>
                 ) : null}
@@ -339,10 +395,13 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
       <h3 id="answers-import-title" className="font-heading font-semibold text-heading">
         {t("Import a file")}
       </h3>
-      <p id="answers-import-hint" className="text-sm text-muted-foreground">
-        {t("Two columns: question and answer. More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.")}{" "}
-        {t("CSV or TSV, up to {0} and {1} rows.", formats(lang).bytes(ANSWERS_FILE_MAX_BYTES), num(ANSWERS_FILE_ROWS_MAX))}
-      </p>
+      <HelpLine
+        id="answers-import-hint"
+        helpName={t("Import a file")}
+        more={t("More ways to ask a question go on extra lines of its cell. A row with a question that already exists replaces its answer.")}
+      >
+        {t("CSV or TSV with two columns, question and answer: up to {0} and {1} rows.", formats(lang).bytes(ANSWERS_FILE_MAX_BYTES), num(ANSWERS_FILE_ROWS_MAX))}
+      </HelpLine>
       <input
         ref={input}
         type="file"
@@ -362,9 +421,13 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
       </div>
       <div aria-live="polite" className="flex flex-col gap-2">
         {load.isPending ? <p className="text-sm text-muted-foreground">{t("Importing…")}</p> : null}
-        {load.isError ? <ImportRefused error={load.error} /> : null}
+        {load.isError ? (
+          <div ref={intoView} className="flex flex-col gap-2">
+            <ImportRefused error={load.error} />
+          </div>
+        ) : null}
         {r ? (
-          <>
+          <div ref={intoView} className="flex flex-col gap-2">
             <p className="text-sm">{saved ? t("Import finished: {0}.", listOf(lang, parts)) : t("No rows with a question and an answer were found.")}</p>
             {r.skipped.length ? (
               <Alert>
@@ -380,7 +443,7 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
                 </AlertDescription>
               </Alert>
             ) : null}
-          </>
+          </div>
         ) : null}
       </div>
     </section>
@@ -459,7 +522,11 @@ function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: Kn
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}
@@ -536,84 +603,91 @@ function AnswerEditor({
   const visitors = Boolean(answer?.questionFromVisitor) && firstQuestion(draft.question) === firstQuestion(answer?.question ?? "");
 
   return (
-    <form
-      ref={form}
-      className="flex flex-col gap-4"
-      aria-labelledby="answer-form-title"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (save.isPending) return;
-        setReloaded(null);
-        save.mutate(draft);
-      }}
-    >
-      <h3 id="answer-form-title" className="font-heading font-semibold text-heading">
-        {answer ? t("Edit answer") : t("Add an answer")}
-      </h3>
-      <AreaField
-        form={FORM}
-        path="question"
-        label={t("Question")}
-        required
-        autoFocus
-        rows={3}
-        maxLength={VERIFIED_QUESTION_MAX}
-        dir="auto"
-        placeholder={t("How do I reset my password?")}
-        value={draft.question}
-        onChange={(question) => setDraft((d) => ({ ...d, question }))}
-        hint={t("One question per line: the first is shown, the others are more ways visitors ask it.")}
-        refused={refused}
-      />
-      <p role="status" className="flex items-start gap-2 text-sm font-medium">
-        {visitors ? (
-          <>
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-            {t(VISITOR_WORDS)}
-          </>
-        ) : null}
-      </p>
-      <AreaField
-        form={FORM}
-        path="answer"
-        label={t("Answer")}
-        required
-        rows={8}
-        maxLength={VERIFIED_ANSWER_MAX}
-        dir="auto"
-        placeholder={t("The answer, as the assistant should give it. Markdown is fine.")}
-        value={draft.answer}
-        onChange={(text) => setDraft((d) => ({ ...d, answer: text }))}
-        refused={refused}
-      />
-      {reloaded ? (
-        <p role="status" className="text-sm">
-          {reloaded === "kept"
-            ? t("Reloaded as saved by the other person, with your changes kept. Check them, then save.")
-            : t("Someone else deleted this answer meanwhile: saving adds it again.")}
-        </p>
-      ) : null}
-      {save.isError && changedMeanwhile(save.error) ? (
-        <div className="flex flex-col items-start gap-2">
-          <ErrorNotice error={save.error} />
-          <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
-            {reload.isPending ? <Spinner aria-hidden="true" /> : null}
-            {t("Reload and keep my changes")}
-          </Button>
-          {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+    <>
+      <form
+        id="answer-form"
+        ref={form}
+        className={FORM_STACK}
+        aria-labelledby="answer-form-title"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (save.isPending) return;
+          setReloaded(null);
+          save.mutate(draft);
+        }}
+      >
+        <h3 id="answer-form-title" className="font-heading font-semibold text-heading">
+          {answer ? t("Edit the answer") : t("Add an answer")}
+        </h3>
+        {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
+        <div className="flex flex-col">
+          <AreaField
+            form={FORM}
+            path="question"
+            label={t("Question")}
+            required
+            autoFocus
+            rows={3}
+            maxLength={VERIFIED_QUESTION_MAX}
+            dir="auto"
+            placeholder={t("e.g. {0}", t("How do I reset my password?"))}
+            value={draft.question}
+            onChange={(question) => setDraft((d) => ({ ...d, question }))}
+            hint={t(QUESTION_LINES)}
+            more={t(QUESTION_LINES_MORE)}
+            refused={refused}
+          />
+          <VisitorWords shown={visitors} />
         </div>
-      ) : words ? (
-        <ErrorNotice error={save.error} labels={labels} />
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? <Spinner aria-hidden="true" /> : null}
-          {t("Save answer")}
-        </Button>
+        <AreaField
+          form={FORM}
+          path="answer"
+          label={t("Answer")}
+          required
+          rows={8}
+          maxLength={VERIFIED_ANSWER_MAX}
+          dir="auto"
+          hint={t("As the assistant should give it. Markdown is fine.")}
+          value={draft.answer}
+          onChange={(text) => setDraft((d) => ({ ...d, answer: text }))}
+          refused={refused}
+        />
+        {reloaded ? (
+          <p role="status" className="text-sm">
+            {reloaded === "kept"
+              ? t("Reloaded as saved by the other person, with your changes kept. Check them, then save.")
+              : t("Someone else deleted this answer meanwhile: saving adds it again.")}
+          </p>
+        ) : null}
+        {save.isError && changedMeanwhile(save.error) ? (
+          <div ref={intoView} className="flex flex-col items-start gap-2">
+            <ErrorNotice error={save.error} />
+            <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
+              {reload.isPending ? <Spinner aria-hidden="true" /> : null}
+              {t("Reload and keep my changes")}
+            </Button>
+            {reload.isError ? (
+              <div ref={intoView}>
+                <ErrorNotice error={reload.error} />
+              </div>
+            ) : null}
+          </div>
+        ) : words ? (
+          <div ref={intoView}>
+            <ErrorNotice error={save.error} labels={labels} />
+          </div>
+        ) : null}
+      </form>
+      {/* The editor's actions in the dialog's footer, where every form has them: Cancel goes back to the list. */}
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           {t("Cancel")}
         </Button>
-      </div>
-    </form>
+        <Button type="submit" form="answer-form" disabled={save.isPending}>
+          {save.isPending ? <Spinner aria-hidden="true" /> : null}
+          {t("Save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

@@ -19,9 +19,19 @@ import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable } from "../../shell/DataTable";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
-import { isOne } from "../../words";
+import { actionName, isOne } from "../../words";
 import { ShowAll, useFirstRows } from "./firstRows";
-import { problemTone, reportLine, topicName, topicProblems } from "./insightsText";
+import { problemTone, reportFor, reportLine, topicName, topicProblems } from "./insightsText";
+
+/** How many points of a suggested article show before «Show all». */
+const FIRST_POINTS = 2;
+
+/** On a wide page the columns share the table's width, so no word breaks inside a narrow one. */
+const SHARE = {
+  topic: "@4xl/rows:min-w-[32cqi]",
+  problems: "@4xl/rows:min-w-[13cqi]",
+  article: "@4xl/rows:min-w-[32cqi]",
+} as const;
 
 const running = (r: TopicReport | undefined) => r?.status === "queued" || r?.status === "running";
 
@@ -43,7 +53,7 @@ export function Topics({ days }: { days: number }) {
   });
   const latest = reports.data?.items[0];
   const busy = running(latest) || analyze.isPending;
-  const done = reports.data?.items.find((r) => r.status === "completed");
+  const done = reports.data && reportFor(reports.data.items, days);
   // The button switched off while it has the focus (pressed): the card's title takes it, not the page's body.
   React.useLayoutEffect(() => {
     if (busy && document.activeElement === start.current) title.current?.focus();
@@ -76,7 +86,7 @@ export function Topics({ days }: { days: number }) {
           ) : reports.isError ? (
             <LoadError title={t("The topics could not be loaded")} error={reports.error} retry={() => void reports.refetch()} />
           ) : done ? (
-            <Report report={done} />
+            <Report report={done} days={days} />
           ) : (
             <p className="text-muted-foreground">{busy ? t("The first analysis is running…") : t("No analysis yet.")}</p>
           )}
@@ -95,7 +105,32 @@ export function Topics({ days }: { days: number }) {
   );
 }
 
-function Report({ report: r }: { report: TopicReport }) {
+/**
+ * What a suggested article should say: its first points in sight, the rest behind «Show all», so one long article does
+ * not make a row of the table a screen tall. The same button shows less again, so it keeps the focus.
+ */
+function Outline({ points, title }: { points: readonly string[]; title: string }) {
+  const { t } = useI18n();
+  const [all, setAll] = React.useState(false);
+  const id = React.useId();
+  const words = all ? t("Show less") : t("Show all");
+  return (
+    <>
+      <ul id={id} className="list-disc ps-5 text-sm wrap-anywhere">
+        {(all ? points : points.slice(0, FIRST_POINTS)).map((o, j) => (
+          <li key={j}>{o}</li>
+        ))}
+      </ul>
+      {points.length > FIRST_POINTS ? (
+        <Button type="button" variant="link" size="inline" className="self-start" aria-expanded={all} aria-controls={id} aria-label={actionName(words, title)} onClick={() => setAll((was) => !was)}>
+          {words}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function Report({ report: r, days }: { report: TopicReport; days: number }) {
   const { t, lang } = useI18n();
   const f = React.useMemo(() => formats(lang), [lang]);
   const day = (iso: string) => new Date(iso).toLocaleDateString(lang);
@@ -106,6 +141,14 @@ function Report({ report: r }: { report: TopicReport }) {
   return (
     <div className="flex flex-col items-start gap-3">
       <p className="text-sm text-muted-foreground">{reportLine(t, lang, f, day, r)}</p>
+      {r.days !== days ? (
+        <Alert role="status">
+          <Info />
+          <AlertDescription>
+            {isOne(lang, r.days) ? t("This analysis covers 1 day, not the period chosen.") : t("This analysis covers {0} days, not the period chosen.", f.num(r.days))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {left ? (
         <Alert role="status">
           <Info />
@@ -120,16 +163,19 @@ function Report({ report: r }: { report: TopicReport }) {
         <p className="text-sm text-muted-foreground">{t("Names that may quote a visitor's question are not shown, nor the articles suggested from them.")}</p>
       ) : null}
       {r.topics.length ? (
-        <div id={list.id} className="w-full">
+        // A row's cells start on one line: beside a topic with examples and an article, a figure in the middle reads as
+        // the next row's.
+        <div id={list.id} className="w-full [&_td]:align-top">
           <DataTable
             label={t("Topics")}
+            fill
             rows={list.rows}
             rowKey={({ i }) => String(i)}
             columns={[
               {
                 head: t("Topic"),
                 cell: ({ topic, i }) => (
-                  <div className="flex min-w-0 flex-col gap-1">
+                  <div className={`flex min-w-0 flex-col gap-1 ${SHARE.topic}`}>
                     {/* No name for roles that cannot read conversations when the name is a visitor's question. Visitors'
                         words break a long one (an address) anywhere, so it never sets the table's width. */}
                     <strong dir="auto" className={topic.name ? "font-semibold wrap-anywhere" : "font-semibold wrap-anywhere text-muted-foreground"}>
@@ -157,9 +203,16 @@ function Report({ report: r }: { report: TopicReport }) {
                   </>
                 ),
                 cell: ({ topic }) => (
-                  <div className="flex flex-col items-start gap-1">
+                  <div className={`flex flex-col items-start gap-1 ${SHARE.problems}`}>
                     <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
-                    {topicProblems(t, lang, f, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, lang, f, topic)}</p> : null}
+                    {/* In a narrow column each kind starts its own line: a number never ends one, away from its word. */}
+                    <p className="text-sm text-muted-foreground empty:hidden">
+                      {topicProblems(t, lang, f, topic).map((part, i, all) => (
+                        <React.Fragment key={i}>
+                          <span className="inline-block">{i < all.length - 1 ? `${part},` : part}</span>{" "}
+                        </React.Fragment>
+                      ))}
+                    </p>
                   </div>
                 ),
               },
@@ -168,15 +221,9 @@ function Report({ report: r }: { report: TopicReport }) {
                 stack: true,
                 cell: ({ topic }) =>
                   topic.suggestion ? (
-                    <div dir="auto" className="flex flex-col gap-1">
-                      <strong className="font-semibold">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
-                      {topic.suggestion.outline.length ? (
-                        <ul className="list-disc ps-5 text-sm">
-                          {topic.suggestion.outline.map((o, j) => (
-                            <li key={j}>{o}</li>
-                          ))}
-                        </ul>
-                      ) : null}
+                    <div dir="auto" className={`flex flex-col gap-1 ${SHARE.article}`}>
+                      <strong className="font-semibold wrap-anywhere">{`${topic.suggestion.action === "update" ? t("Update") : t("Write")}: ${topic.suggestion.title}`}</strong>
+                      {topic.suggestion.outline.length ? <Outline points={topic.suggestion.outline} title={topic.suggestion.title} /> : null}
                     </div>
                   ) : (
                     <span className="text-sm text-muted-foreground">—</span>
