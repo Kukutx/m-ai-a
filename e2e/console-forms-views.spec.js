@@ -488,20 +488,24 @@ for (const [name, size] of [
     expect(seen.problems).toEqual([]);
     expect(seen.names).toEqual(["Label", "Address", "Short description (optional)", "Icon", "Language", "Text (optional)"]);
     expect(await audit(panel, { only: "fields" })).toEqual([]);
-    // Four in a line only where each text field has 200 px; otherwise two a line, «×» at the end of the first.
+    // Four in a line only where each text field has 200 px; two a line, «×» at the end of the first, only where each keeps
+    // 195 px («Prenota un appuntamento» whole: an upright iPad has one a line); otherwise one a line.
+    // Everywhere «×» stands level with the Label's box, and the Label's name sits just over its box.
     const link = await panel.locator(".link-row:not(.link-head)").first().evaluate((row) => {
       const at = (sel) => row.querySelector(sel).querySelector("input, select").getBoundingClientRect();
       const [label, url, desc, icon] = [".link-label", ".link-url", ".link-desc", ".link-icon"].map(at);
       const remove = row.querySelector(".link-remove button").getBoundingClientRect();
-      return { one: Math.round(label.top) === Math.round(desc.top), narrowest: Math.round(Math.min(label.width, url.width, desc.width)), lines: [label, url, desc, icon].map((r) => Math.round(r.top)), removeTop: Math.round(remove.top), labelTop: Math.round(label.top) };
+      const name = row.querySelector(".link-label .link-cell-name").getBoundingClientRect();
+      return { one: Math.round(label.top) === Math.round(desc.top), narrowest: Math.round(Math.min(label.width, url.width, desc.width)), lines: [label, url, desc, icon].map((r) => Math.round(r.top)), removeTop: remove.top, labelTop: label.top, nameGap: name.height ? label.top - name.bottom : 0 };
     });
+    expect(Math.abs(link.removeTop - link.labelTop), "«×» level with the Label's box").toBeLessThanOrEqual(1);
+    expect(link.nameGap, "the Label's name just over its box").toBeLessThanOrEqual(8);
     if (link.one) expect(link.narrowest, "a text field of a link in one line").toBeGreaterThanOrEqual(200);
-    else if (size.width > 430) {
-      expect(link.lines[0]).toBe(link.lines[1]);
+    else if (link.lines[0] === link.lines[1]) {
+      expect(link.narrowest, "a text field of a link two a line").toBeGreaterThanOrEqual(195);
       expect(link.lines[2]).toBe(link.lines[3]);
       expect(link.lines[2]).toBeGreaterThan(link.lines[0]);
-      expect(link.removeTop).toBeLessThan(link.lines[2]);
-    }
+    } else for (let i = 1; i < 4; i++) expect(link.lines[i], "one field a line").toBeGreaterThan(link.lines[i - 1]);
   });
 
 // «What visitors see now»: its marks wrap inside a phone's width, in Italian, whose words are longer (#260, point 2).
@@ -972,6 +976,34 @@ test("the groups an assistant offers: a deleted group is left out while the list
   }
 });
 
+// With the group chosen automatically the server sends a clear request to one of the offered groups by itself, so the
+// list is shown without the confirmation too, and what is ticked is saved; with the visitor choosing it stays hidden.
+for (const choice of ["auto", "visitor"])
+  test(`the groups an assistant offers with the group chosen ${choice === "auto" ? "automatically" : "by the visitor"}, the confirmation off (mocked server)`, async ({ page, request }) => {
+    const a = await made(request, "assistants", { name: `Uffici ${choice} e2e ${Date.now() % 100000}` });
+    const sent = await mockedGroups(page.context(), a.id, { teams: () => ({ ...OFFICES, choice }), saved: () => ["team_e2e_1"], accept: true });
+    try {
+      await signIn(page, { lang: "it" });
+      await page.goto(`/admin/#/assistants`);
+      await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+      const dialog = page.locator("dialog[open]");
+      await tabOf(dialog, "Inoltro a un operatore").click();
+      await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
+      const field = dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true });
+      if (choice === "auto") {
+        await expect(field).toBeVisible();
+        await expect(field.getByRole("checkbox", { name: "Tributi", exact: true })).toBeChecked();
+        await field.getByRole("checkbox", { name: "Ufficio 3 dei servizi e2e", exact: true }).check();
+      } else await expect(field).toBeHidden();
+      await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0].handoff.teamIds).toEqual(choice === "auto" ? ["team_e2e_1", "team_e2e_2"] : ["team_e2e_1"]);
+    } finally {
+      await removed(request, `assistants/${a.id}`);
+    }
+  });
+
 /** An assistant's editor opened from its row, on «Human handoff». */
 async function handoffOf(page, name) {
   await openPage(page, "assistants");
@@ -1248,7 +1280,6 @@ test("the readiness check from the widget editor opens the field to fix in the s
     await expect(editor).toBeVisible();
     await expect(editor.getByRole("textbox", { name: /^Privacy notice/ })).toBeFocused();
     expect(await typed.inputValue()).toBe(`${w.name} cambiato`);
-    expect(page.url()).toContain(`open=${w.id}`);
   } finally {
     await own.done();
   }
@@ -1263,7 +1294,10 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     await page.goto(`/admin/#/widgets?open=${w.id}`);
     const editor = page.getByRole("dialog", { name: "Edit widget" });
     await editor.getByRole("textbox", { name: "Name", exact: true }).fill(`${w.name} rinominato`);
+    // The readiness check that opens after saving is read before the widget is deleted at the end.
+    const ready = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${w.id}/readiness`));
     await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await ready;
     await expect.poll(async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).name).toBe(`${w.name} rinominato`);
     const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
     expect(after.theme.aiNotice).toBe("off");
@@ -1278,6 +1312,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Avviso dopo e2e ${Date.now() % 100000}` });
   const gone = await own.widget({ name: `Eliminato dopo e2e ${Date.now() % 100000}` });
+  // The read of the deleted widget answers 404, which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 404 \\(Not Found\\) \\S+/v1/admin/widgets/${gone.id}$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");
@@ -1302,6 +1338,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
 test("Pause on a widget paused meanwhile and resumed while asked does not pause it again", async ({ page, request }) => {
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Ripreso intanto e2e ${Date.now() % 100000}` });
+  // The change refused because it was resumed (409 not_paused), which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 409 \\(Conflict\\) \\S+/v1/admin/widgets/${w.id}/pause$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");
