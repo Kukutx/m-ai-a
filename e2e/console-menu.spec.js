@@ -48,24 +48,24 @@ test("a page's entry below a short window's edge comes into sight in the menu, a
   expect(seen).toEqual({ page: 0, inMenu: true });
 });
 
-test("the account card shows a long name and role whole, and stays in sight with them", async ({ page, request }) => {
-  for (const frame of [false, true]) {
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, the account card shows a long name and role whole, and stays in sight with them`, async ({ page, request }) => {
     await setFrame(request, frame);
     await page.setViewportSize({ width: 1526, height: 780 });
     await signIn(page);
     await longPage(page, CLASSIC);
-    await expectCardWhole(page, CLASSIC, { label: `frame ${frame}` });
+    await expectCardWhole(page, CLASSIC, { label: "1526x780" });
     // In the frame the blank above the first entry moves out too, and all of it is in sight; else the menu scrolls a little.
     for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false]]) {
-      const label = `frame ${frame}, ${width}x${height}, a long name and role`;
+      const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, CLASSIC, { fits, label });
       if (!fits) await expectReachesCard(page, CLASSIC, { label });
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, CLASSIC);
-  }
-});
+  });
+}
 
 test("in the account's menu everything starts on one line down its side, and nothing goes past it", async ({ page, request }) => {
   await setFrame(request, false);

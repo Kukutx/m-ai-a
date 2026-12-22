@@ -48,45 +48,51 @@ for (const frame of [true, false]) {
   });
 }
 
-test("the account card shows a long name and role whole, and stays in sight with them", async ({ page, request }) => {
-  for (const frame of [false, true]) {
+for (const frame of [true, false]) {
+  test(`with the frame ${frame ? "on" : "off"}, the account card shows a long name and role whole, and stays in sight with them`, async ({ page, request }) => {
     await setFrame(request, frame);
     await page.setViewportSize({ width: 1526, height: 780 });
     await signIn(page);
     await longPage(page, APP);
-    await expectCardWhole(page, APP, { label: `frame ${frame}` });
+    await expectCardWhole(page, APP, { label: "1526x780" });
     // In the frame the blank above the first entry moves out too, and all of it is in sight; else the menu scrolls a little.
     for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false]]) {
-      const label = `frame ${frame}, ${width}x${height}, a long name and role`;
+      const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, APP, { fits, label });
       if (!fits) await expectReachesCard(page, APP, { label });
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, APP);
-    await clearSignInLimits(preview.database);
-  }
-});
+  });
+}
 
 test("both consoles have one menu: the same pages, in the same places", async ({ page, request }) => {
   await setFrame(request, false);
-  for (const height of [780, 1030]) {
-    await page.setViewportSize({ width: 1526, height });
-    await signIn(page);
-    const app = await entryPlaces(page, APP);
-    await clearSignInLimits(preview.database);
-    // The classic console of the same server.
-    await page.goto(`${origin}/admin/`);
-    await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
-    await page.reload();
-    await expect(page.locator("#page-title")).toBeVisible();
-    const classic = await entryPlaces(page, CLASSIC);
+  const heights = [780, 1030];
+  const places = async (where) => {
+    const at = [];
+    for (const height of heights) {
+      await page.setViewportSize({ width: 1526, height });
+      at.push(await entryPlaces(page, where));
+    }
+    return at;
+  };
+  await signIn(page);
+  const app = await places(APP);
+  // The classic console of the same server.
+  await page.goto(`${origin}/admin/`);
+  await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
+  await page.reload();
+  await expect(page.locator("#page-title")).toBeVisible();
+  const classic = await places(CLASSIC);
+  for (const [n, height] of heights.entries()) {
     // Usage is a page of the new console alone: the entries after it start one row lower.
-    const usage = app.findIndex(([name]) => name === "Usage");
+    const usage = app[n].findIndex(([name]) => name === "Usage");
     expect(usage).toBeGreaterThan(0);
-    const shared = app.filter((_, i) => i !== usage);
-    expect(shared.map(([name]) => name)).toEqual(classic.map(([name]) => name));
-    for (let i = 0; i < usage; i++) expect(Math.abs(shared[i][1] - classic[i][1]), `${height} px high, ${shared[i][0]}`).toBeLessThanOrEqual(2);
+    const shared = app[n].filter((_, i) => i !== usage);
+    expect(shared.map(([name]) => name)).toEqual(classic[n].map(([name]) => name));
+    for (let i = 0; i < usage; i++) expect(Math.abs(shared[i][1] - classic[n][i][1]), `${height} px high, ${shared[i][0]}`).toBeLessThanOrEqual(2);
   }
 });
 
