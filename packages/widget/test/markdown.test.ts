@@ -24,6 +24,31 @@ const sup = (n: number) => Object.assign(document.createElement("sup"), { textCo
 const groups = (md: string) => [...html(md, sup).querySelectorAll("span")].filter((s) => s.style.whiteSpace === "nowrap").map((s) => s.textContent);
 
 describe("renderMarkdown", () => {
+  it("a bare e-mail address is a link to write to it, which breaks over lines only after . @ and - (1.0.56)", () => {
+    const d = html("E-mail: anagrafe@comune.example.it, PEC **protocollo-generale@pec.example.it**. Oppure (urp@example.org).");
+    const a = [...d.querySelectorAll("a")];
+    expect(a.map((x) => [x.getAttribute("href"), x.textContent])).toEqual([
+      ["mailto:anagrafe@comune.example.it", "anagrafe@comune.example.it"],
+      ["mailto:protocollo-generale@pec.example.it", "protocollo-generale@pec.example.it"],
+      ["mailto:urp@example.org", "urp@example.org"],
+    ]);
+    // Writing opens no page.
+    expect(a[0]!.hasAttribute("target")).toBe(false);
+    expect(a[1]!.innerHTML).toBe("protocollo-<wbr>generale@<wbr>pec.<wbr>example.<wbr>it");
+    expect(d.textContent).toBe("E-mail: anagrafe@comune.example.it, PEC protocollo-generale@pec.example.it. Oppure (urp@example.org).");
+  });
+
+  it("no link where only a part of an address was read, nor inside another link", () => {
+    for (const text of ["d'amico@example.it", "nicol\u00f2.rossi@example.it", "uffici/urp@example.it", "nome@example", "nome@example.i", "@utente", "a@b.c.d"]) expect(html(text).querySelector("a"), text).toBeNull();
+    const d = html("[info@example.org](mailto:info@example.org) e [https://www.example.org/a](https://www.example.org/a)");
+    expect(d.querySelectorAll("a")).toHaveLength(2);
+    expect(d.querySelector("a a")).toBeNull();
+    expect(d.querySelector("a")!.innerHTML).toBe("info@<wbr>example.<wbr>org");
+    expect(d.querySelectorAll("a")[1]!.textContent).toBe("example.org/a");
+    // In code it stays as written.
+    expect(html("`info@example.org`").querySelector("a")).toBeNull();
+  });
+
   it("never interprets HTML", () => {
     const d = html('<img src=x onerror="alert(1)"> <script>alert(2)</script> **bold**');
     expect(d.querySelector("img")).toBeNull();

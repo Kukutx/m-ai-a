@@ -10,7 +10,7 @@ import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } 
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
-import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
+import { breakable, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { RTL } from "../rtl.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
 import { sectorTexts, tabsOn, type Env, type Nav } from "../state.js";
@@ -653,13 +653,6 @@ const formAfter = (ho: Handoff | null | undefined) => ho?.recorded === false || 
 
 /** A link's short text: its site's name (an address of mailto: by itself), breaking over lines only after . @ / and -. */
 const site = (href: string) => ((u) => breakable(u.host || u.pathname))(new URL(href));
-
-/** A contact's text, breaking over lines only after . @ / and - (never inside a word). */
-const breakable = (s: string) =>
-  s
-    .replace(/[.@/-]/g, "$&\n")
-    .split("\n")
-    .flatMap((part, i) => (i ? [h("wbr"), part] : [part]));
 
 /**
  * An offer of a person (1.0.47): the question, what happens, Yes and No; Escape is No. A group named by its heading (the
