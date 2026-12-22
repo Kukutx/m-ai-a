@@ -320,7 +320,9 @@ export function weekBox(s, { write, changed }) {
             "span",
             // Its refusals are said and focused here (markIncomplete), not by the console's general handler (lib/ui.js).
             // One line on a phone with larger text (390 px at 125 %); on a narrower one it wraps, its times whole.
-            { class: "hours-range", "data-own-validity": "" },
+            // Named by its API path and labelled, so that a refusal of the whole range (one that overlaps another of the
+            // same day) names it, with its day, and takes the focus to it (lib/ui.js errorNotice).
+            { class: "hours-range", "data-own-validity": "", role: "group", name: `${name}.${i}`, "data-label": tx("{0}, range {1}", label, i + 1), "aria-label": tx("{0}, range {1}", label, i + 1), tabindex: "-1" },
             // Two parts that each keep together: where the range has not the room for one line, its end goes under
             // its start with the × beside it, never the × alone.
             h("span", {}, from, h("span", { "aria-hidden": "true", text: "–" })),

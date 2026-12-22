@@ -2472,6 +2472,7 @@
 "You are available.": "你现在为可用状态。",
 "Outside operator hours. Requests received now will be answered from {0}.": "当前为非服务时间。现在收到的请求将从{0}起得到答复。",
 "Outside operator hours. Requests received now wait here until the team is back.": "当前为非服务时间。现在收到的请求会在此等待，直到工作人员回来。",
+"{0}, range {1}": "{0}，时段 {1}",
 "{0}, range {1}: from": "{0}，时段 {1}：开始",
 "{0}, range {1}: to": "{0}，时段 {1}：结束",
 "Remove range {0} of {1}": "移除{1}的时段 {0}",

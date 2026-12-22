@@ -2472,6 +2472,7 @@
 "You are available.": "Ora risulti disponibile.",
 "Outside operator hours. Requests received now will be answered from {0}.": "Fuori orario. Le richieste ricevute ora avranno risposta a partire da {0}.",
 "Outside operator hours. Requests received now wait here until the team is back.": "Fuori orario. Le richieste ricevute ora restano qui finché il team non torna disponibile.",
+"{0}, range {1}": "{0}, fascia {1}",
 "{0}, range {1}: from": "{0}, fascia {1}: dalle",
 "{0}, range {1}: to": "{0}, fascia {1}: alle",
 "Remove range {0} of {1}": "Rimuovi la fascia {0} di {1}",
