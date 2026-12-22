@@ -238,10 +238,11 @@ export async function team(main) {
         h(
           "td",
           { "data-label": tx("Role") },
-          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone.
+          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone,
+          // without sites, which never limit an operator.
           u.platformRole ? platformRoleName(u.platformRole) : role,
           // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
-          (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
+          !u.platformRole && ((widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope)
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
                 ? h("span", { class: "small muted", text: scopeText(u) })
                 : h("button", { class: "btn small tm-scope", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), onclick: () => scopeDialog(u, widgets) }, icon("widgets"), h("span", { text: scopeText(u) })))
