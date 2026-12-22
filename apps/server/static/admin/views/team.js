@@ -430,7 +430,7 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048 });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
   // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
   const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
@@ -491,7 +491,8 @@ function ssoCard(sso, { passwords }) {
           }
         }),
     },
-    field(tx("Issuer URL"), issuer),
+    // The example under the box, where it wraps: on a phone the box cut the part a person has to replace.
+    field(tx("Issuer URL"), issuer, owner && !kept ? tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") : null),
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
@@ -524,7 +525,7 @@ function ssoCard(sso, { passwords }) {
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
     helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
     helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );
