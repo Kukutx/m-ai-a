@@ -114,7 +114,7 @@ export default {
   // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
   publicSector: {
     handoffLine: "Die Anfrage geht an die Mitarbeiter des Büros.",
-    channelQueued: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, sobald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
+    channelQueued: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, so bald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
   },
   newAssistant: {
     greeting: "Hallo! Wie kann ich Ihnen helfen?",

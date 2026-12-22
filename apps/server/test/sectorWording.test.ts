@@ -37,7 +37,7 @@ const OFFICE_WORDS = /ufficio|office|办公室|oficina|bureau|Büro|窓口|escri
 /** A chat channel's line while the person waits for someone (new in 1.0.55), as a public administration reads it. */
 const QUEUED_PUBLIC: Record<string, string> = {
   ar: "سيرد عليك أحد موظفي المكتب هنا، في هذه المحادثة، في أقرب وقت ممكن. يمكنك إغلاق التطبيق: سيصل الرد إلى هنا.",
-  de: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, sobald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
+  de: "Eine Person aus dem Büro antwortet Ihnen hier in diesem Chat, so bald wie möglich. Sie können die App schließen: Die Antwort kommt hierher.",
   en: "Someone from the office will answer you here, in this chat, as soon as possible. You can close the app: the answer will arrive here.",
   es: "Una persona de la oficina te responderá aquí, en este chat, lo antes posible. Puedes cerrar la app: la respuesta llegará aquí.",
   fr: "Une personne du bureau vous répondra ici, dans cette conversation, dès que possible. Vous pouvez fermer l'application : la réponse arrivera ici.",
