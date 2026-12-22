@@ -622,6 +622,36 @@ test("Playbooks: who may only read sees a playbook's fields without typing in th
   }
 });
 
+test("Quick setup: «Create» with no choice says so on a line above the cards; every card keeps its row and column, at 1366 and 390 px", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  const places = (dialog) =>
+    dialog.locator(".choices").evaluate((grid) => {
+      const cards = [...grid.children].filter((c) => !c.hasAttribute("data-field-error"));
+      const boxes = cards.map((c) => c.getBoundingClientRect());
+      const index = (values) => (v) => [...new Set(values.map(Math.round))].sort((a, b) => a - b).indexOf(Math.round(v));
+      const [row, col] = [index(boxes.map((b) => b.top)), index(boxes.map((b) => b.left))];
+      const error = grid.querySelector(":scope > [data-field-error]");
+      return { cards: boxes.map((b) => `${row(b.top)},${col(b.left)}`), above: error ? error.getBoundingClientRect().bottom <= Math.min(...boxes.map((b) => b.top)) : null };
+    });
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("button", { name: "Quick setup" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quick setup" });
+    const before = await places(dialog);
+    expect(before.cards.length).toBeGreaterThan(1);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog.locator(".choices > [data-field-error]")).toBeVisible();
+    const after = await places(dialog);
+    expect(after, `${width} px`).toEqual({ cards: before.cards, above: true });
+    await page.keyboard.press("Escape");
+    const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+    if (await leave.count()) await leave.click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
 test("Knowledge on a wide screen: Test search beside the search glossary, the sources' list across both; Analytics' cards keep one gap", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe files ${stamp()}`, type: "manual" } })).json();
   try {
@@ -816,7 +846,7 @@ test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an 
   }
 });
 
-test("Channels at 360 px: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
   const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
   const made = [];
   try {
@@ -826,20 +856,24 @@ test("Channels at 360 px: no word of a hint takes a field of the channel's windo
       expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider, settings: {} } })).status()).toBe(200);
     }
     await page.setViewportSize({ width: 1366, height: 900 });
-    await signIn(page);
+    await signIn(page, { lang: "it" });
     await openPage(page, "channels");
     await page.setViewportSize({ width: 360, height: 740 });
-    for (const widget of made) {
-      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Set up" }).click();
+    const cdp = await page.context().newCDPSession(page);
+    for (const [widget, text] of made.flatMap((w) => [[w, 16], [w, 20]])) {
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Configura" }).click();
       const body = page.locator("dialog[open] .dlg-body");
       await expect(body).toBeVisible();
+      // The advanced settings too.
+      await body.evaluate((el) => el.querySelectorAll("details").forEach((d) => (d.open = true)));
       const past = await body.evaluate((el) => {
         const edge = el.getBoundingClientRect().right + 1;
         return [...el.querySelectorAll("input:not([type=hidden]), select, textarea, .hint, label")]
           .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge)
           .map((x) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
       });
-      expect(past, widget.name).toEqual([]);
+      expect(past, `${widget.name}, text ${text} px`).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
     }
@@ -951,7 +985,7 @@ test("Actions: «Ask the visitor before each call» right under Method and URL, 
   const dialog = page.getByRole("dialog", { name: "New action" });
   const method = dialog.locator("select[name=method]");
   const asks = dialog.getByLabel("Ask the visitor before each call");
-  const box = dialog.locator("label.fm-check-label", { has: asks });
+  const box = dialog.locator("label.fm-check-label", { hasText: "Ask the visitor before each call" });
   await expect(asks).toBeChecked();
   await dialog.locator(".dlg-body").evaluate((el) => el.scrollTo(0, 0));
   await method.selectOption("GET");

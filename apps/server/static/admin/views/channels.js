@@ -291,11 +291,18 @@ export function settingField(label, input, hint, required, shown = label) {
   return field(shown, input, hint);
 }
 
+/**
+ * One column as wide as its box, for a fieldset of the channel's window: a fieldset is as wide as its widest word by
+ * default (min-inline-size), and its grid's column too, so a long word in a hint (an address, a header's name) took
+ * its fields past the box on a phone with larger text. As the window's form does.
+ */
+const COLUMN = "min-width:0;grid-template-columns:minmax(0,1fr)";
+
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
 const readout = (label, value, help, copy = true) =>
   h(
     "fieldset",
-    { class: "field" },
+    { class: "field", style: COLUMN },
     h("legend", { text: label }),
     // Copy beside the value it copies (a label around a button would press it on a click on the label).
     h("div", { class: "row readout-value" }, h("code", { class: "mono", text: value }), copy && value ? copyButton(value) : null),
@@ -874,7 +881,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const state = c
     ? h(
         "fieldset",
-        { class: "box" },
+        { class: "box", style: COLUMN },
         h("legend", { text: tx("State") }),
         h("div", { class: "row" }, badge, switchOn),
         missingLine,
@@ -917,7 +924,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     state,
     h(
       "fieldset",
-      { class: "box" },
+      { class: "box", style: COLUMN },
       h("legend", { text: tx("Connection") }),
       h("p", { class: "small muted", style: "margin:0" }, tx("Format: {0}.", adapterTitle(adapter)), " ", h("a", { href: adapter.docsUrl, target: "_blank", rel: "noopener", text: tx("Provider documentation") })),
       readout(tx("Address to paste at the provider"), c?.webhookUrl ?? "", adapter.capabilities.register ? tx("Set at the provider when you switch the channel on.") : tx("The provider sends the messages here. It must be this server's public https address."), write),
@@ -925,7 +932,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     ),
     h(
       "fieldset",
-      { class: "box" },
+      { class: "box", style: COLUMN },
       h("legend", { text: tx("Answers") }),
       field(tx("Assistant"), assistant),
       field(tx("Privacy notice (optional)"), privacy, tx("Linked under the AI notice that opens every conversation.")),
