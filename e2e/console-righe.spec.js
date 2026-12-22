@@ -27,12 +27,15 @@ const drawn = (rows) =>
   );
 
 test("row actions: icons below 90rem of window with their words as names, words from it; Delete keeps its word", async ({ page, request }) => {
-  const made = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests" } })).json();
+  const made = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests", enabled: true, confirm: false, requireUser: false } })).json();
   try {
     await page.setViewportSize({ width: 1366, height: 900 });
     await signIn(page);
     await openPage(page, "actions");
     const row = shownPage(page).locator("tr", { hasText: "Look up a request" });
+    // No rule: an empty cell, with no title over it on a phone.
+    await expect(row.locator("td").nth(2)).toHaveText("");
+    await expect(row.locator("td").nth(2)).toHaveAttribute("data-label", "");
     let acts = await drawn(row);
     expect(acts.map((a) => a.name)).toEqual(["Edit", "Test"]);
     expect(acts.every((a) => a.icon && !a.word && a.width <= 48), JSON.stringify(acts)).toBe(true);
@@ -494,4 +497,83 @@ test("Knowledge on a wide screen: Test search beside the search glossary, the so
   await expect(cards.first()).toBeVisible();
   const gaps = await cards.evaluateAll((els) => [...new Set(els.map((c) => getComputedStyle(c).marginBottom))]);
   expect(gaps).toHaveLength(1);
+});
+
+test("MCP servers: «Remove» alone under «⋯», the row's actions on one line on a tablet and a laptop", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `righe${stamp().slice(-6)}`, title: "Righe desk", url: "http://127.0.0.1:9/mcp" } })).json();
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "mcp");
+    const row = shownPage(page).locator("tr", { hasText: "Righe desk" });
+    for (const width of [1024, 1366, 1526, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(row.getByRole("button", { name: "Remove" })).toHaveCount(0);
+      const tops = await row.locator("td.row > *").evaluateAll((els) => [...new Set(els.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().top)))]);
+      expect(tops, `${width} px: one line`).toHaveLength(1);
+    }
+    await row.getByRole("button", { name: /^More actions for / }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Remove"]);
+    await page.keyboard.press("Escape");
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Channels: «Set up» has the sliders of Settings, not MCP servers' wrench; the State box's buttons stay inside it on a phone", async ({ page, request }) => {
+  const name = `Righe state ${stamp()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    const icon = async (row, label) => row.getByRole("button", { name: label, exact: true }).locator("svg path").first().getAttribute("d");
+    const settingsIcon = await page.locator('.nav [data-view="settings"] svg path').first().getAttribute("d");
+    await openPage(page, "channels");
+    const row = shownPage(page).locator("tr", { hasText: name });
+    expect(await icon(row, "Set up")).toBe(settingsIcon);
+    await row.getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const state = dlg.locator("fieldset.box", { has: page.getByRole("button", { name: "Send a test message" }) });
+    await expect(state).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    for (const [width, text] of [[360, 16], [390, 20], [360, 20], [412, 24]]) {
+      await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+      await page.setViewportSize({ width, height: 844 });
+      const past = await state.evaluate((box) => {
+        const edge = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight);
+        return [...box.querySelectorAll("button")].filter((b) => b.getClientRects().length && b.getBoundingClientRect().right > edge + 0.5).map((b) => `${b.textContent.trim()} +${(b.getBoundingClientRect().right - edge).toFixed(1)}`);
+      });
+      expect(past, `${width} px, text ${(text / 16) * 100} %`).toEqual([]);
+    }
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Operator hours: every choice's radio the same size and on one axis, phone to laptop, with larger text", async ({ page }) => {
+  await hoursWithSpecialDays(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await signIn(page);
+  await openPage(page, "hours");
+  const card = shownPage(page).locator(".card", { has: page.getByRole("radio").first() }).first();
+  await expect(card).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, text] of [[360, 16], [390, 20], [412, 24], [768, 16], [1366, 16]]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
+    await page.setViewportSize({ width, height: 900 });
+    const radios = await card.locator("label.choice > input").evaluateAll((els) =>
+      els.map((r) => {
+        const b = r.getBoundingClientRect();
+        const label = r.closest("label").getBoundingClientRect();
+        const words = r.nextElementSibling.getBoundingClientRect();
+        return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, x: Math.round((b.left - label.left) * 10) / 10, text: Math.round((words.left - label.left) * 10) / 10 };
+      }),
+    );
+    const size = `${width} px, text ${(text / 16) * 100} %`;
+    expect(radios.length, size).toBeGreaterThanOrEqual(4);
+    // Each choice group's radios match: the hours' two and the outside hours' two.
+    for (const key of ["w", "h", "x", "text"]) expect(new Set(radios.map((r) => r[key])).size, `${size}: ${key} ${JSON.stringify(radios)}`).toBe(1);
+  }
 });

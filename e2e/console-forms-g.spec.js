@@ -49,7 +49,9 @@ test("Actions and MCP servers: a name's format under it, said once: the error ta
     await shownPage(page).getByRole("button", { name: open }).click();
     const dlg = page.locator("dialog[open]");
     const name = dlg.getByRole("textbox", { name: label, exact: true });
-    const hint = dlg.locator(".fm-field", { has: name }).locator(".hint");
+    // The field around it (a «has» locator is read from inside the field, so not through the dialog's).
+    const box = dlg.locator(".fm-field", { has: page.getByRole("textbox", { name: label, exact: true }) });
+    const hint = box.locator(".hint");
     // Before anything is typed: the format in sight under the field.
     await expect(hint, route).toBeVisible();
     await expect(hint, route).toContainText(route === "mcp" ? "lowercase letters, digits and _" : rule);
@@ -57,7 +59,7 @@ test("Actions and MCP servers: a name's format under it, said once: the error ta
     await dlg.locator(".form-actions .btn.primary").click();
     await expect(name, route).toBeFocused();
     // The format once: in the error, the hint gone meanwhile.
-    await expect(dlg.locator(".fm-field", { has: name }).locator("[data-field-error]"), route).toHaveText([rule]);
+    await expect(box.locator("[data-field-error]"), route).toHaveText([rule]);
     await expect(hint, route).toBeHidden();
     await name.fill("fixed_name");
     await expect(hint, route).toBeVisible();
