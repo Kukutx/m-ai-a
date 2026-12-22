@@ -133,6 +133,8 @@ export default {
     extractiveNothing:
       "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。",
     handoffLine: "リクエストは窓口の担当者に届きます。",
+    // The same as the usual line: it names no office.
+    channelQueued: "担当者がこのチャットでできるだけ早く返信します。アプリを閉じても大丈夫です。返信はここに届きます。",
   },
   newAssistant: {
     greeting: "こんにちは。ご用件をお聞かせください。",
