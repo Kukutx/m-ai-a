@@ -634,7 +634,11 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
       }
       const reading = (async () => {
         const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal: o.signal }, o);
-        robots = { at: Date.now(), text: r.status === 200 ? r.body : r.status === 404 ? "" : null };
+        const text = r.status === 200 ? r.body : r.status === 404 ? "" : null;
+        // Another queue may have read it meanwhile: a failure never replaces a fresh answer, it fills only an empty or
+        // expired one.
+        if (text === null && robots !== null && robots.text !== null && !stale()) return;
+        robots = { at: Date.now(), text };
       })().finally(() => readingRobots.delete(queue));
       readingRobots.set(queue, reading);
       await reading;
