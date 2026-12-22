@@ -18,6 +18,7 @@ import { accountRoutes } from "./routes/accounts.js";
 import { signInRoutes } from "./routes/signIn.js";
 import { secondFactorRoutes } from "./routes/secondFactor.js";
 import { inboxRoutes } from "./routes/inbox.js";
+import { mailReplyRoutes } from "./routes/mailReply.js";
 import { operatorAlertRoutes } from "./routes/operatorAlerts.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
@@ -27,6 +28,8 @@ import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
 import { adminModelRoutes } from "./routes/adminModels.js";
 import { operatorHoursRoutes } from "./routes/operatorHours.js";
+import { presenceRoutes } from "./routes/presence.js";
+import { installationRoutes } from "./routes/installation.js";
 import { handoffMailRoutes } from "./routes/handoffMail.js";
 import { teamRoutes } from "./routes/teams.js";
 import { savedReplyRoutes } from "./routes/savedReplies.js";
@@ -64,6 +67,8 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   adminMcpRoutes(app, s);
   adminModelRoutes(app, s);
   operatorHoursRoutes(app, s);
+  presenceRoutes(app, s);
+  installationRoutes(app, s);
   handoffMailRoutes(app, s);
   teamRoutes(app, s);
   savedReplyRoutes(app, s);
@@ -75,6 +80,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   // Before the inbox: its stream's path would be read as a conversation's id.
   operatorAlertRoutes(app, s);
   inboxRoutes(app, s);
+  mailReplyRoutes(app, s);
   channelRoutes(app, s);
   evalRoutes(app, s);
   readinessRoutes(app, s);

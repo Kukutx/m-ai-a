@@ -381,8 +381,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; sector: string | null }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, sector FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; mail_reply: boolean; sector: string | null }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, mail_reply, sector FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -392,6 +392,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
+      mailReply: t?.mail_reply ?? true,
       sector: toSector(t?.sector),
     };
   };
@@ -413,6 +414,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
+      if (body.mailReply !== undefined) set.mail_reply = body.mailReply;
       // A person's choice: a template no longer changes it (sectorFromTemplate).
       if (body.sector !== undefined) Object.assign(set, { sector: body.sector, sector_chosen_at: new Date() });
       const brand = body.brand;

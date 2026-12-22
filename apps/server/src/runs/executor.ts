@@ -45,6 +45,7 @@ import {
   stringifyOutput,
   toolFacts,
   toolVersion,
+  argumentLabels,
   type RunTool,
 } from "./tools.js";
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
@@ -725,7 +726,7 @@ export class RunExecutor {
           lang: spoken.language,
           ...(team && away
             ? {
-                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()),
+                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date(), addressOf(job.assistant)),
                 away: card.away,
                 leave: card.leave,
                 stay: card.stay,
@@ -1508,12 +1509,15 @@ export class RunExecutor {
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: "This step could not be put to the user, so it was not done.", isError: true };
       }
+      // A confirmation names the arguments as the tool's schema titles them, for the visitor's card.
+      const labels = kind === "confirmation" ? argumentLabels(tool.def, call.input) : undefined;
       await send("tool.input_required", {
         callId,
         name: call.name,
         title: tool.title,
         kind,
         input: call.input,
+        ...(labels ? { labels } : {}),
         timeoutMs: this.inputTimeoutMs,
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);

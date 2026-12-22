@@ -1,6 +1,7 @@
 import type { ClientToolDef, HandoffResult, OrganizationSector, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
+import { cut } from "../mcp/approval.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { answerInPhrase, type AnswerIn } from "./answerIn.js";
@@ -29,6 +30,33 @@ export interface RunTool {
   stillCurrent?: () => Promise<boolean>;
   /** Server-side implementation (absent for client tools). */
   run?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<ToolOutput>;
+}
+
+/** The longest argument title a confirmation shows. */
+export const LABEL_MAX = 80;
+
+/**
+ * The titles a tool's own schema gives the arguments of a call (`properties.<name>.title`), as written, for the
+ * visitor's confirmation card; undefined when it gives none. An argument without one is shown by its name. A title
+ * shown twice (two arguments, or an argument's title and another's name) adds its argument's name, so the visitor
+ * tells them apart; a long one is cut whole characters only (a half emoji would not store as JSON).
+ */
+export function argumentLabels(def: Pick<ToolDef, "parameters">, input: Record<string, unknown>): Record<string, string> | undefined {
+  const props = def.parameters?.properties;
+  if (!props || typeof props !== "object" || Array.isArray(props)) return undefined;
+  const labels: Record<string, string> = {};
+  for (const name of Object.keys(input)) {
+    const p = Object.hasOwn(props, name) ? (props as Record<string, unknown>)[name] : undefined;
+    const title = p && typeof p === "object" ? (p as { title?: unknown }).title : undefined;
+    if (typeof title === "string" && title.trim()) labels[name] = cut(title.trim(), LABEL_MAX);
+  }
+  const shown = new Map<string, number>();
+  for (const name of Object.keys(input)) {
+    const s = Object.hasOwn(labels, name) ? labels[name]! : name;
+    shown.set(s, (shown.get(s) ?? 0) + 1);
+  }
+  for (const [name, title] of Object.entries(labels)) if (shown.get(title)! > 1) labels[name] = `${title} (${name})`;
+  return Object.keys(labels).length ? labels : undefined;
 }
 
 /** The version a question to the visitor is bound to: the tool's source and revision, and what the model was told it does. */

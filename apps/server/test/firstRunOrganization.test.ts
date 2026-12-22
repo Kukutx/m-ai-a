@@ -77,6 +77,16 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     expect(await me(key)).toMatchObject({ tenantName: "Comune di Esempio", tenantNameFromSetup: false });
   });
 
+  it("keeps the name the seed gave in its language (1.0.55): left out while unchanged, shown once the first run names it", async () => {
+    await sql`DELETE FROM tenants`;
+    const first = await createTenant(sql, "La mia organizzazione");
+    await markFirstRunOrganization(sql, first, "La mia organizzazione");
+    const key = await keyFor(first);
+    expect(await me(key)).toMatchObject({ tenantName: "La mia organizzazione", tenantNameFromSetup: true });
+    await sql`UPDATE tenants SET name = 'Ente di esempio' WHERE id = ${first}`;
+    expect(await me(key)).toMatchObject({ tenantName: "Ente di esempio", tenantNameFromSetup: false });
+  });
+
   it("set up before 1.0.55 (no mark): the installation's only organization with that name, unless a platform API is on", async () => {
     await sql`DELETE FROM instance_settings WHERE key = 'first-run-organization'`;
     await sql`DELETE FROM tenants`;

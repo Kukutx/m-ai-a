@@ -829,6 +829,38 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a wait ended at its limit counts only people who may answer on the chat's site: one online for another site leaves it «nobody», not «busy» (1.0.55)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      { name: "Site limit", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, phone: "+1 555 0100", email: null }, followUps: false, queryRewrite: false },
+      201,
+    );
+    const w = await channelWidget("Site limit desk", {}, a.id);
+    const day = [{ from: "00:00", to: "24:00" }];
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day } } }, 200);
+    // Asked while someone who may answer here is online; by the limit only someone of the first chat's site is.
+    const here = await createUser(sql, tenantId, { email: "site-limit-here@example.com", name: "Agent", role: "agent" });
+    const elsewhere = await createUser(sql, tenantId, { email: "site-limit-elsewhere@example.com", name: "Agent", role: "agent" });
+    await sql`UPDATE console_users SET widget_scope = ${[widgetId]} WHERE id = ${elsewhere!.id}`;
+    for (const u of [here, elsewhere]) await redeemLoginCode(sql, await createLoginCode(sql, u!.id), 1, { ip: null, userAgent: null });
+    try {
+      await play([msg("+390178", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390178", w.id).length === 1);
+      await pickOption("+390178", EN.handoffCard.yes, w);
+      await waitFor(() => sentTo("+390178", w.id).length === 2);
+      const conv = (await threadOf("+390178", w.id))!.conversation_id!;
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes' WHERE user_id = ${here!.id}`;
+      await sql`UPDATE handoff_waits SET expires_at = now() - interval '1 second' WHERE conversation_id = ${conv}`;
+      expect(await expireWaits({ sql, bus: s.bus, log: s.log })).toBe(1);
+      await waitFor(() => sentTo("+390178", w.id).length === 3, 10_000, "the end at the limit");
+      expect(sentTo("+390178", w.id)[2]).toBe(`${EN.handoffCard.none}\n\nPhone: +1 555 0100`);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id IN (${here!.id}, ${elsewhere!.id})`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+    }
+  });
+
   it("someone of the team online when asked, nobody by the limit: nobody could answer, not busy; the contact link by its own name (1.0.54)", async () => {
     const a = await admin(
       "POST",

@@ -31,10 +31,14 @@ export function whenText(iso, timeZone, now = new Date()) {
   return tx("{0} at {1}", new Intl.DateTimeFormat(LANG, { timeZone, weekday: "long", day: "numeric", month: "long" }).format(at), time);
 }
 
-/** The saved schedule's state now, as GET says it (null: no schedule, always open). */
-export function statusText(status, timeZone, now = new Date()) {
+/**
+ * The saved schedule's state now, as GET says it (null: no schedule, always open). `visitors` (1.0.55): what visitors
+ * are told now; within the hours with nobody who answers online and available, it says that instead.
+ */
+export function statusText(status, timeZone, now = new Date(), visitors = status) {
   // No schedule: the choice «At any time» above says it already.
   if (!status) return null;
+  if (status.open && visitors && !visitors.open) return tx("Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.");
   if (status.open) {
     if (!status.closesAt) return tx("Now: someone from the team is available.");
     const closes = new Date(status.closesAt);
@@ -634,7 +638,9 @@ function draw(main, view, savedAt = null, orgZone = null) {
       helpLine(tx("When your team answers requests."), tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
       // With groups (1.0.55): these are the general hours, for the general queue and every group without its own.
       me?.teams?.count ? h("p", { class: "muted small", text: tx("These are the general hours: for requests in no group, and for groups that do not have their own. A group's own hours are set on its page.") }) : null,
-      view.status ? h("p", { class: `notice${view.status.open ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }) : null,
+      view.status
+        ? h("p", { class: `notice${view.status.open && view.visitors?.open !== false ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC", new Date(), view.visitors) })
+        : null,
       write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
       form,
     ),

@@ -34,7 +34,7 @@ import {
 } from "../db/store.js";
 import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
-import { labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
@@ -1287,7 +1287,7 @@ export class ChannelService {
     const groups = data?.teams ?? (await this.groupsNow(ctx));
     if (groups.length) return this.groupCard(ctx, lang, c, groups, data?.proposedTeamId ?? null, proposalId, team, now);
     const away = team && !team.status.open ? messages(lang).handoffCard : null;
-    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now) : null;
+    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now, addressOf(ctx.assistant)) : null;
     const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
       parts: [
@@ -1348,7 +1348,7 @@ export class ChannelService {
     const rows = (await listTeams(this.s.sql, ctx.t.tenant_id)).filter((r) => groups.some((g) => g.id === r.id));
     const closed = { open: false, opensAt: null, closesAt: null };
     const state = anyDestination(team, rows.map((r) => ({ status: closed, scheduled: hoursStatus(hoursForTeam(r, team.hours)!, now) })));
-    return availabilityText(state, team.hours.timeZone, lang, now);
+    return availabilityText(state, team.hours.timeZone, lang, now, addressOf(ctx.assistant));
   }
 
   // ------------------------------------------------------------------ the person's data, files to a person (1.0.55)

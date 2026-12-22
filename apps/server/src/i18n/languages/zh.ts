@@ -134,4 +134,5 @@ export default {
     suggestions: ["如何把助手嵌入网站？", "已登录用户如何使用？", "支持哪些 AI 模型？"],
     disclaimer: "AI 的回答可能有误，重要信息请核实。",
   },
+  seedNames: { organization: "我的组织", widget: "演示小组件", source: "入门指南（演示）" },
 } satisfies ServerLanguage;

@@ -1164,8 +1164,15 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         return [{ id: m.id, question: asked?.content ?? null, createdAt: m.created_at, assistantId: conv.assistant_id }];
       });
       const corrections = await correctedReplies(sql, tid(c), replies);
+      // The address a reply went to by e-mail, as the visitor's contact: only for those who reply to visitors.
+      const contact = can(c.get("actor").role, "conversations:reply");
+      const list = items.map((r) => ({
+        ...toMessage(r),
+        ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}),
+        ...(r.via === "email" && r.via_state ? { viaUncertain: true as const } : {}),
+      }));
       // Only when there are some: a page with none reads as the visitor's does.
-      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
+      return c.json({ items: list, nextCursor: hasMore ? (items[0]?.id ?? null) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
     });
 
   route(app, {

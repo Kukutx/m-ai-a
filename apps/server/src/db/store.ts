@@ -390,6 +390,12 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** A person's reply sent by e-mail to the address the visitor left (message_authors.via, 101; read by listMessages). */
+  via?: "email" | null;
+  /** With `via`: the address it went to (only the console shows it, to those who reply to visitors). */
+  via_address?: string | null;
+  /** With `via`: 'sending' while the mail server has it, 'uncertain' when it did not confirm it (105); null once sent. */
+  via_state?: string | null;
   /** The language the answer is written in (1.0.55; message_languages, 106, read with langMark); null for quotes, replies by a person and older rows. */
   lang?: string | null;
   created_at: Date;
@@ -672,6 +678,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.via === "email" ? { via: "email" as const } : {}),
   ...(r.role === "assistant" && r.lang ? { lang: r.lang } : {}),
   createdAt: iso(r.created_at),
 });
@@ -735,14 +742,14 @@ export const REPLY_ROLES = Object.entries(ROLE_PERMISSIONS)
 
 /**
  * Whether someone who can answer in the Inbox (REPLY_ROLES) has the console open now: an enabled user with a session
- * used within ONLINE_WITHIN. Only whether: never who, or how many. With `widgetId` (a group's request, 1.0.55): only
- * someone who works on that site (eligible.ts).
+ * used within ONLINE_WITHIN, not away (the Inbox's «Disponibile» switch, `away_since`, 1.0.55). Only whether: never who,
+ * or how many. With `widgetId` (a group's request, 1.0.55): only someone who works on that site (eligible.ts).
  */
 export async function operatorOnline(sql: Tx, tenantId: string, widgetId?: string | null): Promise<boolean> {
   const [r] = await sql<{ online: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM console_sessions s JOIN console_users u ON u.id = s.user_id JOIN tenants t ON t.id = u.tenant_id
-      WHERE u.tenant_id = ${tenantId} AND ${widgetId ? eligible(sql, "u", widgetId) : sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})`}
+      WHERE u.tenant_id = ${tenantId} AND ${widgetId ? eligible(sql, "u", widgetId) : sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})`} AND u.away_since IS NULL
         AND s.expires_at > now() AND s.last_seen_at > now() - ${ONLINE_WITHIN}::interval AND (s.method = 'sso' OR t.local_passwords)
     ) AS online`;
   return r?.online ?? false;
@@ -1362,7 +1369,9 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages
+    SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via,
+      (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address,
+      (SELECT a.via_state FROM message_authors a WHERE a.message_id = messages.id) AS via_state, ${langMark(sql)} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC
