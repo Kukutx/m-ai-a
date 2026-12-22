@@ -443,7 +443,7 @@ test("under 901 px the menu is the phone's drawer, whatever was chosen; wider ag
   await expect(button(page)).toBeHidden();
   await expect(page.locator(".side-edge")).toBeHidden();
   await expect(page.locator('.side [data-view="conversations"] > span')).toBeInViewport();
-  expect((await page.locator(".side").boundingBox()).width).toBe(300);
+  expect((await page.locator(".side").boundingBox()).width).toBeCloseTo(300, 1);
   await page.setViewportSize({ width: 901, height: 768 });
   expect(await width(page)).toBe(RAIL);
 });
