@@ -3834,6 +3834,40 @@ export const VendorSettingsView = z.object({
 });
 export type VendorSettingsView = z.infer<typeof VendorSettingsView>;
 
+// ---------------------------------------------------------------------------
+// Installation: its language and the organization's name, asked at the first run (1.0.55)
+// ---------------------------------------------------------------------------
+
+/**
+ * A new installation's first run (1.0.55): the console asks its language and the organization's name once. `language`
+ * is the installation's (the stored choice, else `DEFAULT_LANGUAGE`): the last fallback of every text, the language of
+ * new assistants and widgets, of the console's e-mails and of the console when neither a saved choice nor the browser
+ * gives one it has.
+ */
+export const InstallationView = z.object({
+  /** True on a new installation until its language and name are set; false once set, and on one that ran before 1.0.55. */
+  firstRun: z.boolean(),
+  language: z.string(),
+  /** The languages to choose from (the server's), each by its own name. */
+  languages: z.array(z.object({ code: z.string(), name: z.string() })),
+  /** The organization's name, as e-mails, the sign-in page and authenticator apps show it. */
+  organization: z.string(),
+  /** False when this caller cannot set them: the platform API is on, or the installation has more than one organization. */
+  editable: z.boolean(),
+});
+export type InstallationView = z.infer<typeof InstallationView>;
+
+/**
+ * Sets the installation's language and the organization's name; ends the first run. Texts the first setup (`seed`)
+ * wrote in the language before and nobody changed since (the first assistant's, the demo widget's and the demo
+ * source's names) are written again in the new one.
+ */
+export const InstallationInput = z.strictObject({
+  language: LanguageCode,
+  organization: z.string().trim().min(1).max(120),
+});
+export type InstallationInput = z.infer<typeof InstallationInput>;
+
 const CountedQuestion = z.object({ question: z.string(), count: z.number().int(), lastAskedAt: Timestamp });
 /**
  * A knowledge gap (1.0.55): `gapKey` names its question (send it as a verified answer's `origin.gapKey`); `assistantIds`,

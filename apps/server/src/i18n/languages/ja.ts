@@ -132,4 +132,5 @@ export default {
     suggestions: ["アシスタントをサイトに埋め込むには？", "サインインしたユーザーはどのように扱われますか？", "どの AI モデルに対応していますか？"],
     disclaimer: "AI の回答には誤りが含まれる場合があります。重要な情報はご確認ください。",
   },
+  seedNames: { organization: "自分の組織", widget: "デモ用ウィジェット", source: "はじめに（デモ）" },
 } satisfies ServerLanguage;

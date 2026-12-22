@@ -132,4 +132,5 @@ export default {
     suggestions: ["Si vendoset asistenti në një faqe interneti?", "Si i njeh asistenti përdoruesit që kanë hyrë në llogari?", "Cilat modele të IA mbështeten?"],
     disclaimer: "Përgjigjet gjenerohen nga inteligjenca artificiale dhe mund të përmbajnë gabime. Verifikoni informacionet e rëndësishme.",
   },
+  seedNames: { organization: "Organizata ime", widget: "Widget demonstrues", source: "Hapat e parë (demonstrim)" },
 } satisfies ServerLanguage;

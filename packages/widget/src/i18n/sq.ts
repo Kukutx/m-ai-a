@@ -60,6 +60,8 @@ export default {
   approvalNeeded: "Dëshironi ta lejoni këtë veprim?",
   allow: "Lejo",
   deny: "Mos lejo",
+  valueYes: "Po",
+  valueNo: "Jo",
   declined: "Nuk u lejua",
   approved: "U lejua",
   related: "Pyetje të ngjashme",

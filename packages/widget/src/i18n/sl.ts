@@ -60,6 +60,8 @@ export default {
   approvalNeeded: "Ali želite dovoliti to dejanje?",
   allow: "Dovoli",
   deny: "Ne dovoli",
+  valueYes: "Da",
+  valueNo: "Ne",
   declined: "Ni dovoljeno",
   approved: "Dovoljeno",
   related: "Sorodna vprašanja",
