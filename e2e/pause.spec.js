@@ -73,7 +73,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     await signIn(page);
     await openPage(page, "widgets");
     const row = page.locator("tr", { hasText: name });
-    await row.getByRole("button", { name: "Pause", exact: true }).click();
+    await fromMenu(page, row, "Pause");
     const dialog = page.getByRole("dialog", { name: `Pause the widget: ${name}` });
     // One sentence before the choice; what it means for answers and the team behind «?».
     await expect(dialog).toHaveAccessibleDescription("While the widget is paused, the assistant answers nobody. You can resume at any time.");
@@ -126,7 +126,7 @@ test("pauses and resumes a widget from the console: the chat hidden, then a noti
     await row.getByRole("button", { name: "Resume", exact: true }).click();
     await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume", exact: true }).click();
     await expect(row.locator(".badge.warn")).toHaveCount(0);
-    await row.getByRole("button", { name: "Pause", exact: true }).click();
+    await fromMenu(page, row, "Pause");
     await dialog.getByRole("radio", { name: /Show a notice instead/ }).check();
     await dialog.getByRole("button", { name: "Pause", exact: true }).click();
     await expect(row).toContainText("Visitors see that the chat is paused");
@@ -206,10 +206,16 @@ async function ownWidgets(request, baseURL) {
     },
   };
 }
+/** A row's action in its «⋯» menu, where Pause and Resume are (1.0.56). */
+async function fromMenu(page, row, name) {
+  await row.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 /** The row of the widget with this name on the page shown. */
 const widgetRow = (page, name) => page.locator("section.page:not(.pending) tr", { has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
 
-test("after Pause or Resume the keyboard stays on the widget's toggle, in the list and in the form", async ({ page, request, baseURL }) => {
+test("after Pause or Resume the keyboard stays on the widget's «⋯» in the list and on its toggle in the form", async ({ page, request, baseURL }) => {
   const own = await ownWidgets(request, baseURL);
   // Named for this run: a widget an earlier run could not remove does not get in the way.
   const name = `Pause keyboard widget ${Date.now() % 100000}`;
@@ -217,15 +223,22 @@ test("after Pause or Resume the keyboard stays on the widget's toggle, in the li
   try {
     await signIn(page);
     await openPage(page, "widgets");
-    // Paused from the list with the keyboard: the focus goes to the row's Resume, not to the page title.
-    await widgetRow(page, name).getByRole("button", { name: "Pause", exact: true }).focus();
-    await page.keyboard.press("Enter");
+    // Paused from the list with the keyboard («⋯», then Pause): the focus goes back to the row's «⋯», not to the page title.
+    const more = () => widgetRow(page, name).getByRole("button", { name: /^More actions for / });
+    const pick = async (item) => {
+      await page.keyboard.press("Enter");
+      const entry = page.getByRole("menu").getByRole("menuitem", { name: item, exact: true });
+      await entry.focus();
+      await page.keyboard.press("Enter");
+    };
+    await more().focus();
+    await pick("Pause");
     await page.getByRole("dialog", { name: `Pause the widget: ${name}` }).getByRole("button", { name: "Pause", exact: true }).click();
-    await expect(widgetRow(page, name).getByRole("button", { name: "Resume", exact: true })).toBeFocused();
-    // Resumed: back to its Pause.
-    await page.keyboard.press("Enter");
+    await expect(more()).toBeFocused();
+    // Resumed: back to its «⋯» again.
+    await pick("Resume");
     await page.getByRole("dialog", { name: /^Resume "/ }).getByRole("button", { name: "Resume", exact: true }).click();
-    await expect(widgetRow(page, name).getByRole("button", { name: "Pause", exact: true })).toBeFocused();
+    await expect(more()).toBeFocused();
 
     // In the form: Pause and Resume hand the focus to the button that takes their place.
     await widgetRow(page, name).getByRole("button", { name: "Edit" }).click();
@@ -271,7 +284,7 @@ test("the pause dialog promises what every visitor reads, names the languages th
     const stays = "It stays visible after you resume too: remove it when you are done.";
 
     // Links in the main texts: the dialog promises the links. The way to a notice is inside the notice option only.
-    await widgetRow(page, linked).getByRole("button", { name: "Pause", exact: true }).click();
+    await fromMenu(page, widgetRow(page, linked), "Pause");
     let dialog = page.getByRole("dialog", { name: `Pause the widget: ${linked}` });
     await expect(noticeChoice(dialog)).toContainText("The chat says it is paused and shows the widget's links, so visitors know where else to get help.");
     await expect(addNotice(dialog)).toBeHidden();
@@ -284,7 +297,7 @@ test("the pause dialog promises what every visitor reads, names the languages th
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     // A notice only in Italian: every visitor is promised none, and the Italian ones are named.
-    await widgetRow(page, italian).getByRole("button", { name: "Pause", exact: true }).click();
+    await fromMenu(page, widgetRow(page, italian), "Pause");
     dialog = page.getByRole("dialog", { name: `Pause the widget: ${italian}` });
     await expect(noticeChoice(dialog)).toContainText(
       "The chat says it is paused and to try again later: the main texts have no notice or links telling visitors where else to get help. Only visitors who use the chat in Italian see a notice.",

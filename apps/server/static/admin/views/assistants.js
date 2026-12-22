@@ -1,14 +1,15 @@
-import { allowed, isOwner } from "../lib/auth.js";
+import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu, unmarkField } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
+import { zoneSelect } from "../lib/timezones.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 import { offerQualityRuns } from "./evals.js";
 import { isStandardText, quickStart, shownText, STANDARD_TEXTS, standardShown, templateLocale } from "./quickstart.js";
-import { choice, disclosure } from "./widgets.js";
+import { choice, disclosure, toastAboveDialog } from "./widgets.js";
 import {
   installation,
   installationLanguage,
@@ -34,6 +35,10 @@ import { sourcesSection } from "./assistantSources.js";
  */
 const formLists = () =>
   Promise.all([api("GET", "/sources"), api("GET", "/models"), api("GET", "/actions"), api("GET", "/mcp-servers"), api("GET", "/playbooks").then((r) => r.items), api("GET", "/widgets")]);
+/** The groups of people who answer requests (GET /teams: { label, teams }), or null when they cannot be read. */
+const teamsOf = () => api("GET", "/teams").catch(() => null);
+/** The server's defaults (settings' serverDefaults), which only roles that manage Settings may read; else null. */
+const serverDefaultsOf = () => (allowed("security:manage") ? api("GET", "/settings").then((r) => r.serverDefaults ?? null, () => null) : null);
 
 export async function assistants(main) {
   const [list, [sources, , actionList, mcpList, playbookList]] = await Promise.all([
@@ -48,16 +53,22 @@ export async function assistants(main) {
   // since this page loaded (a source attached since then shows, so a save keeps it). Not once the opener gave it up
   // (the person left the page, say): the form belongs to the page it was asked on.
   const edit = async (a, signal, section = null) => {
-    const [now, [s, m, acts, mcps, books, widgetList]] = await Promise.all([a && readItem(`/assistants/${a.id}`, tx("The assistant “{0}” was deleted meanwhile.", a.name)), formLists()]);
-    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section);
+    const [now, [s, m, acts, mcps, books, widgetList], serverDefaults, teams] = await Promise.all([
+      a && readItem(`/assistants/${a.id}`, tx("The assistant “{0}” was deleted meanwhile.", a.name)),
+      formLists(),
+      serverDefaultsOf(),
+      teamsOf(),
+    ]);
+    if (!signal.aborted) assistantForm(now, s, m, acts, mcps, () => route(), books, widgetList, section, { serverDefaults, teams });
   };
   // Read-only roles see the settings but get no buttons that would be refused.
   const canWrite = allowed("config:write");
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions: Edit, History and Delete in a wide card; in a narrow one (admin.css .row-wide/.row-narrow, GitHub
-   * and Linear) Edit and «⋯» with History, then Delete after a line.
+   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first, one
+   * frequent harmless action, then «⋯» with what deletes. In a wide card: Edit, History and «⋯» with Delete; in a narrow
+   * one (admin.css .row-wide/.row-narrow) Edit and «⋯» with History, then Delete after a line.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -71,7 +82,11 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const narrow = rowMenu(tx("More actions for {0}", a.name), [{ label: tx("History"), run: history }, canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null]);
+    const label = tx("More actions for {0}", a.name);
+    const del = canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null;
+    const wide = rowMenu(label, [del]);
+    wide?.classList.add("row-wide");
+    const narrow = rowMenu(label, [{ label: tx("History"), run: history }, del]);
     narrow?.classList.add("row-narrow");
     return h(
       "td",
@@ -79,7 +94,7 @@ export async function assistants(main) {
       { class: "row keep-line" },
       h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
       h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
-      canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
+      wide,
       narrow,
     );
   };
@@ -144,7 +159,7 @@ const sameItems = (x = [], y = []) => {
   return a.size === b.size && [...a].every((id) => b.has(id));
 };
 
-function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null) {
+function assistantForm(a, sources, models, actionList, mcpList, done, playbookList = [], widgetList = [], section = null, { serverDefaults = null, teams = null } = {}) {
   const canWrite = allowed("config:write");
   // A new assistant's texts are in the installation's language, whatever the console's.
   const starting = newAssistantTexts();
@@ -188,12 +203,12 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     promptInjection: h("input", { type: "checkbox", checked: a?.guardrails?.promptInjection ?? false }),
     checkAnswers: h("input", { type: "checkbox", checked: a?.guardrails?.checkAnswers ?? true }),
     refusalMessage: h("textarea", { value: shownText("refusal", a?.guardrails?.refusalMessage ?? STANDARD_TEXTS.refusal), maxlength: 1000, rows: 2, class: "sentence", dir: "auto" }),
-    changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
+    changeNote: h("input", { maxlength: 300 }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     address: h("select", {}, Object.entries(ADDRESSES()).map(([v, t]) => h("option", { value: v, text: t }))),
-    timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
-    quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
+    timeZone: zoneSelect(a?.style?.timeZone ?? "", {}, { empty: tx("The visitor's time zone") }),
+    quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null, serverDefaults?.quotesMinRelevance)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
     feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
@@ -204,6 +219,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   f.address.value = a?.style?.address ?? "default";
   // The visitor texts as the form first showed them: left so, the stored text is sent back as it is.
   const opened = { handoff: f.handoffMessage.value, refusal: f.refusalMessage.value };
+  const offered = offeredTeams(a, teams, f.handoffConfirm);
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
@@ -315,7 +331,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // A feed of suggested questions holds no knowledge: it is chosen under "Also show".
   const sourceChecks = sources.filter((s) => s.type !== "suggestions").map((s) => {
     const c = h("input", { type: "checkbox", name: "sourceIds", value: s.id, checked: a?.sourceIds.includes(s.id) });
-    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", text: s.access.join(", ") }));
+    return h("label", { class: "check parts" }, c, h("span", { class: "check-name", text: s.name }), h("span", { class: "badge as-is", text: s.access.map(accessLabel).join(", ") }));
   });
   /** Assigned items the form has no box for that the server said no longer exist: left out of the next save. */
   const gone = new Set();
@@ -505,6 +521,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       afterWait: a?.handoff?.afterWait ?? "contacts",
       phone: f.handoffPhone.value.trim() || null,
       email: f.handoffEmail.value.trim() || null,
+      ...offered.value(),
     },
     guardrails: {
       blockedTerms: lines(f.blockedTerms.value),
@@ -617,9 +634,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           group(
             null,
             null,
-            // Empty: the visitor's time zone, as its placeholder says.
-            narrow(field(tx("Time zone (optional)"), f.timeZone, tx("Empty: the visitor's time zone."))),
-            h("datalist", { id: "ga-timezones" }, (Intl.supportedValuesOf?.("timeZone") ?? []).map((z) => h("option", { value: z }))),
+            // A list to pick from; its first choice, the visitor's own time zone, saves none.
+            narrow(field(tx("Time zone"), f.timeZone, tx("What «today» and «now» mean in answers."))),
           ),
         ),
       ],
@@ -637,6 +653,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           // Empty: «Support team» in the person's language, as the placeholder shows.
           row(field(tx("“Talk to a person” button text (optional)"), f.handoffLabel), field(tx("Team name people see (optional)"), f.handoffAgentName, tx("When the person answering has no name of their own."))),
           tick(f.handoffConfirm, tx("Ask for confirmation before handing over to a person"), tx("A card with Yes and No: nothing reaches the team before Yes.")),
+          offered.el,
         ),
         group(
           tx("When nobody answers"),
@@ -718,7 +735,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
-            toast(a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name));
+            const said = a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name);
+            toast(said);
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
@@ -728,11 +746,14 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
               const rerun = out.modelAlias !== a.modelAlias
                 ? offerQualityRuns([out.id], tx("This assistant now uses the model type {0}, so its answers may change. Run its quality tests to compare with the last results.", typeName(out.modelAlias))).catch(failed)
                 : Promise.resolve();
-              rerun.then(() => showReadinessIfOpen({ assistantId: out.id, page })).catch(showError);
+              rerun
+                .then(() => showReadinessIfOpen({ assistantId: out.id, page }))
+                .then(() => toastAboveDialog(said))
+                .catch(showError);
             }
           } catch (err) {
             for (const id of goneUnseen(err, form)) gone.add(id);
-            msg.replaceChildren(errorNotice(err, form));
+            msg.replaceChildren(...[offered.notice(err, form)].flat());
             // A refused value: its category is shown, and its language's tab when it is a text of another language.
             const bad = form.querySelector('[aria-invalid="true"]');
             if (bad) {
@@ -748,8 +769,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone.
-      field(tx("Note (optional)"), f.changeNote),
+      // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone. Not on
+      // a new assistant: nothing has changed yet (its history starts with «Created»).
+      a ? field(tx("Change note (optional)"), f.changeNote, tx("What changed and why: shown in the history.")) : null,
       { create: !a },
     ),
   );
@@ -811,7 +833,7 @@ function suggestionsShown(v, a, show) {
         h("div", { dir: "auto", text: x.text }),
         h(
           "div",
-          { class: "row", style: "margin-top:var(--space-1)" },
+          { class: "row sugg-marks", style: "margin-top:var(--space-1)" },
           x.hidden
             ? badge("", tx("Hidden by the team"))
             : [
@@ -944,7 +966,7 @@ const CONFIG_LABELS = {
   name: tx("Name"), instructions: tx("Instructions"), modelAlias: tx("Model type"), greeting: tx("Greeting"), suggestions: tx("Suggested questions"),
   placeholder: tx("Input placeholder"), disclaimer: tx("Disclaimer"), sourceIds: tx("Knowledge sources"), groundedOnly: tx("Sources only"),
   actionIds: tx("Actions"), mcpServerIds: tx("MCP servers"), handoff: tx("Human handoff"), followUps: tx("Follow-up suggestions"),
-  queryRewrite: tx("Query rewriting"), agenticSearch: tx("Extra searches"), clientTools: tx("Page tools"), redactPii: tx("Mask personal data"), guardrails: tx("Guardrails"),
+  queryRewrite: tx("Query rewriting"), agenticSearch: tx("Extra searches"), clientTools: tx("Page tools"), redactPii: tx("Personal data masking"), guardrails: tx("Guardrails"),
   memory: tx("Memory"), playbookIds: tx("Playbooks"), style: tx("Tone, length and time zone"),
   mainLanguage: tx("Language of the main texts"), texts: tx("Texts in other languages"),
   suggestionSources: tx("Suggested questions: also show"),
@@ -988,8 +1010,90 @@ const TONES = () => ({ neutral: tx("Neutral"), friendly: tx("Friendly"), formal:
 const LENGTHS = () => ({ short: tx("Short"), medium: tx("Medium"), detailed: tx("Detailed") });
 const ADDRESSES = () => ({ default: tx("Usual for each language"), formal: tx("Formal (Lei, Sie, vous)"), informal: tx("Informal (tu, du)") });
 
+/** The words of the groups an assistant offers, by the organization's choice: offices or groups (views/teams.js). */
+const offerWords = (label = me?.teams?.label) =>
+  label === "offices"
+    ? {
+        title: tx("Offices to choose from"),
+        more: tx("Applies to the widget, the channels and the office the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any office."),
+        lost: tx("A chosen office no longer exists: reload the page and choose again."),
+      }
+    : {
+        title: tx("Groups to choose from"),
+        more: tx("Applies to the widget, the channels and the group the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any group."),
+        lost: tx("A chosen group no longer exists: reload the page and choose again."),
+      };
+
+/**
+ * The groups of people who answer requests that the assistant offers (handoff.teamIds, 1.0.56): all of them, those added
+ * later too (null), or only those ticked; none ticked sends requests to the general queue. Two choices, then the ticks
+ * (GitHub's «All repositories / Only select repositories»), in the organization's words. Shown with at least one group
+ * and the confirmation card on, where a visitor chooses; hidden, the saved value is sent as it is. A server that leaves
+ * the field out of its answers (older than 1.0.56) gets none. `teams`: GET /teams, or null.
+ */
+let offers = 0;
+function offeredTeams(a, teams, confirm) {
+  const words = offerWords(teams?.label);
+  const known = !a || Object.hasOwn(a.handoff ?? {}, "teamIds");
+  const saved = a ? a.handoff?.teamIds : undefined;
+  const groups = teams?.teams ?? [];
+  const all = h("input", { type: "radio", name: "handoff.teamIds", value: "all", checked: saved == null });
+  const only = h("input", { type: "radio", name: "handoff.teamIds", value: "only", checked: saved != null });
+  // A group deleted since is no longer listed: the server took it off the saved list too.
+  const boxes = groups.map((t) => h("input", { type: "checkbox", value: t.id, checked: saved?.includes(t.id) ?? false }));
+  const none = h("p", { class: "hint", role: "status", text: tx("None chosen: requests go to the general queue.") });
+  const picks = h("div", { class: "team-picks" }, boxes.map((b, i) => tick(b, groups[i].name)));
+  const help = helpToggle(words.more);
+  // Named by its title alone: «?» is no part of the group's name.
+  const title = h("span", { id: `team-offer-${++offers}`, text: words.title });
+  const el = h(
+    "fieldset",
+    { class: "fm-group team-offer", "aria-labelledby": title.id },
+    h("legend", {}, h("span", { class: "label-line fm-label" }, title, help.button)),
+    help.text,
+    tick(all, tx("All, also those added later")),
+    tick(only, tx("Only these")),
+    picks,
+    none,
+  );
+  all.dataset.label = words.title;
+  const sync = () => {
+    el.hidden = !(known && groups.length && confirm.checked);
+    picks.hidden = !only.checked;
+    none.hidden = !only.checked || boxes.some((b) => b.checked);
+  };
+  for (const c of [all, only, confirm, ...boxes]) c.addEventListener("change", sync);
+  sync();
+  return {
+    el,
+    /** The part of the handoff body: the choice made, the saved one while hidden, nothing for an older server. */
+    value: () => {
+      if (!known) return {};
+      if (el.hidden) return saved === undefined ? {} : { teamIds: saved };
+      return { teamIds: all.checked ? null : boxes.filter((b) => b.checked).map((b) => b.value) };
+    },
+    /**
+     * A refused save in words, as errorNotice says it; a group chosen here that was deleted meanwhile (unknown_team) in
+     * this field's own words, marked under its ticks, with the other faults the server found.
+     */
+    notice: (err, form) => {
+      const lost = (x) => x?.path === "handoff.teamIds" && x.reason === "unknown_team";
+      if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return errorNotice(err, form);
+      const rest = err.details.filter((x) => !lost(x));
+      const others = rest.length ? errorNotice(Object.assign(new ApiError(err.status, { error: { code: err.code, message: err.message } }), { details: rest }), form) : null;
+      if (!rest.length) for (const el of form.querySelectorAll("[data-error-id]")) unmarkField(el);
+      markField(only, words.lost, picks);
+      return [notice(words.lost, true), others].filter(Boolean);
+    },
+  };
+}
+
+/** The groups offered, as the version comparison reads them: all, their names, or none. */
+const offeredText = (v, refs) =>
+  v == null ? tx("All") : v.length ? v.map((id) => refs?.teams?.teams?.find((t) => t.id === id)?.name ?? id).join(" · ") : tx("None (general queue)");
+
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */
-const CONFIG_PARTS = () => ({
+const CONFIG_PARTS = (refs = null) => ({
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
     message: [tx("Message shown to the person"), visitorValue("handoff")],
@@ -1003,6 +1107,7 @@ const CONFIG_PARTS = () => ({
     phone: [tx("Office phone"), shownValue],
     email: [tx("Office e-mail"), shownValue],
     messages: [tx("Message in other languages"), (v) => (v && Object.keys(v).length ? Object.entries(v).map(([code, text]) => `${languageName(code)}: ${text}`).join("\n") : "—")],
+    teamIds: [offerWords(refs?.teams?.label).title, (v) => offeredText(v, refs)],
   },
   // One row per language whose texts changed; "*" stands for any language.
   texts: { "*": (code) => [languageName(code), versionShown] },
@@ -1037,10 +1142,16 @@ function quotesFloorText(v) {
   return QUOTES_FLOORS().find(([x]) => x === v)?.[1] ?? tx("Custom: {0}", fmtNumber(v));
 }
 
-function quotesFloorOptions(current) {
+/**
+ * The floors to choose from, the saved one kept. The server's setting says what it is where the console can read it
+ * (`server`: settings' serverDefaults, for roles that manage Settings, from 1.0.56), as the token budget shows the limit
+ * that applies (GitHub's «Default (main)»); else its name alone.
+ */
+function quotesFloorOptions(current, server = undefined) {
   const known = QUOTES_FLOORS().some(([x]) => x === current);
   const list = known ? QUOTES_FLOORS() : [...QUOTES_FLOORS(), [current, quotesFloorText(current)]];
-  return list.map(([v, text]) => h("option", { value: v === null ? "" : String(v), text, selected: v === current }));
+  const named = (v, text) => (v === null && typeof server === "number" ? tx("Server setting ({0})", quotesFloorText(server)) : text);
+  return list.map(([v, text]) => h("option", { value: v === null ? "" : String(v), text: named(v, text), selected: v === current }));
 }
 
 /** A config value as readable text: ids become names, lists one per line. */
@@ -1062,7 +1173,7 @@ const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" &
  * guardrails, style) gives a row for each of its parts that changed. [group label, label, old, new].
  */
 function configDiff(before, after, refs) {
-  const parts = CONFIG_PARTS();
+  const parts = CONFIG_PARTS(refs);
   const rows = [];
   for (const [k, label] of Object.entries(CONFIG_LABELS)) {
     if (stable(before[k]) === stable(after[k])) continue;
@@ -1074,7 +1185,8 @@ function configDiff(before, after, refs) {
     for (const p of keys) {
       const was = before[k]?.[p];
       const now = after[k]?.[p];
-      if (stable(was) === stable(now)) continue;
+      // A part an older version did not have yet (absent) reads as its empty value (null): no row for it.
+      if (stable(was ?? null) === stable(now ?? null)) continue;
       const [partLabel, show] = parts[k][p] ?? parts[k]["*"]?.(p) ?? [p, (v) => configText(p, v, refs)];
       // A part with a label of its own (see CHANGE_LABELS) is not shown under the group's label.
       rows.push([`${k}.${p}` in CHANGE_LABELS ? null : label, partLabel, show(was), show(now)]);
@@ -1157,8 +1269,9 @@ async function versionHistory(a, refs) {
 }
 
 async function compareVersion(a, version, current, refs) {
-  const [old, live] = await Promise.all([api("GET", `/assistants/${a.id}/versions/${version}`), api("GET", `/assistants/${a.id}/versions/${current}`)]);
-  const rows = configDiff(old.config, live.config, refs);
+  // The groups too, by name, for the groups offered (handoff.teamIds).
+  const [old, live, teams] = await Promise.all([api("GET", `/assistants/${a.id}/versions/${version}`), api("GET", `/assistants/${a.id}/versions/${current}`), teamsOf()]);
+  const rows = configDiff(old.config, live.config, { ...refs, teams });
   const heads = [tx("Field"), `v${version}`, tx("v{0} (live)", current)];
   const cell = (label, v) => {
     const { text, note } = typeof v === "object" ? v : { text: v, note: null };

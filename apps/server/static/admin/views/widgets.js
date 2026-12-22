@@ -4,7 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
-import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
@@ -40,16 +40,18 @@ export async function widgets(main) {
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
-   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first. In a wide card: Embed,
-   * Edit, Pause and «⋯» with the test page and what breaks what a site already uses and asks first (Rotate secret,
-   * Delete). In a narrow one (admin.css .row-wide/.row-narrow, GitHub and Linear): Edit and one «⋯» with the rest, safe
-   * first, destructive last.
+   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
+   * list (GitHub's and Linear's rows): the main action first, then one frequent harmless action, then «⋯» with the rest,
+   * safe first and what changes or breaks something last. In a wide card: Edit, Embed and «⋯» with the test page, Pause or
+   * Resume, then Rotate secret and Delete, which ask first. In a narrow one (admin.css .row-wide/.row-narrow): Edit and
+   * «⋯» with Embed too. A paused widget also says so under its name, with Resume beside it.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
-    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
-    pause?.classList.add("row-wide");
+    // Pause and Resume run through their own button (its dialogs), from «⋯»; the button itself is not shown.
+    const pause = canWrite ? pauseButton(w, () => backToMenu(w.id), () => addTexts(w)) : null;
+    const pauseItem = pause ? { label: pause.textContent, run: () => pause.click() } : null;
     // In the widget's language, else the console's: the test page itself is in English.
     const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
@@ -80,19 +82,35 @@ export async function widgets(main) {
           }
         : null,
     ];
-    const wide = rowMenu(label, [tryIt, ...risky]);
+    const wide = rowMenu(label, [tryIt, pauseItem, ...risky]);
     wide?.classList.add("row-wide");
-    // The same actions as the wide set: Pause through its own button (its dialogs and its focus).
-    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pause ? { label: pause.textContent, run: () => pause.click() } : null, ...risky]);
+    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pauseItem, ...risky]);
     narrow?.classList.add("row-narrow");
     return h(
       "td",
       { class: "row keep-line" },
-      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
       h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      pause,
+      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
       wide,
       narrow,
+    );
+  };
+  /**
+   * A paused widget, under its name: the mark, what visitors see, and Resume right there (GitHub's disabled workflow
+   * shows its state with «Enable workflow» beside it), as well as in «⋯»: stopping and starting again are the actions
+   * looked for in a hurry.
+   */
+  const pausedLine = (w) => {
+    const resume = canWrite ? pauseButton(w, () => backToMenu(w.id)) : null;
+    resume?.classList.add("small");
+    return h(
+      "div",
+      { class: "small paused-line" },
+      h("span", { class: "badge warn", text: tx("Paused") }),
+      " ",
+      h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }),
+      resume ? " " : null,
+      resume,
     );
   };
   main.append(
@@ -118,7 +136,7 @@ export async function widgets(main) {
                     // The name alone: the technical id is in Embed, where the site's code uses it.
                     h("strong", { dir: "auto", text: w.name }),
                     w.identitySecretUnreadable ? h("div", { class: "small bad", text: tx("Identity secret not readable: rotate it and give the new one to your site.") }) : null,
-                    w.paused ? h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) })) : null,
+                    w.paused ? pausedLine(w) : null,
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
                   h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
@@ -139,18 +157,20 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id, { here: "widgets" }), { wide: true, subtitle: check.name });
 }
 
 /**
  * After Pause or Resume in the list the page shows again (its row reads otherwise, so the page cannot tell it is the
- * same): the focus goes to that widget's Resume or Pause, unless the person moved it meanwhile.
+ * same): the focus goes to that widget's «⋯», the one shown at this width, where Pause and Resume are (GitHub's and
+ * Material's menus), unless the person moved it meanwhile.
  */
-async function backToToggle(id) {
+async function backToMenu(id) {
   await route();
   const at = document.activeElement;
   if (at && at !== document.body && at.id !== "page-title") return;
-  document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"] [data-focus-key="pause"]`)?.focus();
+  const row = document.querySelector(`section.page:not(.pending) tr[data-widget="${CSS.escape(id)}"]`);
+  [...(row?.querySelectorAll(".row-more") ?? [])].find((b) => b.getClientRects().length)?.focus();
 }
 
 /**
@@ -164,7 +184,7 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
     return h("button", {
       class: "btn",
       type: "button",
-      // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
+      // One toggle: Resume and Pause take each other's place, and the focus (see backToMenu and pauseBox).
       "data-focus-key": "pause",
       text: tx("Resume"),
       onclick: safely(async () => {
@@ -421,7 +441,7 @@ async function showSnippet(w, signal) {
       h("pre", { text: html }),
       copyButton(html),
       h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-      readinessBox(w.id),
+      readinessBox(w.id, { here: "widgets" }),
       h(
         "div",
         { style: "margin-top:14px" },
@@ -433,6 +453,26 @@ async function showSnippet(w, signal) {
     ),
     { subtitle: w.name },
   );
+}
+
+/**
+ * After a save, the readiness check may open a dialog over the message that said it (a modal comes above what was in the
+ * top layer before it): said again, quietly, while it is still shown, so it is drawn in that dialog, above it.
+ */
+export function toastAboveDialog(text) {
+  const shown = document.querySelector(".toast-host:popover-open .toast-text");
+  if (text && shown?.textContent === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
+}
+
+/**
+ * A label whose technical term in brackets, «(z-index)», stays on one line: the line breaks before it, never at its
+ * hyphen. `control` keeps the whole text as its name in error messages.
+ */
+function keepWhole(text, control) {
+  control.dataset.label = text;
+  const term = text.match(/\([^()\s]*-[^()\s]*\)/);
+  if (!term) return text;
+  return h("span", {}, text.slice(0, term.index), h("span", { style: "white-space:nowrap", text: term[0] }), text.slice(term.index + term[0].length));
 }
 
 const MAX_START_LINKS = 6;
@@ -458,7 +498,7 @@ const PRESETS = () => [
 
 /** Icons of a start-screen link (LinkIcon); "" = none chosen, the widget shows the generic link icon. */
 const LINK_ICONS = () => [
-  ["", tx("Default")],
+  ["", tx("Default icon")],
   ["link", tx("Link")],
   ["doc", tx("Document")],
   ["calendar", tx("Calendar")],
@@ -1365,8 +1405,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // and keeps it: its own choice, which a later default does not change.
     resumeConversation: choice(
       [
-        ["", tx("New conversation")],
-        ...(t.resumeConversation === "new" ? [["new", tx("New conversation, always")]] : []),
+        ["", tx("Default ({0})", tx("New conversation"))],
+        ...(t.resumeConversation === "new" ? [["new", tx("New conversation")]] : []),
         ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
       ],
@@ -1504,12 +1544,31 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     field(tx("Sign-in page address (optional)"), f.signInUrl, tx("Empty: the message has no button."), tx("Where visitors who are not signed in can sign in.")),
     field(tx("Message for visitors who are not signed in (optional)"), f.signInMessage, tx("Empty: the built-in text, in the visitor's language.")),
   );
-  const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
+  // A choice's hint says what the option chosen does, not what another one would (GOV.UK's hints; GitHub's settings).
+  const accessField = field(
+    tx("Who can use the assistant"),
+    f.access,
+    null,
+    tx("Your site must identify signed-in visitors (MAiA.identify, see the guide). Information meant for the public should normally stay open to everyone."),
+  );
+  const ACCESS_HINTS = () => ({ everyone: tx("Anyone on the allowed websites can ask."), "signed-in": tx("Visitors who are not signed in see a button to sign in instead.") });
+  const syncAccess = () => {
+    signIn.hidden = f.access.value !== "signed-in";
+    setHint(accessField, ACCESS_HINTS()[f.access.value] ?? null);
+  };
   f.access.addEventListener("change", syncAccess);
   syncAccess();
   // The font names matter only with "Other fonts" (1.0.49). Their shape is in the placeholder.
   const fontStackField = field(tx("Font names"), f.fontStack, tx("Separated by commas: letters, digits, spaces, hyphens and quotes only."));
+  const fontField = field(tx("Font"), f.font, null, tx("Other fonts: font names separated by commas. The site must load them; where one is missing, the device's own font is used."));
+  const FONT_HINTS = () => ({
+    "": tx("The font of the style chosen."),
+    site: tx("The font of the page the chat is on."),
+    system: tx("The font of the visitor's device."),
+    custom: tx("The fonts named below, which the site loads."),
+  });
   const syncFont = () => {
+    setHint(fontField, FONT_HINTS()[f.font.value] ?? null);
     fontStackField.hidden = f.font.value !== "custom";
     // Hidden, it cannot be pointed at: required only for a font of one's own.
     f.fontStack.required = f.font.value === "custom";
@@ -1746,18 +1805,22 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
-          if (w) toast(tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()));
+          const said = w ? tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()) : null;
+          if (said) toast(said);
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
             const copySnippet = copyButton(r.embedSnippet);
             modal(
               tx("Widget created"),
-              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copySnippet, secretBox(r.identitySecret, { close: null }), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id)),
+              h("div", {}, h("p", { text: tx("Embed snippet:") }), h("pre", { text: r.embedSnippet }), copySnippet, secretBox(r.identitySecret, { close: null }), h("h3", { class: "rd-heading", text: tx("Readiness check") }), readinessBox(r.widget.id, { here: "widgets" })),
               { wide: true },
             );
             copySnippet.focus();
-          } else showReadinessIfOpen({ widgetId: w.id }).catch(showError);
+          } else
+            showReadinessIfOpen({ widgetId: w.id })
+              .then(() => toastAboveDialog(said))
+              .catch(showError);
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
           // A refused value: its category is shown, and its language's tab when it is a text of another language.
@@ -1851,12 +1914,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           tx("Access"),
           null,
-          field(
-            tx("Who can use the assistant"),
-            f.access,
-            tx("Signed in only: the others see a button to sign in."),
-            tx("Your site must identify signed-in visitors (MAiA.identify, see the guide). Information meant for the public should normally stay open to everyone."),
-          ),
+          accessField,
           signIn,
         ),
         advanced(
@@ -1905,12 +1963,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             null,
             null,
             row(
-              field(
-                tx("Font"),
-                f.font,
-                tx("As on the site: the font of the page the chat is on."),
-                tx("Other fonts: font names separated by commas. The site must load them; where one is missing, the device's own font is used."),
-              ),
+              fontField,
               field(tx("Text size"), f.textSize, tx("On top of the text size each visitor has set.")),
             ),
             fontStackField,
@@ -1965,13 +2018,13 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             ),
             row(
               field(
-                tx("Stacking order (z-index)"),
+                keepWhole(tx("Stacking order (z-index)"), f.zIndex),
                 f.zIndex,
                 tx("Of the button."),
                 tx("Empty: 1035 for the Institutional style, otherwise above everything on the page. Set it if the button covers cookie banners or menus, or they cover it."),
               ),
               field(
-                tx("Stacking order of the open chat (z-index)"),
+                keepWhole(tx("Stacking order of the open chat (z-index)"), f.zIndexOpen),
                 f.zIndexOpen,
                 null,
                 tx("Empty: above accessibility tools and cookie banners, so nothing covers the open chat. Set a lower value only if something on the site must stay on top of it."),
@@ -2120,7 +2173,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id, { here: "widgets" }), { wide: true, subtitle: w.name }) })),
       ),
       disclosure(
         tx("For developers"),

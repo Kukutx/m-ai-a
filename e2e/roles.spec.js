@@ -90,7 +90,10 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
   const owner = await browser.newPage();
   await signIn(owner);
   await openPage(owner, "assistants");
-  await expect(owner.locator("main").getByRole("button", { name: "Delete" }).first()).toBeVisible();
+  // Delete is in each row's «⋯» (1.0.56).
+  await owner.locator("main").getByRole("button", { name: /^More actions for / }).first().click();
+  await expect(owner.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+  await owner.keyboard.press("Escape");
   await expect(owner.locator(".owner-note")).toHaveCount(0);
   await openPage(owner, "settings");
   await expect(owner.locator('input[name="retentionDays"]')).not.toHaveAttribute("readonly", "");
