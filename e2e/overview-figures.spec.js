@@ -1,5 +1,6 @@
-// Overview's five figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where
-// five in a row cut the Italian ones; and one of something said as one, in Overview and Insights.
+// Overview's figures (1.0.56): their words whole and beside their icon, also at 125 % text on a small laptop, where five in
+// a row cut the Italian ones; the numbers of a row on one line whatever the length of their names; and one of something said
+// as one.
 import { expect, signIn, test } from "./helpers.js";
 
 /** The five figures; the page's other tiles (System health) are drawn the same way, with no icon. */
@@ -8,7 +9,15 @@ const FIGURE = "section.page:not(.pending) .grid:has(>a.kpi)>.kpi";
 /** The figures an installation in use has; `now` changes this period's. */
 const FIGURES = { conversations: 1234, engaged: 980, resolved: 742, handoffs: 57, questions: 2345, unanswered: 128, feedbackUp: 64, feedbackDown: 9 };
 
+/** The health report of the same installation: who answered in three ways, and every line a figure can have. */
+const HEALTH = { answers: 2217, failed: 14, byKind: { cloud: 1986, local: 0, extractive: 217, other: 14 }, failovers: 31, extractiveNoModel: 12, extractiveBudget: 205, helperFailovers: 8, p50FirstTokenMs: 1240, p95FirstTokenMs: 4870 };
+
 async function overview(page, now = {}) {
+  await page.route(/\/v1\/admin\/capacity\?/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...HEALTH } } });
+  });
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -25,6 +34,8 @@ for (const [width, height, text, columns] of [
   [1366, 768, 20, 3],
   [1093, 614, 16, 3],
   [1093, 614, 20, 3],
+  [1526, 790, 16, 5],
+  [1526, 790, 20, 5],
   [1920, 1080, 16, 5],
   [1920, 1080, 20, 5],
   [390, 844, 20, 1],
@@ -62,6 +73,12 @@ for (const [width, height, text, columns] of [
         return out;
       });
       expect(wrong).toEqual([]);
+      // The numbers of a row on one line, though one name wraps and the others do not, also in «Health and forecast».
+      const level = (part) => page.locator(TILES).evaluateAll((tiles, sel) => [...Map.groupBy(tiles, (t) => Math.round(t.getBoundingClientRect().top)).values()].map((row) => new Set(row.flatMap((t) => [...t.querySelectorAll(sel)].map((el) => Math.round(el.getBoundingClientRect().top)))).size), part);
+      const numbers = await level(".v");
+      expect(numbers.length).toBeGreaterThan(1);
+      expect((await level(".delta")).filter((n) => n > 1), "rows whose comparisons are not level").toEqual([]);
+      expect(numbers.filter((n) => n !== 1), "rows whose numbers are not level").toEqual([]);
       const tops = await page.locator(FIGURE).evaluateAll((tiles) => tiles.map((t) => Math.round(t.getBoundingClientRect().top)));
       expect(tops.filter((t) => t === tops[0]), "figures in the first row").toHaveLength(columns);
     });
@@ -86,4 +103,27 @@ test("several are said as several", async ({ page }) => {
     "Domande senza risposta": "1 su 9 domande senza risposta",
     "Valutazioni positive": "Utili: 2 · non utili: 1",
   });
+});
+
+test("a number of millions stays whole and inside its tile, and the tile does not scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 });
+  const tile = page.locator(FIGURE).first();
+  await expect(tile.locator(".v")).toHaveText("1.234.567");
+  const seen = await tile.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector(".v"));
+    const [box, ...more] = [...range.getClientRects()];
+    const own = el.getBoundingClientRect();
+    return { lines: 1 + more.length, inside: box.right <= own.right, scrolls: !["visible", "clip"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth };
+  });
+  expect(seen).toEqual({ lines: 1, inside: true, scrolls: false });
+});
+
+test("who answered is a figure as the others: the most used kind's share, the other kinds under it", async ({ page }) => {
+  await overview(page);
+  const who = page.locator(TILES).filter({ hasText: "Chi ha risposto" });
+  await expect(who.locator(".v")).toHaveText("90%");
+  await expect(who.locator(".small.muted").first()).toHaveText("Modello cloud");
+  await expect(who.locator("li")).toHaveText([/^Solo citazioni\s*10%$/, /^Non più configurato\s*1%$/]);
 });
