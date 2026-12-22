@@ -311,6 +311,8 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     await manyWaiting(200, 90);
     await manyWaiting(200, 30, siteB);
     await group([(await t.user("agent")).id], await manyWaiting(200, 30));
+    // Of another group: those requests are not theirs to be reminded of.
+    await group([u.id]);
     const other = await otherOrg();
     const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
     const closed = days[(new Date().getUTCDay() + 3) % 7]!;
@@ -327,6 +329,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     const member = await remindedPerson();
     const outsider = await remindedPerson();
     await group([member.id], [await waiting(10)]);
+    await group([outsider.id]);
     expect(await round()).toBe(1);
     expect(t.mail.sent.map((m) => m.to)).toEqual([member.email]);
     expect(t.mail.to(outsider.email)).toHaveLength(0);
