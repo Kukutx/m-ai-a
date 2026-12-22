@@ -84,13 +84,15 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
   const changeForEveryTenant = <T extends { changed: boolean }>(
     c: Context<AppEnv>,
     write: (tx: Tx) => Promise<T | null>,
-    { action, body, target }: { action: string; body: unknown; target: { type: string; id: string | null } },
+    { action, body, target, cleared }: { action: string; body: unknown; target: { type: string; id: string | null }; cleared?: (saved: T) => readonly string[] },
   ): Promise<T> =>
     sql.begin(async (tx) => {
       // The operator's change is never refused (no tenant check applies to it).
       const saved = (await write(tx))!;
       if (saved.changed) {
-        const changes = redactForAudit(body);
+        // Fields the change removed without the request naming them are in the entry too, as null.
+        const gone = cleared?.(saved) ?? [];
+        const changes = gone.length ? { ...(redactForAudit(body) as object), ...Object.fromEntries(gone.map((k) => [k, null])) } : redactForAudit(body);
         for (const t of await tx<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`) await audit(c, t.id, action, 200, changes, target, tx);
       }
       return saved;
@@ -234,15 +236,16 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "The band, background picture and footer around both consoles (1.0.55), by the rules of " +
         "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures shortened); " +
-        "a request that changes nothing records nothing and keeps `updatedAt`. When the frame was an organization's (saved while it was the only one), " +
-        "its pictures, their names and its footer text are cleared unless sent: they never show in other organizations' consoles.",
+        "a request that changes nothing records nothing and keeps `updatedAt`. When the frame was an organization's (saved while it was the only one, " +
+        "also one since deleted), its pictures, their names and its footer text are cleared unless sent (the audit entry lists them as `null`): they " +
+        "never show in other organizations' consoles.",
       auth: "platform", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
     },
     async (c, { body }) => {
       const saved = await changeForEveryTenant(
         c,
         (tx) => writeConsoleFrame(tx, body, { name: PLATFORM_OPERATOR, tenantId: null }),
-        { action: "console-frame.update", body, target: { type: "console-frame", id: null } },
+        { action: "console-frame.update", body, target: { type: "console-frame", id: null }, cleared: (saved) => saved.cleared },
       );
       // The consoles read it again once it is committed.
       forgetConsoleFrame();

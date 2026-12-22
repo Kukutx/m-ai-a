@@ -47,7 +47,7 @@ export const EMPTY_FRAME: StoredFrame = {
 const FIELDS = Object.keys(EMPTY_FRAME) as (keyof StoredFrame)[];
 
 /** What an organization puts in its frame that is its own: its pictures, their names and its footer. */
-const ORGANIZATION_FIELDS = [
+export const ORGANIZATION_FIELDS = [
   "background", "backgroundDark", "bandLogo", "bandLogoName", "bandLogo2", "bandLogo2Name", "footerText", "footerLogo", "footerLogoName",
 ] as const satisfies readonly (keyof StoredFrame)[];
 
@@ -163,29 +163,39 @@ export async function writeConsoleFrame(
   sql: Tx,
   patch: ConsoleFramePatch,
   by: { name: string | null; tenantId: string | null },
-): Promise<(StoredConsoleFrame & { changed: boolean }) | null> {
+): Promise<(StoredConsoleFrame & { changed: boolean; cleared: (keyof StoredFrame)[] }) | null> {
   const write = async (tx: Tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`instance-settings:${KEY}`}, 0))`;
     const current = await readConsoleFrame(tx);
     // An organization's frame taken over by someone else (the operator, or the organization left after its saver was
-    // deleted): what that organization put in it goes unless sent again, so it never shows in other consoles. The
-    // operator keeps the rest (on or off, colour, width); an organization starts from nothing, as its Settings show.
-    const theirs = current.updatedAt !== null && !savedByOperator(current) && current.updatedByTenant !== by.tenantId;
+    // deleted; a deleted saver leaves no author, which is nobody's own save): what that organization put in it goes
+    // unless sent again, so it never shows in other consoles. The operator keeps the rest (on or off, colour, width);
+    // an organization starts from nothing, as its Settings show. The operator's frame is the installation's: kept.
+    const own = savedByOperator(current) || (by.tenantId !== null && current.updatedByTenant === by.tenantId);
+    const theirs = current.updatedAt !== null && !own;
     const base: Partial<StoredFrame> | null = !theirs ? null : by.tenantId === null ? Object.fromEntries(ORGANIZATION_FIELDS.map((k) => [k, null])) : EMPTY_FRAME;
     const full: ConsoleFramePatch = base ? { ...base, ...patch } : patch;
     checkFramePatch(base ? { ...current.frame, ...base } : current.frame, patch);
     const kept = picturesWithoutMetadata(full);
     // Off is the default, stored as nothing, like every field left empty.
     const change = Object.fromEntries(FIELDS.filter((k) => kept[k] !== undefined).map((k) => [k, k === "enabled" ? kept.enabled || null : kept[k]]));
-    return writeInstanceSetting(tx, KEY, change, by);
+    // What the takeover removed that the request did not name, for the audit entry.
+    const cleared = base ? FIELDS.filter((k) => k in base && patch[k] === undefined && current.frame[k] !== EMPTY_FRAME[k]) : [];
+    const saved = await writeInstanceSetting(tx, KEY, change, by);
+    return saved && { saved, cleared };
   };
-  if ("savepoint" in sql) {
-    const saved = await write(sql);
-    return saved && { ...stored(saved), changed: saved.changed };
-  }
-  const saved = (await (sql as Sql).begin((tx) => write(tx))) as Awaited<ReturnType<typeof write>>;
-  forgetConsoleFrame();
-  return saved && { ...stored(saved), changed: saved.changed };
+  const result = "savepoint" in sql ? await write(sql) : ((await (sql as Sql).begin((tx) => write(tx))) as Awaited<ReturnType<typeof write>>);
+  if (!("savepoint" in sql)) forgetConsoleFrame();
+  return result && { ...stored(result.saved), changed: result.saved.changed, cleared: result.cleared };
+}
+
+/**
+ * When an organization is deleted: what it put in the installation's frame, if it saved it last, goes with it (its
+ * pictures, their names and its footer). Inside the deletion's transaction, before its name as the saver is cleared;
+ * the caller forgets the cached frame after the commit.
+ */
+export async function dropOrganizationFrame(tx: Tx, tenantId: string): Promise<void> {
+  await tx`UPDATE instance_settings SET value = value - string_to_array(${ORGANIZATION_FIELDS.join(",")}, ',') WHERE key = ${KEY} AND updated_by_tenant = ${tenantId}`;
 }
 
 /** A picture's place in its address: kebab-case, `backgroundDark` → `background-dark`, `bandLogo2` → `band-logo-2`. */
