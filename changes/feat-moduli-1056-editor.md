@@ -16,8 +16,7 @@
 - **Widgets and Assistants: one set of row actions at every width.** Both lists begin with Edit (or View); then Embed
   and Pause or Resume (Widgets) or History (Assistants), each an icon named by its word,
   as in the console's other lists. Delete is last in the assistant's row; in the widget's «⋯», after the test page and a line, Rotate secret and Delete. Pause and Resume still ask first; a
-  paused widget says so under its name, and the focus stays on the toggle. Where the actions are words, Pause and
-  Resume are as wide as each other, so the actions of every row stand in line; each allowed website keeps together,
+  paused widget says so under its name, and the focus stays on the toggle. The actions of every row stand in line; each allowed website keeps together,
   the line breaking between them. Pause reads the widget again first: paused meanwhile with a notice, the question
   says so and keeps the notice, where it used to turn it into hiding the chat.
 - **«Privacy and features» says what each choice does.** The section opens with what it holds and one reminder to

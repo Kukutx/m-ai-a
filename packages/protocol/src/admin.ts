@@ -4216,6 +4216,12 @@ export const Overview = z.object({
      * `kind`: a `channel` is paused while it is switched off (1.0.53; absent before: read it as `website`).
      */
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
+    /**
+     * A request for a person made now would be taken and, with the console closed, heard by nobody (1.0.56): no alert on a
+     * computer, no webhook, no e-mail. Only for those who manage people, never through support access; absent for others
+     * and when the server sends no alerts.
+     */
+    nobodyAlerted: z.boolean().optional(),
   }),
 });
 export type Overview = z.infer<typeof Overview>;
@@ -4590,6 +4596,12 @@ export const ConsoleUser = z.object({
    * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
    */
   platformRole: z.enum(PLATFORM_ROLES).optional(),
+  /**
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
+   * there arrived). Never through support access; absent when the server sends no alerts.
+   */
+  alertsOn: z.boolean().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
