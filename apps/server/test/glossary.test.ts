@@ -218,8 +218,8 @@ describe("glossaryHits", () => {
 
 describe("withGlossaryPassages", () => {
   const held: Record<string, number> = { o1: 1, o2: 1, o3: 2, g1: 2, g2: 1, m1: 2, m2: 3 };
-  const merge = (own: string[], extra: string[], moving: string[]) =>
-    withGlossaryPassages(own, extra, (x) => held[x]!, (x) => moving.includes(x));
+  const merge = (own: string[], extra: string[], moving: string[], holding: string[] = []) =>
+    withGlossaryPassages(own, extra, (x) => held[x]!, (x) => moving.includes(x), (x) => holding.includes(x));
 
   it("puts a passage that moves before the first of the question's own that does not and holds fewer, and the others after", () => {
     expect(merge(["o1", "o2"], ["g1", "g2"], ["g1", "g2"])).toEqual(["g1", "o1", "o2", "g2"]);
@@ -235,6 +235,13 @@ describe("withGlossaryPassages", () => {
     expect(merge(["o1", "m1", "o3"], [], ["m1"])).toEqual(["m1", "o1", "o3"]);
     expect(merge(["o3", "m1", "o1"], [], ["m1"])).toEqual(["o3", "m1", "o1"]);
     expect(merge(["o3", "o1", "m2"], ["g1"], ["m2", "g1"])).toEqual(["m2", "o3", "g1", "o1"]);
+  });
+
+  it("never puts a passage that moves above one that holds the question's glossary term itself", () => {
+    // o1 holds fewer of the question's terms, but holds the glossary's term as the question writes it.
+    expect(merge(["o1", "o2"], ["g1"], ["g1"], ["o1"])).toEqual(["o1", "g1", "o2"]);
+    expect(merge(["o1", "o2", "m1"], [], ["m1"], ["o2"])).toEqual(["o1", "o2", "m1"]);
+    expect(merge(["o1", "o2", "o3", "m2"], [], ["m2"], ["o1"])).toEqual(["o1", "m2", "o2", "o3"]);
   });
 });
 
@@ -630,7 +637,7 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
   it("gives a page only the glossary finds only when it covers the question, and none of a source the caller may not read or of chunks already given", async () => {
     const t = await tenant([
       { title: "Refuse collection", content: "Bins are emptied every Tuesday morning." },
-      { title: "Reading room and refuse collection", content: "The reading room has a refuse collection point." },
+      { title: "Reading room and refuse collection", content: "The reading room has a refuse collection point, open during opening hours." },
     ]);
     const staff = await t.call("POST", "/sources", { name: "Crews", type: "manual", access: ["staff"] });
     expect((await t.call("PUT", `/sources/${staff.body.id as string}/documents`, { title: "Crew rota", content: "Refuse collection rota for the crews." })).status).toBe(200);
@@ -656,6 +663,68 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     ]);
     expect((await t.save([group(["civil records", "registry office"])])).status).toBe(200);
     expect(marked(await find(t.tenantId, "civil records telephone"))).toEqual(["Civil records", "+Registry office contacts"]);
+  });
+
+  it("adds no page that holds none of the question's other words, even when its own passages do not hold every term", async () => {
+    const t = await tenant([
+      { title: "Address book", content: "The address of every office." },
+      { title: "Municipality office listing", content: "Municipality office: every service in a list." },
+      { title: "Municipality office contacts", content: "Municipality office address: Main Street 1." },
+    ]);
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "registry address"))).toEqual(["Municipality office contacts", "Address book"]);
+  });
+
+  it("counts the question's other words as whole words: «perso» is not in «personale»", async () => {
+    const t = await tenant([
+      { title: "Documento perso", content: "Se hai perso un documento, fai denuncia." },
+      { title: "Ufficio servizi demografici", content: "Sportello per il personale interno." },
+    ]);
+    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "anagrafe perso documento"))).toEqual(["Documento perso"]);
+  });
+
+  it("gives a passage the glossary's terms for its quotes only when it holds every other word of the question", async () => {
+    const t = await tenant([{ title: "Museo della città", content: "Le ultime mostre del museo egizio." }]);
+    expect((await t.save([group(["comune", "città"])])).status).toBe(200);
+    const q = "ultime notizie dal comune";
+    const found = await find(t.tenantId, q);
+    expect(marked(found)).toEqual(["+Museo della città"]);
+    expect(found[0]!.equivalents).toBeUndefined();
+    expect(quotedPassages({ sources: found, question: q, quotesFloor: 0.25 })).toEqual([]);
+  });
+
+  it("never puts a passage above the page that holds the question's glossary term itself", async () => {
+    const t = await tenant([
+      { title: "Rilascio carta d'identità elettronica", content: "Quando posso fissare l'appuntamento per il rilascio della carta d'identità elettronica? Entro sei mesi dalla scadenza." },
+      { title: "Ristampa PIN della CIE", content: "Clicca qui per prenotare un appuntamento allo sportello." },
+    ]);
+    const q = "prenotare appuntamento carta d'identità elettronica";
+    const before = marked(await find(t.tenantId, q));
+    expect(before[0]).toBe("Rilascio carta d'identità elettronica");
+    expect((await t.save([group(["CIE", "carta d'identità elettronica", "carta di identità"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
+  });
+
+  it("never quotes alone, or names for a suggested question, a verified answer the glossary placed first", async () => {
+    const t = await tenant([{ title: "Orari di apertura degli uffici", content: "Orari degli uffici: dal lunedì al venerdì, dalle 9 alle 12. Orari estivi: dalle 9 alle 11. Orari del sabato: chiuso." }]);
+    const answers = await t.call("POST", "/sources", { name: "Risposte", type: "answers" });
+    expect((await t.call("PUT", `/sources/${answers.body.id as string}/answers`, { question: "Quali sono gli orari dei musei della città?", answer: "I musei sono aperti dal martedì alla domenica, dalle 10 alle 18." })).status).toBe(200);
+    const q = "orari del comune";
+    const cited = async () => {
+      const req = { sources: await find(t.tenantId, q), question: q, quotesFloor: 0.25, language: "it", signal: new AbortController().signal, messages: [] } as unknown as ChatRequest;
+      for await (const c of new ExtractiveChat().stream(req)) if (c.type === "sources") return c.sources.map((s) => s.title);
+      return [];
+    };
+    expect(await cited()).toEqual(["Orari di apertura degli uffici", "Quali sono gli orari dei musei della città?"]);
+    expect((await t.save([group(["citta", "città", "comune"])])).status).toBe(200);
+    const found = await find(t.tenantId, q);
+    expect(found.map((x) => [x.title, !!x.glossaryRaised])).toEqual([["Quali sono gli orari dei musei della città?", true], ["Orari di apertura degli uffici", false]]);
+    expect(await cited()).toHaveLength(2);
+    const all = await t.call("POST", "/assistants", { name: "All", sourceIds: await allSources(t.tenantId) });
+    const assistant = (await getAssistant(sql, t.tenantId, all.body.id as string))!;
+    const quotesOn = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] }, quotesMinRelevance: 0.25 });
+    expect(await checkText({ sql, models: quotesOn, log: silent }, assistant, q)).toMatchObject({ answered: true, verifiedAnswerId: null });
   });
 
   it("adds no page that holds fewer than half the question's other words, even with places free", async () => {
@@ -687,8 +756,6 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
       { title: "Municipality office", content: "Opening hours: Monday to Friday." },
       // The other word in its text only.
       { title: "Front desk", content: "Municipality office opening hours: Tuesday." },
-      // The question's own word in its title: its place is the search's.
-      { title: "Registry at the municipality office", content: "Opening hours: Thursday." },
     ]);
     const before = marked(await find(t.tenantId, "registry opening hours"));
     expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
@@ -696,6 +763,16 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(after[0]).toBe("Municipality office");
     // The others keep the order the search gave them.
     expect(after.slice(1)).toEqual(before.filter((x) => x !== "Municipality office"));
+    // The question's own word in a title: that page's place is the search's, and none goes above it by the glossary.
+    const r = await tenant([
+      { title: "Library", content: "Opening hours, opening hours: nine to twelve. Opening hours in summer: nine to eleven." },
+      { title: "Registry at the municipality office", content: "Opening hours: Thursday." },
+      { title: "Municipality office", content: "Opening hours: Monday to Friday." },
+    ]);
+    const listed = marked(await find(r.tenantId, "registry opening hours"));
+    expect(listed.indexOf("Registry at the municipality office")).toBeGreaterThan(listed.indexOf("Library"));
+    expect((await r.save([group(["registry", "municipality office"])])).status).toBe(200);
+    expect(marked(await find(r.tenantId, "registry opening hours"))).toEqual(listed);
     // One that lacks a word of the question («summer») stays where the search put it.
     const u = await tenant([
       { title: "Opening hours", content: "Opening hours, opening hours: nine to twelve." },

@@ -21,6 +21,13 @@ export function quotedPassages(req: Pick<ChatRequest, "sources" | "question" | "
  * It never invents text, needs no API key and keeps the product usable when
  * every LLM provider is down or not configured yet. Replies in the run's language.
  */
+/**
+ * Whether the first passage to quote is the team's own answer to the question: a verified answer the question's own
+ * words ranked first. Not one the search glossary found or placed first (1.0.55): it answers a question that shares a
+ * term with this one, perhaps not this one.
+ */
+export const teamAnswerFirst = (p: SourcePassage | undefined): p is SourcePassage => !!p?.verified && !p.glossary && !p.glossaryRaised;
+
 export class ExtractiveChat implements ChatModel {
   readonly provider = "builtin";
   readonly model = "extractive";
@@ -34,9 +41,8 @@ export class ExtractiveChat implements ChatModel {
     // Passages that fit the question too weakly are not quoted: an unrelated question gets the "nothing found" text.
     const fitting = quotedPassages(req);
     const best = fitting[0];
-    // A verified answer ranked first is the team's own answer to this question: quote only that. Not one only the
-    // search glossary found: it answers a question that shares a term with this one, perhaps not this one.
-    const alone = !!best?.verified && !best.glossary;
+    // A verified answer ranked first is the team's own answer to this question: quote only that.
+    const alone = teamAnswerFirst(best);
     const top = alone ? [best] : fitting.slice(0, 3);
     const t = messages(req.language);
     let text: string;

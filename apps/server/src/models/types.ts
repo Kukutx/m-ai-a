@@ -74,6 +74,8 @@ export interface SourcePassage {
   official?: string | undefined;
   /** Found only through the organization's search glossary (1.0.55), added to the question's own passages. */
   glossary?: boolean | undefined;
+  /** One of the question's own passages that the search glossary placed above one its own search ranked higher (1.0.55). */
+  glossaryRaised?: boolean | undefined;
   /**
    * The search glossary's terms the passage holds (1.0.55), each with the question's words it stands for: an answer
    * that only quotes passages counts those words as held where the term is (title or heading, or text).
