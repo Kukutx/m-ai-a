@@ -21,11 +21,11 @@ export const LIST_TOTALS_ID = "lists:totals";
 const DESCRIPTION_MAX = 160;
 
 /** Units of time, money and repeats: «quanti anni», «how many days», «combien de temps», «quante volte» ask a duration, an age, a price or how often. */
-const UNITS = String.raw`(?:volte|vezes|veces|times|fois|ori|anni|giorni|mesi|ore|minuti|settimane|euro|soldi|years?|days?|hours?|minutes?|weeks?|months?|euros?|dollars?|money|a[ñn]os|d[ií]as|horas|minutos|semanas|meses|reais|dinheiro|dinero|jahre|tage|stunden|minuten|wochen|monate|male|geld|ans|ann[ée]es|jours|heures|semaines|mois|temps|argent|ani|zile|luni|s[ăa]pt[ăa]m[âa]ni|lei|bani|let|dni|ur|minut|tednov|mesecev|evrov|denarja|[čc]asa|krat|vjet|dit[ëe]?|or[ëe]|muaj|lek[ëe]?|років|днів|годин|хвилин|тижнів|місяців|гривень|грошей|часу|разів)`;
+const UNITS = String.raw`(?:volte|vezes|veces|times|fois|ori|anni|giorni|mesi|ore|minuti|settimane|euro|soldi|years?|days?|hours?|minutes?|weeks?|months?|euros?|dollars?|money|a[ñn]os|d[ií]as|horas|minutos|semanas|meses|reais|dinheiro|dinero|jahre|tage|stunden|minuten|wochen|monate|geld|ans|ann[ée]es|jours|heures|semaines|mois|temps|argent|ani|zile|luni|s[ăa]pt[ăa]m[âa]ni|lei|bani|let|dni|ur|minut|tednov|mesecev|evrov|denarja|[čc]asa|krat|vjet|dit[ëe]?|or[ëe]|muaj|lek[ëe]?|років|днів|годин|хвилин|тижнів|місяців|гривень|грошей|часу|разів)`;
 /** Words after «number of» that make it a phone, a file or an account number, not a count. */
 const IDS = String.raw`(?:tel[eé]fon\p{L}*|tel|fax|cell\p{L}*|celular|m[oó]vil|telem[oó]vel|mobil\p{L}*|whatsapp|protocol\p{L}*|pratica|processo|expediente|dosar|conto|conta|cuenta|cont|partita|codice|carta|cart[aã]o|tarjeta|card|documento|registro|registo|[îi]nregistrare|identifica\p{L}*|emergen\p{L}*|urgen\p{L}*|centralino|ufficio|sportello|vigili|polizia|carabinieri|comando|segreteria|riferimento|referencia|matricola|civico|ticket|contribuinte|dni|nie|nif|cif|cpf|cnp|iban|passaport\p{L}*|pasaport\p{L}*|passport\p{L}*|patente|licen[cç]\p{L}*|faks\p{L}*|llogari\p{L}*|kart\p{L}*|dokument\p{L}*|emergjenc\p{L}*)`;
 /** Words after «the number of the» that make it the number of a place to call or a file, not a count. */
-const OFFICE = String.raw`(?:office|registry|desk|department|town\s+hall|city\s+hall|council|police|helpdesk|help\s+desk|switchboard|reception|counter|hotline|line|phone|case|file|ticket|account|card|passport|licen[cs]e|form|application|request|permit)`;
+const OFFICE = String.raw`(?:office|registry|desk|department|town\s+hall|city\s+hall|council|police|helpdesk|help\s+desk|switchboard|reception|counter|hotline|line|phone|case|file|ticket|account|card|passport|licen[cs]e|form|application|request|permit|municipality|hospital|school|library|museum|station|pharmacy|clinic|mayor)`;
 /** Words of a payment after «totale del»: «il totale del pagamento» is an amount, not a count. */
 const PAYMENT = String.raw`(?:pagament\p{L}*|pagare|importo|importi|dovut\p{L}*|versament\p{L}*|cost\p{L}*|spes\p{L}*|rat[ae]|tass\p{L}*|tribut\p{L}*|bollett\p{L}*|fattur\p{L}*|canone|conto|ordine|carrello|acconto|saldo|mult\p{L}*|sanzion\p{L}*)`;
 /** Words of a price, a cost or a duration after «wie viel», «koliko», «скільки», «كم». */
@@ -54,7 +54,7 @@ const HOW_MANY = new RegExp(
     String.raw`\bcombien\s+(?:de\s+|d['’]\s*)(?!${UNITS}(?![\p{L}]))`,
     String.raw`\bcombien\s+(?:y\s+a[\s-]+t[\s-]+il|il\s+y\s+a|sont|en\s+(?:a[\s-]+t[\s-]+il|existe|compte))`,
     String.raw`\b(?:le|un|du|au)\s+nombre\s+(?:total\s+)?(?:de\b|d['’])`,
-    String.raw`\bwie\s*viele\b(?!\s+${UNITS}(?![\p{L}]))`,
+    String.raw`\bwie\s*viele\b(?!\s+(?:${UNITS}|male)(?![\p{L}]))`,
     String.raw`\bwie\s*viel\b(?!\s+${PRICE}(?![\p{L}]))(?!\s+(?:ist|sind|muss|m[üu]ssen|wird|werden)\b)`,
     String.raw`\b(?:anzahl\s+(?:der|an|von)|gesamtzahl)\b`,
     // Romanian (ț and the older ţ), Slovenian, Albanian

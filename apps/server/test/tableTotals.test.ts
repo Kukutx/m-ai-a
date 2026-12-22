@@ -259,6 +259,90 @@ describe("a list-like table states its total", () => {
   });
 });
 
+describe("a total only when nothing on the page can make it wrong", () => {
+  // A list of services in tables of Nome | Categoria, every row linked, at a listing's own address.
+  const cats3 = (i: number) => ["Tributi", "Anagrafe", "Ambiente"][i % 3]!;
+  const row = (i: number, cat: string) => `<tr><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>${cat}</td></tr>`;
+  const table = (from: number, n: number, cat = cats3, head = "<th>Nome</th><th>Categoria</th>") =>
+    `<table><thead><tr>${head}</tr></thead><tbody>${Array.from({ length: n }, (_, k) => row(from + k, cat(from + k))).join("")}</tbody></table>`;
+  const page = (body: string, lang = "it") => `<!doctype html><html lang="${lang}"><head><title>Servizi</title></head><body><main><h1>Elenco servizi</h1>${body}</main></body></html>`;
+  const T11 = table(1, 11);
+  const total = (html: string) => /^(?:Totale|Total|Gesamt|合计): \d+/mu.exec(extractPage(html, "https://comune.example.it/servizi").text)?.[0] ?? null;
+
+  it("states none under year tabs, year archives, year filters or a layout table's pager", () => {
+    const cases: Record<string, string> = {
+      yearTabs: page(`<div role="tablist"><button role="tab">2025</button><button role="tab">2024</button></div><div role="tabpanel">${T11}</div><div role="tabpanel" hidden>${table(12, 3)}</div>`),
+      yearTabLinks: page(`<ul role="tablist"><li><a role="tab" href="#y25">2025</a></li><li><a role="tab" href="#y24">2024</a></li></ul><div role="tabpanel" id="y25">${T11}</div><div role="tabpanel" id="y24" hidden>${table(12, 9)}</div>`),
+      yearLinks: page(`${T11}<p>Archivio: <a href="/servizi/archivio/2024">2024</a> <a href="/servizi/archivio/2023">2023</a></p>`),
+      yearButtons: page(`<div><button data-anno="2025">2025</button><button data-anno="2024">2024</button></div>${T11}`),
+      oneYear: page(`<p><a href="/servizi/archivio/2024">2024</a></p>${T11}`),
+      layoutPager: page(`<table><tr><td>${T11}<p><a href="/servizi/lista.php?pag=2">2</a> <a href="/servizi/lista.php?pag=3">3</a></p></td></tr></table>`),
+    };
+    for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
+  });
+
+  it("states none when another part of the list is in a hidden panel, or has other columns", () => {
+    const cases: Record<string, string> = {
+      hiddenTab: page(`<div role="tablist"><button role="tab">A-L</button><button role="tab">M-Z</button></div><div role="tabpanel">${T11}</div><div role="tabpanel" hidden>${table(12, 8)}</div>`),
+      ariaHiddenPane: page(`<ul class="nav nav-tabs"><li><a href="#al">A-L</a></li><li><a href="#mz">M-Z</a></li></ul><div class="tab-content"><div class="tab-pane active" id="al">${T11}</div><div class="tab-pane" id="mz" aria-hidden="true">${table(12, 8)}</div></div>`),
+      hiddenAccordion: page(`<button aria-expanded="true">A-L</button><div>${T11}</div><button aria-expanded="false">M-Z</button><div hidden>${table(12, 8)}</div>`),
+      otherColumnsTab: page(`<div class="tab-pane active">${T11}</div><div class="tab-pane">${table(12, 4, cats3, "<th>Nome</th><th>Ufficio</th>")}</div>`),
+      extraColumn: page(`<h2>2025</h2>${T11}<h2>2024</h2>${table(12, 10, cats3, "<th>Nome</th><th>Categoria</th>").replace(/<\/th><\/tr>/, "</th><th>Esito</th></tr>").replace(/<\/td><\/tr>/g, "</td><td>Chiuso</td></tr>")}`),
+      lettersInHead: page(`${table(1, 11, cats3, "<th>Servizi A-L</th><th>Categoria</th>")}${table(12, 10, cats3, "<th>Servizi M-Z</th><th>Categoria</th>")}`),
+      accordionOtherColumns: page(`<div class="accordion"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button">Tributi</button></h2><div class="accordion-collapse collapse show"><div class="accordion-body">${table(1, 11, () => "Tributi", "<th>Servizio</th><th>Area</th>")}</div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed">Anagrafe</button></h2><div class="accordion-collapse collapse"><div class="accordion-body">${table(12, 4, () => "Anagrafe", "<th>Servizio</th><th>Sportello</th>")}</div></div></div></div>`),
+    };
+    for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
+  });
+
+  it("states none beside a control that shows more, whatever element it is", () => {
+    for (const more of [
+      `<button type="button">Carica più servizi</button>`,
+      `<a class="btn btn-primary" role="button">Carica altri</a>`,
+      `<div class="btn" role="button" tabindex="0">Carica altri</div>`,
+      `<button>Altri servizi</button>`,
+      `<span class="btn" onclick="more()">Mostra altri</span>`,
+    ]) expect(total(page(`${T11}${more}`)), more).toBeNull();
+  });
+
+  it("states none when the page states another count", () => {
+    for (const [said, lang] of [
+      [`<p>Totale servizi: 57</p>`, "it"],
+      [`<p>Numero di servizi: 57</p>`, "it"],
+      [`<p>Ci sono 57 servizi</p>`, "it"],
+      [`<p>Elenco dei 57 servizi disponibili</p>`, "it"],
+      [`<h2><a href="/servizi">Servizi (57)</a></h2>`, "it"],
+      [`<h2>Servizi <span class="badge">57</span></h2>`, "it"],
+      [`<h2>Servizi <small>(<span>57</span>)</small></h2>`, "it"],
+      [`<h2>Servizi (57)<div class="sub">Tutti gli sportelli</div></h2>`, "it"],
+      [`<div role="tablist"><button role="tab">Attivi (11)</button><button role="tab">Archiviati (46)</button></div>`, "it"],
+      [`<p>57 services</p>`, "en"],
+      [`<p>There are 57 services</p>`, "en"],
+      [`<p>Es gibt 57 Dienstleistungen</p>`, "de"],
+      [`<p>Il y a 57 services</p>`, "fr"],
+      [`<p>Hay 57 servicios</p>`, "es"],
+      [`<p>Se encontraron 57 servicios</p>`, "es"],
+      [`<p>合计：57</p>`, "zh"],
+      [`<p>共57项</p>`, "zh"],
+    ] as const) expect(total(page(`${said}${T11}`, lang)), said).toBeNull();
+  });
+
+  it("states none for a pager in the table's foot, by its number alone or by its address alone", () => {
+    expect(total(page(T11.replace("</table>", `<tfoot><tr><td colspan="2"><strong>1</strong> <a href="/servizi/elenco?page=2">2</a></td></tr></tfoot></table>`)))).toBeNull();
+    expect(total(page(T11.replace("</table>", `<tfoot><tr><td colspan="2"><a href="/servizi/2"><img src="/next.svg" alt=""></a></td></tr></tfoot></table>`)))).toBeNull();
+  });
+
+  it("still states it when nothing on the page can make it wrong", () => {
+    expect(total(page(T11))).toBe("Totale: 11");
+    expect(total(page(`<p>11 risultati</p>${T11}`))).toBe("Totale: 11");
+    expect(total(page(table(1, 11, (i) => (i <= 4 ? "Area 2" : i <= 8 ? "Tributi" : "Anagrafe"))))).toBe("Totale: 11");
+    expect(total(page(T11.replace("</table>", `<tfoot><tr><td>Totale</td><td>1.234,00 €</td></tr></tfoot></table>`)))).toBe("Totale: 11");
+    for (const amount of ["<p>Totale: 16,00 €</p>", "<p>Totale 120 €</p>", "<p>Totale € 57</p>"]) expect(total(page(`${T11}${amount}`)), amount).toBe("Totale: 11");
+    expect(total(page(`<h2>Servizi (57)</h2>${table(1, 57)}`))).toBe("Totale: 57");
+    expect(total(page(`<h2>Bandi 2026</h2>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<p>Servizi24 attivi, Area 2, COVID-19, Legge 241/90</p>${T11}`))).toBe("Totale: 11");
+  });
+});
+
 describe("the count rule", () => {
   it("gives a count from the total a source states", () => {
     const system = buildSystemPrompt({ assistantName: "A", instructions: "", groundedOnly: true, tools: { search: true, handoff: false, actions: false } });
