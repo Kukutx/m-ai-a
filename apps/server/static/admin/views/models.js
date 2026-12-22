@@ -132,7 +132,7 @@ export async function models(main) {
                 h(
                   "tr",
                   {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
+                  h("td", {}, h("strong", { dir: "auto", text: x.name }), x.name === presetLabel(presetOf(x)) ? null : h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
                   h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
                   h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(

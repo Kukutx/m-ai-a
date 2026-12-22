@@ -234,7 +234,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto" }, u.name ?? address(u.email)), u.name ? h("div", { class: "small muted" }, address(u.email)) : null, self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -518,11 +518,15 @@ function ssoCard(sso, { passwords }) {
   if (!owner) readOnly(form);
   return h(
     "div",
-    { class: "card" },
-    h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-    helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
-    helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    { class: "card card-split" },
+    h(
+      "div",
+      {},
+      h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
+      helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
+      helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
+      h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    ),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );

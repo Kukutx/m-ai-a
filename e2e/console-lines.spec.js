@@ -1,0 +1,161 @@
+// The console's small lines (1.0.56): the values of a table's row stand on one line, whatever they are (text, code, a pill,
+// a choice); every table starts and ends at the same place in its card; two pills never touch; and the focus ring is for
+// who moves with the keys, never left on the last thing clicked by a key that moves nothing (Shift, a screenshot's keys);
+// in a Windows contrast theme, which drops shadows, fields and rows show it too.
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+test.describe.configure({ timeout: 120_000 });
+
+const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const VIEWS = ["assistants", "models", "knowledge", "widgets", "webhooks", "team", "teams", "audit", "conversations"];
+
+/** People, a webhook, a group and a second pill in a row, so the lists have what they are read for; returns how to undo it. */
+async function fill(request) {
+  const made = [];
+  const post = async (path, data, gone) => {
+    const res = await request.post(`/v1/admin${path}`, { headers: auth(), data });
+    expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
+    const saved = await res.json();
+    made.push(`${gone ?? path}/${saved.id}`);
+    return saved;
+  };
+  const t = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  await post("/users", { email: `lines-${t}@example.com`, name: `Lines ${t}`, role: "editor" });
+  await post("/users", { email: `lines-no-name-${t}@example.com`, name: null, role: "agent" });
+  await post("/webhooks", { url: `https://hooks.example.com/${t}`, description: "", enabled: true, events: ["handoff.requested", "conversation.created"] });
+  await post("/teams", { name: `Lines ${t}`, description: "Everything about lines" });
+  return async () => {
+    for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
+  };
+}
+
+/** What is off in the tables shown: values of a row not on one line, tables not as wide as their card, pills that touch. */
+const wrong = (page) =>
+  page.evaluate(() => {
+    const out = [];
+    const shown = (el) => el.checkVisibility() && el.getClientRects().length > 0;
+    /** The line a cell's first text stands on: the bottom of an empty inline box put before it. A choice: its middle, as text's. */
+    const line = (cell) => {
+      const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() && shown(n.parentElement) && !n.parentElement.closest(".visually-hidden,.sr-only,option,svg") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const text = walk.nextNode();
+      const choice = cell.querySelector("select");
+      if (choice && shown(choice) && (!text || choice.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+      if (!text) return null;
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;width:0;height:0;margin:0;padding:0";
+      text.before(probe);
+      const y = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      return { y, text: text.textContent.trim().slice(0, 24) };
+    };
+    for (const table of document.querySelectorAll("section.page:not(.pending) .card table")) {
+      if (!shown(table)) continue;
+      const card = table.closest(".card");
+      const style = getComputedStyle(card);
+      const inner = card.getBoundingClientRect();
+      const box = table.getBoundingClientRect();
+      const start = box.left - inner.left - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth);
+      if (table.parentElement === card && Math.abs(start) > 1) out.push(`a table starts ${start.toFixed(1)} px off its card's text`);
+      for (const tr of table.tBodies[0]?.rows ?? []) {
+        // The actions are buttons: their own test measures them (row-actions-line.spec.js).
+        const values = [...tr.cells].filter((cell) => !cell.matches(".row")).map(line).filter(Boolean);
+        const tops = values.map((v) => v.y);
+        // A code's typeface may stand up to 1 px off (its own metrics).
+        if (values.length > 1 && Math.max(...tops) - Math.min(...tops) > 1.1) out.push(values.map((v) => `${v.text}: ${(v.y - Math.min(...tops)).toFixed(1)}`).join(" | "));
+      }
+    }
+    for (const pill of document.querySelectorAll("section.page:not(.pending) .badge+.badge")) {
+      const before = pill.previousElementSibling;
+      if (!shown(pill) || !shown(before)) continue;
+      const a = before.getBoundingClientRect();
+      const b = pill.getBoundingClientRect();
+      if (Math.abs(a.top - b.top) < 2 && b.left - a.right < 5) out.push(`two pills ${(b.left - a.right).toFixed(1)} px apart: ${before.textContent} ${pill.textContent}`);
+    }
+    return out;
+  });
+
+for (const width of [1526, 1920, 2576]) {
+  test(`${width} px: a row's values stand on one line, tables start with their card's text, pills do not touch`, async ({ page, request }) => {
+    const undo = await fill(request);
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await signIn(page);
+      const found = [];
+      let rows = 0;
+      for (const view of VIEWS) {
+        await openPage(page, view);
+        await page.evaluate(() => document.fonts.ready);
+        rows += await page.locator("section.page:not(.pending) tbody tr").count();
+        found.push(...(await wrong(page)).map((x) => `${view}: ${x}`));
+      }
+      expect(rows).toBeGreaterThan(8);
+      expect(found).toEqual([]);
+    } finally {
+      await undo();
+    }
+  });
+}
+
+test("the focus ring: none on a click, nor when a key that moves nothing goes down; back with Tab and the arrows", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "assistants");
+  const button = page.locator("section.page:not(.pending) .btn.primary").first();
+  /** Whether the element with the focus shows a ring: an outline or the ring's shadow. */
+  const ring = () =>
+    page.evaluate(() => {
+      const style = getComputedStyle(document.activeElement);
+      return parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none";
+    });
+  // Pressed and let go elsewhere: the button has the focus and nothing opens.
+  const box = await button.boundingBox();
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 10, box.y + 200);
+  await page.mouse.up();
+  await button.evaluate((el) => el.focus());
+  expect(await ring()).toBe(false);
+  for (const key of ["Shift", "Control", "Alt", "Meta", "PrintScreen"]) {
+    await page.keyboard.press(key);
+    expect(await ring(), key).toBe(false);
+  }
+  await page.keyboard.press("Tab");
+  expect(await ring()).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(await ring()).toBe(true);
+});
+
+test("in a contrast theme the focus shows on the sign-in fields, a page's fields and choices, and a row", async ({ page, request }) => {
+  const undo = await fill(request);
+  try {
+    await page.emulateMedia({ forcedColors: "active" });
+    /** Fields shown whose outline is missing while they have the focus from the keyboard. */
+    const missing = (selector) =>
+      page.locator(selector).evaluateAll((all) =>
+        all
+          .filter((el) => el.checkVisibility() && !el.disabled)
+          .filter((el) => {
+            el.focus({ focusVisible: true });
+            const style = getComputedStyle(el);
+            return document.activeElement === el && !(parseFloat(style.outlineWidth) >= 2 && style.outlineStyle === "solid");
+          })
+          .map((el) => el.name || el.getAttribute("aria-label") || el.tagName),
+      );
+    await page.goto("/admin/");
+    await expect(page.locator(".login input").first()).toBeVisible();
+    await page.keyboard.press("Tab");
+    expect(await missing(".login :is(input,select,button)")).toEqual([]);
+    await signIn(page);
+    for (const view of ["settings", "team", "inbox"]) {
+      await openPage(page, view);
+      await page.keyboard.press("Tab");
+      const fields = "section.page:not(.pending) :is(input:not([type=hidden],[type=file]),select,textarea)";
+      expect(await page.locator(fields).count()).toBeGreaterThan(0);
+      expect(await missing(fields), view).toEqual([]);
+    }
+    await openPage(page, "team");
+    await page.keyboard.press("Tab");
+    expect(await missing("section.page:not(.pending) tbody tr[tabindex]")).toEqual([]);
+  } finally {
+    await undo();
+  }
+});

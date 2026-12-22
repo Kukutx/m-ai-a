@@ -6,7 +6,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, formActions, guardUnsaved, h, markUnsaved, modal, notice, present, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
+import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, formActions, guardUnsaved, h, headRow, markUnsaved, modal, notice, present, rowMenu, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
 import { check, field, narrow, row } from "../lib/form.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
 
@@ -164,44 +164,37 @@ export async function teams(main) {
     route();
   };
   const names = new Map((list.people ?? []).map((p) => [p.id, p.name]));
-  const item = (t, i) =>
-    h(
-      "div",
-      { class: "rp-item", "data-row": t.id },
-      h("div", { class: "row" }, h("b", { dir: "auto", text: t.name }), statusLine(t)),
-      t.description ? h("div", { class: "rp-body", dir: "auto", text: t.description }) : null,
-      h(
-        "div",
-        { class: "muted small" },
-        t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("No members: everyone who may reply gets its alerts."),
-        " · ",
-        t.hours ? tx("Its own hours") : tx("General hours"),
-        t.contacts ? ` · ${tx("Own contacts")}` : "",
-      ),
+  const remove = async (t) => {
+    const offices = list.label === "offices";
+    const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
+    if (!(await confirmAction(question, tx("Delete")))) return;
+    await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
+    announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
+    route();
+  };
+  const item = (t, i) => {
+    const run = (action) => (trigger) => safely(action)({ currentTarget: trigger });
+    return h(
+      "tr",
+      { "data-row": t.id },
+      h("td", {}, h("b", { dir: "auto", text: t.name }), t.description ? h("div", { class: "small muted", dir: "auto", text: t.description }) : null),
+      h("td", { "data-label": tx("Status") }, statusLine(t)),
+      h("td", { "data-label": tx("People"), dir: "auto", text: t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("Everyone who may reply") }),
+      h("td", { "data-label": tx("Opening hours") }, t.hours ? tx("Its own hours") : tx("General hours"), t.contacts ? h("div", { class: "small muted", text: tx("Own contacts") }) : null),
       write
         ? h(
-            "div",
-            { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
-            h("button", {
-              class: "btn ghost danger",
-              type: "button",
-              text: tx("Delete"),
-              "aria-label": tx("Delete: {0}", t.name),
-              onclick: safely(async () => {
-                const offices = list.label === "offices";
-                const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
-                if (!(await confirmAction(question, tx("Delete")))) return;
-                await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
-                announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
-                route();
-              }),
-            }),
+            "td",
+            { class: "row" },
+            h("button", { class: "btn", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
+            rowMenu(tx("More actions for {0}", t.name), [
+              i > 0 ? { label: tx("Move up"), run: run(move(t, -1)) } : null,
+              i < list.teams.length - 1 ? { label: tx("Move down"), run: run(move(t, 1)) } : null,
+              { label: tx("Delete"), danger: true, run: run(() => remove(t)) },
+            ]),
           )
         : null,
     );
+  };
   // The word: «Offices» or «Groups».
   const label = h("select", { name: "label", disabled: !write }, h("option", { value: "groups", text: tx("Groups"), selected: list.label === "groups" }), h("option", { value: "offices", text: tx("Offices"), selected: list.label === "offices" }));
   label.addEventListener("change", safely(async () => {
@@ -211,14 +204,21 @@ export async function teams(main) {
   }));
   main.append(
     ...present(
+      h("p", { class: "muted", style: "margin-top:0", text: W.intro }),
       h(
         "div",
-        { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
-        h("p", { class: "muted", style: "margin:0;max-width:62ch", text: W.intro }),
+        { class: "row tm-bar" },
         write ? h("button", { class: "btn primary", type: "button", text: W.add, onclick: () => open(null) }) : null,
+        // The word the whole console uses for them: one choice, beside the button instead of in a card of its own.
+        h("label", { class: "tm-word", title: tx("Offices suits a public office; groups any other team.") }, h("span", { text: tx("Name in the console") }), label),
       ),
-      list.teams.length ? h("div", { class: "card" }, h("div", { class: "rp-list" }, list.teams.map(item))) : h("div", { class: "card" }, h("p", { class: "muted", style: "margin:0", text: tx("None yet: every request is in the general queue.") })),
-      h("div", { class: "card" }, h("h2", { text: tx("The word the console uses") }), narrow(field(tx("Call them"), label, tx("Offices suits a public office; groups any other team.")))),
+      h(
+        "div",
+        { class: "card" },
+        list.teams.length
+          ? h("table", { class: "stacked" }, headRow(W.one, tx("Status"), tx("People"), tx("Opening hours"), ...(write ? [""] : [])), h("tbody", {}, list.teams.map(item)))
+          : h("p", { class: "muted", style: "margin:0", text: tx("None yet: every request is in the general queue.") }),
+      ),
     ),
   );
 }

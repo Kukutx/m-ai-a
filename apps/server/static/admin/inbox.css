@@ -429,6 +429,10 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-team-events q{display:block;color:var(--muted);overflow-wrap:anywhere}
 .tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
 .tm-status{white-space:normal;max-width:100%}
+.tm-bar{justify-content:space-between;margin-bottom:12px}
+.tm-word{display:inline-flex;align-items:center;gap:10px;margin-inline-start:auto;font-size:var(--text-sm);color:var(--muted)}
+.tm-word select{width:auto}
+@media (max-width:760px){.tm-word{margin-inline-start:0}}
 @media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
 /* Alerts on this computer (1.0.55): the bell in the list's title row, and the offer above the list until they are on. */
 .ib-listtitle>.btn~.btn{margin-left:0}

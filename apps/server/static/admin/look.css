@@ -76,7 +76,9 @@ td{padding-block:var(--space-3)}
 /* A choice in a row: its text on the row's first line, so the cell starts higher by what the control has over it. */
 @media (min-width:761px){td:has(>select:first-child){padding-top:calc(var(--space-3) - 7px)}}
 /* The pill stands on the line's text without making the line taller above it: a row's values stay on one line. */
-.badge{padding:2px 9px;font-weight:500;line-height:1.4;margin-top:-3px}
+.badge{padding:2px 9px;font-weight:500;line-height:1.4}
+/* In a line of text the pill grows upwards, not the line: rows with one are as tall as the others. */
+:is(td,li,p,.chain-name)>.badge{margin-top:-3px}
 /* A line of details under a row's name stays a line of its own, however wide the column. */
 td>div.ellipsis{display:block}
 /* Conversations: the title opens the conversation and reads as the row's name, not as one more button. */
@@ -272,6 +274,9 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
   .card-col{display:flex;flex-direction:column;gap:var(--space-5);min-width:0;margin-bottom:var(--space-4)}
   .card-col>.card{margin-bottom:0}
   .card-col.level>.card:nth-last-child(1 of :not([hidden])){flex:1 0 auto}
+  /* A card with a form alone on its row: what it is on the left, its fields across the rest, so no half of it is empty. */
+  .card-split{display:grid;grid-template-columns:minmax(20rem,1fr) minmax(0,2fr);column-gap:var(--space-6);align-items:start}
+  .page .content .card.card-split>form:not(.row,:has(table,.sf,.hours-schedule)){max-width:none}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
   /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs

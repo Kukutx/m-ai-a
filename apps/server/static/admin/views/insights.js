@@ -8,6 +8,7 @@ import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
 import { topicsCard } from "./knowledge.js";
+import { cardColumns } from "../lib/columns.js";
 import { sourceSelects, sources, urlFilters } from "../lib/sites.js";
 
 export async function insights(main) {
@@ -27,8 +28,8 @@ export async function insights(main) {
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
   const pct = (n, d) => (d ? percent.format(n / d) : "—");
-  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers. */
-  const question = (text) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }));
+  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; `at`: when, under it. */
+  const question = (text, at) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }), at ? h("div", { class: "small muted", text: fmtDate(at) }) : null);
   /** A button that opens a dialog after loading: pressed once, failures shown. */
   const act = (label, open) => h("button", { class: "btn", type: "button", text: label, onclick: safely(open) });
   const list = (title, hint, rows, empty) =>
@@ -57,10 +58,6 @@ export async function insights(main) {
       stat(tx("Satisfaction"), rate(ins.satisfaction)),
       stat(tx("Positive / negative ratings"), `${fmtNumber(ins.feedbackUp)} / ${fmtNumber(ins.feedbackDown)}`),
     ),
-    // Topic analyses cover every site's questions: not for people limited to some sites, who are told why.
-    me?.widgetScope
-      ? h("p", { class: "muted", text: tx("The topics of the questions cover every channel: people with access to every channel see them.") })
-      : await topicsCard(days),
     ins.resolution?.engaged
       ? h("p", {
           class: "muted small",
@@ -69,26 +66,28 @@ export async function insights(main) {
           text: tx("Resolved: {0} of {1} conversations with an answer. Not resolved: {2} handed to a person, {3} with an answer rated not helpful, {4} whose last question went without an answer (a conversation can count in several).", ...["resolved", "engaged", "handedOff", "downvoted", "noKnowledge"].map((k) => fmtNumber(ins.resolution[k]))),
         })
       : null,
+    // Topic analyses cover every site's questions: not for people limited to some sites, who are told why. Across the page
+    // on a wide screen (not a card of a column): its table has six columns.
+    me?.widgetScope
+      ? h("p", { class: "muted", text: tx("The topics of the questions cover every channel: people with access to every channel see them.") })
+      : h("div", {}, await topicsCard(days)),
     // Roles that cannot read conversations get the figures, not what visitors wrote.
-    ins.quotesWithheld ? withheldCard(ins) : wideLayout(quoteLists(ins, { list, question, act })),
-    // Two short lists side by side on a wide screen (CSS .ins-pair).
-    h(
-      "div",
-      { class: "ins-pair" },
-      list(
-        tx("Tools"),
-        null,
-        ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
-        tx("No tool calls in this period."),
-      ),
-      list(
-        tx("Guardrails"),
-        tx("Questions refused and answers replaced by the assistants' guardrails."),
-        ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
-        tx("Nothing was blocked in this period."),
-      ),
+    ins.quotesWithheld ? withheldCard(ins) : quoteLists(ins, { list, question, act }),
+    list(
+      tx("Tools"),
+      null,
+      ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
+      tx("No tool calls in this period."),
+    ),
+    list(
+      tx("Guardrails"),
+      tx("Questions refused and answers replaced by the assistants' guardrails."),
+      ins.guardrails.map((g) => h("tr", {}, h("td", { text: GUARDRAIL_LABELS[g.kind] ?? g.kind }), h("td", { class: "small", text: `${fmtNumber(g.count)}×` }))),
+      tx("Nothing was blocked in this period."),
     ),
   ));
+  // Two columns at most: these lists have a question and its actions in a row.
+  cardColumns(main, { most: 2 });
 }
 
 /** In place of the lists that quote visitors: why they are not shown, and the figures that stay. */
@@ -110,7 +109,7 @@ function quoteLists(ins, { list, question, act }) {
       ? list(
           tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
           tx("Queries typed in a search box using the search API that matched no knowledge."),
-          ins.searches.gaps.map((q) => h("tr", {}, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }))),
+          ins.searches.gaps.map((q) => h("tr", {}, question(maskedText(q.question), q.lastAskedAt), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }))),
           tx("Every search found something."),
         )
       : null,
@@ -127,8 +126,8 @@ function quoteLists(ins, { list, question, act }) {
             h("strong", { class: "clamp", dir: "auto", title: d.question ? maskedText(d.question).slice(0, 1000) : undefined, text: d.question ? maskedText(d.question) : tx("(question not found)") }),
             h("div", { class: "small muted clamp", dir: "auto", text: maskedText(d.answer) }),
             d.comment ? h("div", { class: "small clamp", dir: "auto", title: d.comment.slice(0, 1000), text: `“${d.comment}”` }) : null,
+            h("div", { class: "small muted", text: fmtDate(d.createdAt) }),
           ),
-          h("td", { class: "small muted", text: fmtDate(d.createdAt) }),
           // Corrected since (1.0.55): said, with the answer to open; else the button, which gives way to that mark once saved.
           d.corrected
             ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
@@ -205,9 +204,8 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
     const row = h(
       "tr",
       { "data-gap": q.gapKey ?? "" },
-      question(maskedText(q.question)),
+      question(maskedText(q.question), q.lastAskedAt),
       h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-      h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }),
       h(
         "td",
         { class: "row" },
@@ -258,15 +256,6 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
 }
 
 /**
- * The lists of what visitors wrote on a wide screen (CSS .ins-pair, .ins-read): knowledge gaps and answers rated not
- * helpful side by side; the other lists across the page, their running text at a reading width.
- */
-function wideLayout([gaps, searches, downvoted, top]) {
-  for (const card of [searches, top]) card?.classList.add("ins-read");
-  return [h("div", { class: "ins-pair" }, gaps, downvoted), searches, top];
-}
-
-/**
  * Adds a visitor's question to an assistant's suggested questions, in the list of a language. The server masks
  * personal data; while the text stays as the visitor wrote it, the console shows where it came from.
  */
@@ -281,7 +270,7 @@ async function addSuggestionDialog(question) {
   const lang = h("select", { name: "language" });
   const text = h("textarea", { name: "text", value: asked, rows: 2, maxlength: 120, required: true, dir: "auto" });
   const mark = h("span", { class: "visitor-words", role: "status" });
-  const current = h("p", { class: "small muted", dir: "auto" });
+  const current = h("p", { class: "small muted", style: "margin:0", dir: "auto" });
   const langField = field(tx("Language"), lang);
   const chosen = () => list.find((a) => a.id === pick.value);
   const showList = () => {
@@ -324,7 +313,7 @@ async function addSuggestionDialog(question) {
     row(field(tx("Assistant"), pick), langField),
     field(tx("Suggested question"), text, mark),
     current,
-    h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );

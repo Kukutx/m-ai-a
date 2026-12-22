@@ -51,7 +51,7 @@ test("the offices page: none at first, one added with its members and own hours,
   expect.soft(await audit(dialog)).toEqual([]);
   await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  const item = page.locator(".rp-item", { hasText: "Tributi" });
+  const item = page.locator("section.page:not(.pending) tbody tr", { hasText: "Tributi" });
   await expect(item).toContainText("TARI, IMU e tasse locali");
   await expect(item).toContainText(name);
   await expect(item).toContainText("Orari propri");
@@ -69,7 +69,25 @@ test("the offices page: none at first, one added with its members and own hours,
   await expect(item).toContainText("Orari generali");
   expect((await call("GET", "/teams")).teams[0].hours).toBeNull();
 
-  await item.getByRole("button", { name: "Elimina: Tributi" }).click();
+  // The order the visitor reads them in, and Delete: behind «⋯», by the keyboard too; the ends of the list offer one way.
+  await call("POST", "/teams", { name: "Anagrafe", description: "Certificati e residenza" });
+  await page.reload();
+  const names = page.locator("section.page:not(.pending) tbody tr td:first-child b");
+  await expect(names).toHaveText(["Tributi", "Anagrafe"]);
+  const more = item.getByRole("button", { name: "Altre azioni per Tributi" });
+  await more.press("Enter");
+  await expect(page.getByRole("menuitem")).toHaveText(["Sposta giù", "Elimina"]);
+  await page.getByRole("menuitem", { name: "Sposta giù" }).press("Enter");
+  await expect(names).toHaveText(["Anagrafe", "Tributi"]);
+  expect((await call("GET", "/teams")).teams.map((t) => t.name)).toEqual(["Anagrafe", "Tributi"]);
+  await more.click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Sposta su", "Elimina"]);
+  await page.keyboard.press("Escape");
+  await call("DELETE", `/teams/${(await call("GET", "/teams")).teams[0].id}`);
+  await page.reload();
+
+  await more.click();
+  await page.getByRole("menuitem", { name: "Elimina" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
   await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
   await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");

@@ -170,7 +170,9 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 /* Each cell draws its own line: collapsed ones are shared, and a cell that stays in view (the actions) covered half of its. */
 table{width:100%;border-collapse:separate;border-spacing:0}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
-th{vertical-align:bottom}
+thead th{vertical-align:bottom}
+/* A name at the start of a row stands on the line of its value. */
+tbody th,tbody th~td{vertical-align:baseline}
 /* Smaller text on a line as tall as the others', so the values of a row stand on one line. */
 td:is(.small,.mono){line-height:calc(var(--text-sm) * 1.5)}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -180,7 +182,7 @@ th{font-size:var(--text-2xs);color:var(--muted);font-weight:600;text-transform:u
 thead th{border-bottom-color:var(--border-strong)}
 /* Only where a pointer hovers: on a touch screen a tap would leave the row, a tile or a request marked (1.0.54). */
 @media (hover:hover){tbody tr:hover td{background:color-mix(in srgb,var(--hover) 60%,transparent)}}
-tr:last-child td{border-bottom:0}
+tr:last-child>:is(td,tbody th){border-bottom:0}
 .muted{color:var(--muted)}.small{font-size:.78125rem}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btn{font:inherit;display:inline-flex;align-items:center;gap:6px;border:var(--control-border) solid var(--border-strong);background:var(--panel);color:var(--fg);border-radius:var(--radius-control);padding:6px 12px;cursor:pointer;line-height:1.35;text-decoration:none;white-space:nowrap;transition:background-color .12s,border-color .12s}
@@ -229,7 +231,7 @@ input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .check{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400}
 /* A tick box or a radio keeps its size beside a long label (a date or a text field in a .check label still fits it). */
-.check>input:is([type=checkbox],[type=radio]){flex:none}
+.check>input:is([type=checkbox],[type=radio]){flex:none;margin-block:0}
 /* A list's tick box with more than a name (its code, a count, badges): on a phone those go to the next line, not
    past the edge, and the name stays beside its box. */
 label.check.parts{flex-wrap:wrap;row-gap:2px}
@@ -298,8 +300,8 @@ td.bad,.bad{color:var(--danger)}
 td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
-td.row:last-child{position:sticky;right:0;background:var(--panel)}
-@media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
+td.row:last-child{position:sticky;right:0;background:var(--panel) padding-box}
+@media (hover:hover){tbody tr:hover td.row:last-child{background-color:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
 /* Up to 600 px the header has no sticky cell over them (below), so a table not shown as cards keeps its actions in their
    column instead of painting them over the others (1.0.55). */
 @media (max-width:600px){table:not(.stacked) td.row:last-child{position:static}}
@@ -308,6 +310,12 @@ td.row:last-child{position:sticky;right:0;background:var(--panel)}
 tbody tr[tabindex]:focus-visible>td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
 tbody tr[tabindex]:focus-visible>td:first-child{box-shadow:inset 2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
 tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}}
+/* Windows contrast themes drop every shadow, so what shows its focus with one (fields, choices, «Show» in a password field,
+   a row) takes an outline there, in the theme's own highlight colour; nothing changes in light and dark. */
+@media (forced-colors:active){
+  :is(input,textarea,select,.login-reveal):focus-visible{outline:2px solid Highlight!important;outline-offset:1px}
+  tbody tr[tabindex]:focus-visible{outline:2px solid Highlight!important;outline-offset:-2px}
+}
 /* Addresses (address() in lib/ui.js) break after their punctuation only in a narrow card (below); elsewhere they wrap as before. */
 .addr wbr{display:none}
 /* In a table (phones have their own layout below): the main column keeps at least 9rem, so a long line elsewhere (a status
@@ -326,7 +334,7 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
   /* At any width: a table with row actions lets its column names wrap before it grows wider than its card; one still wider
      scrolls under its actions, shaded at their edge while something is hidden there. */
   table:has(td.row) th{white-space:normal;word-break:keep-all}
-  table:has(td.row)>thead th:last-child{position:sticky;right:0;background:var(--panel)}
+  table:has(td.row)>thead th:last-child{position:sticky;right:0;background:var(--panel) padding-box}
   td.row:last-child::before,table:has(td.row)>thead th:last-child::before{content:"";position:absolute;top:0;bottom:0;right:100%;width:12px;background:linear-gradient(to left,color-mix(in srgb,var(--fg) 14%,transparent),transparent);opacity:0;pointer-events:none;animation:hidden-under linear both;animation-timeline:--card-x}
   @container (max-width:136ch){
     .addr wbr{display:inline}
@@ -343,6 +351,8 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
   /* A row-actions cell marked keep-line keeps its buttons on one line (phones still stack them, table.stacked). Not
      .one-line: that class clamps a hint to one line and would take the cell out of the table. */
   td.row.keep-line{white-space:nowrap}
+  /* A knowledge gap's two actions side by side as soon as its card has room for them beside the question. */
+  @container (min-width:44rem){.gap-table td.row{white-space:nowrap}}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
@@ -741,11 +751,13 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .chart-ticks{display:flex;justify-content:space-between;font-size:.71875rem;color:var(--muted);margin-top:4px}
 .chart-tip{position:absolute;top:0;width:max-content;max-width:min(260px,100%);background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-lg);padding:6px 10px;font-size:.78125rem;pointer-events:none;white-space:normal}
 .attention{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-details.fold>summary{cursor:pointer;list-style:none}
+:is(details.fold,details.small:not(.fm-more))>summary{cursor:pointer;list-style:none}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary h2{display:inline;margin:0}
-details.fold>summary::before{content:"▸";display:inline-block;width:16px;color:var(--muted)}
-details.fold[open]>summary::before{content:"▾"}
+/* What unfolds has one mark all over the console, the chevron of «Advanced settings» (form.css .fm-more). */
+:is(details.fold,.gaps-done,details.small:not(.fm-more))>summary::before{content:"";display:inline-block;width:7px;height:7px;margin:0 11px .15em 2px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+:is(details.fold,.gaps-done,details.small:not(.fm-more))[open]>summary::before{margin-bottom:.3em;transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){:is(details.fold,.gaps-done,details.small:not(.fm-more))>summary::before{transition:none}}
 details.fold[open]>summary{margin-bottom:12px}
 details.fold.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:12px}
 .stack{display:grid;gap:14px}
@@ -832,12 +844,6 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
-/* Insights on a wide screen: two lists side by side once each can have 48rem (at 100 % text from about 1900 px, later
-   with larger text). The other lists reach the gutter like every card; only their running text keeps a reading width,
-   72ch (the selector outweighs the 66ch of other cards' text from 1600 px). */
-.ins-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,48rem),1fr));align-items:start;gap:var(--space-4) var(--space-5);margin-bottom:var(--space-4)}
-.ins-pair>.card{margin:0;min-width:0}
-.card.ins-read p:not(.notice){max-inline-size:72ch}
 /* Confirmation and error dialogs */
 dialog.narrow{width:min(460px,calc(100vw - 32px))}
 dialog.narrow.leave-dialog{width:min(560px,calc(100vw - 32px))}
@@ -1170,7 +1176,9 @@ tbody tr td{transition:background-color .1s}
   .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf)){grid-template-columns:repeat(auto-fill,minmax(min(100%,26rem),1fr));column-gap:var(--space-5);align-items:start}
   .page:not([data-route^="#/settings"],[data-route^="#/account"]) .content>.card>form:not(.row,:has(.hours-schedule,table,.sf))>:not(label,.two){grid-column:1/-1}
   .page:is([data-route^="#/settings"],[data-route^="#/account"]) .card form:not(:has(table)){max-width:64rem}
-  .card :is(p:not(.notice),.hint,.help-text),.content>p:not(.notice){max-width:66ch}
+  .card :is(p:not(.notice),.hint,.help-text){max-width:66ch}
+  /* A text of the page itself never wraps sooner here than in a window of the usual width. */
+  .content>p:not(.notice){max-width:75rem}
   /* A list's footnote: its line goes across the card, its text keeps the reading width. */
   .card p.owner-note{max-width:none;padding-inline-end:max(0px,calc(100% - 66ch))}
   dialog.sf-dialog{width:min(1480px,calc(100vw - 32px))}
@@ -1229,7 +1237,7 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 @media (pointer:coarse){.link-btn{min-height:44px;padding-inline:4px}}
 .correct-slot{display:inline-flex}
 .gaps-done{margin-top:var(--space-4);border-top:1px solid var(--border);padding-top:var(--space-3)}
-.gaps-done>summary{cursor:pointer;font-weight:600;padding:6px 0;width:max-content;max-width:100%}
+.gaps-done>summary{list-style:none;cursor:pointer;font-weight:600;padding:6px 0;width:max-content;max-width:100%}
 .gaps-done>table{margin-top:var(--space-2)}
 @media (pointer:coarse){.gaps-done>summary{min-height:44px;display:flex;align-items:center}}
 /* Leaving with unsaved changes: Leave without saving on the left, Keep editing and Save on the right (VS Code, Google Docs). */

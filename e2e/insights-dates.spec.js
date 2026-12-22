@@ -44,7 +44,8 @@ for (const [width, height] of [
       await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", /^#\/insights/);
       await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
       const list = page.locator("section.page:not(.pending) .card").filter({ has: page.getByRole("heading", { name: "Lacune nei contenuti" }) });
-      const dates = list.locator("td").filter({ hasText: /\d{1,2}\/\d{1,2}\/\d{4}/ });
+      // Under the question (1.0.56).
+      const dates = list.locator("td div").filter({ hasText: /\d{1,2}\/\d{1,2}\/\d{4}/ });
       await expect(dates.first()).toBeVisible();
       const lines = await dates.evaluateAll((cells) =>
         cells.map((td) => {

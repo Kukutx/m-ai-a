@@ -610,7 +610,7 @@ export const technicalDetails = (text) =>
   text
     ? h(
         "details",
-        { class: "fm-more fm-more-inline small", style: "margin-top:6px" },
+        { class: "fm-more fm-more-inline small" },
         h("summary", {}, h("span", { text: tx("Technical details") })),
         h("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px", text }),
       )

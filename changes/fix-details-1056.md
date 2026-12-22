@@ -5,6 +5,15 @@
   starts and ends at the same place in its card; two pills in a row never touch.
 - **The focus ring** shows for who moves with the keys only: it no longer appears on the last thing clicked when a key that
   moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space and Escape bring it back.
+  In a contrast theme fields and rows with the focus have a ring too (they had none, only a shadow the theme removes).
+- **Groups** are a table like the other lists (state, people, hours; «Edit» and the other actions under «⋯»), and the word
+  the console uses for them is chosen beside the main button instead of in a card of its own.
+- **Insights**: the sentence that explains «Resolved» is right under the figures, the cards stand in two columns that end
+  together on a wide screen, and the date of a question is under it, so the actions stay on one line.
+- **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
+  its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
+- **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
+  line of their text; a page's introduction does not wrap sooner on a wider window.
 
 ## Per i clienti
 
@@ -12,4 +21,6 @@
 
 - **Tabelle della console più ordinate.** I valori e le azioni di ogni riga sono sulla stessa linea e le etichette non si
   toccano più.
+- **I gruppi sono in una tabella** come gli altri elenchi: stato, persone e orari a colpo d'occhio, le azioni in un menu.
+- **Analisi** più ordinata: due colonne sugli schermi grandi, la data sotto ogni domanda, le azioni su una sola riga.
 - **Il contorno intorno all'ultimo pulsante premuto** compare solo a chi usa la tastiera.

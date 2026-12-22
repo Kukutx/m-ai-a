@@ -76,8 +76,12 @@ fieldset.fm-group .fm-field{font-weight:400}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
 /* The same disclosure inside a line of text or a notice (technical details, a test message): no rule above it, the
    summary in the size and colour of the text around it, so every disclosure of the console has one look. */
-.fm-more.fm-more-inline{border-top:0;padding-top:0}
+.fm-more.fm-more-inline{margin-top:6px;border-top:0;padding-top:0}
 .fm-more-inline>summary{font-weight:500;font-size:inherit;color:inherit}
+/* In a table it stands on the line of the row's other values. */
+td>.fm-more.fm-more-inline:first-child{margin-top:0}
+td>.fm-more-inline:first-child>summary{padding-block:0}
+td>.fm-more-inline:first-child>summary>span{align-self:baseline}
 
 /* A control with its unit at the end (Bootstrap's input group): the unit in the control's own frame. */
 .fm-affix{display:flex;align-items:stretch;min-width:0}
