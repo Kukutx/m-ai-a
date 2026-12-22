@@ -38,6 +38,7 @@ export default {
   searchOne: "1 rezultat",
   contactEmailInvalid: "Kontrolloni adresën e e-mailit.",
   contactPhoneInvalid: "Kontrolloni numrin e telefonit.",
+  disclaimerShort: "Përgjigje nga IA: verifikojini",
   retry: "Provo sërish",
   thinking: "Po përgatis përgjigjen…",
   searching: "Po kërkoj në burime…",

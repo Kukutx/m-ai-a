@@ -40,6 +40,12 @@ export default {
     lawStep: "Lendo a norma",
     lawNotRead: "Não consegui ler o texto em vigor da norma em que se baseava uma parte da resposta, por isso a retirei.",
     lawNotReadLink: "O artigo está disponível aqui: {link}",
+    listTotals: {
+      title: "Listas do site",
+      intro: "Quantos itens tem agora cada lista do site, contados entre os itens publicados:",
+      current: "dos quais {count} a decorrer ou previstos a partir de hoje",
+      atLeast: "pelo menos {count}",
+    },
     quotesModeNotice: "No momento, respondo citando as páginas do site, sem resumi-las.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",

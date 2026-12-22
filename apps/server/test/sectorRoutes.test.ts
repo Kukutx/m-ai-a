@@ -114,6 +114,17 @@ describe.skipIf(!DB)("the organization's sector through the API (postgres)", () 
     expect((await json(req("GET", `/v1/widgets/${widget.id}/config`, null))).sector).toBe("public");
   });
 
+  it("the widget config's handoff card line follows the sector", async () => {
+    const o = await organization("Org C2");
+    const handoff = { enabled: true, message: "Una persona risponderà qui.", url: null, label: null, phone: null, email: null };
+    const assistant = await json(req("POST", "/v1/admin/assistants", o.key, { name: "Help", mainLanguage: "it", handoff }), 201);
+    const { widget } = await json(req("POST", "/v1/admin/widgets", o.key, { assistantId: assistant.id, name: "Site", allowedOrigins: [ORIGIN], defaultLocale: "it" }), 201);
+    const line = async () => (await json(req("GET", `/v1/widgets/${widget.id}/config`, null))).languages.it.handoff.line;
+    expect(await line()).toBe("La richiesta arriva a una persona del team.");
+    await json(req("PATCH", "/v1/admin/settings", o.key, { sector: "public" }));
+    expect(await line()).toBe("La richiesta arriva al personale dell'ufficio.");
+  });
+
   it("the public-services template sets it on an organization's first assistant, never on a later one or over a person's choice", async () => {
     const first = await organization("Org D");
     expect(await cachedSector(sql, first.id)).toBe("general");

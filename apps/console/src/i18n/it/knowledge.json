@@ -242,6 +242,7 @@
   "Taken from the address until you write one.": "Preso dall'indirizzo finché non ne scrivi uno.",
   "Test": "Prova",
   "Test search": "Prova la ricerca",
+  "Found through the search glossary": "Trovato con il glossario di ricerca",
   "Text field": "Campo del testo",
   "The address answered with error {0}.": "L'indirizzo ha risposto con l'errore {0}.",
   "The address cannot be reached from this server.": "L'indirizzo non è raggiungibile da questo server.",

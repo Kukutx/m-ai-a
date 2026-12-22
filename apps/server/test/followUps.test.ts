@@ -79,9 +79,10 @@ describe("short follow-ups (unit)", () => {
   it("keeps a short page given whole in place of a passage of it the other search gave, in either order", async () => {
     // One search gives the page whole, the other one passage of it (the whole did not fit there): the whole page, once.
     const page = "## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)";
-    const whole = passage("prenota", page, { documentId: "doc_mensa", matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" }, given: ["prenota", "doc_mensa"] });
-    const single = passage("costi", "Un pasto costa 4 euro il lunedì.", { documentId: "doc_mensa", heading: "Mensa › Costi" });
-    const other = passage("orari", "Orari dell'anagrafe: lunedì 8:30-12:30.", { documentId: "doc_registry" });
+    // Pages of the registry's site section, so all three are of the earlier service.
+    const whole = passage("prenota", page, { documentId: "doc_mensa", title: "Anagrafe", matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" }, given: ["prenota", "doc_mensa"] });
+    const single = passage("costi", "Un pasto costa 4 euro il lunedì.", { documentId: "doc_mensa", title: "Anagrafe", heading: "Mensa › Costi" });
+    const other = passage("orari", "Orari dell'anagrafe: lunedì 8:30-12:30.", { documentId: "doc_registry", title: "Anagrafe" });
     for (const [own, earlier] of [
       [[whole, other], [single]],
       [[single, other], [whole]],
@@ -96,6 +97,7 @@ describe("short follow-ups (unit)", () => {
     // Given by two other passages of it (the whole did not fit): a passage of it that they do not hold stays too.
     const pair = passage("prenota", "## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)\n\n## Menù\n\nIl menù del lunedì è sul sito.", {
       documentId: "doc_mensa",
+      title: "Anagrafe",
       matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" },
       given: ["prenota", "menu"],
     });
@@ -152,6 +154,23 @@ describe("short follow-ups (unit)", () => {
     expect(t2.asked).toEqual(["own:e lunedì?", `words:${REGISTRY} e lunedì?`]);
   });
 
+  it("merges the two searches' own passages as without the search glossary, and the glossary's after them", async () => {
+    // The combined search finds X, of the earlier topic, only through the glossary; the follow-up's own stay, in order.
+    const six = ["a", "b", "c", "d", "e", "f"].map((id) => passage(id, `Registry permits opening hours of desk ${id}, every weekday.`));
+    const x = passage("X", "Registry permits at the municipality: opening hours, every weekday.", { glossary: true });
+    const ask = async (combined: SourcePassage[]) => {
+      const s = stub({ "hours?": six, "registry permits hours?": combined, "registry permits": combined });
+      return (await turnPassages(s.find, s.findWords, { query: "hours?", question: "hours?", history: history("registry permits") })).sources;
+    };
+    const without = await ask([]);
+    const r = await ask([x]);
+    expect(r.map((y) => y.chunkId)).toEqual([...without.map((y) => y.chunkId), "X"]);
+    expect(r.map((y) => y.index)).toEqual(r.map((_, i) => i + 1));
+    // One that lacks the follow-up's own words is not added, though of the earlier topic.
+    const g = passage("G", "Registry permits at the municipality: notices.", { glossary: true });
+    expect((await ask([g])).map((y) => y.chunkId)).toEqual(without.map((y) => y.chunkId));
+  });
+
   it("searches a short question with a subject of its own as a first question, and goes on with the earlier topic when it names none or finds nothing", async () => {
     // Pages about the waste tax: "e la TARI?" names a subject of its own, which the registry's pages are not about.
     const tari = [passage("tari1", "La TARI si paga in due rate.", { title: "TARI" }), passage("tari2", "Riduzioni TARI per il compostaggio.", { title: "TARI" })];
@@ -173,11 +192,23 @@ describe("short follow-ups (unit)", () => {
     const d = stub({ "e la TARI?": tari, [`${REGISTRY} e la TARI?`]: [...registry, tariDesk], [REGISTRY]: [...registry, tariDesk] });
     expect((await turnPassages(d.find, d.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) })).sources.map((x) => x.chunkId)).toEqual(["tari1", "tari2"]);
     // "chiederla" is in no page: the earlier topic's passages, all of them.
-    const canteen = ["m1", "m2", "m3", "m4"].map((id) => passage(id, `Iscrizione alla mensa scolastica, passo ${id}.`));
+    const canteen = ["m1", "m2", "m3", "m4"].map((id) => passage(id, `Iscrizione alla mensa scolastica, passo ${id}.`, { title: "Iscrizione mensa scolastica" }));
     const t = stub({ "iscrizione mensa scolastica e chi può chiederla?": canteen, "iscrizione mensa scolastica": canteen });
     const u = await turnPassages(t.find, t.findWords, { query: "e chi può chiederla?", question: "e chi può chiederla?", history: history("iscrizione mensa scolastica") });
     expect(u.sources.map((x) => x.chunkId)).toEqual(["m1", "m2", "m3", "m4"]);
     expect(u.earlierOnly).toBe(4);
+    // Who may ask for it, after "and" and with no negation, asks about the same service: it stays on topic.
+    for (const [earlier, title, question] of [
+      ["iscrizione mensa scolastica", "Iscrizione mensa scolastica", "e chi può richiederla?"],
+      ["iscrizione mensa scolastica", "Iscrizione mensa scolastica", "e chi deve presentarla?"],
+      ["school canteen enrolment", "School canteen enrolment", "and who can apply for it?"],
+      ["inscription cantine scolaire", "Inscription cantine scolaire", "et qui peut la demander ?"],
+    ] as const) {
+      const pages = ["w1", "w2"].map((id) => passage(id, `${title}, ${id}.`, { title }));
+      const st = stub({ [`${earlier} ${question}`]: pages, [earlier]: pages });
+      const v = await turnPassages(st.find, st.findWords, { query: question, question, history: history(earlier) });
+      expect(v.sources.map((x) => x.chunkId), question).toEqual(["w1", "w2"]);
+    }
     // Rewritten by a model, a question names its topic: the earlier topic comes only with the follow-up's words.
     const w = stub({ "previsioni del meteo": [], [`${REGISTRY} e il meteo?`]: registry });
     const meteo = await turnPassages(w.find, w.findWords, { query: "previsioni del meteo", question: "e il meteo?", history: history(REGISTRY) });
@@ -186,7 +217,8 @@ describe("short follow-ups (unit)", () => {
     // topic alone is not searched.
     const x = stub({ "sportello TARI": tari, [`${REGISTRY} e la TARI?`]: [...registry, passage("tari3", "Sportello TARI: orari dell'anagrafe.")] });
     const rewritten = await turnPassages(x.find, x.findWords, { query: "sportello TARI", question: "e la TARI?", history: history(REGISTRY) });
-    expect(rewritten.sources.map((y) => y.chunkId)).toEqual(["tari1", "tari2", "tari3"]);
+    // A passage of the second search counts only by its title or heading («Pagina tari3» does not name the TARI).
+    expect(rewritten.sources.map((y) => y.chunkId)).toEqual(["tari1", "tari2"]);
     expect(rewritten.earlierOnly).toBe(0);
     expect(x.asked).toEqual(["own:sportello TARI", `words:${REGISTRY} e la TARI?`]);
     // Nothing added by the previous question: the follow-up's own passages exactly as its search gave them, even two
@@ -215,13 +247,13 @@ describe("short follow-ups (unit)", () => {
   });
 
   it("takes a follow-up without words of its own with the earlier topic, and leaves out copies and a third passage of a page", async () => {
-    const first = passage("p1", "Orari dell'anagrafe: lunedì 8:30.", { documentId: "doc_registry", copies: [passage("copy", "Orari dell'anagrafe: lunedì 8:30.", { documentId: "doc_home" })] });
-    const second = passage("p2", "Certificati dell'anagrafe.", { documentId: "doc_registry" });
+    const first = passage("p1", "Orari dell'anagrafe: lunedì 8:30.", { documentId: "doc_registry", title: "Anagrafe", copies: [passage("copy", "Orari dell'anagrafe: lunedì 8:30.", { documentId: "doc_home" })] });
+    const second = passage("p2", "Certificati dell'anagrafe.", { documentId: "doc_registry", title: "Anagrafe" });
     const third = passage("p3", "Carta d'identità all'anagrafe.", { documentId: "doc_registry" });
     const copy = passage("copy", "Orari dell'anagrafe: lunedì 8:30.", { documentId: "doc_home" });
     const verified = passage("v1", "Domanda e risposta verificata.", { documentId: "doc_v", verified: true });
     const verified2 = passage("v2", "Seconda parte della risposta.", { documentId: "doc_v", verified: true });
-    const card = passage("c2", "Scheda del servizio di anagrafe.", { documentId: "doc_card" });
+    const card = passage("c2", "Scheda del servizio di anagrafe.", { documentId: "doc_card", title: "Anagrafe" });
     // A passage whose copy was given already.
     const page = passage("w", "Il servizio di anagrafe, la pagina.", { documentId: "doc_page", copies: [card] });
     // "e quindi?": no word of its own, so every passage found with the previous question counts, but no verified
@@ -253,19 +285,26 @@ describe("short follow-ups (unit)", () => {
     const q = "e gli orari della biblioteca?";
     const s = stub({ "orari di apertura della biblioteca": library, [`${REGISTRY} ${q}`]: [registryHours, libraryHours] });
     const r = await turnPassages(s.find, s.findWords, { query: "orari di apertura della biblioteca", question: q, history: history(REGISTRY) });
-    expect(r.sources.map((x) => x.chunkId)).toEqual(["b1", "b2", "b3", "library"]);
+    // The library's hours name it only in their text, not by their title: the rewrite's own passages.
+    expect(r.sources.map((x) => x.chunkId)).toEqual(["b1", "b2", "b3"]);
     // As written it names the library, which the registry's pages are not about: its own passages only, never the
     // registry's hours.
     const w = stub({ [q]: library, [`${REGISTRY} ${q}`]: [registryHours, libraryHours] });
     const written = await turnPassages(w.find, w.findWords, { query: q, question: q, history: history(REGISTRY) });
-    expect(written.sources.map((x) => x.chunkId)).toEqual(["b1", "b2", "b3"]);
+    // A title of one word of its own («Biblioteca comunale») names no service unless the follow-up writes it in capitals:
+    // nothing, never the registry's hours.
+    expect(written.sources.map((x) => x.chunkId)).toEqual([]);
     expect(written.earlierOnly).toBe(0);
-    // Two words of its subject: the card's passage holds both, the certificates' price neither.
+  });
+
+  it("gives nothing for two words of a thing that a passage of the earlier topic names only in its text", async () => {
+    // Two words of its subject: the card's passage holds both, but only in its text, under the registry office's title;
+    // a thing it names counts by a title or heading, so nothing, never the certificates' price.
     const c = "e il costo della carta d'identità?";
     const card = passage("card", "Carta d'identità elettronica: si chiede all'anagrafe.", { title: "Ufficio Anagrafe" });
     const cost = passage("cost", "Il costo dei certificati è di 16 euro.", { title: "Ufficio Anagrafe" });
     const t = stub({ "costo carta d'identità": [], [`${REGISTRY} ${c}`]: [cost, card] });
-    expect((await turnPassages(t.find, t.findWords, { query: "costo carta d'identità", question: c, history: history(REGISTRY) })).sources.map((x) => x.chunkId)).toEqual(["card"]);
+    expect((await turnPassages(t.find, t.findWords, { query: "costo carta d'identità", question: c, history: history(REGISTRY) })).sources.map((x) => x.chunkId)).toEqual([]);
   });
 
   it("takes fillers such as «invece» and «allora» for no words of the follow-up's own, in every language", () => {
@@ -322,7 +361,8 @@ describe("short follow-ups (unit)", () => {
     const library = ["b1", "b2"].map((id) => passage(id, `Orari della biblioteca, servizio ${id}.`, { title: "Biblioteca comunale" }));
     const l = stub({ "orari della biblioteca": library, [`${REGISTRY} ${libraryQ}`]: [hours] });
     const lr = await turnPassages(l.find, l.findWords, { query: "orari della biblioteca", question: libraryQ, history: history(REGISTRY) });
-    expect(lr.sources.map((x) => x.chunkId)).toEqual(["b1", "b2"]);
+    // «Biblioteca comunale» is a title of one word of its own: nothing, never the registry's hours.
+    expect(lr.sources.map((x) => x.chunkId)).toEqual([]);
     // No page has its only word: nothing, as written too (the registry's pages do not name the passport).
     const passport = "e il passaporto?";
     const a = stub({ [passport]: [], [`${REGISTRY} ${passport}`]: [intro, hours] });
@@ -402,7 +442,10 @@ describe("short follow-ups (unit)", () => {
     const passport = passage("passport", `${CARD}\n\nCosta 22,21 euro; il passaporto si chiede in Questura.`, { documentId: "doc_price", title: CARD, verified: true });
     const passportPage = passage("passportPage", "Il passaporto si chiede in Questura.", { documentId: "doc_passport", title: "Passaporto" });
     const w = stub({ "e il passaporto?": [passport, passportPage], [`${CARD} e il passaporto?`]: [passport, card], [CARD]: [passport, card] });
-    expect((await turnPassages(w.find, w.findWords, { query: "e il passaporto?", question: "e il passaporto?", history: history(CARD) })).sources.map((x) => x.chunkId)).toEqual(["passportPage"]);
+    // «Passaporto» is a title of one word: no service unless written in capitals, so nothing; never the card's answer.
+    expect((await turnPassages(w.find, w.findWords, { query: "e il passaporto?", question: "e il passaporto?", history: history(CARD) })).sources.map((x) => x.chunkId)).toEqual([]);
+    const caps = stub({ "e il PASSAPORTO?": [passport, passportPage], [`${CARD} e il PASSAPORTO?`]: [passport, card], [CARD]: [passport, card] });
+    expect((await turnPassages(caps.find, caps.findWords, { query: "e il PASSAPORTO?", question: "e il PASSAPORTO?", history: history(CARD) })).sources.map((x) => x.chunkId)).toEqual(["passportPage"]);
     // A verified answer asked by the follow-up's own subject is given.
     const tariAnswer = passage("tariv", "Come pago la TARI?\n\nCon l'avviso PagoPA inviato a casa.", { documentId: "doc_tariv", title: "Come pago la TARI?", verified: true });
     const v = stub({ "e la TARI?": [tariAnswer, pay], [`${REGISTRY} e la TARI?`]: [tariAnswer], [REGISTRY]: [] });
@@ -448,16 +491,9 @@ describe("short follow-ups (unit)", () => {
     };
     // Words that name no thing (a verb, a pronoun, «last»): the service's page, never the gym its own search found.
     const asked = { it: PARKING, en: "How do I get a resident parking permit?", de: "Wie beantrage ich einen Parkausweis für Anwohner?", fr: "Comment demander la carte de stationnement résident ?" };
-    // The site's page in the language asked: with no title naming the earlier service, its pages hold most of its words.
-    const inLanguage = (title: string, content: string) => passage("parking", content, { documentId: "doc_parking", title });
-    const pages: Record<string, SourcePassage> = {
-      it: parking,
-      en: inLanguage("Resident parking permit", "The permit costs 30 euros a year. Ask at the mobility office, 2 Example Square."),
-      de: inLanguage("Parkausweis für Anwohner", "Der Ausweis kostet 30 Euro im Jahr. Beantragen Sie ihn beim Mobilitätsamt."),
-      fr: inLanguage("Carte de stationnement résident", "La carte coûte 30 euros par an. Demandez-la au bureau de la mobilité."),
-    };
-    for (const [question, lang] of [["Dove devo andare?", "it"], ["Where do I go?", "en"], ["Wo muss ich hin?", "de"], ["Wie viel zahlt man im Jahr?", "de"], ["Jusqu'à quand puis-je l'inscrire ?", "fr"], ["What's the last day to apply?", "en"]] as const) {
-      expect(await turn(asked[lang], question, [gym], [pages[lang]!]), question).toEqual(["parking"]);
+    for (const [question, previous] of [["Dove devo andare?", asked.it], ["Where do I go?", asked.en], ["Wo muss ich hin?", asked.de], ["Wie viel zahlt man im Jahr?", asked.de], ["Jusqu'à quand puis-je l'inscrire ?", asked.fr], ["What's the last day to apply?", asked.en]]) {
+      // In another language than the page too: the earlier search found that one page, so it is the service's.
+      expect(await turn(previous!, question!, [gym], [parking]), question).toEqual(["parking"]);
     }
     // An ordinal says which one of what it asks: the service's page.
     for (const question of ["E l'ultimo giorno?", "Qual è la prima data?"]) expect(await turn(PARKING, question, [gym], [parking]), question).toEqual(["parking"]);
@@ -564,6 +600,33 @@ describe("short follow-ups (unit)", () => {
     }
   });
 
+  it("never leaves the earlier service for what a condition names («con», «se»): the service's pages, never the other page", async () => {
+    const TARI_Q = "Come si paga la TARI?";
+    const tari = passage("tari", "La TARI si paga con l'avviso PagoPA in due rate.", { documentId: "doc_tari", title: "TARI - Tassa sui rifiuti" });
+    const credit = passage("credit", "Con la carta di credito si pagano online i servizi del Comune.", { documentId: "doc_credit", title: "Carta di credito: pagamenti online" });
+    for (const q of ["E con la carta di credito?", "E se pago con la carta di credito?"]) {
+      const s = stub({ [q]: [credit], [`${TARI_Q} ${q}`]: [tari], [TARI_Q]: [tari] });
+      const r = await turnPassages(s.find, s.findWords, { query: q, question: q, history: history(TARI_Q) });
+      expect(r.sources.map((x) => x.chunkId), q).toEqual(["tari"]);
+    }
+    // A plural the word forms do not fold («Rezepte» for «Rezept») still names the title.
+    const RECIPES = "Ermäßigungen der Müllgebühr";
+    const recipes = passage("recipes", "Unter den Gerichten: Carbonara und Lasagne.", { documentId: "doc_recipes", title: "Rezepte vom Stadtfest" });
+    const w = stub({ "Rezept Carbonara": [recipes], [`${RECIPES} Und für die Carbonara?`]: [], [RECIPES]: [] });
+    const rw = await turnPassages(w.find, w.findWords, { query: "Rezept Carbonara", question: "Und für die Carbonara?", history: history(RECIPES) });
+    expect(rw.sources.map((x) => x.chunkId)).toEqual(["recipes"]);
+  });
+
+  it("gives of the earlier service, for a thing it names, the passages about it, not one that mentions it further on", async () => {
+    const TARI_Q = "Come si paga la TARI?";
+    const title = "TARI - Tassa sui rifiuti";
+    const about = passage("compost", "Sconto del 20% per chi fa il compostaggio domestico.", { documentId: "doc_tari", title, heading: "Compostaggio" });
+    const mention = passage("pay", "La TARI si paga in due rate. Chi fa il compostaggio lo dichiara una volta.", { documentId: "doc_tari", title, heading: "Pagamento" });
+    const s = stub({ "E il compostaggio?": [], [`${TARI_Q} E il compostaggio?`]: [about, mention], [TARI_Q]: [about, mention] });
+    const r = await turnPassages(s.find, s.findWords, { query: "E il compostaggio?", question: "E il compostaggio?", history: history(TARI_Q) });
+    expect(r.sources.map((x) => x.chunkId)).toEqual(["compost"]);
+  });
+
   it("takes from the earlier topic for a follow-up with a subject only its passages that name it, whatever the quote floor", async () => {
     const PREVIOUS = "Agevolazioni TARI";
     const reductions = passage("reductions", "Riduzione del 30% per i pensionati che vivono da soli.", { documentId: "doc_reductions", title: "Agevolazioni TARI" });
@@ -572,7 +635,8 @@ describe("short follow-ups (unit)", () => {
     // A recipe question: the recipe page its own search found, its title naming the dish; nothing of the waste tax.
     const s = stub({ "E la carbonara?": [recipes], [`${PREVIOUS} E la carbonara?`]: [reductions, other], [PREVIOUS]: [reductions, other] });
     const r = await turnPassages(s.find, s.findWords, { query: "E la carbonara?", question: "E la carbonara?", history: history(PREVIOUS) });
-    expect(r.sources.map((x) => x.chunkId)).toEqual(["recipes"]);
+    // «Carbonara» is a title of one word: no service unless written in capitals, so nothing of the waste tax.
+    expect(r.sources.map((x) => x.chunkId)).toEqual([]);
     // A page of another topic that names the dish only in its text is no sign that the follow-up leaves the waste tax:
     // nothing (never the waste tax's pages).
     const fair = passage("fair", "Tra i piatti della festa: carbonara e amatriciana.", { documentId: "doc_fair", title: "Sagra d'estate" });
@@ -638,7 +702,9 @@ describe("short follow-ups (unit)", () => {
     const card = passage("card", "La carta d'identità elettronica costa 22,21 euro.", { documentId: "doc_card", title: "Carta d'identità elettronica" });
     const tari = passage("tari", "La TARI si paga con l'avviso PagoPA.", { documentId: "doc_tari", title: "TARI - Tassa sui rifiuti" });
     const t = stub({ [SHOP]: [tari], [`${CARD} ${SHOP}`]: [card, tari], [CARD]: [card] });
-    expect((await turnPassages(t.find, t.findWords, { query: SHOP, question: SHOP, history: history(CARD), forModel: true })).sources.map((x) => x.chunkId)).toEqual(["tari"]);
+    // «TARI» in capitals is a name only when it is all the follow-up names; here it names the shop too, and the title
+    // «TARI - Tassa sui rifiuti» has one word of its own: nothing, never the identity card.
+    expect((await turnPassages(t.find, t.findWords, { query: SHOP, question: SHOP, history: history(CARD), forModel: true })).sources.map((x) => x.chunkId)).toEqual([]);
     // In English and German too.
     const waste = passage("waste", "Reductions for families.", { documentId: "doc_waste", title: "Waste tax reductions" });
     for (const [question, context] of [
@@ -783,7 +849,8 @@ describe("short follow-ups (unit)", () => {
     const deskHours = passage("deskHours", "All'anagrafe lo sportello TARI apre il lunedì.", office);
     const o = stub({ "e la TARI?": [deskOf], [`${REGISTRY} e la TARI?`]: [intro, deskHours], [REGISTRY]: [intro] });
     const or = await turnPassages(o.find, o.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) });
-    expect(or.sources.map((x) => x.chunkId).sort()).toEqual(["deskHours", "deskOf"]);
+    // The passage that names the TARI desk only in its text is left out: only the section titled by it.
+    expect(or.sources.map((x) => x.chunkId).sort()).toEqual(["deskOf"]);
   });
 
   it("leaves out of the earlier topic a question answered with the «nothing found» text, in any language", () => {
@@ -1078,12 +1145,16 @@ describe.skipIf(!DB)("short follow-ups (postgres)", () => {
       // The Monday hours hold the follow-up's word: found for it, so not counted (the model did not search again).
       const [, monday] = await converse(REGISTRY, "e lunedì?");
       expect(monday!.unanswered).toBe(false);
+      // A word of thanks gets only the earlier topic, uncited, but asks nothing: never counted.
+      const [, thanks] = await converse(REGISTRY, "perfetto");
+      expect(thanks!.sources.every((x) => x.title === "Ufficio Anagrafe")).toBe(true);
+      expect(thanks!.unanswered).toBe(false);
       // Without the rewrite, a follow-up that asks about the topic for something no page has gets only the earlier
       // topic, uncited: counted.
-      const [, thanks] = await converse(REGISTRY, "e il modulo?");
-      expect(thanks!.sources.length).toBeGreaterThan(0);
-      expect(thanks!.sources.every((x) => x.title === "Ufficio Anagrafe")).toBe(true);
-      expect(thanks!.unanswered).toBe(true);
+      const [, form] = await converse(REGISTRY, "e il modulo?");
+      expect(form!.sources.length).toBeGreaterThan(0);
+      expect(form!.sources.every((x) => x.title === "Ufficio Anagrafe")).toBe(true);
+      expect(form!.unanswered).toBe(true);
       // A subject no page has, with one word the registry's hours share: none of the registry's pages.
       const [, library] = await converse(REGISTRY, "e gli orari della biblioteca comunale?");
       expect(library!.sources).toEqual([]);

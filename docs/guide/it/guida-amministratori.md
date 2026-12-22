@@ -123,6 +123,20 @@ Il server verifica in background ogni domanda suggerita sulle fonti dell'assiste
 
 In **Domande suggerite: mostra anche** l'assistente può aggiungere, dopo le domande scritte dal team: gli elementi di un **Feed di domande suggerite** (una fonte aggiunta in Base di conoscenza, vedi [Feed di domande suggerite](#feed-di-domande-suggerite)) e **Le risposte verificate più usate dalle persone** (citate per almeno 3 persone negli ultimi 30 giorni, con la domanda come l'ha scritta il team; solo risposte di fonti che chiunque può leggere). Le risposte salvate prima della versione 1.0.43 non sono segnate come parole di una persona, anche se copiate da una persona: prima di selezionare l'opzione, rileggi la prima riga della domanda delle tue risposte verificate, perché i visitatori la vedono così com'è scritta. Si vedono solo se le fonti vi rispondono, fino a 6 domande suggerite in tutto. In **Cosa vedono ora i visitatori**, **Nascondi** ne toglie una definitivamente, anche quando il feed la riporta; **Mostra di nuovo** la ripristina. Nascondere un elemento del feed lo nasconde per tutti gli assistenti che mostrano quel feed.
 
+### Leggi nazionali e siti ufficiali
+
+Quando i documenti dell'ente non rispondono a una domanda regolata da una legge nazionale (l'autocertificazione, i termini per il cambio di residenza, il ricorso contro una multa), l'assistente può leggere il testo in vigore dell'articolo su Normattiva e rispondere da lì, con il link all'articolo. Si accende in **Modifica** → **Base di conoscenza** → **Leggi nazionali** → **Consulta le leggi su Normattiva**. A Normattiva arrivano solo la legge e il numero dell'articolo, mai quello che scrivono i visitatori.
+
+- **Aggiungi l'elenco di partenza per un Comune** inserisce con un clic 16 articoli su cui i cittadini chiedono spesso; quelli già presenti non vengono duplicati.
+- **Aggiungi un articolo**: in **Che cosa chiedono le persone** scrivi l'argomento come lo direbbe un cittadino; in **Link all'articolo su Normattiva** incolla il link dell'articolo (contiene «urn:nir:»). Questi articoli vengono letti per primi quando una domanda corrisponde; per le altre domande l'assistente trova da sé l'articolo.
+- **Articoli letti al massimo in una conversazione** (predefinito 6) e **in un giorno** (predefinito 300, tutte le conversazioni insieme).
+
+Una risposta cita solo le leggi che ha letto: ogni altra legge viene tolta prima di mostrarla. Alla domanda successiva l'assistente ha di nuovo gli articoli su cui si basava la risposta precedente.
+
+**Siti ufficiali** → **Cerca nei siti ufficiali** permette all'assistente di cercare nei siti pubblici elencati (ministeri, INPS, Agenzia delle Entrate…) quando i documenti dell'ente non rispondono. **Aggiungi l'elenco di partenza per la pubblica amministrazione italiana** inserisce 17 siti di enti nazionali; il sito della tua Regione va aggiunto a mano, uno per riga. Le parole della ricerca arrivano alla ricerca web del fornitore di IA e ogni ricerca ha un costo: **Ricerche al massimo in una conversazione** (predefinito 3) e **in un giorno** (predefinito 100) lo tengono sotto controllo. Con il tipo di modello **Privato** non cerca mai.
+
+Spegnendo una delle due funzioni, gli articoli e i siti scelti restano salvati per quando la riaccendi.
+
 ### Provare una modifica prima di salvarla
 
 Accanto al modulo, il riquadro **Prova** risponde con le impostazioni presenti nel modulo, salvate o no. Fai le domande dei visitatori e premi **Chiedi**; **Ricomincia** azzera la prova. Non viene salvato nulla e le azioni non vengono eseguite, ma si consumano token del modello. Sotto ogni risposta trovi le fonti ed eventuali indicazioni come **Rifiutata** o **Ha chiesto un operatore**.

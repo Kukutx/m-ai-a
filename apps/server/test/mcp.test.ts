@@ -371,4 +371,26 @@ describe.skipIf(!DB)("MCP (postgres)", () => {
     await admin("DELETE", `/mcp-servers/${wx.id}`, undefined, 204);
     expect((await admin("GET", `/assistants/${a.id}`)).mcpServerIds).toEqual([kb.id, broken.id]);
   });
+
+  it("search_knowledge gives at most `limit` passages: the query's own first, the search glossary's only in places left free", async () => {
+    const town = await admin("POST", "/sources", { name: "Town", type: "manual" }, 201);
+    for (const d of [
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ title: `Library ${i}`, content: `Opening hours of reading room ${i}.` })),
+      { title: "Registry notes", content: "The anagrafe keeps the population register." },
+      { title: "Servizi demografici", content: "Servizi demografici: opening hours Monday to Friday, 9 to 12." },
+    ])
+      await admin("PUT", `/sources/${town.id}/documents`, d, 200);
+    const titles = async (limit: number) =>
+      ((await (await rpc("tools/call", { name: "search_knowledge", arguments: { query: "anagrafe opening hours", limit } })).json()).result.structuredContent.results as { title: string }[]).map((r) => r.title);
+    const before = await titles(6);
+    expect(before).toHaveLength(6);
+    const glossary = async (groups: { terms: string[] }[]) => admin("PUT", "/search-glossary", { groups, revision: (await admin("GET", "/search-glossary")).revision });
+    await glossary([{ terms: ["anagrafe", "servizi demografici"] }]);
+    try {
+      // An answer would read the office's page first (glossary.test.ts); a client asking for 6 gets the query's own 6.
+      expect(await titles(6)).toEqual(before);
+    } finally {
+      await glossary([]);
+    }
+  });
 });

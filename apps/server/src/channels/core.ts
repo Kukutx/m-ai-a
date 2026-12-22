@@ -43,7 +43,7 @@ import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
-import { emitWebhook } from "../webhooks/webhooks.js";
+import { emitSubjectErased, emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
 import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
 
@@ -1445,9 +1445,9 @@ export class ChannelService {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
-      await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject}`;
+      const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).
-      await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id}`;
+      const threads = await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id} RETURNING id`;
       // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
       // a provider's repeat), is dropped on arrival and brings nothing back (storeIncoming).
       await keepErasure(tx, this.s.cfg, ctx.widget, ctx.t.address);
@@ -1467,6 +1467,13 @@ export class ChannelService {
         request_id: null,
         trace_id: null,
         changes: { by: "the person, by chat command", widgetId: ctx.widget.id, deletedConversations: conversations.length },
+      });
+      await emitSubjectErased(tx, ctx.t.tenant_id, {
+        subjectId: subject,
+        conversationIds: conversations.map((r) => r.id as string),
+        deletedMemories: memories.length,
+        deletedChannelThreads: threads.length,
+        by: "person",
       });
     });
     ctx.erased = true;

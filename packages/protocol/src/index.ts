@@ -527,6 +527,8 @@ export const Citation = z.object({
   verified: z.boolean().optional(),
   /** An official website outside the organisation's own sources (1.0.50): its host, e.g. "cartaidentita.interno.gov.it". */
   official: z.string().optional(),
+  /** An article of law read in part (1.0.55): the commi read, as asked; absent when it was read from its first comma. */
+  commi: z.array(z.string().max(16)).max(12).optional(),
 });
 export type Citation = z.infer<typeof Citation>;
 
@@ -782,6 +784,12 @@ export const SearchResponse = z.object({
   results: z.array(Citation),
 });
 export type SearchResponse = z.infer<typeof SearchResponse>;
+
+/** The admin's test search: as an answer gets them, a passage only the search glossary finds marked (1.0.55). */
+export const AdminSearchResponse = z.object({
+  results: z.array(Citation.extend({ glossary: z.boolean().optional() })),
+});
+export type AdminSearchResponse = z.infer<typeof AdminSearchResponse>;
 
 // ---------------------------------------------------------------------------
 // Help center (the knowledge as articles a visitor can browse)

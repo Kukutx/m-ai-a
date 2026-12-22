@@ -96,6 +96,12 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .page{max-width:1200px}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5)}
+/* A newer console on the server (lib/update.js): a calm line above the page with Reload and ×. Its place takes no room
+   while empty; flow-root keeps the line's margins in its height, which the Inbox takes off its own (inbox.css). */
+.update-slot{display:flow-root;max-width:1200px}
+.update{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4);border-radius:var(--radius-control);background:var(--tint);box-shadow:inset 3px 0 0 var(--accent);overflow-wrap:anywhere}
+.update-text{flex:1 1 16rem;min-width:0}
+.update-actions{display:flex;align-items:center;gap:var(--space-1);margin-left:auto}
 .eyebrow{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);margin-bottom:2px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);padding:24px 4px}
 .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}
@@ -1135,7 +1141,7 @@ tbody tr td{transition:background-color .1s}
    field's width instead of leaving the card's right half, or the page's, empty. Texts keep a readable line (about 85
    characters), and the editors in categories give their preview more room. Below 1600 px nothing changes. */
 @media (min-width:1600px){
-  .page{max-width:2400px;margin-inline:auto}
+  .page,.update-slot{max-width:2400px;margin-inline:auto}
   .page[data-route^="#/account"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-4);align-items:start}
   .page[data-route^="#/account"]>.content>:is(:not(.card),.card:has(table),.card:only-child){grid-column:1/-1}
   /* The week on the left, the special days and the outside hours on the right: the extra height of a longer column goes

@@ -34,6 +34,15 @@ export const installationLanguage = () => known?.language ?? null;
 export const newAssistantTexts = () => known?.assistant ?? null;
 /** The languages the widget has an interface for, as [code, own name], in the server's order. */
 export const interfaceLanguages = () => (known?.languages ?? []).map((l) => [l.code, l.name]);
+/**
+ * The languages a question is recognised in (a search glossary group's choices), as [code, own name]: those with an
+ * interface first, in the server's order, then the others by name. A server that does not send them: the interface ones.
+ */
+export function questionLanguages() {
+  const own = interfaceLanguages();
+  const rest = (known?.detectable ?? []).filter((code) => !own.some(([c]) => c === code)).map((code) => [code, languageName(code)]);
+  return [...own, ...rest.sort((a, b) => a[1].localeCompare(b[1]))];
+}
 /** Whether the widget has an interface in this language. */
 export const hasInterface = (code) => (known?.languages ?? []).some((l) => l.code === code);
 /** Whether a refusal ("refusal") or handoff ("handoff") message reaches each visitor in their language by itself, as the server says. */
