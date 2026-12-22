@@ -173,7 +173,8 @@ Rules:
 
 ## An anonymous id closed to one conversation
 
-1.0.55, used by the widget's question at the first close (`features.keepAsk`, [privacy](privacy.md#opening-the-chat-again)).
+1.0.55, used by the widget where visitors can keep a conversation on their device (`features.keep`; before 1.0.56 only
+with the question at the first close, `features.keepAsk`; [privacy](privacy.md#opening-the-chat-again)).
 `POST /v1/conversations/{id}/close-identity` closes the session's anonymous id to conversation `id`, for the widget's
 days kept on the device (`features.keepDays`, 7 by default), and returns `{ conversationId, until }`. Only while the id
 owns that conversation and no other, whatever its state: otherwise `409 conflict` with `details.reason`
@@ -191,14 +192,25 @@ visitor deleted the conversation from the device, or chose not to keep it. `404`
 for a signed-in user. `POST /v1/sessions/end` does the same without a session, as a page is left: the body
 `{ widgetId, anonymousId, conversationId }` may be sent as `text/plain` (no preflight, so `fetch` with `keepalive`
 still delivers it), the widget's origin is checked as for a session, and it answers `204` when the id is ended, now or
-before, `404` when it does not own the conversation. An id past its closure's days, or ended so, never opens again:
+before, `404` when it does not own the conversation. With `nextAnonymousId` (1.0.56) the conversation goes on under that
+new id and the one it had ends: the visitor keeps it on the device no more, and the open tab still shows it. A closure
+goes with it: the new id is closed to the conversation until the same end. Only while the id owns that conversation and
+no other, and the new one was never used: otherwise `409 conflict` and nothing changes. From 1.0.56 both routes answer
+`409 conflict` with `details.reason` `request_waiting` while a request for a person waits in the inbox (also handed
+back) or a person answers in the conversation, or a person was ever asked for in another conversation of the id,
+whichever tab or session asked: the reply is read with that id, so it does not end at once. It ends after the widget's
+days (`features.keepDays`, 7 when not set) from then, or when its closure says if it has one; asking again moves nothing. Until
+then an id that owns this conversation only is closed to it, as by `close-identity`; one that owns others reads them all
+(`closedTo` is `null`) and starts no other (`409` `identity_closed`). An id past its closure's days, or ended so, never
+opens again:
 
 - `POST /v1/sessions` answers `409 conflict` with `details.reason` `identity_ended`.
 - Every route of a session it already has answers `401 unauthorized` with `details.reason` `identity_ended`, and an
   open event stream ends before its next event; reconnecting gets the same answer.
 - The conversation stays on the server under the site's rules.
 
-The server keeps the record (the anonymous id, the conversation's id and its dates) while the id owns a conversation,
+The server keeps the record (the anonymous id, the conversation's id and its dates) while the id owns a conversation or
+the one it had goes on under another id (so a data access or erasure request that names the earlier id finds it),
 and a closure still within its days also when its conversation is deleted. Then retention deletes it, and so does
 erasing the visitor's data (`DELETE /v1/admin/subjects/{subjectId}`). Answers on the visitor API's sessions and
 conversations carry `Cache-Control: no-store`, errors included.

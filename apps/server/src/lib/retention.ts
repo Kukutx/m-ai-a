@@ -18,13 +18,14 @@ export interface RetentionOptions {
 export async function purgeExpired(sql: Sql, defaultDays: number, opts: RetentionOptions = {}): Promise<number> {
   let total = 0;
   for (let i = 0; i < PURGE_BATCHES; i++) {
+    // One in use at this moment is left to the next pass: waiting for it with others locked could wait for ever.
     const rows = await sql`
-      DELETE FROM conversations WHERE id IN (
+      DELETE FROM conversations WHERE id = ANY(ARRAY(
         SELECT c.id FROM conversations c JOIN tenants t ON t.id = c.tenant_id
         WHERE c.deleted_at IS NOT NULL
            OR (coalesce(t.retention_days, ${defaultDays}) > 0
                AND c.updated_at < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays})))
-        LIMIT ${PURGE_BATCH})
+        LIMIT ${PURGE_BATCH} FOR UPDATE OF c SKIP LOCKED))
       RETURNING id`;
     total += rows.length;
     if (rows.length < PURGE_BATCH) break;
@@ -35,13 +36,15 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
     DELETE FROM memories m USING tenants t
     WHERE t.id = m.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
       AND greatest(m.updated_at, m.last_used_at) < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))`;
-  // An anonymous id closed to a conversation or ended (1.0.55) is kept while it owns one, or while its days run
-  // (a closure whose conversation the visitor deleted): then nothing of it is left to protect.
+  // An anonymous id closed to a conversation or ended (1.0.55) is kept while it owns one, while its conversation goes on
+  // under another id (moveIdentity: erasing the earlier id erases it too), or while its days run (a closure whose
+  // conversation the visitor deleted): then nothing of it is left to protect.
   await sql`
     DELETE FROM closed_identities ci
     WHERE (ci.revoked_at IS NOT NULL OR ci.until <= now())
       AND NOT EXISTS (SELECT 1 FROM conversations c
-                      WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)`;
+                      WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = ci.conversation_id AND c.tenant_id = ci.tenant_id)`;
   // A link between anonymous ids of one tab (1.0.55) only counts visitors: it goes once its id owns no conversation (a
   // day after it was made, as the conversation may follow the session).
   await sql`

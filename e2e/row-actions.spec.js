@@ -221,7 +221,8 @@ test("every list of every page, with long names and questions: a row's actions s
         for (const [width, height] of [[1366, 768], [1093, 614], [768, 1024]]) {
           await page.setViewportSize({ width, height });
           const { asIs, free } = await beyondCard(page);
-          if (asIs > Math.max(1, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
+          // Up to 4 px lie in the padding of the column before the actions, over no text.
+          if (asIs > Math.max(4, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
         }
       }
       await textSize(16);

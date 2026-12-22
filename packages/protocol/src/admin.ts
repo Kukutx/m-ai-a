@@ -1644,7 +1644,8 @@ export const Widget = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the chat's menu lets visitors keep the conversation on their device for
-     * `keepDays`, so it reopens after the browser is closed; only the conversations they chose. Absent = false.
+     * `keepDays`, so it reopens after the browser is closed; only the conversation they chose, one at a time, each under
+     * an anonymous id of its own. Absent = false.
      */
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
