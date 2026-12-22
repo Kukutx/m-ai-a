@@ -128,6 +128,12 @@ export function hoursStatus(h: OperatorHours, now: Date): HoursState {
 }
 
 /**
+ * Whether a new request is passed on to the team in this state of the hours (1.0.54): not outside them in `contact`
+ * mode, which only shows the contacts.
+ */
+export const passedOn = (h: OperatorHours, s: HoursState): boolean => s.open || h.outsideHours !== "contact";
+
+/**
  * The state shown to visitors within the hours (1.0.49): open only while someone of the team is online; otherwise
  * closed with no opening known (they may be back any minute), so the text says only that nobody is there now.
  */
