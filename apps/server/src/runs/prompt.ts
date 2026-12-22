@@ -4,6 +4,7 @@ import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
+import { answerInLine, type AnswerIn } from "./answerIn.js";
 
 export interface PromptInput {
   assistantName: string;
@@ -110,6 +111,11 @@ export function buildSystemPrompt(
      * word, as does an absent value (callers that do not know the organization). Every run passes its organization's.
      */
     sector?: OrganizationSector | undefined;
+    /**
+     * The only languages the widget answers in (AnswerLanguages `list`, 1.0.47), by English name, the main one first;
+     * absent or empty: the visitor's language, and the prompt is as before.
+     */
+    languages?: readonly string[] | undefined;
   },
 ): string {
   const t = p.tools;
@@ -151,12 +157,15 @@ export function buildSystemPrompt(
       ].filter(Boolean)
     : [];
   const rules = [
-    "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. " +
-      (pub
-        ? "Names of services, offices and documents may stay as the sources write them, with a short translation when it helps."
-        : "Names of products, services, offices and documents may stay as the sources write them, with a short translation when it helps."),
+    p.languages?.length
+      ? `${listedLanguagesRule(p.languages)} ${pub ? "Names of services, offices and documents" : "Names of products, services, offices and documents"} may stay as the sources write them, with a short translation when it helps.`
+      : "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. " +
+        (pub
+          ? "Names of services, offices and documents may stay as the sources write them, with a short translation when it helps."
+          : "Names of products, services, offices and documents may stay as the sources write them, with a short translation when it helps."),
     LENGTH_RULES[p.style?.length ?? "medium"],
     ...(p.style && p.style.tone !== "neutral" ? [TONE_RULES[p.style.tone]] : []),
+    ...(p.style?.address && p.style.address !== "default" ? [ADDRESS_RULES[p.style.address]] : []),
     p.groundedOnly
       ? "Use ONLY the information inside <sources> in the user's message (and returned by tools). If the sources do not answer the question, say plainly that you don't know and suggest contacting a human. Never invent URLs, prices, policies, product features or steps."
       : "Prefer the information inside <sources> when it is relevant. If you answer from general knowledge, say so.",
@@ -172,7 +181,9 @@ export function buildSystemPrompt(
     "Cite the sources you use with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12], as plain text and never as a link's text. " +
       "Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them). " +
       "Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
-      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
+      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them." +
+      // A translation is never shown as the official wording (1.0.55).
+      " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.",
     "Write each link as Markdown with short text, in the language of your answer, that says where it leads or what it does, for example [Book an appointment](https://…): never a bare address and never text like \"click here\". When the answer leads to one main action (book, apply, pay, report), put its link alone on a line of its own, for example:\n  You can book here:\n  [Book an appointment](https://…)",
     "When the sources set conditions or limits (who can use a service, when it applies, exceptions), mention the ones that change the answer.",
     "Earlier answers in this conversation used sources you may not see now. Do not take back or \"correct\" an earlier statement only because the current sources do not repeat it.",
@@ -200,6 +211,17 @@ export function buildSystemPrompt(
   ].join("\n");
 }
 
+/** The language rule of a widget that answers only in its listed languages (English names, the main one first). */
+function listedLanguagesRule(languages: readonly string[]): string {
+  if (languages.length === 1)
+    return `Answer only in ${languages[0]}, whatever language the user writes in. Do not apologise for it or explain it: the site tells the user itself.`;
+  const names = `${languages.slice(0, -1).join(", ")} or ${languages.at(-1)}`;
+  return (
+    `Answer only in ${names}, never in another language: the note after the user's latest message names the one to use. ` +
+    "Do not apologise for it or explain it: the site tells the user itself."
+  );
+}
+
 const escapeAttr = (s: string) => s.replace(/[<>"&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", '"': "&quot;", "&": "&amp;" })[c]!);
 const LENGTH_RULES: Record<AnswerStyle["length"], string> = {
   short: "Keep answers short: two to four sentences, or a short list of steps, unless the user asks for more. Use Markdown, and `code` only for text the user types or copies exactly (commands, codes, settings), not for dates, times or names.",
@@ -209,6 +231,10 @@ const LENGTH_RULES: Record<AnswerStyle["length"], string> = {
 const TONE_RULES: Record<Exclude<AnswerStyle["tone"], "neutral">, string> = {
   friendly: "Use a warm, friendly, encouraging tone.",
   formal: "Use a formal, professional tone; avoid casual phrasing and emoji.",
+};
+const ADDRESS_RULES: Record<Exclude<NonNullable<AnswerStyle["address"]>, "default">, string> = {
+  formal: "Always address the user formally where the language has a polite form (for example Lei in Italian, Sie in German, vous in French, usted in Spanish, 您 in Chinese), even if the user writes informally or earlier messages used the familiar form.",
+  informal: "Always address the user informally where the language has a familiar form (for example tu in Italian, du in German, tu in French, tú in Spanish, 你 in Chinese), even if earlier messages used the polite form.",
 };
 
 const MEMORY_RULE =
@@ -336,8 +362,8 @@ export function buildUserTurn(
     filesBudget?: number | undefined;
     /** When set, the turn starts with the current date (models do not know it otherwise). */
     now?: PromptClock | undefined;
-    /** The question's language, when it is clear from the question itself (e.g. "English"). */
-    answerIn?: string | undefined;
+    /** The question's language, when it is clear from the question itself (e.g. "English"), or the one chosen for it (see AnswerIn). */
+    answerIn?: AnswerIn | undefined;
   },
 ): string {
   const parts: string[] = [];
@@ -367,13 +393,11 @@ export function buildUserTurn(
   return parts.join("\n\n");
 }
 
-const answerInLine = (language: string) => `(Answer in ${language}, the language of the question.)`;
-
 /**
  * The same reminder after a knowledge tool's result (search, playbook): that text is often in the
  * site's language, and the answer comes right after it.
  */
-export function withAnswerLanguage(content: string, answerIn: string | undefined): string {
+export function withAnswerLanguage(content: string, answerIn: AnswerIn | undefined): string {
   return answerIn ? `${content}\n\n${answerInLine(answerIn)}` : content;
 }
 

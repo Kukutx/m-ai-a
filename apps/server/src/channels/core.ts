@@ -34,7 +34,7 @@ import {
 } from "../db/store.js";
 import { cachedSector } from "../lib/sector.js";
 import type { Services } from "../http/env.js";
-import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
 import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
@@ -180,6 +180,12 @@ const EXPORT_MAX_BYTES = 16_000;
 
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The option whose words a person typed (case, spaces and punctuation aside; a label's earlier wording too), or null. */
+export function optionByWords<T extends { label: string }>(options: readonly T[], text: string): T | null {
+  const words = bare(text);
+  return (words && options.find((c) => labelWordings(c.label).some((l) => bare(l) === words))) || null;
+}
 
 /** Incoming messages a person may send in a minute; more are not stored (the provider still gets its 200). */
 const INBOUND_PER_MINUTE = 30;
@@ -684,8 +690,7 @@ export class ChannelService {
     if (!options?.length) return null;
     const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
-    const words = bare(text);
-    return (words && options.find((c) => bare(c.label) === words)) || null;
+    return optionByWords(options, text);
   }
 
   /** Incoming messages that wait: asked as one question, passed to the person handling the chat, or answered with a line. */

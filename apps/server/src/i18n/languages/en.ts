@@ -68,6 +68,7 @@ export default {
     answersOnlyIn: "I answer only in {languages}.",
     languageInList: "{language}",
     officialIn: "Official text in {language}: {refs}",
+    pdfPage: "Page {n}",
     channel: {
       privacy: "Privacy notice: {url}",
       failed: "Sorry, the answer could not be completed. Please send your question again.",

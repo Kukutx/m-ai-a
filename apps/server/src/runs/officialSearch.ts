@@ -13,6 +13,7 @@ import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
 import { OWN_PART_ONLY, sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
+import type { AnswerIn } from "./answerIn.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -272,7 +273,7 @@ export interface OfficialSearchRun {
   /** The answer's passages: new ones are added with the next numbers. */
   sources: SourcePassage[];
   signal: AbortSignal;
-  answerIn?: string | undefined;
+  answerIn?: AnswerIn | undefined;
   /** The answer's language (answerLanguage): the clause the answer says comes in it. */
   language: string;
   /** Whom the organization serves (1.0.55): `general` in neutral words; `public` or absent as before. */

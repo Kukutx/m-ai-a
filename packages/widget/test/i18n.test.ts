@@ -76,6 +76,17 @@ describe("texts in every language", () => {
     for (const lang of LOCALES) expect(STRINGS[lang].aiTag, lang).toMatch(/^\p{Lu}{2,3}$/u);
   });
 
+  it("the generic error is one sentence that says what happened; the Retry button beside it says what to do (1.0.55)", () => {
+    // "Something went wrong. Please try again." beside a [Try again] button said it twice.
+    for (const lang of LOCALES) {
+      const text = STRINGS[lang].errorGeneric;
+      expect(text.split(/[.!?。！？؟](?:\s|$)|[。！？]/u).filter((s) => s.trim()).length, `${lang}: ${text}`).toBe(1);
+      expect(text, lang).toMatch(/[.。]$/u);
+      expect(text.toLowerCase().includes(STRINGS[lang].retry.toLowerCase()), `${lang}: ${text}`).toBe(false);
+    }
+    expect(STRINGS.en.errorGeneric).toBe("Something went wrong.");
+  });
+
   it("the loader's own texts exist for exactly the languages the widget ships", () => {
     expect(Object.keys(LAUNCHER_TEXTS).sort()).toEqual([...LOCALES].sort());
     for (const lang of LOCALES) expect(ships(lang)).toBe(true);

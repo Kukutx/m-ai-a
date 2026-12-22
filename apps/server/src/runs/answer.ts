@@ -29,7 +29,8 @@ import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
-import { answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
+import { addressOf, answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
 
 const MAX_STEPS = 4;
 
@@ -374,6 +375,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       signal,
       language,
       sector,
+      ...(addressOf(a) !== "default" ? { address: addressOf(a) } : {}),
       // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
       ...(tools.length ? { tools, ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
     })) {
@@ -422,9 +424,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   }
   if (answerTerm) {
     metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
-    return result({ answer: ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal"), sources, guardrail: { kind: "answer_term", detail: answerTerm }, refused: true, deploymentId, model, handoff });
+    return result({ answer: ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal", addressOf(a)), sources, guardrail: { kind: "answer_term", detail: answerTerm }, refused: true, deploymentId, model, handoff });
   }
-  if (refused && !text.trim()) text = messages(language).refusal;
+  if (refused && !text.trim()) text = messages(language, addressOf(a)).refusal;
   // The widget shows the handoff confirmation on its own; here the answer is all there is.
   else if (handoff && !text.trim()) text = a.handoff.url ? `${confirmation}\n\n${a.handoff.url}` : confirmation;
   // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes.
@@ -432,5 +434,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);
-  return result({ answer: answer.trim(), citations, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
+  // A PDF's pages named in the answer's language («Pagina 4»), as under a widget's answer.
+  const shown = citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
+  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
 }

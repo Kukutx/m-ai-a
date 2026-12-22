@@ -56,8 +56,23 @@ describe("assistant templates", () => {
     expect(pa.assistant.handoff.enabled).toBe(true);
     // AI Act art. 50: the disclaimer says the assistant uses AI.
     expect(pa.assistant.disclaimer).toMatch(/intelligenza artificiale/);
-    expect(pa.assistant.instructions).toMatch(/dai del tu/);
     expect(listTemplates("en").find((t) => t.id === "public-services")!.widget.defaultLocale).toBeUndefined();
+  });
+
+  it("a public body's template addresses visitors formally (Lei) in its setting and its instructions; the others keep each language's usual form (1.0.55)", () => {
+    for (const locale of ["en", "it", "zh"] as const)
+      for (const t of listTemplates(locale)) {
+        if (t.id !== "public-services") {
+          expect(t.assistant.style.address, t.id).toBeUndefined();
+          continue;
+        }
+        expect(t.assistant.style.address, locale).toBe("formal");
+        // A value the assistant API takes as it is.
+        expect(AssistantInput.parse({ name: t.name, ...t.assistant }).style.address).toBe("formal");
+      }
+    const words = listTemplates("it").find((t) => t.id === "public-services")!.assistant.instructions;
+    expect(words).toMatch(/dai del Lei\./);
+    expect(words).not.toMatch(/dai del tu/);
   });
 
   it("the public services template keeps conversations in the open tab only, for public computers; the other templates keep the general defaults", () => {
@@ -173,6 +188,11 @@ describe.skipIf(!DB)("demo gallery", () => {
     const def = TEMPLATES.find((t) => t.id === DEMO_SITES[1]!.template)!;
     expect(widget!.features).toMatchObject(def.widget);
     expect(new Set(TEMPLATES.map((t) => t.widget.helpCenter))).toEqual(new Set([true, false]));
+    // And its design preset where it has one: public services in the institutional look (1.0.55).
+    const pa = DEMO_SITES.findIndex((x) => x.template === "public-services");
+    const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
+    expect(paWidget!.theme.preset).toBe("institutional");
+    expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;
@@ -220,6 +240,26 @@ describe.skipIf(!DB)("demo gallery", () => {
     const opts = { allowedOrigins: ["http://localhost:8787"], secretKey: "test-secret-key-0123456789abcdefghijkl", dailyTokenBudget: 1000 };
     const installed = await installDemoGallery(deps, tenantId, opts);
     expect(await galleryWidgets()).toEqual(installed.map((x) => x.widgetId));
+
+    // Each page in the colour its widget is saved with, so page and chat agree. A gallery installed before 1.0.55 (or
+    // recoloured in the console) keeps its widget's colour, on the widget and on the page: installing again changes neither.
+    const accents = async () => ((await (await createApp(s).request("/demo/sites.json")).json()) as { accent: string }[]).map((x) => x.accent);
+    expect(await accents()).toEqual(DEMO_SITES.map((x) => x.accent));
+    const pa = installed.findIndex((x) => x.lang === "it" && x.template === "public-services");
+    const paTheme = async () => (await sql<{ theme: { accentColor: string; preset: string } }[]>`SELECT theme FROM widgets WHERE id = ${installed[pa]!.widgetId}`)[0]!.theme;
+    const saved = await paTheme();
+    expect(saved).toMatchObject({ accentColor: DEMO_SITES[pa]!.accent, preset: "institutional" });
+    await sql`UPDATE widgets SET theme = theme || '{"accentColor":"#15803d","preset":"default"}'::jsonb WHERE id = ${installed[pa]!.widgetId}`;
+    try {
+      expect(await installDemoGallery(deps, tenantId, opts)).toEqual(installed);
+      expect(await paTheme()).toMatchObject({ accentColor: "#15803d", preset: "default" });
+      expect(await accents()).toEqual(DEMO_SITES.map((x, i) => (i === pa ? "#15803d" : x.accent)));
+      // A saved value that is not a colour never reaches the page: the site's own instead.
+      await sql`UPDATE widgets SET theme = theme || '{"accentColor":"red;x"}'::jsonb WHERE id = ${installed[pa]!.widgetId}`;
+      expect((await accents())[pa]).toBe(DEMO_SITES[pa]!.accent);
+    } finally {
+      await sql`UPDATE widgets SET theme = ${sql.json(saved as never)} WHERE id = ${installed[pa]!.widgetId}`;
+    }
 
     // Another organization's gallery is not this server's demo.
     const other = await createTenant(sql, "Other");

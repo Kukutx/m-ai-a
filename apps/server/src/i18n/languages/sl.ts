@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "V razpoložljivih virih je navedeno naslednje:",
     extractiveNothing:
-      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite neposredno na organizacijo.",
-    refusal: "Žal vam pri tej zahtevi ne morem pomagati.",
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali neposreden stik z organizacijo.",
+    refusal: "Žal pri tej zahtevi ne morem pomagati.",
     failed: {
       model_error: "Storitev umetne inteligence trenutno ni na voljo. Poskusite znova čez nekaj trenutkov.",
       timeout: "Odgovor je trajal predolgo. Poskusite znova.",
@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
     lawStep: "Branje predpisa",
     lawNotRead: "Veljavnega besedila predpisa, na katerem je temeljil del odgovora, nisem mogel prebrati, zato sem ta del izpustil.",
-    lawNotReadLink: "Člen si lahko preberete tukaj: {link}",
+    lawNotReadLink: "Člen je na voljo tukaj: {link}",
     quotesModeNotice: "Trenutno odgovarjam z navajanjem strani spletnega mesta, brez povzemanja.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",
@@ -68,6 +68,7 @@ export default {
     answersOnlyIn: "Odgovarjam samo v teh jezikih: {languages}.",
     languageInList: "{language}",
     officialIn: "Uradno besedilo ({language}): {refs}",
+    pdfPage: "Stran {n}",
     channel: {
       privacy: "Obvestilo o zasebnosti: {url}",
       failed: "Žal odgovora ni bilo mogoče dokončati. Prosimo, ponovno pošljite svoje vprašanje.",
@@ -124,7 +125,7 @@ export default {
   // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
   publicSector: {
     extractiveNothing:
-      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad.",
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad.",
     handoffLine: "Zahteva bo posredovana osebju urada.",
   },
   newAssistant: {

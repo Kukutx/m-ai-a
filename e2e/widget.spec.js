@@ -341,7 +341,7 @@ test("an English page gets the English version; Italiano in the menu switches th
     await expect(panel.locator(".ga-welcome h2")).toHaveText("Buongiorno, come posso aiutarti?");
     await expect(panel.locator(".ga-suggestion")).toHaveText(["Come si rinnova la carta d'identità?"]);
     await expect(panel.locator(".ga-subtitle")).toHaveText("Servizi al cittadino");
-    await expect(panel.getByRole("textbox")).toHaveAttribute("placeholder", "Scrivi la tua domanda…");
+    await expect(panel.getByRole("textbox")).toHaveAttribute("placeholder", "Scrivi una domanda…");
     await expect(panel).toHaveAttribute("lang", "it");
     await expect(panel.getByRole("button", { name: "Altre azioni" })).toBeFocused();
     await expectAccessible(page);

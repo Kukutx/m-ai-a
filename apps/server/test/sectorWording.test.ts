@@ -14,21 +14,21 @@ import { officialNote, officialSearch } from "../src/runs/officialSearch.js";
 import { lawReading } from "../src/runs/lawArticles.js";
 import { createLogger } from "../src/lib/log.js";
 
-/** The handoff card's line and the «nothing found» text of 1.0.54, in every language. */
+/** The handoff card's line and the «nothing found» text every organization read before the setting, in every language. */
 const BEFORE: Record<string, { line: string; nothing: string }> = {
   en: { line: "Your request goes to the office staff.", nothing: "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team." },
-  it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente." },
+  it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure rivolgersi all'ufficio competente." },
   zh: { line: "请求将发送给办公室工作人员。", nothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。" },
-  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Prueba a reformular la pregunta o contacta con el equipo de soporte." },
-  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Essayez de reformuler votre question ou contactez l'équipe d'assistance." },
-  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team." },
+  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte." },
+  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Il est possible de reformuler la question ou de contacter l'équipe d'assistance." },
+  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen." },
   ja: { line: "リクエストは窓口の担当者に届きます。", nothing: "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。" },
-  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Tente reformular a pergunta ou entre em contato com a equipe de atendimento." },
-  sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad." },
-  ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent." },
-  sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse." },
+  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento." },
+  sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad." },
+  ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Se poate reformula întrebarea sau se poate contacta biroul competent." },
+  sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse." },
   ar: { line: "يصل الطلب إلى موظفي المكتب.", nothing: "لم أجد أي معلومات عن هذا الموضوع في المصادر التي يمكنني الاطلاع عليها. يرجى إعادة صياغة السؤال أو التواصل مع المكتب المختص." },
-  uk: { line: "Запит буде передано працівникам установи.", nothing: "У джерелах, до яких я маю доступ, нічого не знайдено на цю тему. Спробуйте переформулювати запитання або зверніться до відповідного відділу." },
+  uk: { line: "Запит буде передано працівникам установи.", nothing: "У джерелах, до яких я маю доступ, нічого не знайдено на цю тему. Може допомогти інше формулювання запитання або звернення до відповідного відділу." },
 };
 
 /** Words of the public-administration wording that a general organization never reads in these two texts. */

@@ -72,7 +72,7 @@ test("a close by the visitor asks once, in the panel; closing again without choo
     await closeButton(panel).click();
     await expect(panel).toHaveClass(/ga-open/);
     await expect(card(panel)).toBeVisible();
-    await expect(card(panel)).toContainText("Chi usa questo browser potrà riaprirla. Scegli «Sì» solo se usi un tuo dispositivo, non un computer pubblico. Il server la conserva a parte, secondo le regole del sito.");
+    await expect(card(panel)).toContainText("Chi usa questo browser potrà riaprirla. Scegliere «Sì» solo su un dispositivo personale, non su un computer pubblico. Il server la conserva a parte, secondo le regole del sito.");
     // The question first, read with its line, not an answer.
     await expect(card(panel)).toBeFocused();
     await expect(panel.locator(".ga-msg-user").filter({ hasText: FIRST })).toBeVisible();
@@ -337,7 +337,7 @@ test("a request for a person, then New conversation: both in History, and the pe
     await ask(panel, FIRST);
     const waiting = await conversation(page, wid);
     await person.click();
-    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     await expect(panel.locator(".ga-wait")).toBeVisible();
 
     await panel.locator("[aria-haspopup=menu]").click();
@@ -441,7 +441,7 @@ test("a kept conversation, a request for a person in it, then New conversation: 
     await panel.getByRole("menuitem", { name: /Conserva per 7 giorni/ }).click();
     await expect.poll(() => kept(page, wid)).toEqual([waiting]);
     await person.click();
-    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     await expect(panel.locator(".ga-wait")).toBeVisible();
 
     // New conversation: its id is closed to the kept one, so the next starts under a new id.

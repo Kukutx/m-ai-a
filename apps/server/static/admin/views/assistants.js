@@ -190,6 +190,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     changeNote: h("input", { maxlength: 300, placeholder: tx("What changed and why") }),
     tone: h("select", {}, [["neutral", tx("Neutral")], ["friendly", tx("Friendly")], ["formal", tx("Formal")]].map(([v, t]) => h("option", { value: v, text: t }))),
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
+    address: h("select", {}, Object.entries(ADDRESSES()).map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: h("input", { value: a?.style?.timeZone ?? "", maxlength: 64, placeholder: tx("e.g. {0}", "Europe/Rome"), list: "ga-timezones" }),
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
@@ -199,6 +200,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   };
   f.tone.value = a?.style?.tone ?? "neutral";
   f.length.value = a?.style?.length ?? "medium";
+  f.address.value = a?.style?.address ?? "default";
   // The visitor texts as the form first showed them: left so, the stored text is sent back as it is.
   const opened = { handoff: f.handoffMessage.value, refusal: f.refusalMessage.value };
   // Named by their place in the API's body, so a refused save marks the field at fault.
@@ -207,7 +209,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     handoffMessage: "handoff.message", handoffUrl: "handoff.url", handoffUrlLabel: "handoff.urlLabel", handoffLabel: "handoff.label", handoffAgentName: "handoff.agentName",
     handoffWaitMinutes: "handoff.waitMinutes", handoffPhone: "handoff.phone", handoffEmail: "handoff.email",
     blockedTerms: "guardrails.blockedTerms", blockedTopics: "guardrails.blockedTopics", refusalMessage: "guardrails.refusalMessage",
-    tone: "style.tone", length: "style.length", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
+    tone: "style.tone", length: "style.length", address: "style.address", timeZone: "style.timeZone", quotesMinRelevance: "style.quotesMinRelevance", changeNote: "changeNote",
     feedSource: "suggestionSources.feedSourceId",
   };
   for (const [k, path] of Object.entries(PATHS)) f[k].name = path;
@@ -486,7 +488,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     redactPii: f.redactPii.checked,
     memory: f.memory.checked,
     playbookIds: picked(playbookChecks, a?.playbookIds),
-    style: { tone: f.tone.value, length: f.length.value, timeZone: f.timeZone.value.trim() || null, quotesMinRelevance: f.quotesMinRelevance.value === "" ? null : Number(f.quotesMinRelevance.value) },
+    style: { tone: f.tone.value, length: f.length.value, address: f.address.value, timeZone: f.timeZone.value.trim() || null, quotesMinRelevance: f.quotesMinRelevance.value === "" ? null : Number(f.quotesMinRelevance.value) },
     handoff: {
       enabled: f.handoffEnabled.checked,
       message: visitorText("handoff", f.handoffMessage, a?.handoff?.message),
@@ -602,6 +604,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           null,
           null,
           row(field(tx("Tone"), f.tone), field(tx("Answer length"), f.length)),
+          field(tx("Form of address"), f.address, tx("How answers address visitors, in every language. The built-in messages follow it where a language has them in that form (Italian).")),
           tick(f.followUps, tx("Suggest follow-up questions after answers")),
           tick(f.redactPii, tx("Mask personal data"), tx("E-mails, phone numbers, tax codes, VAT numbers, card numbers and IBANs.")),
           tick(f.memory, tx("Remember signed-in users across conversations"), tx("They can see and erase it in the widget.")),
@@ -979,6 +982,7 @@ function versionShown(v) {
 }
 const TONES = () => ({ neutral: tx("Neutral"), friendly: tx("Friendly"), formal: tx("Formal") });
 const LENGTHS = () => ({ short: tx("Short"), medium: tx("Medium"), detailed: tx("Detailed") });
+const ADDRESSES = () => ({ default: tx("Usual for each language"), formal: tx("Formal (Lei, Sie, vous)"), informal: tx("Informal (tu, du)") });
 
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */
 const CONFIG_PARTS = () => ({
@@ -1010,6 +1014,7 @@ const CONFIG_PARTS = () => ({
   style: {
     tone: [tx("Tone"), (v) => TONES()[v] ?? shownValue(v)],
     length: [tx("Answer length"), (v) => LENGTHS()[v] ?? shownValue(v)],
+    address: [tx("Form of address"), (v) => ADDRESSES()[v ?? "default"] ?? shownValue(v)],
     timeZone: [tx("Time zone"), (v) => (v ? String(v) : tx("visitor's time zone"))],
     quotesMinRelevance: [tx("Answers without an AI model"), (v) => quotesFloorText(v ?? null)],
   },
