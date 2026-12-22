@@ -113,7 +113,7 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     expect(await publicFeatures(plain.id)).toMatchObject({ largerText: false, readAloud: true });
   });
 
-  it("an answer's language is stored with it and comes back with the conversation's messages", async () => {
+  it("an answer's language is stored beside it and comes back with the conversation's messages", async () => {
     const w = await widget({ preset: "default" });
     const conv = await createConversation(sql, { tenantId, widgetId: w.id, subjectId: "anon:reader", assistantId, subjectKind: "anonymous" }, "Passaporto");
     const answer = async (lang: string | null) => {
@@ -124,6 +124,9 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     expect(await answer(null)).not.toHaveProperty("lang");
     const again = (await listMessages(sql, tenantId, conv.id, 10, null)).map(toMessage);
     expect(again.map((m) => m.lang)).toEqual(["ru", undefined]);
+    // Beside the messages (message_languages: messages keeps its row type), and gone with the conversation.
+    await sql`DELETE FROM conversations WHERE id = ${conv.id}`;
+    expect(await sql`SELECT 1 FROM message_languages WHERE conversation_id = ${conv.id}`).toHaveLength(0);
   });
 
   it("refuses a value that is not true or false, marked where it is", async () => {

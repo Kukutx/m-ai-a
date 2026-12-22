@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- **Migration 106** adds the nullable column `lang` to `messages`: the language each new answer is written in, filled when the answer is saved (answers saved before stay without it and are read in the chat's language). Nothing existing is rewritten; the lock is waited for at most 5 s. Going back to an earlier version leaves the column unused: answers written meanwhile keep their value, but the earlier version neither returns it nor fills it, so after going back every answer is read in the chat's language.
+- **Migration 106** adds the table `message_languages` (one row per answer with a language of its own: the language it is written in, filled when the answer is saved; answers saved before have none and are read in the chat's language). A table of its own, so `messages` keeps its row type for the earlier version still running during the update; deleting a conversation deletes its rows. Nothing existing is rewritten; the lock on `conversations` is waited for at most 5 s. Going back to an earlier version leaves the table unused: the earlier version neither returns nor fills it, so after going back every answer is read in the chat's language.
 
 ### New
 
