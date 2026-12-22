@@ -10,9 +10,8 @@
  * signal (a webhook call, a finished answer, a conversation event) and by a sweep every minute for what a signal
  * missed. A crash between sending and writing "sent" can send one text twice; nothing is lost.
  */
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
-import type { Sql } from "postgres";
 import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult } from "@m-ai-a/protocol";
 import {
   channelSubject,
@@ -39,7 +38,6 @@ import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
 import { publicTextsOf } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
-import { deriveKey } from "../lib/crypto.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
@@ -50,6 +48,7 @@ import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
+import { erasedSince, keepErasure, lockAddress } from "./erasure.js";
 import { connectionDeps, connectionForCall, noReplyAfterJoined, noteConnection, resolveConnection, type ConnectionRow } from "./store.js";
 import { CHANNEL_MEDIA_MAX_BYTES, storeChannelMedia } from "./media.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText, type Markup, type Part } from "./text.js";
@@ -160,12 +159,6 @@ export const isExportWord = (text: string | null) => !!text && EXPORT_WORDS.has(
 export const isEraseWord = (text: string | null) => !!text && ERASE_WORDS.has(asWords(text));
 /** The messages a copy carries at most: the most recent. */
 const EXPORT_MAX_MESSAGES = 300;
-
-type Tx = Sql | import("postgres").TransactionSql<{}>;
-/** One writer at a time for a person's address on a channel, until the transaction ends (storeIncoming, eraseData). */
-const lockAddress = async (tx: Tx, widgetId: string, address: string) => {
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel:${widgetId}\n${address.slice(0, 200)}`}, 0))`;
-};
 /** How long a question to erase can be confirmed (1.0.55). */
 const ERASE_CONFIRM_MS = 10 * 60_000;
 /** A copy covers the last EXPORT_DAYS days, at most EXPORT_MAX_BYTES of text (1.0.55). */
@@ -254,8 +247,6 @@ export class ChannelService {
   /** When a refused call was last logged, per channel widget (per process). */
   private readonly refusedLogged = new Map<string, number>();
   private abort = new AbortController();
-
-  private erasureKey: Buffer | undefined;
 
   constructor(private readonly s: Services) {}
 
@@ -452,7 +443,7 @@ export class ChannelService {
         await this.s.sql.begin(async (tx) => {
           await lockAddress(tx, widget.id, address);
           const gone = await tx`DELETE FROM channel_threads WHERE widget_id = ${widget.id} AND address = ${address} RETURNING id`;
-          if (gone.length) await this.keepErasure(tx, widget, address);
+          if (gone.length) await keepErasure(tx, this.s.cfg, widget, address);
         });
         continue;
       }
@@ -470,9 +461,7 @@ export class ChannelService {
         // erased is checked once the erasure is done, and never brings them back (1.0.55).
         await lockAddress(tx, widget.id, address);
         // A person erased: what they sent before the erasure, delivered again, is dropped.
-        const [erased] = await tx`
-          SELECT 1 FROM channel_erasures WHERE widget_id = ${widget.id} AND address_hash = ${this.addressHash(widget.id, address)} AND erased_at >= ${m.sentAt}`;
-        if (erased) return null;
+        if (await erasedSince(tx, this.s.cfg, widget.id, address, m.sentAt)) return null;
         // A button answers a message of its thread: with no thread (never one, or erased) it starts nothing.
         if (m.kind === "choice" || m.kind === "reopen") {
           const [thread] = await tx`SELECT 1 FROM channel_threads WHERE widget_id = ${widget.id} AND address = ${address}`;
@@ -496,18 +485,6 @@ export class ChannelService {
       if (stored) touched.add(stored);
     }
     return [...touched];
-  }
-
-  /** An erased (or moved) address as its erasure keeps it: a keyed hash with the time, no content (channel_erasures). */
-  private addressHash(widgetId: string, address: string): string {
-    this.erasureKey ??= deriveKey(this.s.cfg.SECRET_KEY, "channel-erasure");
-    return createHmac("sha256", this.erasureKey).update(`${widgetId}\n${address.slice(0, 200)}`).digest("hex");
-  }
-
-  private async keepErasure(tx: Tx, widget: Pick<WidgetRow, "id" | "tenant_id">, address: string): Promise<void> {
-    await tx`
-      INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) VALUES (${widget.tenant_id}, ${widget.id}, ${this.addressHash(widget.id, address)})
-      ON CONFLICT (widget_id, address_hash) DO UPDATE SET erased_at = now()`;
   }
 
   // ------------------------------------------------------------------ one pass over a thread
@@ -1333,7 +1310,7 @@ export class ChannelService {
       await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id}`;
       // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
       // a provider's repeat), is dropped on arrival and brings nothing back (storeIncoming).
-      await this.keepErasure(tx, ctx.widget, ctx.t.address);
+      await keepErasure(tx, this.s.cfg, ctx.widget, ctx.t.address);
       await recordAudit(tx, {
         tenant_id: ctx.t.tenant_id,
         actor_type: "system",

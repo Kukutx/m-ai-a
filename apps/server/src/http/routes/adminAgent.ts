@@ -1,3 +1,4 @@
+import { keepErasure, lockAddress } from "../../channels/erasure.js";
 import { FORGET_TOOL, REMEMBER_TOOL } from "../../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../../playbooks/playbooks.js";
 import { LAW_TOOL } from "../../runs/lawArticles.js";
@@ -537,18 +538,27 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
-        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too.",
+        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
+        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back.",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
       const subjectId = param(c, "subjectId");
       const thread = threadOfSubject(subjectId);
-      const [rows, memories, threads] = await sql.begin(async (tx) => [
-        await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        // Its incoming and outgoing rows go with it (cascade).
-        thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
-      ]);
+      const [rows, memories, threads] = await sql.begin(async (tx) => {
+        // A person on a channel (1.0.55): their address is held while they are erased, and stays erased as after the
+        // chat command (channels/erasure.ts): what the provider delivers again does not bring them back.
+        const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
+        if (person) await lockAddress(tx, person.widget_id, person.address);
+        const erased = [
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          // Its incoming and outgoing rows go with it (cascade).
+          thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
+        ] as const;
+        if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
+        return erased;
+      });
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });
     });
 

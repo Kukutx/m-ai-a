@@ -15,6 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
+import { deriveKey } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
@@ -22,6 +23,8 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const KEY = "test-secret-key-0123456789abcdefghijkl";
+/** A former SECRET_KEY, still listed while rotating. */
+const OLD = "former-secret-key-0123456789abcdefghij";
 const EN = messages("en");
 const T = EN.channel;
 const FEATURES = { feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false };
@@ -114,7 +117,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     sql = createSql(DB!, 8);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: KEY, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true", PUBLIC_BASE_URL: "https://assistant.example.com" });
+    const cfg = loadConfig({ SECRET_KEY: KEY, SECRET_KEY_PREVIOUS: OLD, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true", PUBLIC_BASE_URL: "https://assistant.example.com" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } });
     models.register(model, ["standard"]);
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
@@ -264,6 +267,91 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await sleep(800);
     expect(await sql`SELECT id FROM conversations WHERE subject_id = ${`channel:${t2.id}`}`).toHaveLength(1);
     expect((await threadOf(w, "+391061"))!.conversation_id).toBe(t2.conversation_id);
+  }, 60_000);
+
+  it("keeps a person erased however they were erased: under a former key, by an operator, the address held until each erasure is done", async () => {
+    const w = await channelWidget("Erasure desk", { dataCommands: true });
+    const hashUnder = (secret: string, address: string) => createHmac("sha256", deriveKey(secret, "channel-erasure")).update(`${w.id}\n${address}`).digest("hex");
+    const erasedWith = async (address: string) =>
+      (await sql<{ address_hash: string }[]>`SELECT address_hash FROM channel_erasures WHERE widget_id = ${w.id} AND address_hash = ANY(${[KEY, OLD].map((k) => hashUnder(k, address))})`).map((r) => r.address_hash);
+    /** The address held as by another writer, until released. */
+    const hold = async (address: string) => {
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let ready!: () => void;
+      const holding = new Promise<void>((r) => (ready = r));
+      const done = sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`channel:${w.id}\n${address}`}, 0))`;
+        ready();
+        await released;
+      });
+      await holding;
+      return async () => {
+        release();
+        await done;
+      };
+    };
+    const someoneWaits = () => waitFor(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).length > 0, 5_000, "a writer waiting for the address");
+
+    // Erased before SECRET_KEY was rotated (its record kept under the former key): what they sent before, delivered
+    // again, is still dropped.
+    const before = msg("+391070", "When is the office open?", { sentAt: new Date(Date.now() - 60_000).toISOString() });
+    await play(w, [before]);
+    await waitFor(() => sentTo(w, "+391070").length === 1, 10_000, "answer");
+    await sql`DELETE FROM channel_threads WHERE id = ${(await threadOf(w, "+391070"))!.id}`;
+    await sql`INSERT INTO channel_erasures (tenant_id, widget_id, address_hash) SELECT tenant_id, id, ${hashUnder(OLD, "+391070")} FROM widgets WHERE id = ${w.id}`;
+    await play(w, [before]);
+    await sleep(600);
+    expect(await threadOf(w, "+391070")).toBeUndefined();
+    expect(sentTo(w, "+391070")).toHaveLength(1);
+
+    // The person's own erasure waits for their address and keeps it held until done; its record is under the current key.
+    await play(w, [msg("+391071", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391071").length === 1, 10_000, "answer");
+    await play(w, [msg("+391071", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391071").length === 2, 10_000, "confirmation");
+    const yes = optionsOf(w, "+391071").find((c) => c.label === T.more.eraseYes)!;
+    const t1 = (await threadOf(w, "+391071"))!;
+    let release = await hold("+391071");
+    // The Yes stored as the webhook stores it (not through it: storing waits for the address too), then worked on.
+    await sql`
+      INSERT INTO channel_inbound (id, tenant_id, widget_id, thread_id, provider_message_id, kind, text, sent_at)
+      SELECT ${`cin_t${++seq}`}, tenant_id, widget_id, id, ${`x${seq}`}, 'choice', ${yes.id}, now() FROM channel_threads WHERE id = ${t1.id}`;
+    s.channels!.wake(t1.id);
+    await someoneWaits();
+    expect(await threadOf(w, "+391071")).toBeDefined();
+    await release();
+    await waitFor(async () => !(await threadOf(w, "+391071")), 10_000, "erased");
+    expect(await erasedWith("+391071")).toEqual([hashUnder(KEY, "+391071")]);
+
+    // A number change, the same.
+    await play(w, [msg("+391072", "Hello")]);
+    await waitFor(() => sentTo(w, "+391072").length === 1, 10_000, "answer");
+    release = await hold("+391072");
+    const moving = play(w, [msg("+391072", null, { kind: "moved" })]);
+    await someoneWaits();
+    expect(await threadOf(w, "+391072")).toBeDefined();
+    await release();
+    await moving;
+    await waitFor(async () => !(await threadOf(w, "+391072")), 10_000, "thread ended");
+    expect(await erasedWith("+391072")).toEqual([hashUnder(KEY, "+391072")]);
+
+    // An operator's erasure (the console's button): the same, and what the person sent before, delivered again, is dropped.
+    const said = msg("+391073", "When is the office open?", { sentAt: new Date().toISOString() });
+    await play(w, [said]);
+    await waitFor(() => sentTo(w, "+391073").length === 1, 10_000, "answer");
+    const t3 = (await threadOf(w, "+391073"))!;
+    release = await hold("+391073");
+    const erasing = admin("DELETE", `/subjects/${encodeURIComponent(`channel:${t3.id}`)}`, undefined, 200);
+    await someoneWaits();
+    expect(await threadOf(w, "+391073")).toBeDefined();
+    await release();
+    expect(await erasing).toMatchObject({ deletedConversations: 1, deletedChannelThreads: 1 });
+    expect(await erasedWith("+391073")).toEqual([hashUnder(KEY, "+391073")]);
+    await play(w, [said]);
+    await sleep(600);
+    expect(await threadOf(w, "+391073")).toBeUndefined();
+    expect(sentTo(w, "+391073")).toHaveLength(1);
   }, 60_000);
 
   it("copies only the last 30 days, the most recent lines within its byte limit", async () => {
