@@ -206,7 +206,7 @@ function Errors() {
     <Group title="ErrorNotice">
       <ErrorNotice title="ErrorNotice · 409 changed" error={changed} />
       <ErrorNotice title="ErrorNotice · labels" error={refused} labels={{ name: "Widget name" }} />
-      <ErrorNotice error={new ApiError(0, "network", undefined, undefined, "Failed to fetch")} />
+      <ErrorNotice error={new ApiError(0, "unreachable", undefined, undefined, "Failed to fetch")} />
     </Group>
   );
 }

@@ -190,7 +190,7 @@ const settings = (own, preset) => ({
     greeting: "Benvenuta e benvenuto! Sono l'assistente virtuale del sito: rispondo su servizi, uffici, orari e pratiche, e ti porto alla pagina giusta. Scrivimi pure la tua domanda qui sotto.",
     suggestions: ["Quali sono gli orari dell'anagrafe?", "Come rinnovo la carta d'identità?", "Come pago la tassa sui rifiuti in ritardo?", "Dove trovo i moduli per iscrivermi al nido?"],
     suggestionsQuotesReady: [true, true, true, true],
-    placeholder: "Scrivi la tua domanda…",
+    placeholder: "Scrivi una domanda…",
   },
   theme: {
     ...own.theme,
@@ -323,7 +323,7 @@ async function drive(side, r) {
   if (r.state === "offer" && !(await shadow(".ga-propose"))) notes.push("no offer of a person");
   if (r.state === "wait") {
     await page.locator(`${W} button[aria-label="Parla con un operatore"]`).first().click({ timeout: 8_000 }).catch(() => notes.push("no person button"));
-    await page.locator(`${W} button`, { hasText: "Sì, parla con un operatore" }).first().click({ timeout: 8_000 }).catch(() => notes.push("no Yes button"));
+    await page.locator(`${W} button`, { hasText: /^Sì, parla(re)? con un operatore$/ }).first().click({ timeout: 8_000 }).catch(() => notes.push("no Yes button"));
     if (!(await shadow(".ga-wait:not([hidden])"))) notes.push("no wait");
   }
   if (r.state === "resume" || r.state === "reopen") {

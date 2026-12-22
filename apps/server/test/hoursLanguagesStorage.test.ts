@@ -82,6 +82,8 @@ describe("nothing changes while nothing new is set", () => {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
+    // 1.0.55: a quoted source keeps its own words; a translation goes after the quotation marks.
+    const quoted = " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -93,8 +95,9 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(asGiven);
         expect(prompt, name).toContain(unread);
         expect(prompt, name).toContain(verified.now);
-        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page and verified answers.
-        now[name] = digest(back(prompt).replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was));
+        expect(prompt, name).toContain(quoted);
+        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page, verified answers and quotations.
+        now[name] = digest(back(prompt).replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was).replace(quoted, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);
@@ -168,6 +171,25 @@ describe("server texts and forms of address", () => {
       for (const kind of ["today", "tomorrow", "weekday", "date"] as const)
         expect(placeholders(LANGUAGE_FILES[l].messages.when.at[kind]), `${l} ${kind}`).toEqual(placeholders(LANGUAGE_FILES.en.messages.when.at[kind]));
     expect(LANGUAGES.map((l) => LANGUAGE_FILES[l].messages.languageInList)).toEqual(LANGUAGES.map((l) => (l === "fr" ? "en {language}" : "{language}")));
+  });
+
+  it("asks the model for the assistant's form of address: one rule line, none for the default", () => {
+    const base = { assistantName: "Helper", instructions: "", groundedOnly: true };
+    const style = (address?: "default" | "formal" | "informal") => AnswerStyle.parse({ tone: "formal", ...(address ? { address } : {}) });
+    const usual = buildSystemPrompt({ ...base, style: style() });
+    expect(buildSystemPrompt({ ...base, style: style("default") })).toBe(usual);
+    expect(usual).not.toContain("Always address the user");
+    for (const [address, words] of [
+      ["formal", ["formally", "Lei in Italian", "Sie in German"]],
+      ["informal", ["informally", "tu in Italian", "du in German"]],
+    ] as const) {
+      const out = buildSystemPrompt({ ...base, style: style(address) });
+      const added = out.split("\n").filter((line) => !usual.split("\n").includes(line));
+      expect(added, address).toHaveLength(1);
+      for (const w of words) expect(added[0], address).toContain(w);
+      // Separate from the tone: the formal tone's rule stays.
+      expect(out).toContain("Use a formal, professional tone");
+    }
   });
 });
 

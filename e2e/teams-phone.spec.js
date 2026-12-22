@@ -51,7 +51,7 @@ test("the card's offices and the move with a note fit a phone with larger text",
     await largerText(visitor);
     const { panel, person } = await openChat(visitor, w.widget.id);
     await person.click();
-    const card = panel.getByRole("group", { name: "Vuoi parlare con un operatore?" });
+    const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     const choice = card.getByRole("button", { name: /^Tributi e pagamenti/ });
     await expect(choice).toBeVisible();
     expect(await fitsWidth(visitor)).toBe(true);
@@ -118,7 +118,7 @@ test("an office's name of 60 letters without a space stays inside the card on a 
     await largerText(visitor, 2);
     const { panel, person } = await openChat(visitor, w.widget.id);
     await person.click();
-    const card = panel.getByRole("group", { name: "Vuoi parlare con un operatore?" });
+    const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     const choice = card.getByRole("button", { name: new RegExp(`^${long}`) });
     await expect(choice).toBeVisible();
     expect(await fitsWidth(visitor)).toBe(true);
