@@ -22,6 +22,13 @@ async function wide(width: number) {
   await turn();
 }
 
+/** Another page of the console, without a list of its own. */
+async function goTo(hash: string) {
+  location.hash = hash;
+  window.dispatchEvent(new Event("hashchange"));
+  await turn();
+}
+
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
   (window as any).happyDOM.setViewport({ width: 390, height: 844 });
@@ -31,7 +38,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await wide(390);
-  page = ui.h("section", { class: "page", "data-route": `#/list-${++pages}` });
+  await goTo(`#/list-${++pages}`);
+  page = ui.h("section", { class: "page" });
   document.body.replaceChildren(page);
 });
 
@@ -203,11 +211,13 @@ it("keeps open what a person opened when the list is drawn again, and forgets it
   // The second Anna, not the first.
   expect([...again.querySelectorAll("tbody tr")].map((r) => r.matches(".open"))).toEqual([false, false, true]);
   expect(head(again.querySelectorAll("tbody tr")[2]!).getAttribute("aria-expanded")).toBe("true");
-  const here = page.dataset.route;
-  page.dataset.route = "#/other";
+  // The same page for another period keeps them; another page, even one without lists, forgets them.
+  const here = location.hash;
+  await goTo(`${here}?days=7`);
   page.replaceChildren();
-  await draw(PEOPLE, ...names());
-  page.dataset.route = here;
+  expect((await draw(PEOPLE, ...names())).querySelectorAll(".open").length).toBe(1);
+  await goTo("#/other");
+  await goTo(here);
   page.replaceChildren();
   const back = await draw(PEOPLE, ...names());
   expect(back.querySelectorAll(".open").length).toBe(0);
