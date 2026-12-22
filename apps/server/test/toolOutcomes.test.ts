@@ -79,7 +79,7 @@ const TOO_LARGE = 1024 * 1024 + 1;
 
 /**
  * Answers by path: /ok 200, /fail 500, /missing 404, /slow never (the caller times out), /drop closes the connection,
- * /large 200 with too long an answer that says its size, /chunks the same without saying it, /3xx that redirect.
+ * /large 200 with too long an answer that says its size, /chunks the same without saying it, /3xx that redirect (/3xxbare: without an address).
  */
 const behave = (rq: IncomingMessage, rs: ServerResponse) => {
   const path = rq.url ?? "";
@@ -87,7 +87,7 @@ const behave = (rq: IncomingMessage, rs: ServerResponse) => {
   else if (path.startsWith("/fail")) rs.writeHead(500).end("internal error");
   else if (path.startsWith("/missing")) rs.writeHead(404).end("no such order");
   else if (path.startsWith("/drop")) rq.socket.destroy();
-  else if (/^\/3\d\d/.test(path)) rs.writeHead(Number(path.slice(1, 4)), { location: "/ok" }).end("moved");
+  else if (/^\/3\d\d/.test(path)) rs.writeHead(Number(path.slice(1, 4)), path.endsWith("bare") ? {} : { location: "/ok" }).end("moved");
   else if (path.startsWith("/large")) rs.writeHead(200, { "content-length": TOO_LARGE }).end("x".repeat(TOO_LARGE));
   else if (path.startsWith("/chunks")) {
     rs.writeHead(200);
@@ -244,6 +244,8 @@ describe("an action's outcome", () => {
       for (const status of [300, 301, 302]) expect(await call(method, `${base}/${status}`), `${method} ${status}`).toMatchObject({ isError: true, status, unknown: true });
     }
     for (const status of [301, 302, 303, 307, 308]) expect(await call("GET", `${base}/${status}`), `GET ${status}`).toMatchObject({ isError: false, status: 200 });
+    // One that names no address: for a read it is an answer like any other.
+    expect(await call("GET", `${base}/300bare`)).toMatchObject({ isError: false, status: 300, output: "moved" });
   });
 });
 
