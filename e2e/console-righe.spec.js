@@ -751,7 +751,8 @@ test("Channels at 360 px: no word of a hint takes a field of the channel's windo
 test("Times: every list holds its longest time at 390 and 360 px, text 100 and 125 %: Operator hours, a group's dialog, Settings' nightly update", async ({ page, request }) => {
   test.setTimeout(180_000);
   expect((await request.put("/v1/admin/team-settings", { headers: auth(), data: { label: "groups" } })).ok()).toBe(true);
-  // The nightly update's card, answered here: nothing on the server changes.
+  // Ranges in the week (answered here, as the other hours tests), and the nightly update's card: nothing on the server changes.
+  await hoursWithSpecialDays(page);
   await page.route("**/v1/admin/settings/updates", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ json: { version: "1.0.56", checking: false, night: { enabled: true, allowed: true, editable: true, from: "00:00", to: "04:00", timeZone: "Europe/Rome" } } })
