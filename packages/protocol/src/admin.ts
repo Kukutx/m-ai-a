@@ -3350,6 +3350,8 @@ export const WebhookEventType = z.enum([
   "guardrail.triggered",
   /** The weekly insights digest (topics, resolution, suggested docs) is ready. */
   "insights.digest",
+  /** A visitor's, user's or channel person's data was erased, by an admin or by the person (1.0.55): delete your copies. */
+  "subject.erased",
 ]);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;
 
