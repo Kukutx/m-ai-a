@@ -27,7 +27,9 @@ it("puts a corner column beside the first one on phones, without its label, and 
   const block = within(screen.getByRole("list", { name: "Rows" })).getByRole("listitem");
   const menu = within(block).getByRole("button", { name: "More actions for First row" });
   // Beside the name, in the same line, and not among the labelled facts.
-  expect(menu.parentElement?.parentElement).toBe(within(block).getByText("First row").parentElement);
+  const line = menu.parentElement!.parentElement!;
+  expect(line.contains(within(block).getByText("First row"))).toBe(true);
+  expect(line.contains(within(block).getByText("Count"))).toBe(false);
   expect(within(block).queryByText("Actions")).toBeNull();
   expect(within(block).getByText("Count")).toBeTruthy();
   // The table on computers keeps it as a column with its heading.
