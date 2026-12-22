@@ -2121,12 +2121,21 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     const body = w.$(".ga-body")!;
     const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
     let top = 0;
+    let height = 300;
     Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
-    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => height, configurable: true });
     Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
     body.dispatchEvent(new Event("scroll"));
     await until(() => !btn.hidden);
     expect(btn.getAttribute("aria-label")).toBe(IT.toLatest);
+    // A conversation lower than the button (a landscape phone with its keyboard open): not under the header (1.0.56).
+    height = 53;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    height = 54;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    height = 300;
     btn.click();
     expect(top).toBe(1000);
     body.dispatchEvent(new Event("scroll"));
@@ -4547,6 +4556,42 @@ describe("a calm panel (1.0.50)", () => {
     await until(() => w.$(".ga-msg-assistant .ga-tool"));
     expect(w.$$(".ga-msg-assistant .ga-tool").map((s) => s.textContent)).toEqual([IT.stepPage]);
     expect(IT.stepPage).toBe("Lettura della pagina");
+  });
+
+  it("an action that may or may not have gone through is not drawn as failed, nor as done: its step says so (1.0.56)", async () => {
+    // `outcome` "unknown" on tool.completed, whatever isError says; without it a step is done or failed, as before.
+    const steps: { title: string; isError: boolean; outcome?: string }[] = [
+      { title: "Consulto l'orario", isError: false },
+      { title: "Invio la domanda", isError: true },
+      { title: "Prenoto l'appuntamento", isError: true, outcome: "unknown" },
+      { title: "Annullo la prenotazione", isError: false, outcome: "unknown" },
+    ];
+    const acted: Route = (path) =>
+      path === "/v1/runs/run_1/events"
+        ? sse([
+            ["message.started", { messageId: "msg_a" }],
+            ...steps.flatMap(({ title, ...end }, i): [string, Json][] => [
+              ["tool.started", { callId: `c${i}`, name: "azione", title }],
+              ["tool.completed", { callId: `c${i}`, name: "azione", ...end }],
+            ]),
+            ["message.delta", { messageId: "msg_a", text: ANSWER }],
+            ["message.completed", { message: msg({ id: "msg_a", role: "assistant", content: ANSWER, citations: cites }) }],
+            ["run.completed", { usage: null }],
+          ])
+        : answered()(path);
+    const w = mount("institutional", {}, acted);
+    await ask(w);
+    await until(() => w.$(".ga-msg-assistant .ga-sources"));
+    const drawn = (svg: string) => / d="([^"]+)"/.exec(svg)![1];
+    expect(w.$$(".ga-msg-assistant .ga-tool").map((s) => [s.textContent, s.classList.contains("ga-tool-error"), s.querySelector("path")!.getAttribute("d")])).toEqual([
+      ["Consulto l'orario", false, drawn(I.ok)],
+      ["Invio la domanda", true, drawn(I.x)],
+      [`Prenoto l'appuntamento · ${IT.unsure}`, false, drawn(I.tool)],
+      [`Annullo la prenotazione · ${IT.unsure}`, false, drawn(I.tool)],
+    ]);
+    expect(IT.unsure).toBe("Esito non confermato");
+    // Still chips, not the quiet line of an answer whose steps all went well.
+    expect(w.$(".ga-tools")!.classList.contains("ga-tools-done")).toBe(false);
   });
 });
 

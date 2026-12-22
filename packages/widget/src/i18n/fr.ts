@@ -67,6 +67,7 @@ export default {
   valueYes: "Oui",
   valueNo: "Non",
   declined: "Refusée",
+  unsure: "Résultat non confirmé",
   approved: "Autorisée",
   related: "Questions associées",
   handoffFailed: "Impossible de joindre l'équipe. Réessayez.",
@@ -190,6 +191,7 @@ export default {
   handoffMeanwhile: "En attendant, vous pouvez écrire à l’assistant : la réponse d’un conseiller s’affichera ici.",
   handoffWaitingFor: "En attente d’un conseiller depuis {n} min",
   requestLeft: "Demande laissée à l’équipe",
+  requestLeftTo: "Demande laissée à : {team}",
   writeNeed: "Écrivez ici ce dont vous avez besoin…",
   cancelRequest: "Annuler la demande",
   handoffCancelled: "Vous avez annulé votre demande.",
@@ -231,5 +233,7 @@ export default {
   keepAskNo: "Non",
   keepAskOwn: "Choisissez « Oui » uniquement sur votre propre appareil, pas sur un ordinateur public.",
   keepAskReplaces: "Elle remplace la conversation conservée ici auparavant.",
+  keepAskLeft: "La demande reste active dans tous les cas.",
+  keepAskTab: "Si la conversation n’est pas conservée, la réponse ne pourra être lue que tant que cet onglet est ouvert.",
   conversationGone: "Cette conversation n’est plus disponible.",
 } satisfies Strings;
