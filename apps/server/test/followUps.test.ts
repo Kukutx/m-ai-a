@@ -799,6 +799,23 @@ describe("short follow-ups (unit)", () => {
     expect(withPreviousQuestion("E quanto costa?", turns("La carbonara si fa con il guanciale."))).toBe("E la carbonara? E quanto costa?");
   });
 
+  it("leaves out a question answered with a public administration's «nothing found» text too (1.0.55), in each form of address", () => {
+    const CARD = "Quanto costa la carta d'identità elettronica?";
+    const turns = (nothing: string): TextTurn[] => [
+      { role: "user", content: CARD },
+      { role: "assistant", content: "Costa 22,21 euro." },
+      { role: "user", content: "E la carbonara?" },
+      { role: "assistant", content: nothing },
+    ];
+    // Italian and Romanian, among others, have a wording of their own for a public administration; English has one text for both.
+    expect(messages("it", "formal", "public").extractiveNothing).not.toBe(messages("it", "formal", "general").extractiveNothing);
+    for (const language of ["it", "en", "ro"]) {
+      for (const form of ["default", "formal"] as const) {
+        expect(withPreviousQuestion("E quanto costa?", turns(messages(language, form, "public").extractiveNothing)), `${language} ${form}`).toBe(`${CARD} E quanto costa?`);
+      }
+    }
+  });
+
   it("gives a changed rewrite its own verified answers whose question it asks, never another service's", async () => {
     const CANTEEN = "Iscrizione alla mensa scolastica";
     const short = passage("short", "Quanto costa la mensa?\n\nUn pasto costa 4,50 euro.", { documentId: "doc_short", title: "Quanto costa la mensa?", verified: true });
