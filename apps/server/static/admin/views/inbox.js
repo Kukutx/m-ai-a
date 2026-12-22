@@ -599,7 +599,9 @@ export async function inbox(main) {
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
-    const ended = since ? null : endedText(c);
+    // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
+    // would be cut; the whole text is its tip.
+    const ended = since ? null : endedText(c, shortWhen);
     const from = fromText(src, c);
     // Where it came from, only where the list can hold more than one (1.0.54): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
@@ -638,7 +640,7 @@ export async function inbox(main) {
         // Who handles it; not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: c.assignee?.name ? "badge ok as-is" : "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
-        ended ? h("span", { class: endedBadge(c), title: ended, text: ended }) : null,
+        ended ? h("span", { class: endedBadge(c), title: endedText(c), text: ended }) : null,
         // How long the person waited, on a request that ended without anyone joining (1.0.47).
         ended && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
         // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
