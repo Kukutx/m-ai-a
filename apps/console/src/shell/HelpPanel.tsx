@@ -202,26 +202,29 @@ export function HelpPanel({ open, onClose }: { open: boolean; onClose: () => voi
         }}
       >
         <Label htmlFor={`${id}-q`}>{t("Your question")}</Label>
-        <Textarea
-          ref={field}
-          id={`${id}-q`}
-          rows={2}
-          maxLength={1000}
-          dir="auto"
-          value={text}
-          placeholder={t("For example: how do I add a website to the knowledge?")}
-          onChange={(e) => setText(e.target.value)}
-          // Enter asks, Shift+Enter starts a new line (as in a chat).
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            void ask();
-          }}
-          className="max-h-40"
-        />
-        <Button type="submit" className="justify-self-start pointer-coarse:min-h-(--target-touch)">
-          {t("Ask")}
-        </Button>
+        {/* The button beside the question, on a phone below it, as in the classic console. */}
+        <div className="flex items-end gap-2 max-sm:flex-col max-sm:items-start">
+          <Textarea
+            ref={field}
+            id={`${id}-q`}
+            rows={2}
+            maxLength={1000}
+            dir="auto"
+            value={text}
+            placeholder={t("For example: how do I add a website to the knowledge?")}
+            onChange={(e) => setText(e.target.value)}
+            // Enter asks, Shift+Enter starts a new line (as in a chat).
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void ask();
+            }}
+            className="max-h-40"
+          />
+          <Button type="submit" className="pointer-coarse:min-h-(--target-touch)">
+            {t("Ask")}
+          </Button>
+        </div>
       </form>
       <div className="grid min-h-0 grow content-start gap-4 overflow-y-auto px-4 pt-3 pb-5">
         {asked ? <Answer asked={asked} /> : <p className="text-sm text-muted-foreground">{t("Ask how to do something in the console. The answer comes from the user guide of this version.")}</p>}

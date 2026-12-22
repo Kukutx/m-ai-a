@@ -4,10 +4,12 @@
  * entry is at the window's top, and there it stays. The browser holds it at both (position: sticky, `menu-column` in
  * styles.css); between the two it stays in its column. What is set here is never seen: where the page's next turn finds the
  * menu in its column (--menu-at), noted while it is held. The browser is ahead of this script, so while the page moves the
- * place noted is short of the edge by the page's last steps: a sudden turn holds the menu that much longer, and never makes
- * it jump. Once the page rests, it is exact.
+ * place noted is short of the edge, by as much as the page is fast: a sudden turn holds the menu that much longer, and does
+ * not make it jump. Once the page rests, it is exact.
  */
-const REST = 120
+
+/** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
+const REST = 200
 
 /** `menu` is the only child of its column; `lead` tells the blank above its first entry, which may stay out of the window. */
 export function moveWithPage(menu: HTMLElement, lead: () => number): () => void {
@@ -16,6 +18,7 @@ export function moveWithPage(menu: HTMLElement, lead: () => number): () => void 
   const { signal } = stop
   let rest = 0
   let last = window.scrollY
+  let pace = 0
   let moves = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -26,10 +29,12 @@ export function moveWithPage(menu: HTMLElement, lead: () => number): () => void 
   }
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step: number) => {
+    // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
+    pace = step && Math.max(Math.abs(step), 0.7 * pace)
     if (!moves) return put(0)
     const c = column.getBoundingClientRect()
     const { height } = menu.getBoundingClientRect()
-    const spare = 2 * Math.abs(step)
+    const spare = 2 * pace
     let at = rest
     // Held with its foot at the window's bottom, or with its top at the window's top.
     if (step >= 0) at = Math.max(at, window.innerHeight - height - c.top - spare)
@@ -49,11 +54,13 @@ export function moveWithPage(menu: HTMLElement, lead: () => number): () => void 
     () => {
       note(window.scrollY - last)
       last = window.scrollY
+      if ("onscrollend" in window) return
       clearTimeout(timer)
       timer = setTimeout(note, REST, 0)
     },
     { passive: true, signal }
   )
+  window.addEventListener("scrollend", () => note(0), { signal })
   // Before the focus moves: the browser scrolls to the entry from where the menu rests.
   document.addEventListener("keydown", (event) => event.key === "Tab" && note(0), { signal })
   window.addEventListener("resize", measure, { signal })

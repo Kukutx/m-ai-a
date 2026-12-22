@@ -15,13 +15,8 @@ export const APP = {
   main: "main",
 };
 
-/** Makes the page 2400 px longer, so it scrolls at every window size. */
-export const longPage = (page, { main }) =>
-  page.locator(main).last().evaluate((el) => {
-    const tail = document.createElement("div");
-    tail.style.height = "2400px";
-    el.append(tail);
-  });
+/** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
+export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
 
 /** Scrolls the page to a part of its length (0 its top, 1 its end), the menu left as it is, and measures the menu. */
 export async function menuAt(page, where, part) {
@@ -136,7 +131,7 @@ export async function expectMovesWithPage(page, where, { label }) {
     await run(40, Math.ceil((more + start) / 40) + 12, "down");
     const down = Math.abs(Math.round(top() + height - innerHeight));
     await run(-15, 12, "turned back up", true);
-    // It stays at the edge for the page's last two steps, then leaves it.
+    // It may stay at the edge a little longer, as the page was fast; then it leaves it.
     const left = top() + more > Math.min(more, 20) - 1;
     await run(9, 3, "turned back down", true);
     await wait(200);
@@ -186,20 +181,21 @@ export async function expectFocusInSight(page, where, { label }) {
 export async function expectHelpAtEnd(bar, { label }) {
   const read = () =>
     bar.evaluate((el) => {
-      const [box, help] = [el.getBoundingClientRect(), [...el.querySelectorAll("button")].at(-1).getBoundingClientRect()];
-      return { toEnd: Math.round(box.right - parseFloat(getComputedStyle(el).paddingRight) - help.right), over: document.documentElement.scrollWidth - innerWidth };
+      const [box, help] = [el, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
+      // The button may take part of the bar's own blank: its icon is what stands at the end.
+      return { atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1, over: document.documentElement.scrollWidth - innerWidth };
     });
-  expect(await read(), label).toEqual({ toEnd: 0, over: 0 });
+  expect(await read(), label).toEqual({ atEnd: true, over: 0 });
   await bar.evaluate((el) => {
     // The bar's first text is the name: its buttons have none.
     document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode().textContent = "Comune di Esempio della Val Lunga e delle Colline di Levante";
   });
-  expect(await read(), `${label}, a long name`).toEqual({ toEnd: 0, over: 0 });
+  expect(await read(), `${label}, a long name`).toEqual({ atEnd: true, over: 0 });
 }
 
 /** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */
 export async function expectShortPageHoldsMenu(page, where) {
-  await page.addStyleTag({ content: "main > * { display: none !important; }" });
+  await page.addStyleTag({ content: "main { padding-bottom: 0 !important; } main > * { display: none !important; }" });
   const at = await menuAt(page, where, 1);
   expect(at.cardInside, JSON.stringify(at)).toBe(true);
   expect(at.inner).toBe(0);

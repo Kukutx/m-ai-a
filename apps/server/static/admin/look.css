@@ -17,8 +17,8 @@
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
 }
 .side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
-/* «Console di amministrazione» on one line beside the larger mark. */
-.side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* «Console di amministrazione» is on one line beside the larger mark; with larger text, or longer words, it goes on below. */
+.side .brand small{font-size:var(--text-2xs)}
 .side .brand .mark{border-radius:calc(var(--radius-base) * 1.1)}
 .side .brand .mark svg{width:20px;height:20px}
 .side .brand .brand-text{padding-top:0}

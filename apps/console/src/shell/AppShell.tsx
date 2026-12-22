@@ -110,30 +110,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 /**
  * The organisation's mark and name, else the installation's, else the product's (brandName, MenuMark). In the menu the name
- * and the subtitle wrap, so they show whole at any length and text size (each has at most 60 characters). In the phone bar
- * (`compact`) each keeps one line, the whole text as its tooltip; the menu, one tap away, shows them whole.
+ * and the subtitle wrap, so they show whole at any length and text size (each has at most 60 characters). The phone bar
+ * (`compact`) has room for the name alone, as the classic console's: on one line, whole as its tooltip; the menu, one tap
+ * away, shows both whole.
  */
 function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
   const name = brandName(me.brand);
   const subtitle = me.brand.subtitle ?? t("Admin console");
-  const line = compact ? "truncate" : "wrap-anywhere";
   return (
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
-    // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps
-    // one line each, centred.
+    // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it.
     <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)]"}`}>
-      <MenuMark sources={brandLogos(me.brand)} className={compact ? "size-8.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
+      <MenuMark sources={brandLogos(me.brand)} className={compact ? "size-7" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className="grid min-w-0 leading-tight">
         <span
-          className={`${line} font-heading font-bold text-heading ${compact ? "text-lg" : "text-base leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
+          className={`font-heading text-base font-bold text-heading ${compact ? "truncate" : "wrap-anywhere leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
           title={compact ? name : undefined}
         >
           {name}
         </span>
-        <span className={`${line} text-muted-foreground ${compact ? "text-xs" : "text-2xs leading-snug"}`} title={compact ? subtitle : undefined}>
-          {subtitle}
-        </span>
+        {compact ? null : <span className="text-2xs leading-snug wrap-anywhere text-muted-foreground">{subtitle}</span>}
       </div>
     </div>
   );
@@ -146,7 +143,7 @@ interface HelpProps {
 }
 
 // Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
-const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden";
+const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-4 sm:px-6 side-menu:hidden";
 
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
@@ -161,7 +158,7 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
-      <Button id={HELP_BUTTON} type="button" variant="ghost" size="icon" className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Help")} title={t("Help")} aria-expanded={help} onClick={onHelp}>
+      <Button id={HELP_BUTTON} type="button" variant="ghost" size="icon" className="-me-3 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Help")} title={t("Help")} aria-expanded={help} onClick={onHelp}>
         <HelpIcon aria-hidden="true" />
       </Button>
     </header>

@@ -5,10 +5,11 @@
 - **Away, on the role's line.** While a person is away the account card says so after their role («Agent · Away»), in the new console too, and the organization has a line of its own: switching between available and away no longer changes the card's height, so the menu above it stays still.
 - **New console: an entry whose page is not there yet opens the classic console's page at once**, with a small sign beside it, instead of a page that says where to go. A page that is built takes its entry over by itself (`apps/console/README.md`). On the browser's own session, which both consoles share, the classic menu has «New console» beside Help: the way back.
 - **New console: Help is in the menu,** and on a phone at the end of the bar at the top: the same questions, guide and answers as in the classic console, in a panel beside the page.
-- **New console: the product's mark beside its name** when the installation has no logo of its own, as in the classic menu.
+- **New console: the product's mark beside its name** when the installation has no logo of its own, as in the classic menu. On a phone the bar at the top shows the name alone, as the classic one: its second line was cut there, and is whole in the menu.
 
 ### Fixes
 - **Phone, classic console: «Help» stands at the end of the bar at the top,** no longer right after the name.
+- **Classic console, larger text:** the line under the name in the menu goes on to a second line instead of being cut.
 - **New console, accessibility of the menu.** It is a landmark of its own that holds the account card, each list has its group's name for screen readers, a long name (or one with a person's own text spacing) goes on to a second line instead of being cut, and on a phone the menu opens with the focus on the page open now.
 - **Opening a page never scrolls it to show its entry in the menu.** Only the phone's drawer, which scrolls by itself, brings the entry into sight.
 

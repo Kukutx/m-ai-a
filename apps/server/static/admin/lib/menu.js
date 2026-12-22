@@ -2,11 +2,13 @@
 // taller than the window moves with the page: down until its foot is at the window's bottom, up until its first entry is at
 // the window's top, and there it stays. The browser holds it at both (position: sticky, look.css); between the two it stays
 // in its column. What is set here is never seen: where the page's next turn finds the menu in its column (--side-at), noted
-// while it is held. The browser is ahead of this script, so while the page moves the place noted is short of the edge by the
-// page's last steps: a sudden turn holds the menu that much longer, and never makes it jump. Once the page rests, it is exact.
+// while it is held. The browser is ahead of this script, so while the page moves the place noted is short of the edge, by as
+// much as the page is fast: a sudden turn holds the menu that much longer, and does not make it jump. Once the page rests,
+// it is exact.
 // packages/ui/src/lib/moving-menu.ts is the new console's copy.
 // The phone's drawer scrolls by itself, with a shade while there is more of it below (data-more).
-const REST = 120;
+/** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
+const REST = 200;
 /** The blank under the account card. */
 const BLANK = 8;
 
@@ -33,7 +35,7 @@ export function mountMenu() {
   if (!menu) return;
   stop = new AbortController();
   const on = (target, type, what) => target.addEventListener(type, what, { passive: true, signal: stop.signal });
-  let [rest, last, moves, timer] = [0, scrollY, false, 0];
+  let [rest, last, pace, moves, timer] = [0, scrollY, 0, false, 0];
 
   const put = (at) => {
     if (Math.abs(at - rest) < 0.5) return;
@@ -42,8 +44,10 @@ export function mountMenu() {
   };
   /** Notes where the menu is in its column; `step` is the page's last move, 0 at rest. */
   const note = (step) => {
+    // The page's speed, step by step; it fades over a few steps, as the browser may be some ahead when the page turns.
+    pace = step && Math.max(Math.abs(step), 0.7 * pace);
     if (!moves) return put(0);
-    const [c, { height }, spare] = [column.getBoundingClientRect(), menu.getBoundingClientRect(), 2 * Math.abs(step)];
+    const [c, { height }, spare] = [column.getBoundingClientRect(), menu.getBoundingClientRect(), 2 * pace];
     let at = rest;
     // Held with its foot at the window's bottom, or with its top at the window's top.
     if (step >= 0) at = Math.max(at, innerHeight - height - c.top - spare);
@@ -71,9 +75,11 @@ export function mountMenu() {
   on(window, "scroll", () => {
     note(scrollY - last);
     last = scrollY;
+    if ("onscrollend" in window) return;
     clearTimeout(timer);
     timer = setTimeout(note, REST, 0);
   });
+  on(window, "scrollend", () => note(0));
   // Before the focus moves: the browser scrolls to the entry from where the menu rests.
   on(document, "keydown", (e) => e.key === "Tab" && note(0));
   on(window, "resize", measure);
