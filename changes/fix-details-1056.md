@@ -30,6 +30,8 @@
   ends and lines without a number).
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
+  On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's
+  title and its «⋯» stand on one line.
 - **Windows**: the first line stands as far under the title in every window (some had more), «Alerts» and «Unanswered
   after» of the Inbox start where their title starts, tick boxes and choices start where the text over them starts, a
   choice under the pointer no longer has a second ring, the two buttons of a reply in a conversation have one height, and

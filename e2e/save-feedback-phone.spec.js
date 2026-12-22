@@ -99,3 +99,39 @@ test("a widget's window on a phone: its title, its parts and its fields start to
   const left = (selector) => dlg.locator(selector).first().evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left; });
   expect(Math.abs((await left(":scope > .top h2")) - (await left(".sf-panel:not([hidden]) h3, .sf-panel:not([hidden]) h2")))).toBeLessThan(1.1);
 });
+
+test("what unfolds on a phone is big enough for a finger, and a second line starts under the first", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "mcp");
+  const summary = shown(page).locator("details.fold>summary").first();
+  await expect(summary).toBeVisible();
+  const lines = await summary.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    return { height: box.height, starts: [...new Set([...range.getClientRects()].filter((r) => r.width > 20).map((r) => Math.round(r.left)))] };
+  });
+  // The words take two lines here («Use this knowledge from other AI tools» with large text).
+  expect(lines.starts, JSON.stringify(lines)).toHaveLength(1);
+  expect(lines.height).toBeGreaterThanOrEqual(44);
+  await goTo(page, "settings");
+  const advanced = shown(page).locator(".fm-more:not(.fm-more-inline)>summary:visible");
+  await expect(advanced.first()).toBeVisible();
+  expect(Math.min(...(await advanced.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+});
+
+test("a conversation's title and its «⋯» stand on one line on a phone", async ({ page }) => {
+  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const at = new Date().toISOString();
+    const row = { id: "conv_e2e_line", title: "Good morning", messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: "anon:e2e-line", subjectKind: "anonymous" };
+    await route.fulfill({ response, json: { ...json, items: [{ ...(json.items?.[0] ?? {}), ...row }] } });
+  });
+  await signIn(page);
+  await goTo(page, "conversations");
+  const row = shown(page).locator("tbody tr").filter({ hasText: "Good morning" });
+  await expect(row).toHaveCount(1);
+  const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
+  expect(Math.abs((await row.locator(".cell-btn").evaluate(middle)) - (await row.locator("td.row .btn").last().evaluate(middle)))).toBeLessThan(1.1);
+});

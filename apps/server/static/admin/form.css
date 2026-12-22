@@ -82,6 +82,12 @@ fieldset.fm-group .fm-field{font-weight:400}
 /* A row gives back its fields' bottom margin, as outside the section. */
 .fm-more-body>.fm-row{margin-bottom:calc(-1 * var(--space-4))}
 @media (prefers-reduced-motion:reduce){.fm-more>summary::before{transition:none}}
+/* A finger's size: the line itself, or the room around it inside a text. */
+@media (pointer:coarse){
+  .fm-more:not(.fm-more-inline)>summary{min-height:44px}
+  .fm-more-inline>summary{position:relative}
+  .fm-more-inline>summary::after{content:"";position:absolute;inset:-10px 0}
+}
 /* The same disclosure inside a line of text or a notice (technical details, a test message): no rule above it, the
    summary in the size and colour of the text around it, so every disclosure of the console has one look. */
 .fm-more.fm-more-inline{margin-top:6px;border-top:0;padding-top:0}
