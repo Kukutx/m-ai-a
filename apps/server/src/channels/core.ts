@@ -828,9 +828,11 @@ export class ChannelService {
         // Nothing waiting is asked, and nothing more is sent until the person writes again.
         await this.mark(texts.map((x) => x.row.id), "dropped");
         texts.length = 0;
-        // With a Yes to an erasure that was not done: no other line goes to them any more, so this one says it.
+        // With a Yes to an erasure that was not done, and the line about it still to go (written now, or by a pass before:
+        // one kept waits again by now): no other line goes to them any more, so this one says it.
         const t = (await this.texts(ctx)).channel;
-        await this.queue(ctx, { source: `in:${r.id}`, kind: "stopped", parts: [...(ctx.saidKept ? [t.more.eraseKept] : []), t.stopped].map((text) => ({ text, convert: this.plain(ctx) })) });
+        const [unsaid] = await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND source LIKE 'kept:%' LIMIT 1`;
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "stopped", parts: [...(unsaid ? [t.more.eraseKept] : []), t.stopped].map((text) => ({ text, convert: this.plain(ctx) })) });
         await this.saveThread(ctx, { opted_out_at: new Date() });
         // Also when they write something else right after it.
         await this.forgetAgain(ctx);
@@ -1590,7 +1592,7 @@ export class ChannelService {
     // A server of 1.0.56 next to this one sends it as any text, or keeps it or gives it up: that one is over.
     await this.s.sql`DELETE FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND source = 'again' AND state <> 'waiting'`;
     const [held] = await this.s.sql`
-      WITH held AS (SELECT id, tenant_id, widget_id FROM channel_threads WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token} FOR SHARE),
+      WITH held AS (SELECT id, tenant_id, widget_id FROM channel_threads WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token}),
         written AS (
           INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, source, kind, text)
           SELECT ${newId("cout")}::text, tenant_id, widget_id, id, 'again', 'again', ${text}::text FROM held
@@ -1599,6 +1601,7 @@ export class ChannelService {
     if (!held) throw new ChatLost();
   }
 
+  /** The question is not still to come. In a transaction (`tx`) no other pass takes the chat before its end. */
   private async forgetAgain(ctx: Ctx, tx: Tx = this.s.sql): Promise<void> {
     const [held] = await tx`
       WITH held AS (SELECT id FROM channel_threads WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token} FOR SHARE),
@@ -2174,6 +2177,8 @@ export class ChannelService {
     if (!pieces.length) return;
     pieces[0] = prefix + pieces[0];
     const inserted = await this.s.sql.begin(async (tx) => {
+      // The conversation first, then the chat, as a deletion takes them: the two never wait for each other.
+      if (ctx.conv) await tx`SELECT 1 FROM conversations WHERE id = ${ctx.conv.id} FOR KEY SHARE`;
       await o.along?.(tx);
       let first = true;
       for (const [i, text] of pieces.entries()) {
