@@ -87,7 +87,7 @@ Order of precedence:
 
    Bootstrap's stock blue `#0d6efd` ("not customised") and near-white colours (a white `theme-color`) are skipped;
 3. the colour saved in the console;
-4. the default blue.
+4. the default, M-AI-A's teal `#0b7f86`.
 
 Text on the accent is near-black or white, whichever has the higher contrast; on the mid tones where neither reaches
 4.5:1, such as `#3a8a3f`, it is pure black, which always does. With `accessibleAccent` (institutional) such an accent

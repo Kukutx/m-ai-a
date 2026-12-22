@@ -6,13 +6,12 @@
 // questions offered are always in one language: the one the chat shows (single). A file of its own,
 // as the page's Content-Security-Policy runs no inline script.
 const params = new URLSearchParams(location.search);
-// The single page's own words, per language (English for another).
+// The single page's own words, per language (English for another); its colour is the chat's, else demo.html's --accent.
 const PRODUCTS = {
   en: {
     lang: "en", brand: "Your product", kind: "Any website or app", nav: ["Docs", "Pricing", "Support"],
     headline: "A demo page with the assistant embedded",
     lead: "This page stands in for any existing website. The chat button in the corner comes from one script tag.",
-    accent: "#2563eb",
     topics: [
       { title: "One script tag", summary: "Works with any framework, CMS or static site. The UI lives in a Shadow DOM and never clashes with page styles." },
       { title: "Grounded answers", summary: "Answers come from your own knowledge sources, with numbered citations." },
@@ -23,7 +22,6 @@ const PRODUCTS = {
     lang: "it", brand: "Sito di esempio", kind: "Qualsiasi sito o app", nav: ["Servizi", "Notizie", "Contatti"],
     headline: "Una pagina di prova con l’assistente inserito",
     lead: "Questa pagina sta al posto di un sito esistente. Il pulsante della chat nell’angolo arriva da un solo tag script.",
-    accent: "#0066cc",
     topics: [
       { title: "Un solo tag script", summary: "Funziona con qualsiasi framework, CMS o sito statico. L’interfaccia vive in uno Shadow DOM e non interferisce con gli stili della pagina." },
       { title: "Risposte dalle fonti", summary: "Le risposte vengono dalle fonti di conoscenza configurate, con citazioni numerate." },
@@ -57,7 +55,7 @@ function render(site, others, current) {
   document.documentElement.lang = lang;
   document.querySelector("#tabs strong").textContent = t.bar;
   document.title = `${site.brand} · M-AI-A demo`;
-  document.documentElement.style.setProperty("--accent", site.accent);
+  document.documentElement.style.setProperty("--accent", site.accent ?? "");
   const nav = document.getElementById("nav");
   const logo = el("div", { className: "logo" });
   logo.append(el("i"), el("span", { style: "color:inherit;font-weight:600;font-size:inherit" }, site.brand));

@@ -1481,6 +1481,9 @@ const ThemeExtras = {
   textSize: z.enum(TEXT_SIZES).optional(),
 };
 
+/** The accent colour of a widget saved without one: the product's teal (DEFAULT_ACCENT in packages/tokens). */
+export const DEFAULT_ACCENT_COLOR = "#0b7f86";
+
 /**
  * The saved theme as the API returns it: the admin Widget and the public config (WidgetTheme in index.ts,
  * which adds defaults for widgets saved by older versions). Validation on input: ThemeInput.
@@ -1665,7 +1668,7 @@ const ThemeInput = z.object({
   accentColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .default("#2563eb"),
+    .default(DEFAULT_ACCENT_COLOR),
   mode: z.enum(["light", "dark", "auto"]).default("auto"),
   position: z.enum(["bottom-right", "bottom-left"]).default("bottom-right"),
   radius: z.number().int().min(0).max(24).default(16),
@@ -1762,7 +1765,7 @@ export const WidgetInput = z.object({
   assistantId: WidgetFields.assistantId,
   name: WidgetFields.name,
   allowedOrigins: WidgetFields.allowedOrigins.default([]),
-  theme: ThemeInput.default({ preset: "default", accentColor: "#2563eb", mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
+  theme: ThemeInput.default({ preset: "default", accentColor: DEFAULT_ACCENT_COLOR, mode: "auto", position: "bottom-right", radius: 16, icon: "chat", iconUrl: null, launcherLabel: null, teaser: null, teaserDelay: 8, notice: null, noticeUrl: null, links: [] }),
   defaultLocale: WidgetFields.defaultLocale.default(null),
   features: FeaturesInput.default({ feedback: true, sources: true, history: true, voice: false, attachments: false, attachmentsToPerson: false, helpCenter: false, contactForm: false }),
   dailyTokenBudget: WidgetFields.dailyTokenBudget.default(null),

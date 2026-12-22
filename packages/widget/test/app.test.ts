@@ -483,7 +483,7 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
 });
 
 describe("theme before the settings arrive", () => {
-  it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
+  it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of the default colour)", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const w = mount(undefined, { accentColor: "#305631" }, (path) => (path.endsWith("/config") ? gate.then(() => json(config({ accentColor: "#305631" }))) : undefined));
@@ -497,7 +497,7 @@ describe("theme before the settings arrive", () => {
     await until(() => themeSheet());
     const css = [...((themeSheet() as Named).cssRules ?? [])].map((r) => r.cssText).join("") || (themeSheet() as HTMLStyleElement).textContent || "";
     expect(css.toLowerCase()).toContain("#305631");
-    expect(css.toLowerCase()).not.toContain("#2563eb");
+    expect(css.toLowerCase()).not.toContain((await import("../src/shared.js")).DEFAULT_ACCENT);
   });
 });
 
