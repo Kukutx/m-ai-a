@@ -2,7 +2,7 @@ import type { HandoffContactLeft, HandoffResult, OperatorHours, PageContext } fr
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -21,6 +21,7 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 export interface HandoffParams {
   tenantId: string;
   conversationId: string;
+  /** The site's assistant now: what it offers (groups, contacts, the limit on the wait) and how it writes. */
   assistant: AssistantRow;
   reason: string | null;
   /** Who asked: the visitor (button) or the assistant (tool call). */
@@ -111,11 +112,11 @@ export interface MovedAway {
  * that hold for that group, when someone is back; within them only that nobody is there now. Null while someone of it can
  * answer, and without operator hours.
  */
-export async function movedAway(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id" | "assistant_id">, team: TeamRow | null, language?: string): Promise<MovedAway | null> {
+export async function movedAway(sql: Tx, conv: Pick<ConversationRow, "tenant_id" | "id" | "widget_id">, team: TeamRow | null, language?: string): Promise<MovedAway | null> {
   const now = new Date();
   const at = await teamNow(sql, conv.tenant_id, now, team, conv.widget_id);
   if (!at || at.status.open) return null;
-  const assistant = await getAssistant(sql, conv.tenant_id, conv.assistant_id);
+  const assistant = await assistantOfWidget(sql, conv.tenant_id, conv.widget_id);
   const lang = language ?? (await storedConversationLanguage(sql, conv)).language;
   const own = team ? contactsOfTeam(team) : null;
   return {
@@ -363,7 +364,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   }).catch(() => null);
 
   await emitWebhook(sql, p.tenantId, "handoff.requested", {
-    conversation: { id: p.conversationId, widgetId: open.widget_id, assistantId: p.assistant.id, title: open.title },
+    // The conversation's own, as its other webhooks and the Inbox: the site may have another assistant now.
+    conversation: { id: p.conversationId, widgetId: open.widget_id, assistantId: open.assistant_id, title: open.title },
     subject: p.subject,
     trigger: p.trigger,
     // The open request's reason and time, also when the team is reminded of it.

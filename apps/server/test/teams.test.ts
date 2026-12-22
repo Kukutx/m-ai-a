@@ -22,6 +22,7 @@ import { hoursForTeam, mayOffer, offeredTeams, proposeTeam } from "../src/inbox/
 import { whenText } from "../src/i18n/phrases.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
+import { redactPii } from "../src/lib/pii.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { handoffToolFor } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
@@ -893,6 +894,130 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       await limit(null);
       await admin("POST", `/assistants/${limited}/versions/${kept}/restore`, {}, 200);
       expect((await assistant()).handoff.teamIds).toEqual([tributi.id]);
+    });
+
+    describe("a site given another assistant", () => {
+      let first: string;
+      /** The site's assistant from now on, and its public settings read again. */
+      const give = async (assistantId: string) => {
+        await admin("PATCH", `/widgets/${sites.turismo!}`, { assistantId }, 200);
+        return config("turismo");
+      };
+      const started = async () => {
+        const token = await session("turismo");
+        const conv = await conversation(token);
+        await sql`INSERT INTO messages ${sql({ id: newId("msg"), tenant_id: tenantId, conversation_id: conv, role: "user", content: "Buongiorno", status: "complete" })}`;
+        return { token, conv };
+      };
+      const another = async (extra: Record<string, unknown>) =>
+        (await admin("POST", "/assistants", { name: `Altro assistente ${Math.random().toString(36).slice(2, 8)}`, mainLanguage: "it", modelAlias: "standard", handoff: HANDOFF, ...extra }, 201)).id as string;
+
+      beforeAll(() => {
+        first = limited;
+      });
+
+      afterEach(() => give(first));
+
+      it("a conversation started before takes the groups the site offers now, on both routes, and refuses those it offered then", async () => {
+        const { turismo, tributi } = await groups();
+        await limit([turismo.id]);
+        await contactForm("turismo", true);
+        const every = await another({});
+        // Started with the one limited to Turismo; the site's assistant now offers every group.
+        const [asked, left] = [await started(), await started()];
+        expect((await give(every)).handoff.teams.map((t: { name: string }) => t.name)).toEqual(["Turismo", "Tributi", "Musei"]);
+        await handoff(asked.token, asked.conv, { teamId: tributi.id });
+        expect((await row(asked.conv)).team_id).toBe(tributi.id);
+        await contact(left.token, left.conv, { email: "visitatore@example.org", teamId: tributi.id });
+        expect((await row(left.conv)).team_id).toBe(tributi.id);
+        // The other way round: started while every group was offered, the site is limited to Turismo now.
+        const { token, conv } = await started();
+        expect((await give(first)).handoff.teams.map((t: { name: string }) => t.name)).toEqual(["Turismo"]);
+        expect((await handoff(token, conv, { teamId: tributi.id }, 409)).error.details.reason).toBe("team_not_offered");
+        expect((await contact(token, conv, { email: "visitatore@example.org", teamId: tributi.id }, 409)).error.details.reason).toBe("team_not_offered");
+        expect((await sql`SELECT handoff_at, handoff_contact, team_id FROM conversations WHERE id = ${conv}`)[0]).toEqual({ handoff_at: null, handoff_contact: null, team_id: null });
+        await handoff(token, conv, { teamId: turismo.id });
+        expect((await row(conv)).team_id).toBe(turismo.id);
+      });
+
+      it("whether a person can be asked for, the contacts, the limit and the other settings are the present assistant's; the webhook names the conversation's", async () => {
+        await admin("PATCH", `/widgets/${sites.turismo!}`, { features: { feedback: true, sources: true, history: true, contactForm: true, attachmentsToPerson: true } }, 200);
+        const hook = await admin("POST", "/webhooks", { url: "https://hooks.example.com/m-ai-a", events: ["handoff.requested"] }, 201);
+        const off = await another({ handoff: { ...HANDOFF, enabled: false } });
+        const now = await another({ handoff: { ...HANDOFF, url: "https://www.example.org/nuovi-contatti", waitMinutes: 7 }, redactPii: true });
+        const said = "Scrivetemi a mario.rossi@example.com, grazie";
+        const masked = redactPii(said);
+        expect(masked).not.toContain("mario.rossi");
+        // Started while the site offered no person at all.
+        await give(off);
+        const [asked, left] = [await started(), await started()];
+        await handoff(asked.token, asked.conv, {}, 400);
+        await give(now);
+        const result = await handoff(asked.token, asked.conv, { reason: said });
+        expect(result.url).toBe("https://www.example.org/nuovi-contatti");
+        expect(Math.round((Date.parse(result.expiresAt) - Date.parse(result.requestedAt)) / 60_000)).toBe(7);
+        await contact(left.token, left.conv, { email: "visitatore@example.org", message: said });
+        const [a] = await sql`SELECT handoff_reason FROM conversations WHERE id = ${asked.conv}`;
+        const [b] = await sql`SELECT handoff_contact->>'message' AS message FROM conversations WHERE id = ${left.conv}`;
+        expect([a!.handoff_reason, b!.message]).toEqual([masked, masked]);
+        const sent = (await sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook'`).map((j) => JSON.parse(j.body).data.conversation);
+        await admin("DELETE", `/webhooks/${hook.webhook.id}`, undefined, 204);
+        expect(sent.filter((x) => x.id === asked.conv).map((x) => x.assistantId)).toEqual([off]);
+        // What is written and sent to the person who joined, too.
+        await admin("POST", `/conversations/${asked.conv}/assign`, {}, 200, people.anagrafe.token);
+        await json(req("POST", `/v1/conversations/${asked.conv}/messages`, { token: asked.token, body: { content: said } }), 201);
+        const [m] = await sql`SELECT content FROM messages WHERE conversation_id = ${asked.conv} AND role = 'user' ORDER BY created_at DESC, id DESC LIMIT 1`;
+        expect(m!.content).toBe(masked);
+        const file = await app.request(`/v1/conversations/${asked.conv}/attachments?name=nota.txt`, {
+          method: "POST",
+          headers: { origin: ORIGIN, authorization: `Bearer ${asked.token}`, "content-type": "text/plain" },
+          body: said,
+        });
+        expect(file.status, await file.clone().text()).toBe(201);
+        const [f] = await sql`SELECT text FROM attachments WHERE conversation_id = ${asked.conv}`;
+        expect(f!.text).toContain(masked);
+      });
+    });
+
+    it("a saved group that is gone is left out when the settings are saved back; one newly added is still refused", async () => {
+      const { turismo } = await groups();
+      await limit([turismo.id]);
+      // As a server before 1.0.56 leaves it, or a deletion during a save that adds the group.
+      const stale = (ids: string[]) => sql`UPDATE assistants SET handoff = jsonb_set(handoff, '{teamIds}', ${sql.json(ids)}) WHERE id = ${limited}`;
+      await stale([turismo.id, "team_gone"]);
+      const saved = await assistant();
+      expect(saved.handoff.teamIds).toEqual([turismo.id, "team_gone"]);
+      expect((await limit([turismo.id, "team_gone", "team_new"], 400)).error.details).toEqual([{ path: "handoff.teamIds", message: "no such group", code: "custom", reason: "unknown_team", missing: ["team_new"] }]);
+      await admin("POST", "/assistants/preview", { assistantId: limited, draft: { handoff: saved.handoff }, question: "Quando apre il museo?" }, 200);
+      const back = await admin("PATCH", `/assistants/${limited}`, { handoff: saved.handoff, revision: saved.revision }, 200);
+      expect(back.handoff.teamIds).toEqual([turismo.id]);
+      // Taken off, it is no longer saved: sent again, it is a group that is not there.
+      await limit([turismo.id, "team_gone"], 400);
+      // The only one, gone: none is offered, never every group.
+      await stale(["team_gone"]);
+      expect((await limit(["team_gone"])).handoff.teamIds).toEqual([]);
+    });
+
+    it("a group deleted while a save adds it does not stay in the list, on update and create", async () => {
+      const { turismo } = await groups();
+      const doomed = await team("Temporaneo");
+      // The deletion is under way (not committed) when the saves arrive, and commits while they are checked.
+      const deleting = await sql.reserve();
+      let created: string | null = null;
+      try {
+        await deleting`BEGIN`;
+        await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+        const teamIds = [doomed.id, turismo.id];
+        const saves = [limit(teamIds), admin("POST", "/assistants", { name: "Nato durante", modelAlias: "standard", handoff: { ...HANDOFF, teamIds } }, 201)];
+        await new Promise((r) => setTimeout(r, 300));
+        await deleting`COMMIT`;
+        const [updated, made] = await Promise.all(saves);
+        created = made.id;
+        expect([updated.handoff.teamIds, made.handoff.teamIds]).toEqual([[turismo.id], [turismo.id]]);
+      } finally {
+        deleting.release();
+        if (created) await admin("DELETE", `/assistants/${created}`, undefined, 204);
+      }
     });
 
     it("refuses an id that is not a group of the organization, naming the field, on create and update", async () => {

@@ -822,6 +822,17 @@ export async function getAssistant(sql: Tx, tenantId: string, id: string): Promi
   return rows[0] ?? null;
 }
 
+/**
+ * The assistant a site or channel has now. What a visitor is offered, reads and sends goes by it, as the widget's settings
+ * and the answers do; the one a conversation started with (`assistant_id`) is for the team: lists, counts, drafts.
+ */
+export async function assistantOfWidget(sql: Tx, tenantId: string, widgetId: string): Promise<AssistantRow | null> {
+  const rows = await sql<AssistantRow[]>`
+    SELECT a.* FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
+    WHERE w.tenant_id = ${tenantId} AND w.id = ${widgetId}`;
+  return rows[0] ?? null;
+}
+
 /** Who saved a configuration, and why (kept in the version history). */
 export interface ChangeMeta {
   by?: string | null | undefined;
@@ -864,6 +875,18 @@ const suggestsAny = (r: AssistantRow) => {
   return r.suggestions.length > 0 || Object.values(r.texts ?? {}).some((v) => !!v?.suggestions?.length) || !!from.feedSourceId || from.verifiedAnswers;
 };
 
+/**
+ * Handoff settings to save with only the groups still there (1.0.56): one deleted since they were read is left out. Held
+ * until the save commits, so that a group deleted meanwhile is taken off afterwards (detachTeam); read before the
+ * assistant's row is locked, in the order a deletion takes them.
+ */
+async function withGroupsThere<H extends { teamIds?: string[] | null | undefined }>(sql: Tx, tenantId: string, h: H): Promise<H> {
+  if (!h.teamIds?.length) return h;
+  const rows = await sql<{ id: string }[]>`SELECT id FROM teams WHERE tenant_id = ${tenantId} AND id = ANY(${h.teamIds}) ORDER BY id FOR KEY SHARE`;
+  const there = new Set(rows.map((r) => r.id));
+  return { ...h, teamIds: h.teamIds.filter((id) => there.has(id)) };
+}
+
 export async function createAssistant(sql: Tx, tenantId: string, given: AssistantInput, meta: ChangeMeta = {}): Promise<AssistantRow> {
   // A suggested name is checked and inserted under one lock per tenant: two setups at once never get the same one.
   if (given.nameIsSuggestion) {
@@ -872,7 +895,7 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
     const taken = new Set((await sql<{ name: string }[]>`SELECT name FROM assistants WHERE tenant_id = ${tenantId}`).map((r) => r.name));
     given = { ...given, name: freeName(given.name, taken) };
   }
-  const input = { ...given, handoff: storedHandoff(given.handoff), guardrails: storedGuardrails(given.guardrails) };
+  const input = { ...given, handoff: storedHandoff(await withGroupsThere(sql, tenantId, given.handoff)), guardrails: storedGuardrails(given.guardrails) };
   const id = newId("ast");
   const rows = await sql<AssistantRow[]>`
     INSERT INTO assistants (id, tenant_id, name, instructions, model_alias, greeting, suggestions,
@@ -916,6 +939,7 @@ export async function updateAssistant(
   // Read and write under a row lock, so a concurrent update cannot write back fields it read before this one. Not
   // FOR UPDATE: the key never changes, and a new conversation, which only needs the row to stay, does not wait.
   if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => updateAssistant(tx, tenantId, id, patch, meta));
+  if (patch.handoff) patch = { ...patch, handoff: await withGroupsThere(sql, tenantId, patch.handoff) };
   const [current] = await sql<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
   if (!current) return null;
   // An assistant's revision is its version, which every save raises.

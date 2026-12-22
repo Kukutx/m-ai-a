@@ -816,6 +816,102 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("the line of a move kept for the person's next message says what is true when it goes out, once, and is left out once they no longer wait (1.0.56)", async () => {
+    const day = [{ from: "00:00", to: "24:00" }];
+    const week = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: week, outsideHours: "contact" } }, 200);
+    const date = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const tax = { name: "Tax", description: "", contacts: { url: "https://example.com/tax", phone: "+1 555 0199", email: "tax@example.com" }, memberIds: [] };
+    /** Tax closed until 9:00 in that many days; without a number, open (the general hours). */
+    const hours = (days?: number) => admin("PUT", `/teams/${taxId}`, { ...tax, hours: days === undefined ? null : { timeZone: "UTC", weekly: {}, exceptions: [{ date: date(days), ranges: [{ from: "09:00", to: "10:00" }] }] } }, 200);
+    const taxId = (await admin("POST", "/teams", { ...tax, hours: null }, 201)).id as string;
+    const tours = (await admin("POST", "/teams", { name: "Tours", description: "", hours: null, contacts: null, memberIds: [] }, 201)).id as string;
+    const line = (days: number) => `Your request has been passed to: Tax. Nobody there is available right now: they are back ${whenText("en", new Date(`${date(days)}T09:00:00Z`), new Date(), "UTC")} and will answer you here.`;
+    const contacts = `${T.contactPage}: https://example.com/tax\n${T.phone}: +1 555 0199\n${T.email}: tax@example.com`;
+    // No groups on the card: a request goes to the general queue, and a person moves it.
+    const a = await admin("POST", "/assistants", { name: "Front desk", disclaimer: "AI assistant: answers can be wrong.", handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, teamIds: [] }, followUps: false, queryRewrite: false }, 201);
+    const wide = await channelWidget("Front desk", {}, a.id);
+    // Short texts: the line and the contacts go in two.
+    const narrow = await channelWidget("Front desk, short texts", { maxText: 160 }, a.id);
+    const user = await createUser(sql, tenantId, { email: "moves-agent@example.com", name: "Agent", role: "agent" });
+    await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null });
+    type Out = { kind: string; state: string; text: string };
+    const outgoing = async (conv: string) => (await admin("GET", `/conversations/${conv}/channel`, undefined, 200)).items as Out[];
+    /** A person who asked for someone and has been silent for longer than the reply window; the texts sent so far. */
+    const silent = async (from: string, w = wide) => {
+      const label = (x: string) => optionsOf(from, w.id).some((o) => o.label === x);
+      await play([msg(from, "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      await waitFor(() => label(EN.handoffCard.yes), 10_000, "card");
+      await pickOption(from, EN.handoffCard.yes, w);
+      await waitFor(() => label(EN.handoffCard.cancel), 10_000, "asked");
+      const t = (await threadOf(from, w.id))!;
+      await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+      return { from, w, thread: t.id, conv: t.conversation_id!, before: sentTo(from, w.id).length };
+    };
+    /** Moved to a group: its line is kept, in as many texts as given. */
+    const move = async (p: { conv: string }, teamId: string, texts: string[]) => {
+      await admin("POST", `/conversations/${p.conv}/transfer`, { teamId }, 200);
+      await waitFor(async () => JSON.stringify((await outgoing(p.conv)).filter((o) => o.state === "kept").map((o) => o.text)) === JSON.stringify(texts), 10_000, "kept");
+    };
+    const write = async (p: Awaited<ReturnType<typeof silent>>, n: number) => {
+      await play([msg(p.from, "Hello?")], { widget: p.w.id, secret: p.w.secret });
+      const sent = await waitFor(() => sentTo(p.from, p.w.id).length >= p.before + n && sentTo(p.from, p.w.id), 10_000, "sent");
+      return sent.slice(p.before);
+    };
+    try {
+      // Open again when the person writes: where the request went, no time and no contacts.
+      await hours(3);
+      const open = await silent("+390091");
+      await move(open, taxId, [`${line(3)}\n\n${contacts}`]);
+      const short = await silent("+390092", narrow);
+      await move(short, taxId, [line(3), contacts]);
+      await hours();
+      const answer = "Answer to: Hello?";
+      expect(await write(open, 2)).toEqual([T.moved.replace("{team}", "Tax"), answer]);
+      expect(await write(short, 2)).toEqual([T.moved.replace("{team}", "Tax"), answer]);
+      expect((await outgoing(short.conv)).filter((o) => o.state !== "sent")).toEqual([]);
+
+      // Still closed, until another day: that day, in as many texts as it takes now, before the answer.
+      await hours(3);
+      const later = await silent("+390093");
+      await move(later, taxId, [`${line(3)}\n\n${contacts}`]);
+      await hours(5);
+      expect(await write(later, 2)).toEqual([`${line(5)}\n\n${contacts}`, answer]);
+
+      // Moved again meanwhile: the last move only.
+      await hours(3);
+      const twice = await silent("+390094");
+      await move(twice, taxId, [`${line(3)}\n\n${contacts}`]);
+      await move(twice, tours, [`${line(3)}\n\n${contacts}`, T.moved.replace("{team}", "Tours")]);
+      expect(await write(twice, 2)).toEqual([T.moved.replace("{team}", "Tours"), answer]);
+
+      // Taken by someone of the group meanwhile: they answer, nobody is waited for.
+      const taken = await silent("+390095");
+      await move(taken, taxId, [`${line(3)}\n\n${contacts}`]);
+      await admin("POST", `/conversations/${taken.conv}/assign`, { displayName: "Marco" }, 200);
+      expect(await write(taken, 1)).toEqual([T.joined.replace("{name}", "Marco")]);
+      expect((await outgoing(taken.conv)).filter((o) => o.text.includes("Tax")).map((o) => o.state)).toEqual(["cancelled"]);
+
+      // Closed meanwhile: only that.
+      const closed = await silent("+390096");
+      await move(closed, taxId, [`${line(3)}\n\n${contacts}`]);
+      await admin("POST", `/conversations/${closed.conv}/release`, { resolve: true }, 200);
+      expect(await write(closed, 2)).toEqual([T.closed, answer]);
+
+      // Told once: nothing more for the same moves, also when their group closes again.
+      const all = [open, short, later, twice, taken, closed];
+      const counts = () => all.map((p) => sentTo(p.from, p.w.id).length);
+      const then = counts();
+      for (const p of all) s.channels!.wake(p.thread);
+      await sleep(600);
+      expect(counts()).toEqual(then);
+    } finally {
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '1 hour' WHERE user_id = ${user!.id}`;
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      for (const id of [taxId, tours]) await admin("DELETE", `/teams/${id}`, undefined, 204);
+    }
+  });
+
   it("a card with groups asks while the general queue can answer; with every one closed, the earliest return, as the start screen (1.0.55)", async () => {
     const a = await admin(
       "POST",
