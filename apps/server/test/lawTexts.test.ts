@@ -1002,6 +1002,25 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} la dichiarazione può essere resa oralmente [9].`, line("la dichiarazione va resa per iscritto.")],
     [`${P} i documenti possono essere richiesti oralmente [9].`, line("i documenti vanno comunque richiesti per iscritto.")],
     [`${P} la domanda può essere presentata senza firma [9].`, line("la domanda va presentata per iscritto.")],
+    // A modal active verb by the same verb of the line with the same object: «rifiutare» by «il rifiuto … dell'accesso».
+    [`${P} l'amministrazione può limitare il rifiuto [7].`, ART25],
+    [`${P} l'amministrazione può rifiutare il differimento [7].`, ART25],
+    [`${P} l'amministrazione può differire la limitazione dell'accesso [7].`, ART25],
+    [`${P} l'amministrazione deve motivare l'accesso [7].`, ART25],
+    [`${P} il Comune può limitare la domanda [9].`, line("il Comune può rifiutare o limitare l'accesso.")],
+    [`${P} l'amministrazione può limitare, nei casi stabiliti, il rifiuto [7].`, ART25],
+    // A clause with no subject takes the subject of the clause right before, its own noun phrase included.
+    [`${P} il rifiuto deve essere notificato [9].`, line("Il rifiuto deve essere motivato. Il differimento è comunicato al richiedente e deve essere notificato nei casi previsti dall'articolo 24.")],
+    // «avverso il rifiuto» is no subject; «ricorso», with no article, is.
+    [`${P} il rifiuto deve essere notificato [9].`, line("Il rifiuto deve essere motivato. Ciò è comunicato al richiedente e deve essere notificato.")],
+    [`${P} avverso il rifiuto è ammesso ricorso al TAR [7].`, ART25],
+    // «va», a few words, then its participle: a duty.
+    [`${P} la domanda può essere presentata oralmente [9].`, line("la domanda va, di norma, presentata per iscritto.")],
+    [`${P} le domande possono essere presentate oralmente [9].`, line("le domande vanno, a pena di inammissibilità, presentate per iscritto.")],
+    // «presso», «tutto», «questo», «giusto» are no participle: «va presso l'ufficio» is no duty.
+    [`${P} il modulo deve essere presso l'ufficio protocollo [9].`, line("il modulo va presso l'ufficio protocollo.")],
+    // Nor one after another noun phrase: «va il giorno indicato».
+    [`${P} il richiedente deve essere indicato [9].`, line("il richiedente va il giorno indicato all'ufficio.")],
   ];
   for (const [text, art] of goneCases) it(`takes out «${text}»`, () => gone(text, [OWN_OFFICE, art]));
   const keptCases: [string, SourcePassage][] = [
@@ -1010,6 +1029,13 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} deve essere motivata la limitazione dell'accesso [7].`, ART25],
     [`${P} la domanda deve essere trasmessa per iscritto [9].`, line("la domanda va necessariamente trasmessa per iscritto.")],
     [`${P} i documenti devono essere richiesti per iscritto [9].`, line("i documenti vanno comunque richiesti per iscritto.")],
+    [`${P} l'amministrazione può rifiutare l'accesso [7].`, ART25],
+    [`${P} l'amministrazione deve motivare il rifiuto [7].`, ART25],
+    [`${P} il Comune può limitare l'accesso [9].`, line("il Comune può rifiutare o limitare l'accesso.")],
+    [`${P} il Comune può rifiutare la domanda [9].`, line("la domanda può essere rifiutata dal Comune.")],
+    [`${P} il differimento deve essere notificato [9].`, line("Il rifiuto deve essere motivato. Il differimento è comunicato al richiedente e deve essere notificato nei casi previsti dall'articolo 24.")],
+    [`${P} è ammesso ricorso al TAR [9].`, line("avverso il rifiuto è ammesso ricorso al TAR.")],
+    [`${P} la copia deve essere allegata [9].`, line("la copia va tutta allegata alla domanda.")],
   ];
   for (const [text, art] of keptCases) it(`keeps «${text}»`, () => kept(text, [OWN_OFFICE, art]));
 });

@@ -212,16 +212,21 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   «senza», «solo», «salvo», «entro», «dopo», «sempre», «anche», «fuori», «gratuito» …) only when that article's line
   says it too, and what may, must or must not be done («può», «è ammesso» / «deve», «obbligatorio» / «è vietato», «non
   può») or what is optional («facoltativo», never a duty nor a mere permission) only when a clause of that line says
-  the same of the same thing: an active modal by the verb it governs, anything else by what it is said of, every one
+  the same of the same thing: an active modal by the verb it governs and its object, as the line says that verb of it
+  («può rifiutare l'accesso» stands on «il rifiuto … dell'accesso sono ammessi», «l'accesso può essere rifiutato» or
+  «può rifiutare o limitare l'accesso»; «può limitare il rifiuto» does not), anything else by what it is said of, every one
   of the heads of its nearest noun phrase and those joined to it, or of what follows it («il rifiuto dell'accesso è
   ammesso»; never a complement: «l'accesso è ammesso» does not stand on «il rifiuto … dell'accesso sono ammessi», nor
   «l'accesso e il rifiuto sono ammessi», «il ricorso nonché il rifiuto», «il ricorso, come il rifiuto,»; none when
   another noun phrase comes earlier in the clause, or in a relative clause, «chi riceve il rifiuto»; a passive modal's
-  subject may follow its participle, «può essere differito il rifiuto»); each claim with
+  subject may follow its participle, «può essere differito il rifiuto», and a noun with no article after the word is
+  one, «è ammesso ricorso»; a noun after a preposition, «avverso il rifiuto», never); each claim with
   its own subject, in order; a modal of the line permits or obliges its verb, not its subject; a passive modal of the
   sentence stands only on one of the line with the same verb, with or without a subject («va presentata», «va
-  sempre trasmessa», «vanno richiesti» are one); a line clause takes the subject
-  of the clause before only when it names none of its own («È consentito il differimento» names one); «non» turns
+  sempre trasmessa», «vanno richiesti», «va, di norma, presentata» are one; «va presso l'ufficio», «va il giorno
+  indicato» are none); a line clause that names no subject takes the one of the clause right before, which may be the
+  noun phrase that clause starts with («Il differimento è comunicato … e deve essere notificato»), and none past it;
+  «non» turns
   «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
   whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
   445/2000», «art. 7 del decreto 37/2008») is checked as the same article with the decree's kind; only a «decreto
