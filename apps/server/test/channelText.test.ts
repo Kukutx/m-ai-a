@@ -168,7 +168,8 @@ describe("WhatsApp adapter", () => {
     expect(parse("whatsapp-text.json")).toEqual([
       { id: "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=", address: "16505551234", name: "Sheena Nelson", kind: "text", text: "Does it come in another color?", sentAt: new Date(1749416383_000) },
     ]);
-    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text])).toEqual([["image", null]]);
+    // A photo: its caption as the words, and the media id to fetch it for a person of the team (1.0.55).
+    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text, m.media])).toEqual([["image", "Black jacket", { ref: "1003383421387256", mime: "image/jpeg", name: null }]]);
     expect(parse("whatsapp-button-reply.json").map((m) => [m.kind, m.text])).toEqual([["choice", "c_opaque-choice-id"]]);
     expect(parse("whatsapp-reaction.json")).toEqual([]);
     expect(parse("whatsapp-status.json")).toEqual([]);

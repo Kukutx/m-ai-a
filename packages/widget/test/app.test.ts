@@ -2693,8 +2693,9 @@ describe("the AI notice", () => {
     expect([...live.querySelectorAll("span")].map((s) => [s.getAttribute("lang"), s.textContent])).toEqual([
       ["zh", `${lead} `],
       ["it", `${text} `],
-      // Then that the visitor waits, as the strip says (1.0.47).
-      [null, `${IT.handoffWaiting}. `],
+      // Then that the visitor waits, as the strip says (1.0.47), in the request's language once its texts are here (1.0.54):
+      // here the interface's, marked as such.
+      ["it", `${IT.handoffWaiting}. `],
     ]);
   });
 

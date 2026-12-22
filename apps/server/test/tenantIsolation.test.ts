@@ -83,10 +83,11 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
   mcpServerIds: "mcp", playbookIds: "playbook", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
-  teamId: "team", proposedTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
+  teamId: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
+  "POST /v1/sessions/end conversationId": "conversation",
   subjectId: "subject",
 };
 
@@ -120,6 +121,7 @@ const PUBLIC: Record<string, string> = {
   "GET /v1/widgets/{widgetId}/config": "a widget's settings, given only to the sites the widget allows",
   "GET /v1/widgets/{widgetId}/logo": "a widget's icon, given only to the sites the widget allows",
   "POST /v1/sessions": "starts a visitor's session, only from a site the widget allows",
+  "POST /v1/sessions/end": "ends an anonymous id, only from a site the widget allows and for a conversation of that id",
   "GET /v1/channels/{widgetId}/webhook": "a messaging provider's handshake, answered only to the channel's own verification",
   "POST /v1/channels/{widgetId}/webhook": "a messaging provider's messages, taken only with the channel's own signature",
 };
@@ -152,6 +154,9 @@ const NO_CONTROL: Record<string, string> = {
   "POST /v1/admin/widgets/{id}/channel/register": "calls the provider",
   "POST /v1/admin/widgets/{id}/channel/check": "calls the provider",
   "POST /v1/runs/{id}/tool-results": "needs a question waiting for the visitor's answer (covered in agent.test.ts and mcpApproval.test.ts)",
+  "POST /v1/conversations/{id}/close-identity": "A's visitor is signed in, whose id is never closed (403; covered in closedIdentity.test.ts)",
+  "POST /v1/conversations/{id}/revoke-identity": "A's visitor is signed in, whose id is never ended (403; covered in closedIdentity.test.ts)",
+  "POST /v1/sessions/end": "ends an anonymous id of a conversation of that id; A's visitor is signed in, so A has none (covered in closedIdentity.test.ts)",
 };
 
 /**
