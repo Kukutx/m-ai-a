@@ -2,12 +2,13 @@
  * The job queue against Postgres: a job that runs long, in a worker whose other lanes keep ticking, runs once and
  * ends as it should; its lock is renewed while it runs, up to the longest run time, when it is left behind.
  */
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import type { Logger } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTenant } from "../src/db/store.js";
-import { enqueueJob, JobWorker, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
+import { enqueueJob, JobWorker, NotThisServer, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
 import { putJobBack } from "./fixtures/finishedJob.js";
 
@@ -79,6 +80,204 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     }
     await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
     expect(await w.tick(["ingest_source"])).toBe(false);
+  });
+
+  it.each(["operator_alert", "operator_escalation"] as const)("tries an alert to the team (%s) again after 30 s, then after a minute, and no more", async (type) => {
+    let runs = 0;
+    const w = new JobWorker(sql, log, {
+      [type]: async () => {
+        runs++;
+        throw new Error("connection refused");
+      },
+    });
+    const id = await enqueueJob(sql, tenantId, type, { conversationId: "conv_alert" });
+    const wait = async () => (await sql<{ s: number }[]>`SELECT extract(epoch FROM run_after - updated_at)::int AS s FROM jobs WHERE id = ${id}`)[0]!.s;
+    for (const [attempt, seconds] of [[1, 30], [2, 60]] as const) {
+      expect(await w.tick()).toBe(true);
+      expect(await state(id)).toEqual({ status: "queued", attempts: attempt });
+      expect(await wait()).toBe(seconds);
+      // Not before its time.
+      expect(await w.tick()).toBe(false);
+      await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    }
+    expect(await w.tick()).toBe(true);
+    expect(await state(id)).toEqual({ status: "failed", attempts: 3 });
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    expect(await w.tick()).toBe(false);
+    expect(runs).toBe(3);
+  });
+
+  /** The test's database behind a door: shut, every connection through it ends and new ones are refused, as when PostgreSQL restarts. */
+  const door = async () => {
+    const url = new URL(DB!);
+    const [port, host] = [Number(url.port || 5432), url.hostname];
+    const open = new Set<Socket>();
+    const server = createServer((c) => {
+      const d = connect(port, host);
+      for (const [a, b] of [[c, d], [d, c]] as const) {
+        open.add(a);
+        a.on("error", () => {});
+        a.on("close", () => (open.delete(a), b.destroy()));
+        a.pipe(b);
+      }
+    });
+    const listen = (at: number) => new Promise<void>((ok) => server.listen(at, "127.0.0.1", ok));
+    await listen(0);
+    const own = (server.address() as AddressInfo).port;
+    url.hostname = "127.0.0.1";
+    url.port = String(own);
+    const through = createSql(url.toString(), 3);
+    await through`SELECT 1`;
+    const shut = () => (server.close(), open.forEach((s) => s.destroy()));
+    return { through, shut, reopen: () => listen(own), end: async () => (await through.end({ timeout: 1 }).catch(() => {}), shut()) };
+  };
+  /** A logger that keeps its warnings: what is said, with the fields. */
+  const keeping = () => {
+    const warned: [string, Record<string, unknown>][] = [];
+    return { warned, watched: Object.assign(Object.create(log) as Logger, { warn: (o: Record<string, unknown>, msg?: string) => void warned.push([String(msg), o]), info: () => {} }) };
+  };
+
+  it.each([100, 1000, 5000])("saves how a job ended once the database is back after %i ms: a failed one has its next attempt 30 s after it failed, one that ended is not run again", { timeout: 60_000 }, async (ms) => {
+    const d = await door();
+    try {
+      const { warned, watched } = keeping();
+      let runs = 0;
+      const w = new JobWorker(d.through, watched, {
+        operator_alert: async () => {
+          runs++;
+          d.shut();
+          setTimeout(d.reopen, ms);
+          await d.through`SELECT 1`;
+        },
+        deliver_webhook: async () => {
+          runs++;
+          d.shut();
+          setTimeout(d.reopen, ms);
+        },
+      });
+      const failed = await enqueueJob(sql, tenantId, "operator_alert", {});
+      const at = Date.now();
+      expect(await w.tick(["operator_alert"])).toBe(true);
+      // The driver itself waits before it connects again, longer after each refusal.
+      expect(Date.now() - at).toBeLessThan(ms * 3 + 3000);
+      expect(await state(failed)).toEqual({ status: "queued", attempts: 1 });
+      const [due] = await sql<{ s: number }[]>`SELECT extract(epoch FROM run_after - now())::float AS s FROM jobs WHERE id = ${failed}`;
+      expect(Math.abs(due!.s - (30 - (Date.now() - at) / 1000))).toBeLessThan(1.5);
+      expect(warned.map(([msg]) => msg)).toEqual(["job failed", "the end of a job could not be saved: tried again until the database answers"]);
+
+      const done = await enqueueJob(sql, tenantId, "deliver_webhook", {});
+      expect(await w.tick(["deliver_webhook"])).toBe(true);
+      expect(await state(done)).toEqual({ status: "succeeded", attempts: 1 });
+      expect(runs).toBe(2);
+    } finally {
+      await d.end();
+    }
+  });
+
+  it("starts the next attempt as soon as the database is back when its time went by meanwhile", { timeout: 60_000 }, async () => {
+    const d = await door();
+    const now = Date.now;
+    try {
+      const w = new JobWorker(d.through, log, {
+        operator_alert: async () => {
+          d.shut();
+          // The outage lasts longer than the wait before the next attempt.
+          setTimeout(() => ((Date.now = () => now() + 40_000), void d.reopen()), 300);
+          throw new Error("the database went away");
+        },
+      });
+      const id = await enqueueJob(sql, tenantId, "operator_alert", {});
+      await w.tick();
+      expect(await sql`SELECT status, run_after <= now() AS due FROM jobs WHERE id = ${id}`).toEqual([{ status: "queued", due: true }]);
+    } finally {
+      Date.now = now;
+      await d.end();
+    }
+  });
+
+  it("ends with its server while the database is away, and does not hold on to what the database refuses", { timeout: 60_000 }, async () => {
+    const d = await door();
+    try {
+      const { warned, watched } = keeping();
+      const w = new JobWorker(d.through, watched, { operator_alert: async () => (d.shut(), Promise.reject(new Error("gone"))) }, 20);
+      const id = await enqueueJob(sql, tenantId, "operator_alert", {});
+      w.start();
+      for (let i = 0; i < 500 && warned.length < 2; i++) await sleep(10);
+      expect(warned).toHaveLength(2);
+      const at = Date.now();
+      await w.stop();
+      expect(Date.now() - at).toBeLessThan(5000);
+      expect(warned.at(-1)![0]).toMatch(/could not be saved: it runs again once stale/);
+      expect(await state(id)).toEqual({ status: "running", attempts: 1 });
+    } finally {
+      await d.end();
+    }
+    // A message PostgreSQL's text does not take is saved without what it refuses.
+    const w = new JobWorker(sql, log, { operator_alert: async () => Promise.reject(new Error("bad\0byte")) });
+    const id = await enqueueJob(sql, tenantId, "operator_alert", {});
+    await sql`DELETE FROM jobs WHERE id <> ${id}`;
+    await w.tick();
+    expect(await sql`SELECT status, last_error FROM jobs WHERE id = ${id}`).toEqual([{ status: "queued", last_error: "badbyte" }]);
+    // One refused for good is left to the stale reset at once: the lane goes on.
+    const refusing = new Proxy(sql, {
+      apply: (target, self, args: unknown[]) =>
+        String((args[0] as string[]).join("?")).includes("'succeeded'") ? Promise.reject(Object.assign(new Error("no"), { code: "23514" })) : Reflect.apply(target as never, self, args),
+    });
+    const { warned, watched } = keeping();
+    const refused = await enqueueJob(sql, tenantId, "operator_escalation", {});
+    expect(await new JobWorker(refusing, watched, { operator_escalation: async () => {} }).tick()).toBe(true);
+    expect(warned.map(([msg]) => msg)).toEqual([expect.stringMatching(/it runs again once stale/)]);
+    expect(await state(refused)).toEqual({ status: "running", attempts: 1 });
+  });
+
+  it("a server that cannot do a job leaves it to another at once, with no attempt used up, and says which attempt fails of how many", async () => {
+    const { warned, watched } = keeping();
+    const did: string[] = [];
+    const cannot = new JobWorker(sql, watched, {
+      operator_alert: async (job) => {
+        did.push(`cannot ${String(job.payload.n)}`);
+        throw new NotThisServer("not my key");
+      },
+      operator_escalation: async () => void did.push("cannot, a reminder"),
+    });
+    let fails = 0;
+    const can = new JobWorker(sql, watched, {
+      operator_alert: async (job) => {
+        did.push(`can ${String(job.payload.n)}`);
+        if (job.payload.n === 0) throw new Error(`failure ${++fails}`);
+      },
+    });
+    const id = await enqueueJob(sql, tenantId, "operator_alert", { n: 0 });
+    for (let n = 1; n < 24; n++) await enqueueJob(sql, tenantId, "operator_alert", { n });
+    const reminder = await enqueueJob(sql, tenantId, "operator_escalation", {});
+    // It takes one, gives it back, and takes no more of them for a while; it goes on with the other kinds.
+    expect(await cannot.tick(["operator_alert"])).toBe(true);
+    expect(await cannot.tick(["operator_alert"])).toBe(false);
+    expect(await cannot.tick()).toBe(true);
+    expect(await state(reminder)).toEqual({ status: "succeeded", attempts: 1 });
+    expect(await sql`SELECT count(*)::int AS n FROM jobs WHERE status = 'queued' AND run_after <= now()`).toEqual([{ n: 24 }]);
+    while (await can.tick());
+    expect(new Set(did.filter((x) => x.startsWith("can "))).size).toBe(24);
+    expect(await sql`SELECT count(*)::int AS n FROM jobs WHERE status = 'succeeded'`).toEqual([{ n: 24 }]);
+    // Given back once more by a server started later, then failing: three attempts all the same.
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    expect(await new JobWorker(sql, watched, { operator_alert: async () => Promise.reject(new NotThisServer("not my key")) }).tick()).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+      await can.tick();
+    }
+    expect(fails).toBe(3);
+    expect(await sql`SELECT status, last_error FROM jobs WHERE id = ${id}`).toEqual([{ status: "failed", last_error: "failure 3" }]);
+    expect(warned.map(([msg, o]) => [msg, o.attempt, o.of, o.err])).toEqual([
+      ["job failed", 1, 3, "failure 1"],
+      ["job failed", 2, 3, "failure 2"],
+      ["job failed, not tried again", 3, 3, "failure 3"],
+    ]);
+    // Left behind by its server at the last attempt it had: not one more for those given back.
+    await putJobBack(sql, id, "running");
+    await sql`UPDATE jobs SET locked_at = now() - interval '16 minutes' WHERE id = ${id}`;
+    await can.tick();
+    expect((await state(id))!.status).toBe("failed");
   });
 
   it("fails a job found stale at its last attempt, and has its work ended; one with attempts left is set back as before", async () => {

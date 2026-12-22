@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ANSWERS_FILE_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES, ATTACHMENT_MAX_BYTES, ErrorCode, STORABLE_TEXT_HINT, type ErrorBody } from "@m-ai-a/protocol";
+import { statementStopped } from "../db/pool.js";
 import { auditTrail } from "../lib/audit.js";
+import { metrics } from "../lib/metrics.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
 import { signedInBodyLimit } from "./bodyLimits.js";
-import { adminAuth, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
+import { adminAuth, DATABASE_BUSY_RETRY_SECONDS, databaseRoom, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
@@ -213,6 +215,14 @@ export function createApp(s: Services): Hono<AppEnv> {
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server was busy with a change at the same moment, and this change was not made: start this step again", requestId, details: { reason: "retry" } } };
       return c.json(body, 503);
     }
+    if (statementStopped(err)) {
+      // Rolled back: the server's normal "busy, try again" answer instead of an internal error.
+      metrics.rejected.inc({ reason: "database_statement" });
+      s.log.warn({ requestId, route: c.req.routePath }, "a database statement ran past DATABASE_STATEMENT_TIMEOUT_MS and was stopped: the request was refused as busy");
+      c.header("Retry-After", String(DATABASE_BUSY_RETRY_SECONDS));
+      const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server is busy: try again in a moment", requestId } };
+      return c.json(body, 503);
+    }
     if (unstorableTextError(err)) {
       // A safety net: request text is checked before it reaches the database.
       s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "text the database cannot store was refused");
@@ -267,6 +277,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     if (c.req.path.startsWith("/v1/channels/")) return channelLimit(c, next);
     return publicBodyLimit(c, next);
   });
+  for (const p of ["/v1/*", "/auth/*", "/mcp"]) app.use(p, databaseRoom(s));
   const chatAuth = sessionAuth(s, widgets);
   for (const p of VISITOR_SESSION_PATHS) {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
