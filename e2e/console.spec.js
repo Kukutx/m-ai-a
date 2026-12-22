@@ -2491,7 +2491,7 @@ test("a saved action asks once it is changed from a read into a write; the box c
   await read.method.selectOption("DELETE");
   await expect(read.asks).not.toBeChecked();
   await read.dialog.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Leave without saving" }).click();
   // A write that was set not to ask keeps that with any method.
   const post = await open("Search the orders");
   await expect(post.asks).not.toBeChecked();
