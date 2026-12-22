@@ -5,6 +5,7 @@
 // once kept, with nothing exchanged, or for a signed-in user; a tab closed asks nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
+import { TAB_ASK_MS } from "../src/chat/human.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { languageFile } from "./language-files.js";
 
@@ -780,14 +781,88 @@ describe("the question at the first close whether to keep the conversation (keep
         });
 
       describe("the tab that asks says so, before the server's word comes here", () => {
-        let there: BroadcastChannel;
+        let there: BroadcastChannel | undefined;
         /** Another tab asks for a person in conversation `id`; heard here by the time this resolves. */
-        const asks = async (id: string) => {
-          there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
-          there.postMessage({ p: id });
+        const asks = async (id: string, failed?: boolean) => {
+          there ??= new BroadcastChannel("m-ai-a:wgt_1:tabs");
+          there.postMessage({ p: id, f: failed });
           await new Promise((r) => setTimeout(r, 50));
         };
-        afterEach(() => there.close());
+        afterEach(() => {
+          there?.close();
+          there = undefined;
+          vi.useRealTimers();
+        });
+        const asked = (sent: { method: string; path: string }[]) => sent.filter((r) => r.method === "GET" && r.path === "/v1/conversations/conv_1").length;
+        const line = (w: W) => [says(w, IT.keepAskLeft), says(w, IT.keepAskTab)];
+
+        it("its request fails: the card said the conversation stays, the server says there is none, and No deletes it again", async () => {
+          const { w, sent } = await asking();
+          await asks("conv_1");
+          expect(line(w)).toEqual([true, true]);
+          await asks("conv_1", true);
+          await until(() => !says(w, IT.keepAskLeft));
+          expect(asked(sent)).toBe(1);
+          no(w).click();
+          await closed(w);
+          expect(inTab()).toBeNull();
+          await until(() => ended(sent).length === 1);
+        });
+
+        it("its request fails there but reached the server: No ends nothing", async () => {
+          const { w } = await asking();
+          await asks("conv_1");
+          const sent = server(ASK, LEFT);
+          await asks("conv_1", true);
+          await until(() => !w.$(".ga-wait")!.hidden);
+          expect(line(w)).toEqual([true, true]);
+          no(w).click();
+          await closed(w);
+          await new Promise((r) => setTimeout(r, 50));
+          expect(ended(sent)).toEqual([]);
+          expect(inTab()).toBe("conv_1");
+        });
+
+        it("its request fails, then is made again before the server answers here: that answer is too old, and No ends nothing", async () => {
+          const { w, sent } = await asking();
+          let answer!: () => void;
+          const held = new Promise<void>((r) => (answer = r));
+          const real = globalThis.fetch;
+          let reads = 0;
+          vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+            const r = await real(url, init);
+            if ((init?.method ?? "GET") === "GET" && new URL(url).pathname === "/v1/conversations/conv_1") {
+              reads++;
+              await held;
+            }
+            return r;
+          });
+          await asks("conv_1", true);
+          await until(() => reads === 1);
+          await asks("conv_1");
+          answer();
+          await new Promise((r) => setTimeout(r, 50));
+          expect(line(w)).toEqual([true, true]);
+          no(w).click();
+          await closed(w);
+          await new Promise((r) => setTimeout(r, 50));
+          expect(ended(sent)).toEqual([]);
+          expect(inTab()).toBe("conv_1");
+        });
+
+        it("no word of it ever comes (that tab was closed): the server is asked after a while, and No deletes again", async () => {
+          const { w, sent } = await asking();
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+          await asks("conv_1");
+          await vi.advanceTimersByTimeAsync(TAB_ASK_MS - 1000);
+          expect([asked(sent), says(w, IT.keepAskLeft)]).toEqual([0, true]);
+          await vi.advanceTimersByTimeAsync(1000);
+          await until(() => !says(w, IT.keepAskLeft));
+          expect(asked(sent)).toBe(1);
+          no(w).click();
+          await closed(w);
+          await until(() => ended(sent).length === 1);
+        });
 
         it("No ends nothing: the conversation and its id stay, also here", async () => {
           const { w, sent } = await asking();
@@ -831,10 +906,11 @@ describe("the question at the first close whether to keep the conversation (keep
         });
       });
 
-      it("a request made here is told to the other tabs, as it leaves", async () => {
+      it("a request made here is told to the other tabs, as it leaves and when it fails", async () => {
         configExtra = { handoff: { enabled: true, url: null, label: null } };
         server(ASK);
         const heard: unknown[] = [];
+        handoffFails = true;
         const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
         there.onmessage = (e: MessageEvent) => void heard.push(e.data);
         let answer!: () => void;
@@ -845,7 +921,9 @@ describe("the question at the first close whether to keep the conversation (keep
         await until(() => heard.length);
         expect(heard).toEqual([{ p: "conv_1" }]);
         answer();
-        await until(() => !w.$(".ga-wait")!.hidden);
+        // Refused: told too.
+        await until(() => heard.length > 1);
+        expect(heard[1]).toEqual({ p: "conv_1", f: true });
         there.close();
       });
     });
