@@ -163,13 +163,15 @@ export interface LogoImage {
 const checkedLogos = new Map<string, LogoImage | null>();
 const CHECKED_LOGOS_MAX = 50;
 
-/** A logo data URL as an image to serve, or null when it no longer passes the checks. */
+/** A logo data URL as an image to serve (without metadata), or null when it no longer passes the checks. */
 export function logoImage(dataUrl: string | null | undefined): LogoImage | null {
   if (!dataUrl) return null;
   if (checkedLogos.has(dataUrl)) return checkedLogos.get(dataUrl)!;
   let logo: LogoImage | null = null;
-  if (!logoProblem(dataUrl)) {
-    const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  // A logo saved before 1.0.55 may still carry its metadata (where a photo was taken): served without it.
+  const clean = logoProblem(dataUrl) ? null : pictureWithoutMetadata(dataUrl);
+  if (clean && !logoProblem(clean)) {
+    const bytes = Buffer.from(clean.slice(clean.indexOf(",") + 1), "base64");
     logo = { type: dataUrl.slice(5, dataUrl.indexOf(";")), bytes, hash: createHash("sha256").update(bytes).digest("base64url").slice(0, 16) };
   }
   if (checkedLogos.size >= CHECKED_LOGOS_MAX) checkedLogos.delete(checkedLogos.keys().next().value!);
