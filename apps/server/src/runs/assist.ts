@@ -192,7 +192,6 @@ const ANY_OPENER = new Set([...PHRASE_OPENERS, ...Object.values(LANGUAGE_OPENERS
 const ASKING = new Set(INTERROGATIVE_DETERMINERS);
 const UNDETECTED = new Set(UNDETECTED_OPENERS);
 const CONDITION = new Set(CONDITION_PREPOSITIONS);
-const WHO = new Set(QUALIFIER_PRONOUNS);
 /** "And" in each language: a follow-up made of it, articles, prepositions and its subject is bare ("E il passaporto?"). */
 const AND = new Set(["e", "ed", "and", "und", "y", "et", "o", "or", "oder", "ou", "ma", "but", "aber", "pero", "mais", "mas"]);
 /** Whether a word opens a noun phrase: an article or preposition, not an object pronoun ("je la récupère"). */
@@ -243,7 +242,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     }
     if (AND.has(plain)) condition = false;
     // "who" after a preposition opens a qualifier ("E per chi ha l'ISEE basso?", "And for those who work?").
-    if (WHO.has(plain) && ANY_OPENER.has(last)) {
+    if (language !== null && (QUALIFIER_PRONOUNS[language] ?? []).includes(plain) && ANY_OPENER.has(last)) {
       condition = true;
       bare = false;
       phrase = null;
@@ -394,8 +393,10 @@ const capitalised = (text: string) =>
  */
 const aboutWord = (w: string, language: string | null) => (x: SourcePassage) =>
   [aboutText(x), opening(x.content)].some((t) => searchTokens(t).some((d) => sameWord(w, d, language) || pluralOf(w, d)));
-/** A page's opening sentence or line, without a comparison set off by commas (", come il passaporto,", ", like the passport,"). */
-const opening = (content: string) => (content.split(/(?<=[.!?])\s|\n/)[0] ?? "").replace(/,\s*(?:come|like|as|wie|como|comme)\s[^,]*,/giu, ",");
+/** Whether a passage's title or section heading (a verified answer's question) has a word: what a named thing needs. */
+const titledWord = (w: string, language: string | null) => (x: SourcePassage) => searchTokens(aboutText(x)).some((d) => sameWord(w, d, language) || pluralOf(w, d));
+/** A page's opening sentence or line. */
+const opening = (content: string) => content.split(/(?<=[.!?])\s|\n/)[0] ?? "";
 /** Whether `d` is `w` with a plural ending sameWord does not fold ("Rezepte" for "Rezept", "passports"). */
 const pluralOf = (w: string, d: string) => w.length >= 4 && d.length === w.length + 1 && d.startsWith(w) && /[es]$/.test(d);
 
@@ -411,7 +412,7 @@ const askedBy =
     // A page names its subject ("Quanto costa il passaporto?": never the identity card's page).
     if (!x.verified) {
       const own = ownSubject(asked.subject);
-      return !own.length || 2 * own.filter((w) => aboutWord(w, asked.language)(x)).length >= own.length;
+      return !own.length || 2 * own.filter((w) => titledWord(w, asked.language)(x)).length >= own.length;
     }
     const known = [...asked.subject, ...earlier.subject];
     return questionPart(x)
@@ -549,7 +550,10 @@ export async function turnPassages(
   const topicOwn = topicDocs.size === 1 ? topicDocs : new Set<string>();
   const ofIt = (x: SourcePassage) => x.verified || (service.length ? ofService(x) : topicOwn.has(x.documentId));
   // Names it writes in capitals ("e la TARI?"): a title of one word counts only for those.
-  const capitals = capitalised(rewritten ? p.query : p.question);
+  // Only in a question with lower-case letters too, and only when that word is all it names ("E la TARI?"): a question
+  // typed in capitals, or a word in a longer one ("E qualora non avessi lo SPID?"), names no service by a one-word title.
+  const typed = rewritten ? p.query : p.question;
+  const capitals = /\p{Ll}/u.test(typed) && ownSubject(written.subject).filter((w) => !isGroup(w)).length === 1 ? capitalised(typed) : new Set<string>();
   // It leaves the earlier topic only when it names another: its own search finds a page of another topic about its
   // words (title or section heading) or a verified answer that asks only what it names, and no page of the earlier topic
   // is about them or names them ("Posso pagare la TARI con PagoPA?" after the identity card's price, with the waste
@@ -563,7 +567,10 @@ export async function turnPassages(
   };
   const aboutWords = (words: string[]) => (x: SourcePassage) => (x.verified ? questionLines(x).some(asksOf(words)) : titledBy(words, capitals)(x));
   const another = (words: string[]) => (x: SourcePassage) => !topic.has(x.documentId) && aboutWords(words)(x);
-  const has = (x: SourcePassage, w: string) => aboutWord(w, written.language)(x);
+  // A thing it names is had by a page only by its title or section heading; a word inside a condition, which never
+  // switches the service, also by the page's opening.
+  const has = (x: SourcePassage, w: string) =>
+    written.conditions.includes(w) ? aboutWord(w, written.language)(x) : titledWord(w, written.language)(x);
   // Its own words: not those that only say what kind of body ("cittadino", "servizio") or who it is for.
   const words = rewritten ? [] : ownSubject(written.subject).filter((w) => !isGroup(w));
   if (words.length) {

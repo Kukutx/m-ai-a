@@ -293,8 +293,15 @@ export const PHRASE_OPENERS: readonly string[] = [
  */
 export const CONDITION_PREPOSITIONS: readonly string[] = ["con", "with", "mit", "avec", "com", "senza", "without", "sin", "sans", "ohne", "sem"];
 
-/** Relative "who" pronouns: after a preposition they open a qualifier ("per chi ha l'ISEE basso", "for those who work"). */
-export const QUALIFIER_PRONOUNS: readonly string[] = ["chi", "who", "whom", "quien", "quienes", "qui", "wer", "quem"];
+/** Relative "who" pronouns, by language: after a preposition they open a qualifier ("per chi ha l'ISEE basso", "for those who work"); French "qui" is not Italian "qui" (here). */
+export const QUALIFIER_PRONOUNS: Readonly<Record<string, readonly string[]>> = {
+  it: ["chi"],
+  en: ["who", "whom"],
+  de: ["wer"],
+  es: ["quien", "quienes"],
+  fr: ["qui"],
+  pt: ["quem"],
+};
 
 /** Conditional conjunctions, by language ("E se non ho lo SPID?", "¿Y si no tengo cita previa?"): "si" is a pronoun in Italian, "se" in Spanish. */
 export const CONDITIONAL_CONJUNCTIONS: Readonly<Record<string, readonly string[]>> = {

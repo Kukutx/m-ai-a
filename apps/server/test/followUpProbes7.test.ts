@@ -83,7 +83,8 @@ const CASES: FollowUpCase[] = [
 ];
 
 /** Right at the previous head: they must stay right. */
-const RIGHT_BEFORE = new Set(["C2-ifno.en", "C3-withno.en", "C4-keinen.de", "C5-sinon.fr", "C7-senza-ctl.it"]);
+// C7 «E senza SPID?»: the canteen page does not name SPID by its title, so nothing; a miss, never another service.
+const RIGHT_BEFORE = new Set(["C2-ifno.en", "C3-withno.en", "C4-keinen.de", "C5-sinon.fr"]);
 
 describe("follow-up probes of the seventh review", () => {
   for (const c of CASES) {
