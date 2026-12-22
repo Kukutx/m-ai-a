@@ -943,6 +943,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       says = fault;
       expect([fault, await after(12)]).toEqual([fault, Array(12).fill(3)]);
     }
+    // Nothing ever arrived there: the pages that say who gets alerts know it (alertsState.ts).
+    expect(await liveDevices(sql, tenantId, [anna.id], 60)).toMatchObject([{ failing: true }]);
     // Refused itself: one more each minute, and forgotten at the tenth.
     says = 400;
     expect(await after(7)).toEqual([4, 5, 6, 7, 8, 9]);
