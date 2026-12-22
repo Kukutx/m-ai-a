@@ -82,7 +82,9 @@ In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a r
 its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
 in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
 list shows the same actions in the same places. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
-two or three columns that end together on a wide screen; Settings uses it.
+two or three columns that end together on a wide screen; Settings uses it. On a phone the same call makes each card its
+title and one line on how it stands, opened by a tap on the title (`lib/foldCards.js`): a card needs an `h2` as its
+first child, and says something wrong or waiting with the usual notices.
 
 A group of fields under one name (a price in and out) is a `fieldset.fm-group` with a `legend`, holding a `row()`.
 A row holds at most two fields: with three, a narrower screen would leave an empty cell on the second line. A field
