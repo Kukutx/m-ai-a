@@ -584,6 +584,9 @@ function issueText(d, label) {
   }
 }
 
+/** The server too busy for a request: it says so itself, or what stands in front of it refused it (lib/busy.js), without a code of its own. */
+export const serverBusy = (err) => err instanceof ApiError && (err.code ? err.code === "busy" : err.status === 503 || err.status === 508);
+
 /**
  * An error in words for the person: the sentence to show, the fields at fault, and the server's own
  * text (English, technical) when the sentence had to be a generic one.
@@ -637,6 +640,7 @@ function errorParts(err, form) {
   if (d?.reason === "secret_unreadable") return { text: tx("A saved key or secret cannot be read: enter it again."), fields: [], technical: raw };
   if (err.code === "session_ended" || err.code === "unreachable") return { text: texts[err.code], fields: [], technical: null };
   if (texts[err.code]) return { text: texts[err.code], fields: [], technical: err.code === "internal_error" ? (err.requestId ? `request id: ${err.requestId}` : null) : raw };
+  if (serverBusy(err)) return { text: texts.busy, fields: [], technical: null };
   // A code this console does not know (an older or newer server, a proxy): a plain sentence, the rest folded away.
   return {
     text: err.status ? tx("The server could not do this (error {0}). Try again; if it keeps happening, tell whoever runs the server.", err.status) : texts.unreachable,
