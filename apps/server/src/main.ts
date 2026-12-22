@@ -8,17 +8,24 @@ import { JobWorker } from "./knowledge/jobs.js";
 import { metrics } from "./lib/metrics.js";
 import { compactRunEvents, purgeExpired } from "./lib/retention.js";
 import { withMaintenanceLock } from "./lib/maintenance.js";
+import { refreshUpdateCheck } from "./updates/releases.js";
 import { purgeAudit } from "./lib/audit.js";
 import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
+import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
+import { deliverOperatorEscalation } from "./inbox/escalation.js";
+import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
 import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops/rotateSecrets.js";
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
+import { lifecycleRound } from "./platform/lifecycleJobs.js";
+import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
+import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
 // A setting that cannot work stops the server with one line per problem.
 const cfg = loadConfigOrExit();
@@ -31,6 +38,9 @@ const { log, sql } = s;
 const exitOnDatabase = (err: unknown): never => exitOnDatabaseProblem(startupProblem(err, targetOf(sql, cfg.DATABASE_URL)), debugLevel(cfg.LOG_LEVEL));
 const applied = await prepareDatabase(sql, cfg.DATABASE_URL, (warning) => log.warn(warning)).catch(exitOnDatabase);
 if (applied.length) log.info({ applied }, "migrations applied");
+// The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
+const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
+await readLanguage();
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
 // A vector index that an earlier build left invalid, or never built, is not used by search: built again, in the background.
@@ -54,6 +64,8 @@ const worker = cfg.RUN_WORKER
       run_eval: (job) => runEvalJob({ sql, models: s.models, log, limits: { concurrency: cfg.EVAL_CONCURRENCY, caseTimeoutMs: cfg.EVAL_CASE_TIMEOUT_MS } }, job),
       analyze_topics: (job) => analyzeTopicsJob({ sql, models: s.models, log, publicBaseUrl: cfg.PUBLIC_BASE_URL }, job),
       check_suggestions: (job) => checkSuggestionsJob({ sql, models: s.models, log }, job),
+      operator_alert: (job) => deliverOperatorAlert({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
+      operator_escalation: (job) => deliverOperatorEscalation({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
     }, undefined, undefined, {
       maxRunMs: cfg.JOB_MAX_RUN_MS,
       gaveUp: {
@@ -68,6 +80,16 @@ worker?.start();
 if (cfg.RUN_WORKER) s.channels?.start();
 // Secrets saved under another SECRET_KEY (a backup restored here, say): one warning each, at start.
 void logUnreadableSecrets(sql, s.secretsKey, log).catch((err: unknown) => log.warn({ err }, "stored secrets could not be checked"));
+// The key pair of operator alerts (1.0.55): made, or replaced when it cannot be read, here; reading the alerts' state
+// never writes, so a console offers push only once it exists. When it fails here (the database busy at start), tried
+// again after 30 s, then less often, up to every 5 minutes, until it is made; notifications in an open tab do not wait.
+const preparePushKeys = (wait = 30_000): void => {
+  void pushKeys({ sql, cfg, key: s.secretsKey, log }, { make: true }).catch((err: unknown) => {
+    log.warn({ err, retryInSeconds: wait / 1000 }, "the key pair of operator alerts could not be prepared");
+    setTimeout(() => preparePushKeys(Math.min(wait * 2, 300_000)), wait).unref();
+  });
+};
+preparePushKeys();
 /**
  * A periodic task that runs on one instance at a time: with several replicas, the one that
  * takes the task's advisory lock runs it and the others skip that round.
@@ -93,6 +115,14 @@ backfill();
 const suggestionChecks = () => withMaintenanceLock(sql, "suggestion-checks", () => scheduleSuggestionChecks(sql));
 if (worker) void suggestionChecks().catch((err) => log.warn({ err }, "suggestion checks could not be scheduled"));
 
+// Whether a newer version is published (1.0.55): asked at most once a day per installation (the answer is kept in the
+// database), at start and then every hour to see whether the day has passed; one instance at a time.
+const updateCheck = () =>
+  withMaintenanceLock(sql, "update-check", () =>
+    refreshUpdateCheck(sql, { url: cfg.UPDATE_CHECK_URL, notesUrl: cfg.UPDATE_NOTES_URL, version: s.version }, log),
+  ).catch((err) => log.debug({ err }, "update check failed"));
+if (cfg.UPDATE_CHECK) void updateCheck();
+
 /** Waits for a person past their limit (1.0.47): one round at a time here; other instances skip what one holds. */
 let expiring = false;
 const expireDue = () => {
@@ -103,17 +133,33 @@ const expireDue = () => {
     .finally(() => (expiring = false));
 };
 
+/** E-mail to the office about requests for a person (1.0.55): one round at a time here; other instances skip what one holds. */
+let mailing = false;
+const mailDue = () => {
+  if (mailing || !s.mailer.configured) return;
+  mailing = true;
+  void mailWaiting({ sql, mailer: s.mailer, log, publicBaseUrl: cfg.PUBLIC_BASE_URL })
+    .catch((err) => log.warn({ err }, "handoff e-mail round failed"))
+    .finally(() => (mailing = false));
+};
+
 const timers = [
   // Every instance looks for lost runs: each run is ended by one UPDATE, so they never clash.
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
+  setInterval(() => void readLanguage(), INSTALLATION_REFRESH_MS),
+  // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
+  setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),
   maintenance("rate-limit-sweep", 3600_000, () => s.limiter.sweep()),
   // Scheduled re-crawls (sources with syncIntervalHours).
   maintenance("sync-scheduler", 5 * 60_000, () => scheduleDueSyncs(sql)),
   setInterval(backfill, 5 * 60_000),
   maintenance("retention", 3600_000, async () => {
-    const n = await purgeExpired(sql, cfg.DEFAULT_RETENTION_DAYS);
+    const n = await purgeExpired(sql, cfg.DEFAULT_RETENTION_DAYS, {
+      // Conversations kept past their period: an operator should know, until the next passes catch up.
+      onBacklog: (deleted) => log.warn({ deleted }, "retention: more conversations past their period than one pass deletes; the rest go in the next passes"),
+    });
     if (n) log.info({ deleted: n }, "retention: conversations deleted");
   }),
   // Streamed text pieces of answers that ended over an hour ago (the messages keep the text).
@@ -123,8 +169,13 @@ const timers = [
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
   maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
+  ...(cfg.UPDATE_CHECK ? [setInterval(() => void updateCheck(), 3600_000)] : []),
+  // Organizations whose scheduled deletion is due, and recovery links whose wait has passed (1.0.55).
+  maintenance("tenant-lifecycle", 5 * 60_000, lifecycleRound(s)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
+  // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.
+  ...(remindersAvailable(cfg, s.mailer) ? [maintenance("operator-reminders", 30_000, () => sendReminders({ sql, mailer: s.mailer, log, cfg }))] : []),
 ];
 
 if (!cfg.METRICS_TOKEN && cfg.NODE_ENV === "production") {

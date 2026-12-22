@@ -350,10 +350,10 @@ test("a question clicked where the privacy notice must be acknowledged first wai
   await expect(block).toBeVisible();
   await expect(page.locator(".ga-msg-user")).toHaveCount(0);
   await block.getByRole("button", { name: "I have read" }).click();
-  const input = page.getByRole("textbox").last();
-  await expect(input).toHaveValue(Q1);
-  await input.press("Enter");
+  // Acknowledged, the question goes (1.0.55; just after the click, with the page's time stopped here).
+  await page.clock.runFor(10);
   await expect(page.locator(".ga-msg-user").last()).toContainText(Q1);
+  await expect(page.getByRole("textbox").last()).toHaveValue("");
 });
 
 test("a widget for signed-in people only shows the greeting alone, which opens the sign-in", async ({ page, request }) => {
@@ -992,6 +992,7 @@ test("the console: the help under the button text and the hint message follow th
   await page.locator("tr", { hasText: "Console capsule e2e" }).getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]").last();
   await openCategory(page, "Button and hint");
+  await form.locator("summary:visible", { hasText: "Advanced settings" }).click();
   const style = form.getByLabel("Button style");
   const shape = form.locator("label", { hasText: /^Button shape/ });
   const labelHelp = form.locator("label", { hasText: /^Button text/ }).locator(".hint");
@@ -1010,7 +1011,7 @@ test("the console: the help under the button text and the hint message follow th
   await style.selectOption("pill");
   await expect(labelHelp).toContainText("Shown next to the icon");
   await expect(shape).toBeVisible();
-  const hintHelp = form.locator("label", { hasText: /^Hint message/ }).locator(".hint");
+  const hintHelp = form.locator("label", { hasText: /^Hint message/ }).locator(".help-text");
   await expect(hintHelp).toContainText("once per visit, e.g.");
   await expect(hintHelp).toContainText("On a button with text it shows in the text's place");
   await form.getByLabel("How the hint shows").selectOption("rotate");

@@ -26,13 +26,16 @@ import type { Context } from "hono";
 import { ErrorCode, type SignInStep } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { AppEnv, Services } from "../http/env.js";
+import { handlerRoute } from "../http/handlerRoute.js";
 import { recordAudit } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
 import { deriveKey, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause } from "../lib/errors.js";
 import { randomToken } from "../lib/ids.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
@@ -88,7 +91,7 @@ export const requestMeta = (c: Context<AppEnv>): RequestMeta => ({
   userAgent: c.req.header("user-agent")?.slice(0, 300) ?? null,
   requestId: c.get("requestId") ?? null,
   method: c.req.method,
-  route: c.req.routePath || c.req.path,
+  route: handlerRoute(c) || c.req.path,
 });
 
 /** The one answer for every failed sign-in. */
@@ -517,7 +520,10 @@ export class SignIns {
         WHERE id = ${account.id} AND (${sql(column)} IS NULL OR ${sql(column)} < now() - make_interval(secs => ${NOTICE_EVERY_SECONDS}))
         RETURNING email`;
       if (!r) return;
-      const text = mailText({ kind, organisation: account.tenant_name, email: r.email, at: new Date(), address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
+      const at = new Date();
+      const zone = await teamTimeZone(sql, account.tenant_id);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
+      const text = mailText({ kind, organisation, email: r.email, at, zone, address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
   }

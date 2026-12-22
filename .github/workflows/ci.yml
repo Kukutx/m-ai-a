@@ -16,7 +16,7 @@ jobs:
   test:
     name: test (${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -57,8 +57,9 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (14), with a minute to spare.
-    timeout-minutes: 32
+    # Setup (about a minute) + the browser install's limit (6) + the tests' limit (45), with room to spare.
+    # 1.0.55: the suite grew; 26 minutes cut green runs short (run 50857259434).
+    timeout-minutes: 55
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -122,10 +123,10 @@ jobs:
             ~/.cache/ms-playwright
             ~/.cache/playwright-debs
           key: ${{ steps.playwright.outputs.key }}
-      # About 14 minutes with the Inbox's tests (11 before them): 18 leave room within the 22-minute job, whose setup
-      # takes about a minute.
+      # 1.0.55: the suite grew; 26 minutes cut green runs short (run 50857259434). 45 leave room within the 55-minute
+      # job, whose setup takes about a minute.
       - run: pnpm e2e
-        timeout-minutes: 26
+        timeout-minutes: 45
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

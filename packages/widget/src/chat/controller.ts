@@ -4,12 +4,13 @@
  */
 import type { ClientToolDef, Conversation, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "../client.js";
-import { errorText, maskedData, uploadCode, uploadErrorText } from "../format.js";
+import { last } from "../compat.js";
+import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
 import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
 import { cardTexts, hoursOf, Human } from "./human.js";
-import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ViewMessage } from "./model.js";
+import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
 
 /** What the conversation asks of the UI. */
 export interface ChatView {
@@ -71,8 +72,13 @@ export interface ChatView {
   ackGiven(version: string, days: number | null | undefined): boolean;
   /** The version of the notice the visitor acknowledged, while the widget asks for one; else null. */
   ackVersion(): string | null;
-  /** Asks for the acknowledgement; `details`: the notice the server sent with its refusal. */
-  askAck(details?: unknown): void;
+  /**
+   * Asks for the acknowledgement; `details`: the notice the server sent with its refusal; `then`: what the visitor
+   * tried to do, done once they acknowledge (the question they sent).
+   */
+  askAck(details?: unknown, then?: () => void): void;
+  /** Sends what the box holds, as the Send button does (nothing when it is empty). */
+  sendDraft(): void;
   /** A person on the team wrote, or nobody joined in time (`text`, read out): an unread badge while the panel is closed. */
   unread(text?: string): void;
   /**
@@ -90,11 +96,11 @@ export interface ChatDeps {
   ctx: Pick<MountContext, "emit" | "options" | "tools">;
   /**
    * The texts in force (read at use time: they change when the config arrives), and how answers are written now; the
-   * settings and the language in use, once known.
+   * settings and the language in use, once known; the texts in another language (Env.in).
    */
-  env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string };
-  /** Resolves once the widget's settings are loaded. */
-  ready(): Promise<void>;
+  env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string; in?(lang?: string | null): [Strings, string] };
+  /** Resolves once the widget's settings are loaded; `fresh`: read again now (not waited for longer than a notice waits). */
+  ready(fresh?: boolean): Promise<void>;
   /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
   deciding?(): Promise<void> | null;
   view: ChatView;
@@ -108,6 +114,8 @@ export interface ChatDeps {
 const PREVIOUS_RUN_WAIT_MS = 7 * 60_000;
 /** How often an answer this page cannot follow is checked. */
 const POLL_MS = 3000;
+/** How long an answer may show no words before screen readers hear that it is being prepared. */
+export const THINKING_SAID_MS = 1500;
 /** Notices kept per conversation, and conversations kept. */
 const NOTES_PER_CONVERSATION = 20;
 const NOTES_CONVERSATIONS = 5;
@@ -164,6 +172,10 @@ interface Note {
   k?: string;
   /** The office's contacts follow its text (a wait that ended at its limit, 1.0.47). */
   x?: 1;
+  /** The texts of message `a`'s offer of a person, from its run (1.0.54): the stored message has none, so a reload keeps the card's language. */
+  p?: ProposalTexts;
+  /** The team closed the request (1.0.55, views/end.ts). */
+  r?: 1;
 }
 
 /** An upload refused for a reason that is not the file's: a retry may pass (the network, a busy server). A full storage stays full for a while. */
@@ -227,6 +239,7 @@ export class ChatController {
       () => {
         this.following = !!this.running?.runId;
         if (this.following) this.disconnect();
+        this.storedAtHide = this.d.client.get("conversation");
         this.away();
       },
       on,
@@ -236,9 +249,17 @@ export class ChatController {
       (e) => {
         if (!(e as PageTransitionEvent).persisted) return;
         this.back();
-        const id = this.following && this.conversationId;
+        const id = this.conversationId;
+        if (this.following && id) void this.load(id);
+        // Not following: the conversation may have gone on on another page of the site meanwhile (E13). What a reload would
+        // show, when this page shows one and sends nothing: the one stored for the site now (the view stays as it is), or
+        // the start screen when its own, stored as the page was left, was deleted or left for a new one there.
+        else if (id && this.messages.length && !this.held && !this.running && !this.sendWaiting && !this.creating) {
+          const stored = this.d.client.get("conversation");
+          if (stored) void this.load(stored, () => this.d.view.inChat());
+          else if (this.storedAtHide === id) this.reset(false);
+        }
         this.following = false;
-        if (id) void this.load(id);
       },
       on,
     );
@@ -277,6 +298,9 @@ export class ChatController {
   reread() {
     if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
   }
+
+  /** The conversation stored for the site when this page was last put away (pagehide): null with storage blocked. */
+  private storedAtHide: string | null = null;
 
   /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
   private held: string | null = null;
@@ -344,12 +368,12 @@ export class ChatController {
       this.messages = this.withNotes(id, page.items.map(fromMessage));
       this.human.resume(id, conv);
       // The latest answer still being written (e.g. the page was reloaded meanwhile): followed again.
-      const last = this.messages.filter((m) => m.role !== "notice").at(-1);
+      const latest = last(this.messages.filter((m) => m.role !== "notice"));
       const active = conv.activeRunId ?? null;
-      if (last?.role === "assistant" && last.status === "streaming") {
-        last.runId ??= active;
-        this.resume(last);
-      } else if (last?.role === "user" && active) {
+      if (latest?.role === "assistant" && latest.status === "streaming") {
+        latest.runId ??= active;
+        this.resume(latest);
+      } else if (latest?.role === "user" && active) {
         // The question's answer has not started yet (still queued): followed from its first event.
         const vm = localMessage("assistant", "", { status: "streaming", phase: "searching", runId: active });
         this.messages.push(vm);
@@ -359,10 +383,12 @@ export class ChatController {
     } catch (err) {
       if (seq !== this.loadSeq) return;
       if (err instanceof ApiError && err.status === 404) {
-        // Gone (deleted, or past the server's retention): this device keeps it no more either.
-        client.unkeep(id);
+        // Gone (deleted, or past the server's retention): nothing on this device leads to it any more. Said when the
+        // visitor opened it.
+        client.gone(id);
         this.reset(false);
         view.refreshHistory();
+        if (show === true) view.banner(this.d.env.t.conversationGone);
       } else if (needsSignIn(err)) view.signIn();
       else view.banner(errorText(this.d.env.t, err));
     }
@@ -452,8 +478,8 @@ export class ChatController {
    * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card.
    */
   append(vm: ViewMessage, key?: string) {
-    const prev = this.messages.at(-1);
-    if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined });
+    const prev = last(this.messages);
+    if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
     if (vm.role !== "notice") this.human.closeOffers();
     this.messages.push(vm);
     if (prev?.suggestions.length) this.d.view.changed(prev);
@@ -620,6 +646,8 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // An answer being read aloud stops: the visitor has moved on (access.ts; no window where the chat runs without a page).
+    globalThis.window?.__mAiAAccess?.stop();
     // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
     // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
     const deciding = this.d.deciding?.();
@@ -663,9 +691,10 @@ export class ChatController {
     const back = () => (files.length ? view.filesBack(files, content, false) : view.restore(content));
     if (view.ackNeeded()) {
       // Nothing is sent before the visitor acknowledges the privacy notice, to the assistant or to a person: it waits in
-      // the box, or a failed answer asked again stays, with its Retry button.
+      // the box, or a failed answer asked again stays, with its Retry button; acknowledged, it goes (what the box then
+      // holds: the visitor may have changed it).
       if (!retried) back();
-      view.askAck();
+      view.askAck(undefined, retried ? () => void this.send(content, retried, files) : () => view.sendDraft());
       return;
     }
     if (retried) this.remove(retried);
@@ -679,7 +708,7 @@ export class ChatController {
     if (this.human.mode === "human" && this.conversationId) return this.human.sendToPerson(content, files);
     const user = localMessage("user", content, files.length ? { images: this.shownFiles(files) } : undefined);
     // A failed answer asked again: its question is shown already.
-    const shown = retried && this.messages.at(-1)?.content === content ? this.messages.at(-1)! : user;
+    const shown = retried && last(this.messages)?.content === content ? last(this.messages)! : user;
     if (shown === user) this.append(user);
     const vm = localMessage("assistant", "", { status: "streaming", phase: "searching" });
     this.append(vm);
@@ -696,6 +725,11 @@ export class ChatController {
     const left = () => this.resets !== gen;
     view.follow();
     view.busy();
+    // Still no words after a moment: screen readers hear once that the answer is on its way (the list is not read out
+    // while it changes; the answer is, once complete). Not while a step waits for the visitor: its card says it.
+    const waitSaid = setTimeout(() => {
+      if (!left() && this.running === run && vm.status === "streaming" && !vm.content && !vm.confirm) view.announce(vm.phase === "queued" ? this.d.env.t.waitingPrevious : this.d.env.t.thinking);
+    }, THINKING_SAID_MS);
 
     try {
       await this.d.ready();
@@ -852,8 +886,8 @@ export class ChatController {
       }
       vm.status = "failed";
       vm.phase = null;
-      vm.error = errorText(env.t, err);
       vm.retryText = content;
+      vm.error = errorText(env.t, err, !!content);
       if (files.length) vm.retryFiles = files;
       ctx.emit("error", {
         code: err instanceof ApiError ? err.code : "unknown",
@@ -861,6 +895,7 @@ export class ChatController {
         ...(err instanceof ApiError && err.requestId ? { requestId: err.requestId } : {}),
       });
     } finally {
+      clearTimeout(waitSaid);
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);
@@ -953,8 +988,8 @@ export class ChatController {
         if (needsSignIn(err)) return view.signIn();
         vm.status = "failed";
         vm.phase = null;
-        vm.error = errorText(this.d.env.t, err);
         vm.retryText = this.precedingUserText(vm);
+        vm.error = errorText(this.d.env.t, err, !!vm.retryText);
       } finally {
         run.open = false;
         end();
@@ -994,7 +1029,7 @@ export class ChatController {
       }
       if (m.status === "streaming") continue;
       vm.id = m.id;
-      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m) });
+      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m), lang: m.lang });
       if (m.status === "complete") this.answered(vm);
       return;
     }
@@ -1031,6 +1066,7 @@ export class ChatController {
       case "message.completed": {
         const m = e.data.message;
         Object.assign(vm, { id: m.id, content: m.content, citations: m.citations, status: m.status, phase: null, createdAt: m.createdAt, quotes: quotesOnly(m) });
+        if (m.lang) vm.lang = m.lang;
         // An offer of a person (1.0.47), also one whose event this page did not see: open while it is the conversation's
         // latest and nobody was asked for since it began (by the server's times, known now; not while the visitor waits).
         if (m.handoffProposed) vm.proposal ??= { open: true };
@@ -1102,13 +1138,13 @@ export class ChatController {
           }
         } else {
           vm.tools.push({ callId: e.data.callId, title: e.data.title, state: "waiting" });
-          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, input: e.data.input, busy: false };
+          vm.confirm = { runId: e.runId, callId: e.data.callId, title: e.data.title, input: e.data.input, labels: e.data.labels, busy: false };
           if (!replay) view.announce(`${this.d.env.t.approvalNeeded} ${e.data.title}`);
         }
         break;
       case "message.suggestions":
         // Late, after the next question was asked: dropped.
-        if (this.messages.at(-1) !== vm) break;
+        if (last(this.messages) !== vm) break;
         vm.suggestions = e.data.suggestions.slice(0, 4);
         break;
       case "handoff.proposed": {
@@ -1119,9 +1155,11 @@ export class ChatController {
         vm.tools = vm.tools.filter((x) => x.title !== this.d.env.t.stepHandoff);
         const open = this.human.offered(vm);
         vm.proposal = { open, texts };
-        // The focus stays where the visitor types; the question is read out once, after the answer's words while they are
-        // written (answered(): one announcement, two in a row would cut each other off).
-        if (open && !replay && vm.status !== "streaming") view.announce(texts.question);
+        this.keepNote({ a: messageId, p: texts });
+        // The focus stays where the visitor types; the card's heading (its question, or that nobody can answer now) is read
+        // out once, after the answer's words while they are written (answered(): one announcement, two in a row would cut
+        // each other off).
+        if (open && !replay && vm.status !== "streaming") view.announce(cardTexts(this.d.env, texts)!.question);
         break;
       }
       case "handoff.requested": {
@@ -1151,7 +1189,8 @@ export class ChatController {
     if (!replay) {
       if (mode) this.d.env.answers = mode;
       // No text (e.g. only a request for a person): its notice is read out on its own. An open offer's question follows.
-      const said = vm.content ? `${this.d.env.t.answerReady}. ${plainText(maskedData(this.d.env.t, vm.content))}` : "";
+      // Its first sentence only (XC-21): the whole answer stays in the conversation, to be read at the visitor's pace.
+      const said = vm.content ? `${this.d.env.t.answerReady}. ${firstSentence(plainText(maskedData(this.d.env.t, vm.content)))}` : "";
       const ask = vm.proposal?.open ? cardTexts(this.d.env, vm.proposal.texts)?.question : "";
       if (said || ask) this.d.view.announce([said, ask].filter(Boolean).join(" "));
       this.emitMessage({ conversationId: this.conversationId, messageId: vm.id, content: vm.content, citations: vm.citations });
@@ -1268,10 +1307,10 @@ export class ChatController {
 
   /** Keeps the last message, a notice put there while the conversation loads, under `key`. */
   noteLast(key: string) {
-    const vm = this.messages.at(-1);
+    const vm = last(this.messages);
     const before = this.messages.slice(0, -1);
     const a = [...before].reverse().find((m) => m.id)?.id ?? null;
-    if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined });
+    if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
   }
 
   private notes(): Record<string, Note[]> {
@@ -1288,8 +1327,8 @@ export class ChatController {
     const id = this.conversationId;
     if (!id) return;
     const { [id]: own = [], ...others } = this.notes();
-    // Kept once per event (or per message, for an assistant's handoff), also when another tab keeps it too.
-    const key = (n: Note) => (n.m ? `m${n.a}` : n.k);
+    // Kept once per event (or per message, for an assistant's handoff or offer), also when another tab keeps it too.
+    const key = (n: Note) => (n.m ? `m${n.a}` : n.p ? `p${n.a}` : n.k);
     if (key(note) && own.some((n) => key(n) === key(note))) return;
     const all = { ...others, [id]: [...own, note].slice(-NOTES_PER_CONVERSATION) };
     const ids = Object.keys(all);
@@ -1304,13 +1343,14 @@ export class ChatController {
     for (const n of own) {
       const at = n.a === null ? -1 : list.findIndex((m) => m.id === n.a);
       if (n.a !== null && at < 0) continue; // its message is not on this page of the history
-      if (n.m) {
+      if (n.m || n.p) {
         if (at >= 0 && n.h) list[at]!.handoff = n.h;
+        if (at >= 0 && n.p && list[at]!.proposal) list[at]!.proposal!.texts = n.p;
         continue;
       }
       let i = at + 1;
       while (i < list.length && list[i]!.role === "notice") i++;
-      list.splice(i, 0, localMessage("notice", typeof n.t === "string" ? n.t : "", { ...(n.h ? { handoff: n.h } : {}), ...(n.x ? { contacts: true } : {}) }));
+      list.splice(i, 0, localMessage("notice", typeof n.t === "string" ? n.t : "", { ...(n.h ? { handoff: n.h } : {}), ...(n.x ? { contacts: true } : {}), ...(n.r ? { resolved: true } : {}) }));
     }
     return list;
   }
@@ -1321,10 +1361,22 @@ export class ChatController {
     return undefined;
   }
 
-  /** Built-in steps in the widget's language; the server's titles are in English. */
+  /**
+   * Built-in steps in the widget's language: the server's titles are in the answer's language (in English before
+   * 1.0.55), which a visitor who writes in another language than the widget's would see mixed with the widget's.
+   */
   private stepTitle(name: string, title: string): string {
     const t = this.d.env.t;
-    const builtin: Record<string, string> = { search_knowledge: t.stepSearch, handoff_to_human: t.stepHandoff, open_playbook: t.stepPlaybook, read_source_page: t.stepPage, remember: t.memoryUpdated, forget: t.memoryUpdated };
+    const builtin: Record<string, string> = {
+      search_knowledge: t.stepSearch,
+      handoff_to_human: t.stepHandoff,
+      open_playbook: t.stepPlaybook,
+      read_source_page: t.stepPage,
+      search_official_sources: t.stepOfficial,
+      read_law_article: t.stepLaw,
+      remember: t.memoryUpdated,
+      forget: t.memoryUpdated,
+    };
     return builtin[name] ?? title;
   }
 

@@ -166,8 +166,8 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     expect(w.root.querySelectorAll(".ga-tray-item")).toHaveLength(1);
     expect(w.$(".ga-tray-error")).toBeNull();
 
+    // Acknowledged: the question waiting with its file goes by itself (1.0.55).
     w.$<HTMLButtonElement>(".ga-ack-btn")!.click();
-    w.$<HTMLButtonElement>(".ga-send")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     // The conversation starts with the acknowledgement: no separate call for it, and the file goes after it.
     expect(sentTo(s, "/v1/conversations").map((r) => r.body)).toEqual([{ privacyAckVersion: "v1" }]);
@@ -301,6 +301,30 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     expect(searches.map((r) => new URLSearchParams(r.query).get("privacyAckVersion"))).toEqual([null, "v1"]);
   });
 
+  it("given in another tab while the focus is outside the notice: the search held here goes on, once; the focus stays (1.0.55)", async () => {
+    const s = server({ config: ACK, search: true });
+    const w = mount();
+    await searchHeldBack(w);
+    const box = w.$<HTMLInputElement>(".ga-help .ga-search-input")!;
+    box.focus();
+    window.localStorage.setItem("m-ai-a:wgt_1:privacyAck", `v1,${Date.now()}`);
+    window.dispatchEvent(new StorageEvent("storage", { key: "m-ai-a:wgt_1:privacyAck", newValue: `v1,${Date.now()}` }));
+    await until(() => w.$(".ga-help .ga-help-row"));
+    expect(w.$(".ga-help > .ga-status")).toBeNull();
+    const searches = sentTo(s, "/v1/help/articles").filter((r) => r.query.includes("q="));
+    expect(searches.map((r) => new URLSearchParams(r.query).get("privacyAckVersion"))).toEqual([null, "v1"]);
+    expect(w.root.activeElement).toBe(w.$(".ga-help .ga-search-input"));
+  });
+
+  it("the results of a search are counted for screen readers (1.0.55)", async () => {
+    server({ config: ACK, search: true });
+    const w = mount();
+    const button = await searchHeldBack(w);
+    button.click();
+    await until(() => w.$(".ga-help .ga-help-row"));
+    await until(() => live(w).textContent === IT.searchOne);
+  });
+
   it("its button pressed while the focus stays on the notice's link (as a screen reader may click): one search, with the acknowledgement", async () => {
     const s = server({ config: ACK, search: true });
     const w = mount();
@@ -332,7 +356,10 @@ describe("acknowledgement of the privacy notice before a file, a conversation or
     button.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
     button.click();
     expect(w.root.activeElement).toBe(input);
-    expect(input.value).toBe("Orari dell'anagrafe?");
+    // Then the question that waited goes (1.0.55).
+    await until(() => w.$(".ga-msg-user"));
+    expect(w.$(".ga-msg-user")!.textContent).toContain("Orari dell'anagrafe?");
+    expect(input.value).toBe("");
   });
 
   it("a notice changed after the settings were read: given in the Help tab, the search goes on with the new version", async () => {

@@ -108,7 +108,8 @@ test("a secret shown once has the focus on its Copy, and closing it uncopied ask
 
     // A rotated identity secret: Copy is the only thing to do; closing before it asks, in short.
     await openPage(page, "widgets");
-    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: "Rotate secret" }).click();
+    await page.locator("tr", { hasText: "Rotate e2e" }).getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Rotate secret" }).click();
     await page.locator("dialog[open]").getByRole("button", { name: "Rotate secret" }).click();
     const rotated = page.getByRole("dialog", { name: "New identity secret" });
     await expect(rotated.getByRole("button", { name: "Copy" })).toBeFocused();
@@ -137,6 +138,12 @@ test("tries an unsaved assistant change in the preview", async ({ page }) => {
   await dialog.getByRole("button", { name: "Start over" }).click();
   await expect(dialog.locator(".pv-log .bubble")).toHaveCount(0);
 });
+
+/**
+ * A test server's port: the one the environment gives (m2 hands each *_PORT a port of the job's own block, so a server
+ * here never lands in another job's), or any free one.
+ */
+const testPort = (value) => Number(value ?? 0);
 
 /** GET or PATCH through the admin API with the signed-in session's key, from the page. */
 const adminApi = (page, method, path, body) =>
@@ -289,7 +296,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     let checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
     await dialog.getByRole("button", { name: "Save" }).click();
     await checked;
-    const readiness = page.getByRole("dialog", { name: /^Readiness of / });
+    const readiness = page.getByRole("dialog", { name: /^Readiness check: / });
     // It gives the notes above Save as advice, for what is saved.
     await expect(readiness.locator('[data-check="assistant_languages"]').first()).toContainText("Italiano: 3 texts are only in the main language.");
     await readiness.getByRole("button", { name: "Close" }).first().click();
@@ -425,7 +432,7 @@ test("a save that leaves the texts in other languages as they were keeps those s
     // A widget form opened, then another administrator corrects the Italian privacy address; this form renames it.
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: "Stale e2e" }).getByRole("button", { name: "Edit" }).click();
-    const widgetForm = page.getByRole("dialog", { name: "Edit Stale e2e" });
+    const widgetForm = page.getByRole("dialog", { name: "Edit widget: Stale e2e" });
     await expect(widgetForm.locator('[name="texts.it.privacyUrl"]')).toHaveValue("https://www.example.org/it/privcy");
     const corrected = { it: { subtitle: "Aiuto", privacyUrl: "https://www.example.org/it/privacy" } };
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { texts: corrected });
@@ -477,7 +484,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
       await p.goto("/admin/");
       await openPage(p, "widgets");
       await p.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-      const form = p.getByRole("dialog", { name: `Edit ${name}` });
+      const form = p.getByRole("dialog", { name: `Edit widget: ${name}` });
       await openCategory(p, "Texts for visitors");
       await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
       return form;
@@ -504,7 +511,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
     await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
     await expect(mine).toBeHidden();
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-    mine = page.getByRole("dialog", { name: `Edit ${name}` });
+    mine = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await openCategory(page, "Texts for visitors");
     await mine.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     await expect(mine.locator('[name="texts.it.privacyUrl"]')).toHaveValue(corrected);
@@ -582,7 +589,7 @@ test("Edit reads the item first: one form for a double click, the error when the
     });
   const go = () => held.splice(0).forEach((r) => r());
   const widgetEdit = () => page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" });
-  const form = page.getByRole("dialog", { name: `Edit ${name}` });
+  const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
   try {
     await openPage(page, "widgets");
     // A double click while the widget is read: one read, one form; the button shows it is at work, still enabled.
@@ -648,7 +655,7 @@ test("the widget form asks once: a value the server refuses is said first, then 
   try {
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-    const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await openCategory(page, "Texts for visitors");
     await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     // Saved by someone else meanwhile; this form saves an address the server refuses: said first, nothing asked yet.
@@ -726,7 +733,7 @@ test("the widget form keeps an assistant someone else made and chose after the p
     // Made and chosen by another administrator once this page has its lists.
     assistantId = (await adminApi(page, "POST", "/assistants", { name: theirs })).id;
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { assistantId });
-    const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     /** Opens the form from the Widgets page, checks the assistant it shows, changes only the subtitle and saves. */
     const saveSubtitle = async (subtitle, shown) => {
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
@@ -827,7 +834,7 @@ test("starts a new widget in the installation's language and keeps its texts in 
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${id}/readiness`));
     await edit.getByRole("button", { name: "Save" }).click();
     await checked;
-    await page.getByRole("dialog", { name: "Readiness of Languages e2e" }).getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Readiness check: Languages e2e" }).getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     expect((await adminApi(page, "GET", "/widgets")).find((w) => w.id === id).texts).toEqual({});
   } finally {
@@ -842,19 +849,19 @@ test("names the floor for answers without an AI model on its own in the version 
   const floor = page.locator("dialog[open]").getByRole("combobox", { name: "Answers without an AI model" });
   // In Knowledge, folded while it is the server's setting.
   await openCategory(page, "Knowledge");
-  await page.locator("dialog[open] summary", { hasText: "Answers without an AI model" }).click();
+  await page.locator("dialog[open] summary:visible", { hasText: "Advanced settings" }).click();
   await expect(floor).toBeVisible();
   // No floor above 0.5: higher ones refuse nearly every question the sources answer.
   expect(await floor.locator("option").evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([
-    ["", "Server setting (normally Lenient)"],
-    ["0", "Off: quote the closest passages, even unrelated ones"],
+    ["", "Server setting"],
+    ["0", "Off"],
     ["0.25", "Lenient"],
     ["0.5", "Strict"],
   ]);
   await floor.selectOption({ label: "Strict" });
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   // After the save, the readiness check of the assistant's widget: the demo widget has blocking items open.
-  await page.getByRole("dialog", { name: /^Readiness of / }).getByRole("button", { name: "Close" }).first().click();
+  await page.getByRole("dialog", { name: /^Readiness check: / }).getByRole("button", { name: "Close" }).first().click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   try {
     await page.getByRole("button", { name: "History" }).first().click();
@@ -880,13 +887,15 @@ test("connects an AI model and explains why a private address is refused", async
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByLabel("Kind of server").selectOption("ollama");
-  await expect(dialog.getByLabel("Server address (base URL)")).toHaveValue("http://localhost:11434/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("llama3.3");
+  await dialog.getByLabel("Provider").selectOption("ollama");
+  await expect(dialog.getByLabel("Server address")).toHaveValue("http://localhost:11434/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("llama3.3");
   await expectAccessible(page, { include: "dialog[open]" });
   // The test server keeps the default: no calls to private addresses typed in the console.
   await dialog.getByRole("button", { name: "Test the connection" }).click();
   await expect(dialog.locator(".notice.error")).toContainText("OUTBOUND_ALLOW_PRIVATE_NETWORKS");
+  // Types and aliases are under Advanced settings, closed until opened.
+  await dialog.getByText("Advanced settings", { exact: true }).click();
   await dialog.getByRole("textbox", { name: "Another type" }).fill("support");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
@@ -907,16 +916,19 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await card.getByLabel("Hosting country").selectOption("IT");
   await expect(card).toContainText("In the European Union: models on your own network count as processing data in the EU.");
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(card.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(card.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
   await expect(card).toContainText("Last saved by");
 
   // The automatic region follows the address as it is typed; a choice by hand is saved and shown in the list.
+  // The model list is read by itself once an address is typed: the test server reaches no provider, so it fails.
+  allowConsoleError(page, /status of \d+ .*\/v1\/admin\/model-connections\/models$/);
   await openPage(page, "models");
   await page.getByRole("button", { name: "Connect a model" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Kind of server").selectOption("other");
-  await dialog.getByLabel("Server address (base URL)").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
-  await dialog.getByRole("combobox", { name: /^Model/ }).fill("gpt-eu");
+  await dialog.getByLabel("Provider").selectOption("other");
+  await dialog.getByLabel("Server address").fill("https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1");
+  await dialog.getByRole("textbox", { name: "Model", exact: true }).fill("gpt-eu");
+  await dialog.getByText("Advanced settings", { exact: true }).click();
   const region = dialog.getByLabel("Where it processes the data");
   await expect(region.getByRole("option").first()).toHaveText("Automatic: In the EU");
   await region.selectOption("unknown");
@@ -928,7 +940,7 @@ test("saves the vendor details, sets a model's region by hand and exports usage 
   await expect(page.getByRole("listitem").filter({ hasText: "gpt-eu" })).toHaveText(/gpt-eu\s*connected here\s*external service\s*region not known/);
   // Another address: the setting was for the old one, so the region is automatic again, and the list says so once.
   await row.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("dialog").getByLabel("Server address (base URL)").fill("https://api.openai.com/v1");
+  await page.getByRole("dialog").getByLabel("Server address").fill("https://api.openai.com/v1");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row).toContainText("outside the EU");
@@ -1112,8 +1124,10 @@ test("saves an API source's date order and shows it again when editing", async (
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByLabel("Type").selectOption("api");
   await dialog.getByRole("textbox", { name: "URL", exact: true }).fill("https://example.com/api/news");
-  await dialog.getByLabel("Title field (required)").fill("title");
-  await dialog.getByLabel("Content fields (required)").fill("body");
+  await dialog.getByLabel("Title field").fill("title");
+  await dialog.getByLabel("Content fields").fill("body");
+  // The date order is among the API settings folded under Advanced settings.
+  await dialog.locator("details.fm-more:visible > summary").click();
   await expect(dialog.getByLabel("Date order")).toHaveValue("dmy");
   await dialog.getByLabel("Date order").selectOption("mdy");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
@@ -1129,7 +1143,7 @@ test("accepts a shorter API list after showing what it removes", async ({ page, 
   let list = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `Delibera ${i + 1}`, text: `Testo della delibera numero ${i + 1}, pubblicata all'albo.` }));
   let delay = 0;
   const testApi = createServer((_, res) => setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: list })), delay));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_SHRINK_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const name = `Albo API ${Date.now()}`;
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
@@ -1277,7 +1291,7 @@ test("counts a refused API list in the singular and the plural, in the console's
   const lists = {};
   const decisions = (n, from = 1) => Array.from({ length: n }, (_, i) => ({ id: from + i, name: `Delibera ${from + i}`, text: `Testo della delibera numero ${from + i}, pubblicata all'albo.` }));
   const testApi = createServer((req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: lists[req.url.slice(1)] ?? [] })));
-  await new Promise((resolve) => testApi.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => testApi.listen(testPort(process.env.CONSOLE_API_COUNTS_TEST_PORT), "127.0.0.1", resolve));
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
   const synced = async (id) => {
@@ -1396,7 +1410,7 @@ test("words a sitemap's shorter list and a read stopped at the page limit in the
     if (req.url === "/servizi/anagrafe") return html("Anagrafe", "<p>Carta d'identità, residenza e certificati: orari e documenti.</p>");
     res.writeHead(404).end();
   });
-  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => site.listen(testPort(process.env.CONSOLE_SITE_TEST_PORT), "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${site.address().port}`;
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const read = async (id) => (await request.get(`/v1/admin/sources/${id}`, { headers })).json();
@@ -1679,7 +1693,7 @@ test("names the model of an answer in words, keeps long values inside their card
   const conn = await created.json();
   const question = "A che ora apre l'ufficio tributi?";
   // A user whose e-mail is longer than the menu is wide.
-  await signInAs(page, "admin", { lang: "it" });
+  const userId = await signInAs(page, "admin", { lang: "it" });
   await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
   const runId = await page.evaluate(
     async ([widgetId, question]) => {
@@ -1703,13 +1717,21 @@ test("names the model of an answer in words, keeps long values inside their card
       finished_at = coalesce(started_at, created_at) + interval '754 seconds' WHERE id = ${runId}`,
   );
 
-  // The menu's footer: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  // The menu's footer names the person, the e-mail on hover.
   const name = page.locator(".side .who .name");
+  await expect(name).toHaveText("Admin Example");
+  await expect(page.locator(".side summary.who")).toHaveAttribute("title", /^Admin Example · admin-.*@example\.com\nAmministratore$/);
+  // Without a name, the e-mail: one line, cut with an ellipsis, the whole e-mail in the title and in the text read out.
+  expect((await request.patch(`/v1/admin/users/${userId}`, { headers, data: { name: null } })).status()).toBe(200);
+  await page.reload();
+  await expect(title(page)).toBeVisible();
+  await page.addStyleTag({ content: "body{font-family:Arial,'Liberation Sans',sans-serif}" });
+  await expect(name).toHaveText(/@example\.com$/);
   const email = (await name.textContent()) ?? "";
   expect(email).toMatch(/@example\.com$/);
   const footer = await name.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)), ellipsis: getComputedStyle(el).textOverflow }));
   expect(footer).toEqual({ cut: true, lines: 1, ellipsis: "ellipsis" });
-  await expect(page.locator(".side summary.who")).toHaveAttribute("title", email);
+  expect(await page.locator(".side summary.who").getAttribute("title")).toBe(`${email}\nAmministratore`);
 
   const details = page.getByRole("dialog", { name: "Dettagli della risposta" });
   const open = async () => {
@@ -1873,6 +1895,15 @@ test("says when a knowledge source that failed was never read, instead of saying
   }
 });
 
+/**
+ * Changes the name in the open editor, on its first category: a save needs a change (with none, Save says «No changes»
+ * and sends nothing, lib/saving.js). A mark is added, so a row or a title found by the old name still is.
+ */
+async function touchName(page) {
+  const field = page.locator("dialog[open]").getByRole("textbox", { name: /^Name\b/ });
+  await field.fill(`${await field.inputValue()} ·`);
+}
+
 test("shows the readiness check on Embed and after a save, and records a confirmation by hand", async ({ page }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
   // A name of its own per attempt: a retry finds the first attempt's rows in the shared database (the clean-up below
@@ -1886,7 +1917,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await signIn(page);
     await openPage(page, "widgets");
     const row = page.locator("main tr", { hasText: name });
-    await row.getByRole("button", { name: "Embed" }).click();
+    await row.getByRole("button", { name: "Embed", exact: true }).click();
     const dialog = page.locator("dialog[open]");
     const panel = dialog.locator("section.readiness");
     await expect(panel).toContainText("Not ready");
@@ -1903,22 +1934,28 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await expect(review).toContainText("Confirmed by");
     await expect(review).toContainText("DPO opinion of 3 December");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("To do");
+    // Open again: advice by default (1.0.55; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»).
+    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("Advice");
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
     await row.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const after = page.locator("dialog[open]");
-    await expect(after.locator("h2")).toContainText(`Readiness of ${name}`);
+    await expect(after.locator(".top h2")).toHaveText("Readiness check");
+    // Saved with the name touchName changed.
+    await expect(after.locator(".top .dlg-sub")).toHaveText(`${name} ·`);
     await after.locator('[data-check="allowed_websites"]').getByRole("link", { name: "Open Widgets" }).click();
-    await expect(page.locator("dialog[open] h2")).toContainText(`Edit ${name}`);
+    await expect(page.locator("dialog[open] .top h2")).toHaveText("Edit widget");
+    await expect(page.locator("dialog[open] .top .dlg-sub")).toHaveText(`${name} ·`);
     await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
 
     // Saving the assistant: the same open items are not shown again; something new missing is.
     await openPage(page, "assistants");
     const assistantRow = page.locator("main tr", { hasText: name });
     await assistantRow.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${a.id}`));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
@@ -1953,7 +1990,8 @@ test("states how a model's answers are marked, and offers to run the quality tes
   // The choices come from the server's list; a change of model offers the runs, and none starts on its own.
   await row.getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]");
-  const marking = form.getByLabel("How answers are marked as AI-generated");
+  await form.getByText("Advanced settings", { exact: true }).click();
+  const marking = form.getByLabel("AI marking");
   await expect(marking.locator("option")).toHaveText(["Not stated", "By the model's provider (upstream)", "vLLM watermark (vllm-gumbel)", "Not marked (none)"]);
   await marking.selectOption("upstream");
   await form.locator('input[name="model"]').fill("m2");
@@ -1968,6 +2006,7 @@ test("states how a model's answers are marked, and offers to run the quality tes
 
   // A new name is no change of model: nothing is offered.
   await row.getByRole("button", { name: "Edit" }).click();
+  await page.locator("dialog[open]").getByText("Advanced settings", { exact: true }).click();
   await page.locator('dialog[open] input[name="name"]').fill("Marking e2e renamed");
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   await expect(page.locator("main tr", { hasText: "Marking e2e renamed" })).toBeVisible();
@@ -1986,6 +2025,7 @@ test("shows the readiness again after a save when an item is open for another re
   const row = page.locator("main tr", { hasText: "Reason e2e" });
   const save = async (origins) => {
     await row.getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     if (origins !== undefined) await page.locator('dialog[open] [name="allowedOrigins"]').fill(origins);
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${widgetId}/readiness`));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
@@ -1993,7 +2033,7 @@ test("shows the readiness again after a save when an item is open for another re
   };
   // No website: shown once.
   await save();
-  const shown = page.locator("dialog[open]", { hasText: "Readiness of Reason e2e" });
+  const shown = page.getByRole("dialog", { name: "Readiness check: Reason e2e" });
   await expect(shown.locator('[data-check="allowed_websites"]')).toContainText("To do");
   await shown.getByRole("button", { name: "Close" }).first().click();
   await save();
@@ -2014,9 +2054,10 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, quotes only while no model answers), confirmed as shown.
+  // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
+  // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
-    if (i.state !== "todo" || i.severity !== "blocking" || i.id === "ai_disclosure") continue;
+    if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;
     expect(i.fingerprint, `${i.id}:${i.reason}`).toBeTruthy();
     expect((await page.request.post(`/v1/admin/widgets/${widget.id}/readiness/confirm`, { headers: auth, data: { check: i.id, fingerprint: i.fingerprint, revision: i.revision } })).status()).toBe(200);
   }
@@ -2040,6 +2081,7 @@ test("shows the readiness again after a save when an item opens again after the 
     const row = page.locator("main tr", { hasText: "Ready again e2e" });
     const save = async (disclaimer) => {
       await row.getByRole("button", { name: "Edit" }).click();
+      await touchName(page);
       if (disclaimer !== undefined) {
         await openCategory(page, "Texts for visitors");
         await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
@@ -2050,7 +2092,7 @@ test("shows the readiness again after a save when an item opens again after the 
     };
     // The notice without AI words: shown after the save, confirmed there as intended; the widget is ready.
     await save();
-    const shown = page.locator("dialog[open]", { hasText: "Readiness of Ready again e2e" });
+    const shown = page.getByRole("dialog", { name: "Readiness check: Ready again e2e" });
     await shown.locator('[data-check="ai_disclosure"]').getByRole("button", { name: "Confirm as intended…" }).click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(shown.locator(".rd-summary")).toContainText("Ready: nothing blocking is open.");
@@ -2155,9 +2197,10 @@ test("reports a failure to reload the readiness after a withdrawal in the after-
     await openPage(page, "assistants");
     const checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
     await page.locator("main tr", { hasText: "Withdraw reload e2e" }).getByRole("button", { name: "Edit" }).click();
+    await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
-    const shown = page.locator("dialog[open]", { hasText: "Readiness of Withdraw reload e2e" });
+    const shown = page.getByRole("dialog", { name: "Readiness check: Withdraw reload e2e" });
     // The withdrawal is saved, then the list cannot be read again: said, not left showing the item as confirmed.
     allowConsoleError(page, /status of 500/);
     await page.route(`**/v1/admin/widgets/${widget.id}/readiness?*`, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "readiness unavailable" } }) }), { times: 1 });
@@ -2268,7 +2311,7 @@ test("opens the readiness after the quality-test offer only on the page of the s
     await openPage(page, "assistants");
     await changeAlias(page, name, "standard");
     await page.locator("dialog[open]", { hasText: "Run the quality tests again?" }).getByRole("button", { name: "Close" }).click();
-    await expect(page.getByRole("dialog", { name: `Readiness of ${name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Readiness check: ${name}` })).toBeVisible();
   } finally {
     await remove();
   }
@@ -2282,6 +2325,7 @@ test("shows an item again once its widget was found ready, also when that was re
     await openPage(page, "assistants");
     const save = async (disclaimer) => {
       await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
+      await touchName(page);
       if (disclaimer !== undefined) {
         await openCategory(page, "Texts for visitors");
         await page.locator("dialog[open]").getByLabel("Disclaimer").fill(disclaimer);
@@ -2291,7 +2335,7 @@ test("shows an item again once its widget was found ready, also when that was re
       // In an object: awaiting the save does not wait for the readiness it reads.
       return { checked };
     };
-    const shown = page.getByRole("dialog", { name: `Readiness of ${name}` });
+    const shown = page.getByRole("dialog", { name: `Readiness check: ${name}` });
     // The notice without AI words: shown once after a save.
     await (await save()).checked;
     await shown.getByRole("button", { name: "Close" }).first().click();
@@ -2328,7 +2372,7 @@ test("still shows the readiness after a save when the quality-test offer cannot 
     const error = page.getByRole("dialog", { name: "Something went wrong" });
     await expect(error).toContainText("the quality tests could not be read");
     await error.getByRole("button", { name: "Close" }).first().click();
-    await expect(page.getByRole("dialog", { name: `Readiness of ${name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Readiness check: ${name}` })).toBeVisible();
   } finally {
     await remove();
   }
@@ -2357,7 +2401,10 @@ test("offers the quality tests again when another model answers first: turned of
     await change(page.locator("dialog[open]"));
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   };
-  const useIt = (on) => (form) => form.getByLabel("Use this model (when off, the next model in the list answers)").setChecked(on);
+  const useIt = (on) => async (form) => {
+    await form.getByText("Advanced settings", { exact: true }).click();
+    await form.getByLabel("Use this model", { exact: true }).setChecked(on);
+  };
 
   // The first one turned off, then on again.
   await edit("Offer first", useIt(false));
@@ -2387,6 +2434,8 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   await signIn(page);
   await openPage(page, "actions");
   await page.getByRole("button", { name: "New action" }).click();
+  // The timeout is under Advanced settings.
+  await page.getByRole("dialog", { name: "New action" }).getByText("Advanced settings", { exact: true }).click();
   const timeout = page.getByRole("dialog", { name: "New action" }).getByRole("spinbutton", { name: "Timeout (seconds)" });
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);

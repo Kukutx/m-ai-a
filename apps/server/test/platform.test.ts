@@ -10,6 +10,7 @@ import { createLogger } from "../src/lib/log.js";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring } from "../src/lib/crypto.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { rotateSecrets } from "../src/ops/rotateSecrets.js";
+import { deleteTenant, scheduleDeletion } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const OLD = "old-secret-key-0123456789abcdefghijklmnop";
@@ -116,8 +117,8 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
     await call("GET", `/v1/widgets/${w.id}/config`, { status: 404 });
 
     const back = await p("PATCH", `/tenants/${acme.tenant.id}`, { status: "active", name: "Acme Corp" }, 200);
-    // An active tenant cannot be deleted in one call.
-    await p("DELETE", `/tenants/${acme.tenant.id}`, undefined, 409);
+    // The shared token never deletes: a named operator schedules a deletion, with a code (platformLifecycle.test.ts).
+    expect((await p("DELETE", `/tenants/${acme.tenant.id}`, { confirmName: "Acme Corp", reason: "contract ended" }, 403)).error.details).toMatchObject({ reason: "platform_permission" });
     expect(back).toMatchObject({ status: "active", suspendedAt: null, name: "Acme Corp" });
     expect((await admin("GET", "/me", undefined, 200)).tenantId).toBe(acme.tenant.id);
     const audit = await admin("GET", "/audit-log");
@@ -128,10 +129,13 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
     const k = await p("POST", `/tenants/${acme.tenant.id}/keys`, { name: "support" }, 201);
     expect((await call("GET", "/v1/admin/me", { token: k.key, status: 200 })).name).toBe("support");
 
-    // Delete: suspend first, then everything owned by the tenant is gone.
+    // Delete: suspend first and schedule it (1.0.55, platformLifecycle.test.ts); once its day has come, everything owned
+    // by the tenant is gone.
     await admin("POST", "/webhooks", { url: "https://hooks.example/x", events: ["audit.recorded"] }, 201);
     await p("PATCH", `/tenants/${acme.tenant.id}`, { status: "suspended" }, 200);
-    await p("DELETE", `/tenants/${acme.tenant.id}`, undefined, 204);
+    expect(await scheduleDeletion(sql, acme.tenant.id, { confirmName: "Acme Corp", reason: "contract ended", requestedBy: "Operator", days: 7 })).toMatchObject({ deletion_reason: "contract ended" });
+    await sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${acme.tenant.id}`;
+    expect(await deleteTenant(sql, acme.tenant.id, { due: true })).toBe("deleted");
     await p("GET", `/tenants/${acme.tenant.id}`, undefined, 404);
     const tables = await sql<{ table_name: string }[]>`
       SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id'`;
@@ -174,6 +178,9 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
       ["channel_connections", false, 0],
       // Authenticator secrets of console users (none in this test).
       ["console_users", false, 0],
+      // Operator alerts' computers and key pair (1.0.55; none in this test, operatorAlerts.test.ts rotates them).
+      ["operator_push_devices", false, 0],
+      ["instance_settings", false, 0],
     ]);
     expect((await rotateSecrets(sql, during.s.secretsKey)).every((r) => r.rotated === 0)).toBe(true);
 

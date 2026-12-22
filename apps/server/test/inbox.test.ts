@@ -156,7 +156,7 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     expect((typed[0]!.data as { data: { conversation: unknown } }).data.conversation).toMatchObject({ id: conv, mode: "human", agentName: "Maria" });
     expect((typed[1]!.data as { data: { message: unknown } }).data.message).toMatchObject({ id: reply.id, author: { name: "Maria" } });
 
-    // Resume from an event id: only later events.
+    // Resume from the position of an event: only later events.
     const later = req("GET", `/v1/conversations/${conv}/events`, { token, headers: { "last-event-id": typed[0]!.id! } });
     const resumed = await readEvents(await later, (e) => e.some((x) => x.event === "message.created"));
     expect(resumed.filter((x) => x.event).map((e) => e.event)).toEqual(["message.created"]);
@@ -395,5 +395,39 @@ describe.skipIf(!DB)("agent inbox (postgres)", () => {
     // Nothing changed for the visitor: no event.
     expect(await updated(d, () => admin("POST", `/conversations/${d}/release`, { resolve: false }), 1000)).toBeNull();
     await admin("POST", `/conversations/${d}/release`, {});
+  });
+
+  it("lets the inbox follow a conversation (1.0.55): a change and a visitor's message at once, again from the last one read, only in its organization", async () => {
+    const t = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "inbox-follow-abcdefghijklmnop" } }), 201)).token;
+    const c = (await json(req("POST", "/v1/conversations", { token: t, body: {} }), 201)).id;
+    const follow = (key: string, headers: Record<string, string> = {}) => req("GET", `/v1/admin/conversations/${c}/events`, { token: key, headers });
+    const stream = await follow(adminKey);
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get("content-type")).toMatch(/text\/event-stream/);
+    await admin("POST", `/conversations/${c}/assign`, { displayName: "Maria" });
+    const sent = await json(req("POST", `/v1/conversations/${c}/messages`, { token: t, body: { content: "Il pacco è arrivato?" } }), 201);
+    const events = await readEvents(stream, (e) => e.filter((x) => x.event).length >= 2);
+    // First the line that says where it starts, then the events in order.
+    expect(events[0]).toMatchObject({ event: "", data: null });
+    const typed = events.filter((x) => x.event);
+    expect(typed.map((e) => e.event)).toEqual(["conversation.updated", "message.created"]);
+    expect((typed[0]!.data as { data: { conversation: unknown } }).data.conversation).toMatchObject({ id: c, mode: "human", agentName: "Maria" });
+    expect((typed[1]!.data as { data: { message: unknown } }).data.message).toMatchObject({ id: sent.id, role: "user", content: "Il pacco è arrivato?" });
+    // Each event its own id; the frames' ids are positions, no numbers (streamIds.test.ts).
+    const own = (e: { data: unknown }) => (e.data as { id: string }).id;
+    expect(own(typed[1]!)).not.toBe(own(typed[0]!));
+
+    // Opened again from the first: only what came after it.
+    const resumed = await readEvents(await follow(adminKey, { "last-event-id": typed[0]!.id! }), (e) => e.some((x) => x.event === "message.created"));
+    expect(resumed.filter((x) => x.event).map(own)).toEqual([own(typed[1]!)]);
+
+    // Another organization's key: no such conversation.
+    const other = await createTenant(sql, "Inbox elsewhere");
+    const k = generateAdminKey();
+    await insertAdminKey(sql, other, "elsewhere", k.hash, k.prefix);
+    const refused = await follow(k.key);
+    expect(refused.status).toBe(404);
+    await refused.body?.cancel();
+    await admin("POST", `/conversations/${c}/release`, {});
   });
 });

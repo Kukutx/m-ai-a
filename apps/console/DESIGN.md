@@ -183,7 +183,12 @@ organisation if it works with any accent; the contrast test runs every pair with
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
-  laptop (1366 × 768).
+  laptop (1366 × 768), and on tablets, a foldable and a phone at 125 % (`e2e/console-next-devices.spec.js`). What
+  switches with the room (cards or a table, a title beside its actions or above them) reads the page's own width
+  (a container query, or a wrapping row), not the screen's, so the side menu and the text size count. Words people
+  typed (a visitor's question, a name that is an address) break anywhere (`wrap-anywhere`; `break-words` does not
+  narrow a column), and a grid names its columns (`grid-cols-1`), so one long word never widens a card, a table or
+  the page.
 - **Fonts ship with the console** or are the system's: nothing is loaded from another site (the page rule forbids it).
 - **No emoji in the interface.** Gradients, the mascot and logos belong to a theme or an installation, never to a
   component: each can be off, and every screen still looks finished.
@@ -201,8 +206,9 @@ organisation if it works with any accent; the contrast test runs every pair with
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
 | Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
-| Widgets (read-only list; cards on phones, a table on computers) | `src/pages/WidgetsPage.tsx` |
+| Widgets (read-only list; cards on phones, a table on computers) | `src/pages/widgets/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
+| A page while its code downloads, or one that could not be downloaded (under its title, with Reload) | `src/pages/PageLoader.tsx` |
 | The component gallery | `src/gallery/Gallery.tsx` |
 | Every sign-in step in each state, the installation's page tried from the address (`?screen=`, texts, images, theme, colour) | `src/gallery/SignInGallery.tsx` |
 
@@ -289,6 +295,9 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `sidebar.tsx`: its widths are tokens; the phone drawer is at most 85 % of the screen wide
   (`min(var(--sidebar-width-mobile), 85vw)`), so it can be closed by tapping beside it at 130 % text on a 320 px
   phone.
+- `sidebar.tsx`, `use-mobile.ts`: the menu stays beside the page from the tokens' `sidebar.breakpoint` (64rem: 1024 px,
+  1280 px at 125 % text), a drawer below it. The stylesheet reads it as the `side-menu:` variant (shadcn's `md:`) and
+  the script with the same media query in rem, so the two never disagree; the page beside the menu has `min-w-0`.
 - `sidebar.tsx`, `sheet.tsx`, `dialog.tsx`, `breadcrumb.tsx`, `spinner.tsx`: their few screen-reader texts ("Close",
   "Loading" …) go through `kitText`, so they are read in the console's language; translations in
   `packages/ui/src/texts/it.json`.

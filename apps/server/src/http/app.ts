@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -9,7 +9,8 @@ import { auditTrail } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { UnreadableSecretError } from "../lib/storedSecrets.js";
 import type { AppEnv, Services } from "./env.js";
-import { adminAuth, publicCors, requestContext, sessionAuth, WidgetCache } from "./middleware.js";
+import { signedInBodyLimit } from "./bodyLimits.js";
+import { adminAuth, publicCors, requestContext, sessionAuth, visitorNoStore, WidgetCache } from "./middleware.js";
 import { siteScope } from "./siteScope.js";
 import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
@@ -17,29 +18,45 @@ import { accountRoutes } from "./routes/accounts.js";
 import { signInRoutes } from "./routes/signIn.js";
 import { secondFactorRoutes } from "./routes/secondFactor.js";
 import { inboxRoutes } from "./routes/inbox.js";
+import { mailReplyRoutes } from "./routes/mailReply.js";
+import { operatorAlertRoutes } from "./routes/operatorAlerts.js";
+import { operatorReminderRoutes } from "./routes/operatorReminders.js";
 import { readinessRoutes } from "./routes/readiness.js";
 import { evalRoutes } from "./routes/evals.js";
 import { platformAuth, platformRoutes } from "./routes/platform.js";
+import { platformLifecycleRoutes } from "./routes/platformLifecycle.js";
+import { platformRuleRefusal } from "../platform/organization.js";
 import { adminAgentRoutes } from "./routes/adminAgent.js";
 import { mcpRoutes } from "../mcp/server.js";
 import { adminMcpRoutes } from "./routes/adminMcp.js";
 import { adminModelRoutes } from "./routes/adminModels.js";
 import { operatorHoursRoutes } from "./routes/operatorHours.js";
+import { presenceRoutes } from "./routes/presence.js";
+import { installationRoutes } from "./routes/installation.js";
+import { handoffMailRoutes } from "./routes/handoffMail.js";
+import { teamRoutes } from "./routes/teams.js";
 import { savedReplyRoutes } from "./routes/savedReplies.js";
 import { chatRoutes } from "./routes/chat.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { helpRoutes } from "./routes/help.js";
+import { consoleHelpRoutes } from "./routes/consoleHelp.js";
+import { updatesRoutes } from "./routes/updates.js";
 import { searchRoutes } from "./routes/search.js";
 import { playbookRoutes } from "./routes/playbooks.js";
+import { supportRoutes } from "./routes/support.js";
+import { supportGuard } from "../support/guard.js";
 import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
+import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
+import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
-import { serveDir } from "./static.js";
-import { demoSitesPayload, findDemoGallery, galleryKey } from "../templates/gallery.js";
+import { serveDir, widgetCacheControl } from "./static.js";
+import { demoSitesPayload, findDemoGallery, type InstalledSite, withInstalled } from "../templates/gallery.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -47,27 +64,40 @@ const here = dirname(fileURLToPath(import.meta.url));
 export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache): void {
   opsRoutes(app, s);
   publicRoutes(app, s, widgets);
+  securityRoutes(app, s);
   chatRoutes(app, s, widgets);
   memoryRoutes(app, s);
   searchRoutes(app, s);
   helpRoutes(app, s);
+  consoleHelpRoutes(app, s);
+  updatesRoutes(app, s);
   adminRoutes(app, s, widgets);
   adminAgentRoutes(app, s);
   adminMcpRoutes(app, s);
   adminModelRoutes(app, s);
   operatorHoursRoutes(app, s);
+  presenceRoutes(app, s);
+  installationRoutes(app, s);
+  handoffMailRoutes(app, s);
+  teamRoutes(app, s);
   savedReplyRoutes(app, s);
   authRoutes(app, s);
   signInRoutes(app, s);
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
   consoleSessionRoutes(app, s);
+  // Before the inbox: its stream's path would be read as a conversation's id.
+  operatorAlertRoutes(app, s);
+  operatorReminderRoutes(app, s);
   inboxRoutes(app, s);
+  mailReplyRoutes(app, s);
   channelRoutes(app, s);
   evalRoutes(app, s);
   readinessRoutes(app, s);
   playbookRoutes(app, s);
+  supportRoutes(app, s);
   platformRoutes(app, s);
+  platformLifecycleRoutes(app, s);
   mcpRoutes(app, s);
 }
 /** apps/server/{src,dist}/http -> repository root */
@@ -80,6 +110,15 @@ export const CONSOLE_DIR = join(here, "..", "..", "static");
 
 /** The classic console's page rule. */
 export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
+
+/** The consoles' frame stylesheet of @m-ai-a/tokens (one for both consoles), or null without the package. */
+export function resolveFrameCss(): string | null {
+  try {
+    return fileURLToPath(import.meta.resolve("@m-ai-a/tokens/frame.css"));
+  } catch {
+    return null;
+  }
+}
 
 /** The brand fonts of @m-ai-a/tokens (fonts.css and its WOFF2 files, one copy in the repository), or null without the package. */
 export function resolveFontsDir(): string | null {
@@ -104,6 +143,8 @@ const tooLarge = (c: Context) => {
   const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: "request body too large" } };
   return c.json(body, 413);
 };
+/** The visitor API behind a session token (sessionAuth). In Hono "/x/*" also matches "/x". */
+const VISITOR_SESSION_PATHS = ["/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"];
 const publicBodyLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
 
 /**
@@ -161,19 +202,24 @@ export function createApp(s: Services): Hono<AppEnv> {
       const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: err.message, requestId, details: { reason: err.code } } };
       return c.json(body, 400);
     }
+    const rule = platformRuleRefusal(err);
+    if (rule) {
+      const body: ErrorBody = { error: { code: ErrorCode.Conflict, message: rule.message, requestId, details: { reason: rule.reason } } };
+      return c.json(body, 409);
+    }
     if (retryableDbError(err)) {
-      s.log.warn({ requestId, path: c.req.path, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
+      s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "a database transaction was ended to let another go on; the client may try again");
       c.header("Retry-After", "1");
       const body: ErrorBody = { error: { code: ErrorCode.Busy, message: "the server was busy with a change at the same moment, and this change was not made: start this step again", requestId, details: { reason: "retry" } } };
       return c.json(body, 503);
     }
     if (unstorableTextError(err)) {
       // A safety net: request text is checked before it reaches the database.
-      s.log.warn({ requestId, path: c.req.path, code: (err as { code?: string }).code }, "text the database cannot store was refused");
+      s.log.warn({ requestId, route: c.req.routePath, code: (err as { code?: string }).code }, "text the database cannot store was refused");
       const body: ErrorBody = { error: { code: ErrorCode.BadRequest, message: `text ${STORABLE_TEXT_HINT}`, requestId, details: [{ path: "", message: STORABLE_TEXT_HINT, code: "custom", reason: "text_unstorable" }] } };
       return c.json(body, 400);
     }
-    s.log.error({ err, requestId, path: c.req.path }, "unhandled error");
+    s.log.error({ err, requestId, route: c.req.routePath }, "unhandled error");
     const body: ErrorBody = { error: { code: ErrorCode.Internal, message: "internal error", requestId } };
     return c.json(body, 500);
   });
@@ -184,51 +230,65 @@ export function createApp(s: Services): Hono<AppEnv> {
 
   // Public widget API: CORS for any origin, allowlist enforced per widget in the handlers.
   // Note: in Hono "/x/*" also matches "/x", so each prefix is listed once.
-  for (const p of ["/v1/widgets/*", "/v1/sessions", "/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
+  for (const p of ["/v1/widgets/*", "/v1/sessions/*", "/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
     app.use(p, publicCors());
   }
-  // Bound request bodies before anything parses them.
+  // A visitor's sessions and conversations: no answer is stored on the way, errors before authentication included.
+  for (const p of ["/v1/sessions/*", ...VISITOR_SESSION_PATHS]) app.use(p, visitorNoStore());
+  // Bound request bodies before anything parses them. The routes behind sign-in with large limits (the admin API, a
+  // visitor's attachments) read no byte of a body before the caller is signed in (signedInBodyLimit): a body that
+  // declares more than its route takes is refused from its header, and one sent without a length is read only after
+  // sign-in, within the same limit.
   // File uploads get a larger limit; everything else in the admin API stays small.
-  const adminLimit = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
-  const uploadLimit = bodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
+  const adminLimit = signedInBodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
+  const uploadLimit = signedInBodyLimit({ maxSize: 100 * 1024 * 1024, onError: tooLarge });
   // A file of verified answers: its own limit, with the form's few bytes around it, refused with the file's code.
-  const answersFileLimit = bodyLimit({
+  const answersFileLimit = signedInBodyLimit({
     maxSize: ANSWERS_FILE_MAX_BYTES + 64 * 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "the file is too large", details: { limit: ANSWERS_FILE_MAX_BYTES } } } satisfies ErrorBody, 413),
   });
-  app.use("/v1/admin/*", (c, next) =>
-    /^\/v1\/admin\/sources\/[^/]+\/files$/.test(c.req.path)
-      ? uploadLimit(c, next)
-      : /^\/v1\/admin\/sources\/[^/]+\/answers\/import-file$/.test(c.req.path)
-        ? answersFileLimit(c, next)
-        : adminLimit(c, next),
-  );
+  const adminBodyLimit = (path: string) =>
+    /^\/v1\/admin\/sources\/[^/]+\/files$/.test(path) ? uploadLimit : /^\/v1\/admin\/sources\/[^/]+\/answers\/import-file$/.test(path) ? answersFileLimit : adminLimit;
+  app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).beforeSignIn(c, next));
   app.use("/mcp", bodyLimit({ maxSize: 256 * 1024, onError: tooLarge }));
   app.use("/auth/*", bodyLimit({ maxSize: 16 * 1024, onError: tooLarge }));
   // Visitor uploads (images and files) are the only large public bodies.
   const attachmentMax = Math.max(ATTACHMENT_MAX_BYTES, ATTACHMENT_FILE_MAX_BYTES);
-  const attachmentLimit = bodyLimit({
+  const attachmentLimit = signedInBodyLimit({
     maxSize: attachmentMax + 1024,
     onError: (c) => c.json({ error: { code: ErrorCode.FileTooLarge, message: "file too large", details: { limit: attachmentMax } } } satisfies ErrorBody, 413),
   });
+  const attachmentUpload = (c: Context) => c.req.method === "POST" && /^\/v1\/conversations\/[^/]+\/attachments$/.test(c.req.path);
   // A messaging provider may send several messages in one call (channels, 1.0.52).
   const channelLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   app.use("/v1/*", async (c, next) => {
     if (c.req.path.startsWith("/v1/admin/") || c.req.path.startsWith("/v1/platform/")) return next();
-    if (c.req.method === "POST" && /^\/v1\/conversations\/[^/]+\/attachments$/.test(c.req.path)) return attachmentLimit(c, next);
+    if (attachmentUpload(c)) return attachmentLimit.beforeSignIn(c, next);
     if (c.req.path.startsWith("/v1/channels/")) return channelLimit(c, next);
     return publicBodyLimit(c, next);
   });
   const chatAuth = sessionAuth(s, widgets);
-  for (const p of ["/v1/conversations/*", "/v1/runs/*", "/v1/messages/*", "/v1/memories/*", "/v1/search", "/v1/help/*"]) {
+  for (const p of VISITOR_SESSION_PATHS) {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
   }
-  app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
+  app.use("/v1/conversations/*", (c, next) => (attachmentUpload(c) ? attachmentLimit.afterSignIn(c, next) : next()));
+  // The frame's pictures are the only large bodies of the platform API (two backgrounds and three logos, base64): read
+  // only once the operator is known, as the admin API's uploads.
+  const platformLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
+  const frameLimit = signedInBodyLimit({ maxSize: 2 * 1024 * 1024, onError: tooLarge });
+  const frameBody = (c: Context) => c.req.path === "/v1/platform/console-frame";
+  app.use("/v1/platform/*", (c, next) => (frameBody(c) ? frameLimit.beforeSignIn(c, next) : platformLimit(c, next)));
   app.use("/v1/platform/*", platformAuth(s));
+  app.use("/v1/platform/*", (c, next) => (frameBody(c) ? frameLimit.afterSignIn(c, next) : next()));
   // The browser's console session: with CONSOLE_PREVIEW off its routes do not exist (before anything reads them).
   const gate = consoleSessionGate(s);
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
   app.use("/v1/admin/*", adminAuth(s));
+  // CONSOLE_PREVIEW=platform: the new console's calls only from the provider's operators and their support sessions.
+  app.use("/v1/admin/*", platformConsoleOnly(s));
+  app.use("/v1/admin/*", (c, next) => adminBodyLimit(c.req.path).afterSignIn(c, next));
+  // Support sessions: their scope's allow-list before anything else, their reads recorded (support/guard.ts).
+  app.use("/v1/admin/*", supportGuard(s));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
 
@@ -240,8 +300,7 @@ export function createApp(s: Services): Hono<AppEnv> {
     const serveWidget = serveDir({
       root: widgetDir,
       cors: true,
-      // Content-hashed bundles are immutable; the loader and unhashed aliases revalidate quickly.
-      cacheControl: (rel) => (/\.[0-9a-f]{8,}\.js$/.test(rel) ? "public, max-age=31536000, immutable" : "public, max-age=300"),
+      cacheControl: widgetCacheControl,
     });
     // Type declarations under their name before 1.0.45 too, until 1.0.48.
     const widgetFile = (rel: string) => (rel === "embed-assistant.d.ts" ? "m-ai-a.d.ts" : rel); // alias until 1.0.48
@@ -272,6 +331,13 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
       return (await serveFonts(c, rel)) ?? c.notFound();
     });
+    // A picture on another site in the widget editor's preview, in a frame of its own (previewPicture.ts).
+    app.get(PREVIEW_PICTURE_PATH, previewPicture);
+    // The frame's stylesheet, the same file the new console builds in.
+    const frameCss = resolveFrameCss();
+    if (!frameCss) s.log.warn("the frame stylesheet of @m-ai-a/tokens was not found (/admin/frame.css answers 404)");
+    const serveFrame = frameCss ? serveDir({ root: dirname(frameCss), cacheControl: () => "no-cache" }) : null;
+    app.get("/admin/frame.css", async (c) => (serveFrame && (await serveFrame(c, basename(frameCss!)))) || c.notFound());
     app.get("/admin/*", async (c) => {
       const rel = c.req.path.slice("/admin/".length) || "index.html";
       if (rel === "index.html") return (await consolePage(c)) ?? c.notFound();
@@ -280,20 +346,20 @@ export function createApp(s: Services): Hono<AppEnv> {
     // The demo page embeds the widget like a third-party site would, on the console's origin: its own rule (DEMO_CSP).
     app.get("/demo", async (c) => (await serveDemo(c, "demo.html")) ?? c.notFound());
     app.get("/demo/demo.js", async (c) => (await serveDemo(c, "demo.js")) ?? c.notFound());
-    // Every site, with the installed gallery's widget (null when not installed): /demo without parameters shows those.
-    // Looked up at most every 10 s, as the page is public; without the database, the sites without widgets.
+    // Every site, with the installed gallery's widget (null when not installed) and its colour: /demo without parameters
+    // shows those. Looked up at most every 10 s, as the page is public; without the database, the sites without widgets.
     const sites = demoSitesPayload();
-    let gallery: { at: number; ids: Promise<Map<string, string>> } | null = null;
+    let gallery: { at: number; ids: Promise<Map<string, InstalledSite>> } | null = null;
     app.get("/demo/sites.json", async (c) => {
       if (!gallery || Date.now() - gallery.at > 10_000) gallery = { at: Date.now(), ids: findDemoGallery(s.sql) };
       const pending = gallery;
       const ids = await pending.ids.catch((err: unknown) => {
         if (gallery === pending) gallery = null;
-        s.log.warn({ err, path: c.req.path }, "the demo gallery could not be looked up");
-        return new Map<string, string>();
+        s.log.warn({ err, route: c.req.routePath }, "the demo gallery could not be looked up");
+        return new Map<string, InstalledSite>();
       });
       c.header("cache-control", "no-cache");
-      return c.json(sites.map((site) => ({ ...site, widgetId: ids.get(galleryKey(site)) ?? null })));
+      return c.json(withInstalled(sites, ids));
     });
   }
 

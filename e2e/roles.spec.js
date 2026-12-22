@@ -13,8 +13,8 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   const failed = watchApi(page);
   await signInAs(page, "viewer");
   const views = await menuViews(page);
-  // Statistics and configuration to read; no conversations, team, audit log or settings.
-  expect(views).toEqual(["overview", "hours", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
+  // Statistics and configuration to read (the groups too, 1.0.55); no conversations, team, audit log or settings.
+  expect(views).toEqual(["overview", "hours", "teams", "insights", "assistants", "models", "knowledge", "actions", "playbooks", "mcp", "evals", "widgets", "channels", "webhooks"]);
   for (const view of views) {
     await openPage(page, view);
     await expect(title(page)).toHaveText(await page.locator(`.nav [data-view="${view}"]`).innerText());
@@ -51,7 +51,7 @@ test("read-only roles see no stray \"null\" on any page or in the verified answe
     }
     await openPage(page, "knowledge");
     await page.getByRole("row").filter({ has: page.getByText("Answers e2e", { exact: true }) }).getByRole("button", { name: "Answers" }).click();
-    const dialog = page.getByRole("dialog", { name: "Answers e2e · verified answers" });
+    const dialog = page.getByRole("dialog", { name: "Verified answers: Answers e2e" });
     await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeVisible();
     await expect(dialog).not.toContainText(strayNull, { useInnerText: true });
   } finally {
@@ -77,7 +77,7 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
   await openPage(page, "team");
   await page.locator("section.page:not(.pending)").getByRole("button", { name: "Invite", exact: true }).click();
   const invite = page.getByRole("dialog", { name: "Invite" });
-  await expect(invite.locator("select[name=role] option")).toContainText(["Viewer: statistics only, no conversations"]);
+  await expect(invite.locator("select[name=role] option")).toContainText(["Viewer"]);
   await expect(invite.locator("select[name=role] option", { hasText: /^Owner/ })).toHaveCount(0);
   await invite.getByRole("button", { name: "Cancel" }).click();
   await expect(invite).toHaveCount(0);
@@ -114,7 +114,8 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
     await openPage(owner, "team");
     const ownerSso = owner.locator("form", { has: owner.locator('input[name="issuer"]') });
     await expect(ownerSso.locator('input[name="clientId"]')).not.toHaveAttribute("readonly", "");
-    await expect(ownerSso.getByRole("button", { name: "Save" })).toBeVisible();
+    // Its save button: «No changes» until something is changed (lib/saving.js).
+    await expect(ownerSso.locator('.save-bar button[type="submit"]')).toBeVisible();
     await expect(ownerSso.getByRole("button", { name: "Remove single sign-on" })).toBeVisible();
   } finally {
     await withTestDatabase((sql) => sql`DELETE FROM sso_configs`);

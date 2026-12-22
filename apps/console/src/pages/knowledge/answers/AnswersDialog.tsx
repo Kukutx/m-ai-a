@@ -231,17 +231,18 @@ function AnswerList({
               <li key={a.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="line-clamp-2 font-medium break-words text-heading" dir="auto">
+                    {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
+                    <span className="line-clamp-2 min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
                       {main}
                     </span>
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}
                   </div>
                   {more.length ? (
-                    <span className="text-sm break-words text-muted-foreground" dir="auto">
+                    <span className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
                       {t("Also asked as: {0}", more.join(" · "))}
                     </span>
                   ) : null}
-                  <span className="line-clamp-2 text-sm break-words" dir="auto">
+                  <span className="line-clamp-2 text-sm wrap-anywhere" dir="auto">
                     {a.answer}
                   </span>
                   <span className="text-sm text-muted-foreground">

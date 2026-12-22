@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -76,13 +76,27 @@ export const test = base.extend({
     }
     const errors = [];
     page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
-    page.on("console", (msg) => msg.type() === "error" && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    // The console preview's picture frames (/admin/preview-picture) run no script: Chrome says so when the init scripts
+    // below are tried in them, which is no error of the page.
+    const framed = (msg) => /^Blocked script execution in '[^']*\/admin\/preview-picture\?/.test(msg.text());
+    page.on("console", (msg) => msg.type() === "error" && !framed(msg) && errors.push(`console: ${msg.text()} ${msg.location().url}`));
     await use(page);
     const expected = expectedErrors.get(page) ?? [];
     expect(errors.filter((e) => !expected.some((re) => re.test(e))), "script errors in the console").toEqual([]);
   },
 });
 export { expect };
+
+/**
+ * Does `act` (a click that opens a page inside the app) and waits for the page it leads to: what is still loading
+ * shows the kit's placeholder (Skeleton), and the data takes a moment to lay out once it is there. The app opens pages
+ * without loading a new document, so waitForLoadState("networkidle") has nothing to wait for then.
+ */
+export async function settled(page, act) {
+  await act();
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForTimeout(250);
+}
 
 /**
  * The admin key form of the sign-in page, in any language: under "Other ways to sign in" when the page
@@ -98,6 +112,8 @@ export async function adminKeyForm(page) {
 /** Opens the console in English and signs in with the admin key the seed printed. */
 export async function signIn(page, { lang = "en" } = {}) {
   await page.addInitScript((l) => {
+    // Not in a sandboxed frame (the preview's picture frames), which has no storage.
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
   }, lang);
   await page.goto("/admin/");
@@ -127,6 +143,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
     await sql.end();
   }
   await page.addInitScript(([l, t]) => {
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
     sessionStorage.setItem("m-ai-a-admin-key", t);
   }, [lang, token]);
@@ -331,10 +348,14 @@ export async function openCategory(page, name) {
 }
 
 /**
- * The new console's pages and whether each has moved to it, as its page table says now (apps/console/src/shell/nav.ts):
- * a test reads this instead of assuming, so a page moving breaks no unrelated test.
+ * The new console's pages (its menu and the account page, apps/console/src/shell/nav.ts) and whether each has moved to
+ * it, as the code says now: a page has moved when its folder has a page.ts (apps/console/src/pages/registry.ts). A test
+ * reads this instead of assuming, so a page moving breaks no unrelated test.
  */
-export const consolePages = () =>
-  [...readFileSync(join(import.meta.dirname, "..", "apps", "console", "src", "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)",[^}]*?built: (true|false) \}/g)].map(
-    ([, id, built]) => ({ id, built: built === "true" }),
-  );
+export const consolePages = () => {
+  const src = join(import.meta.dirname, "..", "apps", "console", "src");
+  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: \w+, perm: /g)].map(([, id]) => ({
+    id,
+    built: existsSync(join(src, "pages", id, "page.ts")),
+  }));
+};

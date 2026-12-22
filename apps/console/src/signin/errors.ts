@@ -27,10 +27,31 @@ export function signInMessage(err: unknown, t: T): string {
       return t("Too many wrong codes. Wait a few minutes and try again.");
     case "not_postponable":
       return t("Two-step verification is required now: set it up to go on.");
+    case "link_invalid":
+      return t("This link has expired, was used or was replaced. Ask whoever invited you for a new one.");
+    case "password_rule":
+      return passwordRuleText(err.details?.rule, t);
   }
   if (err.status === 429) return t("Too many attempts. Wait a few minutes and try again.");
   if (err.status === 503) return t("The server is busy. Try again in a moment.");
   return t("Something went wrong. Try again.");
+}
+
+/** A new password the server refused, by its rule (as the classic console says it). */
+function passwordRuleText(rule: unknown, t: T): string {
+  switch (rule) {
+    case "too_short":
+      return t("Too short: use at least 15 characters.");
+    case "too_long":
+      return t("Too long: use at most 128 characters.");
+    case "contains_email":
+      return t("Do not use your e-mail address in the password.");
+    case "contains_org":
+      return t("Do not use the organization's name in the password.");
+    case "common":
+      return t("This password is too common: choose another one.");
+  }
+  return t("This password cannot be used: choose another one.");
 }
 
 /** The sign-in has to start again from the first step. */

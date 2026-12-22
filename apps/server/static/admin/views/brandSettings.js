@@ -2,8 +2,9 @@
 import { accentContrast, accentTokens, brandName, currentBrand, currentTheme, darkTheme, LOGO_MAX_BYTES, LOGO_TYPES, rememberBrand } from "../lib/brand.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { api, brand, busy, busySubmit, confirmAction, errorNotice, field, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
+import { api, brand, busy, busySubmit, confirmAction, errorNotice, fmtNumber, guardUnsaved, h, helpLine, icon, notice, setBrand, supportLine } from "../lib/ui.js";
 import { THEMES } from "../lib/tokens.js";
+import { field, row, saveBar } from "../lib/form.js";
 
 // The theme's own accent, which an organisation's colour replaces (the theme in use now: it can change on this page).
 const defaultAccent = () => THEMES[currentTheme()].accent;
@@ -35,12 +36,13 @@ export function brandCard(saved) {
   // Without a name or logo of its own the console shows the installation's mark (its sign-in page's), else the product's.
   // Read each time: the sign-in page's form on this page may have saved a new mark since this card was drawn.
   const page = () => currentBrand().page;
-  const withPage = (b) => ({ ...b, page: page() });
+  // The installation's parts stay as they are: its sign-in page's mark and its frame (PATCH /settings answers neither).
+  const withPage = (b) => ({ ...b, page: page(), frame: currentBrand().frame });
   // Named by their place in the API's body, so a refused save marks the field at fault.
-  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }) });
-  const nameHint = h("span");
+  // An empty name or subtitle shows the default, which their placeholders show.
+  const name = h("input", { name: "brand.name", value: saved.name ?? "", maxlength: 60, placeholder: brandName({ page: page() }), "data-placeholder": "default" });
   const pageLogoHint = h("p", { class: "hint", text: tx("Without one: the logo of the sign-in page.") });
-  const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console") });
+  const subtitle = h("input", { name: "brand.subtitle", value: saved.subtitle ?? "", maxlength: 60, placeholder: tx("Admin console"), "data-placeholder": "default" });
   const contact = h("input", { name: "brand.supportContact", value: saved.supportContact ?? "", maxlength: 120, placeholder: tx("e.g. IT help desk, ext. 1234") });
   const msg = h("div");
 
@@ -72,7 +74,7 @@ export function brandCard(saved) {
 
   // Accent colour: a picker and the same colour as text, kept in step.
   const picker = h("input", { type: "color", value: accent ?? defaultAccent(), "aria-label": tx("Pick a color") });
-  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
+  const code = h("input", { name: "brand.accentColor", value: accent ?? "", maxlength: 7, placeholder: defaultAccent(), "data-placeholder": "default", spellcheck: "false", "aria-label": tx("Color code"), class: "mono color-code" });
   const resetAccent = h("button", { class: "btn", type: "button", text: tx("Default"), onclick: (e) => { accent = null; code.value = ""; picker.value = defaultAccent(); update(); changed(e); } });
   picker.addEventListener("input", () => { accent = picker.value; code.value = accent; update(); });
   code.addEventListener("input", () => {
@@ -100,7 +102,6 @@ export function brandCard(saved) {
     const d = draft();
     const mark = page();
     name.placeholder = brandName({ page: mark });
-    nameHint.textContent = tx("Empty: {0}.", brandName({ page: mark }));
     pageLogoHint.hidden = !mark?.logo;
     logoBox.replaceChildren(
       d.logo
@@ -127,7 +128,7 @@ export function brandCard(saved) {
     preview.style.cssText = t ? Object.entries(t).map(([k, v]) => `${k}:${v}`).join(";") : "";
     preview.replaceChildren(
       h("div", { class: "brand-preview-side" }, brand(tx("Admin console"), withPage(d)), h("span", { class: "nav-item", "aria-current": "page" }, tx("Settings"))),
-      h("div", { class: "brand-preview-main" }, h("span", { class: "btn primary" }, tx("Save")), d.supportContact ? supportLine(d) : h("p", { class: "small muted", text: tx("No support contact.") })),
+      h("div", { class: "brand-preview-main" }, h("span", { class: "btn primary", "aria-hidden": "true" }, tx("Send")), d.supportContact ? supportLine(d) : h("p", { class: "small muted", text: tx("No support contact.") })),
     );
   }
   for (const input of [name, subtitle, contact]) input.addEventListener("input", update);
@@ -143,8 +144,8 @@ export function brandCard(saved) {
       const r = await api("PATCH", "/settings", { brand: body });
       setBrand(withPage(r.brand), "console");
       refreshSignInCache();
-      clean();
-      done(r.brand);
+      // False when something changed while it saved (guardUnsaved): that stays to save.
+      done(r.brand, clean());
     } catch (err) {
       msg.replaceChildren(errorNotice(err, msg.closest("form")));
     }
@@ -159,6 +160,8 @@ export function brandCard(saved) {
       "form",
       {
         class: "brand-form",
+        // Settings: an empty field is the product's own, which its placeholder shows; none is marked optional.
+        "data-all-optional": "",
         onsubmit: (e) =>
           busySubmit(e, async () => {
             if (code.value.trim() && !parseHex(code.value)) {
@@ -168,18 +171,15 @@ export function brandCard(saved) {
             }
             const body = { ...draft() };
             if (!logoChanged) delete body.logo;
-            await save(body, () => {
-              logoChanged = false;
-              msg.replaceChildren(notice(tx("Saved. The console now uses this look.")));
+            await save(body, (_, whole) => {
+              // A logo chosen or removed while it saved is still to save.
+              if (whole) logoChanged = false;
+              msg.replaceChildren();
+              actions.saved(tx("Saved. The console now uses this look."));
             });
           }),
       },
-      h(
-        "div",
-        { class: "two" },
-        field(tx("Name"), name, nameHint),
-        field(tx("Subtitle"), subtitle, tx("Empty: \"Admin console\".")),
-      ),
+      row(field(tx("Name"), name), field(tx("Subtitle"), subtitle)),
       // Logo and colour are groups of controls, shown unboxed like the fields beside them.
       h(
         "div",
@@ -215,25 +215,23 @@ export function brandCard(saved) {
       ),
       h("div", {}, field(tx("Support contact"), contact, tx("Shown as \"Need help?\". An e-mail or web address becomes a link."))),
       h("div", { class: "brand-preview-wrap" }, h("p", { class: "small muted", text: tx("Preview") }), preview),
-      msg,
-      h(
-        "div",
-        { class: "row" },
-        h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
-        h("button", {
-          class: "btn",
-          type: "button",
-          text: tx("Restore the default look"),
-          onclick: (e) =>
-            busy(e.currentTarget, async () => {
-              if (!(await confirmAction(tx("Remove the name, logo, color and support contact set here? The console goes back to its default look."), tx("Restore"), { danger: false }))) return;
-              await save({ name: null, subtitle: null, logo: null, accentColor: null, supportContact: null }, () => route());
-            }),
-        }),
-      ),
     ),
   );
+  const form = card.querySelector("form");
+  // Save with its state, in view at the bottom while the form is longer than the window; Restore beside it.
+  const restore = h("button", {
+    class: "btn",
+    type: "button",
+    text: tx("Restore the default look"),
+    onclick: (e) =>
+      busy(e.currentTarget, async () => {
+        if (!(await confirmAction(tx("Remove the name, logo, color and support contact set here? The console goes back to its default look."), tx("Restore"), { danger: false }))) return;
+        await save({ name: null, subtitle: null, logo: null, accentColor: null, supportContact: null }, () => route());
+      }),
+  });
+  const actions = saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, extra: restore });
+  form.append(actions.el);
   // Leaving Settings with changes not saved asks first.
-  const clean = guardUnsaved(card.querySelector("form"));
+  const clean = guardUnsaved(form);
   return card;
 }

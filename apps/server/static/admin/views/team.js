@@ -1,8 +1,10 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
+import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
+import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
 
 const ROLES = [
@@ -13,6 +15,15 @@ const ROLES = [
   ["agent", tx("Agent: read and answer conversations")],
   ["viewer", tx("Viewer: statistics only, no conversations")],
 ];
+/** What each role may do, under the role chosen (the list shows the names alone, GOV.UK's select guidance). */
+const ROLE_SCOPE = () => ({
+  owner: tx("Everything, including other owners."),
+  admin: tx("Everything except owner-only actions."),
+  editor: tx("Maintains the knowledge."),
+  analyst: tx("Conversations, exports and insights."),
+  agent: tx("Reads and answers conversations."),
+  viewer: tx("Statistics only, no conversations."),
+});
 const roleSelect = (value, { owner = me?.role === "owner", exclude = [], short = false } = {}) =>
   h(
     "select",
@@ -44,7 +55,7 @@ async function passwordLink(u, mail) {
   const purpose = u.password ? "reset" : "invite";
   const r = await api("POST", `/users/${u.id}/password-link`, { purpose, send: mail });
   if (r.sent) {
-    announce(tx("Link sent to {0}.", u.email));
+    toast(tx("Link sent to {0}.", u.email));
     return;
   }
   const copy = copyButton(r.url);
@@ -94,7 +105,7 @@ function scopeDialog(u, widgets) {
           try {
             await api("PATCH", `/users/${u.id}`, { widgetScope: some.checked ? ids : null });
             dlg.close();
-            announce(tx("Sites of {0} saved.", who));
+            toast(tx("Sites of {0} saved.", who));
             await backToRow(u.id);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -112,6 +123,64 @@ function scopeDialog(u, widgets) {
 }
 
 /** After a row action the page shows again: the focus goes back to that person's row. */
+/**
+ * A person's actions: the one most needed now as a button (Unlock while their sign-in is held, Enable while disabled,
+ * else their set-password link), the others behind «⋯», Remove last after a line (GitHub's and Linear's member lists).
+ */
+function rowActions(u, { who, mail, passwords, signInReset }) {
+  const link = passwords && !u.disabled && signInReset ? { label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
+  const reset = u.secondFactors?.length && signInReset
+    ? {
+        label: tx("Reset verification"),
+        run: async () => {
+          const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
+          if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
+          await api("DELETE", `/users/${u.id}/second-factors`);
+          toast(tx("Two-step verification of {0} reset.", who));
+          await backToRow(u.id);
+        },
+      }
+    : null;
+  const unlock = u.signInHeld
+    ? {
+        label: tx("Unlock"),
+        run: async () => {
+          await api("POST", `/users/${u.id}/unlock`);
+          toast(tx("Sign-in attempts of {0} are let through again.", who));
+          await backToRow(u.id);
+        },
+      }
+    : null;
+  const toggle = {
+    label: u.disabled ? tx("Enable") : tx("Disable"),
+    run: async () => {
+      // Nothing tells the person (no e-mail): the one who disables them does.
+      const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
+      if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
+      await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
+      toast(u.disabled ? tx("{0} can sign in again.", who) : tx("{0} is disabled.", who));
+      await backToRow(u.id);
+    },
+  };
+  const remove = {
+    label: tx("Remove"),
+    danger: true,
+    run: async () => {
+      if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
+      await deleteItem(`/users/${u.id}`);
+      toast(tx("{0} removed.", who));
+      route();
+    },
+  };
+  const main = unlock ?? (u.disabled ? toggle : link);
+  // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
+  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
+  return [
+    main ? h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }) : null,
+    rowMenu(tx("More actions for {0}", who), items),
+  ];
+}
+
 async function backToRow(id) {
   await route();
   document.querySelector(`section.page:not(.pending) tr[data-user="${id}"]`)?.focus();
@@ -153,7 +222,7 @@ export async function team(main) {
       try {
         await api("PATCH", `/users/${u.id}`, { role: role.value });
         u.role = role.value;
-        announce(tx("Role changed."));
+        toast(tx("Role changed."));
       } catch (err) {
         showError(err);
         route();
@@ -165,7 +234,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -185,72 +254,17 @@ export async function team(main) {
         ),
         h(
           "td",
-          { class: "small", "data-label": tx("Sign-in") },
+          { class: "small", "data-label": tx("Sign-in"), "data-detail": "" },
           signInWay(u),
           // Who sends this person's link, when it is not whoever is looking.
           passwords && !u.password && !u.sso && !u.disabled && !signInReset ? h("div", { class: "muted", text: tx("An Owner sends the set-password link.") }) : null,
         ),
-        h("td", { class: "small", "data-label": tx("Two-step verification"), text: secondFactorCell(u) }),
-        h("td", { class: "small", "data-label": tx("Last sign-in"), text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
+        h("td", { class: "small", "data-label": tx("Two-step verification"), "data-detail": "", text: secondFactorCell(u) }),
+        h("td", { class: "small", "data-label": tx("Last sign-in"), "data-detail": "", text: u.lastLoginAt ? fmtDate(u.lastLoginAt) : tx("never") }),
         h(
           "td",
-          { class: "row" },
-          locked
-            ? null
-            : [
-                passwords && !u.disabled && signInReset
-                  ? h("button", { class: "btn", type: "button", text: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), onclick: safely(() => passwordLink(u, mail)) })
-                  : null,
-                u.secondFactors?.length && signInReset
-                  ? h("button", {
-                      class: "btn",
-                      type: "button",
-                      text: tx("Reset verification"),
-                      onclick: safely(async () => {
-                        const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
-                        if (!(await confirmAction(text, tx("Reset two-step verification")))) return;
-                        await api("DELETE", `/users/${u.id}/second-factors`);
-                        announce(tx("Two-step verification of {0} reset.", who));
-                        await backToRow(u.id);
-                      }),
-                    })
-                  : null,
-                u.signInHeld
-                  ? h("button", {
-                      class: "btn",
-                      type: "button",
-                      text: tx("Unlock"),
-                      onclick: safely(async () => {
-                        await api("POST", `/users/${u.id}/unlock`);
-                        announce(tx("Sign-in attempts of {0} are let through again.", who));
-                        await backToRow(u.id);
-                      }),
-                    })
-                  : null,
-                h("button", {
-                  class: "btn",
-                  type: "button",
-                  "data-focus-key": "disabled",
-                  text: u.disabled ? tx("Enable") : tx("Disable"),
-                  onclick: safely(async () => {
-                    // Nothing tells the person (no e-mail): the one who disables them does.
-                    const question = ask(tx("Disable {0}? They are signed out and cannot sign in until someone enables them again. They get no notice: tell them yourself."), who);
-                    if (!u.disabled && !(await confirmAction(question, tx("Disable")))) return;
-                    await api("PATCH", `/users/${u.id}`, { disabled: !u.disabled });
-                    await backToRow(u.id);
-                  }),
-                }),
-                h("button", {
-                  class: "btn danger",
-                  type: "button",
-                  text: tx("Remove"),
-                  onclick: safely(async () => {
-                    if (!(await confirmAction(ask(tx("Remove {0}?"), u.email), tx("Remove")))) return;
-                    await deleteItem(`/users/${u.id}`);
-                    route();
-                  }),
-                }),
-              ],
+          { class: "row keep-line" },
+          locked ? null : rowActions(u, { who, mail, passwords, signInReset }),
         ),
       ),
     );
@@ -283,8 +297,8 @@ export async function team(main) {
  */
 function passwordsCard(sso, { on, users }) {
   const owner = isOwner();
-  const allow = h("input", { type: "checkbox", checked: on, "aria-describedby": "passwords-hint" });
-  const keep = h("input", { type: "checkbox", "aria-describedby": "keep-passwords-hint" });
+  const allow = h("input", { type: "checkbox", checked: on });
+  const keep = h("input", { type: "checkbox" });
   const old = users.filter((u) => u.password);
   const why = on && !sso.enabled ? tx("To turn passwords off, enable single sign-on first.") : on && sso.ownerLinked === false ? tx("To turn passwords off, an Owner must first sign in with single sign-on.") : null;
   if (why) allow.disabled = true;
@@ -295,15 +309,14 @@ function passwordsCard(sso, { on, users }) {
       ? [
           h("p", { class: "small", text: tx("These people still have a password from before:") }),
           h("ul", { class: "small" }, old.map((u) => h("li", { dir: "auto", text: u.name ? `${u.name} (${u.email})` : u.email }))),
-          h("label", { class: "check" }, keep, tx("Keep their passwords")),
-          h("p", { id: "keep-passwords-hint", class: "muted small check-hint", text: tx("Otherwise their passwords are cleared and they need a new set-password link.") }),
+          check(keep, tx("Keep their passwords"), tx("Otherwise their passwords are cleared and they need a new set-password link.")),
         ]
       : null,
   );
-  const state = h("p", {
-    id: "passwords-hint",
-    class: "muted small check-hint",
-    text: [
+  const allowBox = check(
+    allow,
+    tx("Allow passwords in this organization"),
+    [
       on
         ? tx("People can also sign in with a password of the console's own; Owners and Admins also use two-step verification.")
         : tx("Passwords are off because this organization uses single sign-on: everyone signs in with it."),
@@ -311,7 +324,8 @@ function passwordsCard(sso, { on, users }) {
     ]
       .filter(Boolean)
       .join(" "),
-  });
+  );
+  const state = allowBox.querySelector(".check-hint");
   allow.onchange = () => {
     keepPart.hidden = !(allow.checked && !on && old.length);
     // What is said about passwords being off no longer holds once the box is ticked.
@@ -326,21 +340,25 @@ function passwordsCard(sso, { on, users }) {
           try {
             if (allow.checked === on) return;
             if (!allow.checked && !(await confirmAction(tx("Turn passwords off? People signed in with a password are signed out, and set-password links stop working."), tx("Turn off")))) return;
-            await api("PATCH", "/settings", allow.checked ? { localPasswords: true, keepPasswords: keep.checked } : { localPasswords: false });
+            const sentAllow = allow.checked;
+            await api("PATCH", "/settings", sentAllow ? { localPasswords: true, keepPasswords: keep.checked } : { localPasswords: false });
+            // A box changed while it saved stays as it is, unsaved: the card is drawn again only otherwise.
+            const meanwhile = changedWhileSaving(form);
             saved();
-            announce(allow.checked ? tx("Passwords are allowed.") : tx("Passwords are off."));
-            route();
+            toast(sentAllow ? tx("Passwords are allowed.") : tx("Passwords are off."));
+            if (meanwhile) on = sentAllow;
+            else route();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
-    h("div", {}, h("label", { class: "check" }, allow, tx("Allow passwords in this organization")), state),
+    allowBox,
     keepPart,
-    msg,
-    // Nothing to save while the switch cannot change: the line above says why.
-    owner ? (why ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") }))) : ownerNote(tx("Only an Owner can turn passwords on or off.")),
   );
+  // Nothing to save while the switch cannot change: the line above says why.
+  const actions = owner && !why ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  form.append(actions?.el ?? msg, owner ? "" : ownerNote(tx("Only an Owner can turn passwords on or off.")));
   const saved = owner ? guardUnsaved(form) : () => {};
   if (!owner) readOnly(form);
   return h("div", { class: "card" }, h("h2", { text: tx("Passwords") }), form);
@@ -356,10 +374,12 @@ function inviteDialog(opts) {
 }
 
 function inviteForm({ mail, passwords, sso, firstOwner }) {
-  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("name@company.com") });
-  const name = h("input", { name: "name", maxlength: 100, placeholder: tx("Optional") });
+  const email = h("input", { name: "email", type: "email", required: true, maxlength: 320, placeholder: tx("e.g. {0}", tx("name@company.com")) });
+  const name = h("input", { name: "name", maxlength: 100 });
   // No Owner account yet (a new organization): the first person invited is usually its Owner.
-  const role = roleSelect(firstOwner ? "owner" : "editor");
+  const role = roleSelect(firstOwner ? "owner" : "editor", { short: true });
+  const roleField = field(tx("Role"), role, ROLE_SCOPE()[role.value], tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations."));
+  role.addEventListener("change", () => setHint(roleField, ROLE_SCOPE()[role.value] ?? null));
   const msg = h("div");
   const form = h(
     "form",
@@ -380,9 +400,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
           }
         }),
     },
-    h(
-      "div",
-      { class: "two" },
+    row(
       field(
         tx("E-mail"),
         email,
@@ -394,9 +412,9 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
               : tx("You get a link to send them.")
             : tx("They sign in with single sign-on using this address."),
       ),
-      field(tx("Name"), name),
+      field(tx("Name (optional)"), name),
     ),
-    field(tx("Role"), role, null, tx("Only owners can manage owners and full-access API keys, single sign-on and the retention period, and delete an assistant or a widget with its conversations.")),
+    roleField,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
   );
@@ -410,18 +428,27 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: "https://login.microsoftonline.com/<tenant-id>/v2.0" });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
-  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored")) : owner ? tx("Client secret") : "" });
+  // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
+  const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
+  const storedHint = () => (owner ? tx("Stored. Leave empty to keep it.") : tx("Stored"));
   // Saved with another server key (SECRET_KEY): it counts as missing until it is entered again.
-  const unreadable = sso.clientSecretUnreadable ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") }) : null;
-  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("company.com, subsidiary.com") });
+  const secretField = field(
+    tx("Client secret (optional)"),
+    clientSecret,
+    sso.clientSecretUnreadable
+      ? h("span", { class: "bad", text: owner ? tx("Client secret not readable: enter it again.") : tx("Client secret not readable: an Owner must enter it again.") })
+      : sso.hasClientSecret
+        ? storedHint()
+        : null,
+  );
+  const domains = h("input", { ...NOT_SIGN_IN, name: "allowedDomains", value: sso.allowedDomains.join(", "), placeholder: tx("e.g. {0}", tx("company.com, subsidiary.com")) });
   const auto = h("select", { name: "autoProvisionRole" }, h("option", { value: "", text: tx("Off: invited people only (recommended)") }), ROLES.filter(([r]) => r !== "owner").map(([r, label]) => h("option", { value: r, text: tx("On, as {0}", label), selected: sso.autoProvisionRole === r })));
   const enabled = h("input", { type: "checkbox", checked: sso.updatedAt ? sso.enabled : true });
   if (kept) {
     issuer.readOnly = true;
     enabled.disabled = true;
-    enabled.setAttribute("aria-describedby", "sso-kept-hint");
   }
   const msg = h("div");
   const form = h(
@@ -429,18 +456,19 @@ function ssoCard(sso, { passwords }) {
     {
       onsubmit: (e) =>
         busySubmit(e, async () => {
+          const newSecret = !!clientSecret.value;
           try {
             await api("PUT", "/sso", {
               enabled: enabled.checked,
               issuer: issuer.value.trim(),
               clientId: clientId.value.trim(),
-              ...(clientSecret.value ? { clientSecret: clientSecret.value } : {}),
+              ...(newSecret ? { clientSecret: clientSecret.value } : {}),
               allowedDomains: csv(domains.value),
               autoProvisionRole: auto.value || null,
             });
-            // The secret box shows empty once saved (stored, never shown): that is how the form now starts.
-            const newSecret = !!clientSecret.value;
-            clientSecret.value = "";
+            // The secret box shows empty once saved (stored, never shown): that is how the form now starts. One typed
+            // while it saved is not the one saved: it stays, unsaved.
+            if (!changedWhileSaving(form, clientSecret)) clientSecret.value = "";
             saved();
             // With passwords off, signing out before trying it could leave only admin keys.
             msg.replaceChildren(
@@ -450,44 +478,42 @@ function ssoCard(sso, { passwords }) {
                   : tx("Saved. Sign out and use “Sign in with single sign-on” to try it; your API key keeps working."),
               ),
             );
-            if (newSecret) unreadable?.closest(".hint")?.remove();
+            // The notice above is what screen readers hear: the save line by the button is only shown.
+            actions?.saved(undefined, { said: true });
+            if (newSecret) {
+              clientSecret.setAttribute("placeholder", "••••••••");
+              setHint(secretField, storedHint());
+            }
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
     field(tx("Issuer URL"), issuer),
-    h("div", { class: "two" }, field(tx("Client id"), clientId), field(tx("Client secret"), clientSecret, unreadable)),
-    field(tx("Allowed e-mail domains"), domains, tx("Comma-separated. Empty: any domain.")),
+    row(field(tx("Client id"), clientId), secretField),
+    field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
-    h(
-      "div",
-      {},
-      h("label", { class: "check" }, enabled, tx("Single sign-on enabled")),
-      kept ? h("p", { id: "sso-kept-hint", class: "muted small check-hint", text: tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") }) : null,
-    ),
-    msg,
-    owner
-      ? h(
-          "div",
-          { class: "row" },
-          h("button", { class: "btn primary", type: "submit", text: tx("Save") }),
-          sso.updatedAt && !kept
-            ? h("button", {
-                class: "btn danger",
-                type: "button",
-                text: tx("Remove single sign-on"),
-                onclick: safely(async () => {
-                  if (!(await confirmAction(tx("Remove single sign-on? People who signed in with it are signed out; passwords and API keys keep working."), tx("Remove single sign-on")))) return;
-                  await api("DELETE", "/sso");
-                  saved();
-                  route();
-                }),
-              })
-            : null,
-        )
-      : ownerNote(tx("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.")),
+    check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
   );
+  const remove =
+    owner && sso.updatedAt && !kept
+      ? h("button", {
+          class: "btn danger",
+          type: "button",
+          text: tx("Remove single sign-on"),
+          onclick: safely(async () => {
+            if (!(await confirmAction(tx("Remove single sign-on? People who signed in with it are signed out; passwords and API keys keep working."), tx("Remove single sign-on")))) return;
+            await api("DELETE", "/sso");
+            saved();
+            toast(tx("Single sign-on removed."));
+            route();
+          }),
+        })
+      : null;
+  // Save with its state, in view at the bottom while the form is longer than the window (a phone); a first setup can
+  // always be sent.
+  const actions = owner ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, extra: remove, create: !sso.updatedAt }) : null;
+  form.append(actions?.el ?? msg, owner ? "" : ownerNote(tx("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.")));
   const saved = owner ? guardUnsaved(form) : () => {};
   if (!owner) readOnly(form);
   return h(
@@ -496,7 +522,7 @@ function ssoCard(sso, { passwords }) {
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
     helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
     helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );

@@ -15,6 +15,7 @@ import { createLogger } from "../src/lib/log.js";
 import { PLATFORM_OPERATOR } from "../src/lib/instanceSettings.js";
 import { signInPageFor, type StoredSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -39,20 +40,18 @@ describe("the theme on a console's page", () => {
 describe("the sign-in page's mark in a signed-in console", () => {
   const page = { title: "Accedi", logo: "/immagini/marchio.png", logoName: "Marchio" } as unknown as StoredSignInPage["page"];
   const saved = (updatedByTenant: string | null, updatedBy: string | null = "owner user"): StoredSignInPage => ({ page, updatedAt: new Date(), updatedBy, updatedByTenant });
-  const tenants = (n: number) => (async () => [{ n }]) as unknown as Sql;
   const kept = { logo: page.logo, logoName: "Marchio" };
   const left = { logo: null, logoName: null, title: "Accedi" };
 
-  it("is kept when the operator, this organization or the only one saved it; another organization's is left out (1.0.52)", async () => {
-    expect(await signInPageFor(tenants(2), saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t1"), "t1")).toMatchObject(kept);
-    expect(await signInPageFor(tenants(2), saved("t2"), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved("t2"), "t1")).toMatchObject(kept);
-    // An organization deleted since keeps no author on its save: not the operator's, so the count decides.
-    expect(await signInPageFor(tenants(2), saved(null, null), "t1")).toMatchObject(left);
-    expect(await signInPageFor(tenants(1), saved(null, null), "t1")).toMatchObject(kept);
+  it("is kept when the operator or this organization saved it; another organization's is left out, also one since deleted (1.0.52, 1.0.55)", () => {
+    expect(signInPageFor(saved(null, PLATFORM_OPERATOR), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t1"), "t1")).toMatchObject(kept);
+    expect(signInPageFor(saved("t2"), "t1")).toMatchObject(left);
+    // An organization deleted since keeps no author on its save: not the operator's, nor this one's, also when this one is
+    // the only organization left.
+    expect(signInPageFor(saved(null, null), "t1")).toMatchObject(left);
     // Never saved: the page as it is (the product's, without a mark).
-    expect(await signInPageFor(tenants(2), { page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
+    expect(signInPageFor({ page, updatedAt: null, updatedBy: null, updatedByTenant: null }, "t1")).toMatchObject(kept);
   });
 });
 
@@ -306,7 +305,8 @@ describe.skipIf(!DB)("sign-in page and console theme (postgres)", () => {
     const gone = await createTenant(sql, "Comune Chiuso");
     await sql`UPDATE instance_settings SET updated_by_tenant = ${gone}, updated_by = 'owner user' WHERE key = 'sign-in-page'`;
     expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${gone}`, { status: "suspended" })).status).toBe(200);
-    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${gone}`)).status).toBe(204);
+    // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+    expect(await deleteTenant(sql, gone)).toBe("deleted");
     const [row] = await sql`SELECT updated_by, updated_by_tenant FROM instance_settings WHERE key = 'sign-in-page'`;
     expect(row).toEqual({ updated_by: null, updated_by_tenant: null });
     expect(await page(adminKey)).toMatchObject({ logo: null, logoName: null });

@@ -5,7 +5,9 @@ import { csvSeparator } from "./answers.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
+import { updateCard } from "../lib/updates.js";
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
@@ -29,7 +31,11 @@ export async function overview(main) {
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
   const exportFrom = { from: ov.current.from, tz: shownZone };
+  // A new installation asks its language and the organization's name first, once.
+  const first = await firstRunCard();
   const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
+  // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
+  const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
   const [notReady, toApprove] = allowed("config:read")
@@ -74,12 +80,14 @@ export async function overview(main) {
   const can = (perm) => allowed(perm);
   main.append(
     ...present(
+      first,
       h(
         "div",
         { class: "row", style: "margin-bottom:12px" },
         ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => (location.hash = `#/overview?days=${d}`) })),
         exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" })),
       ),
+      update,
       setup,
       h(
         "div",
@@ -106,7 +114,7 @@ export async function overview(main) {
           delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
           `#/insights?days=${days}`,
         ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), `${fmtNumber(cur.feedbackUp)} 👍 · ${fmtNumber(cur.feedbackDown)} 👎`, delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("{0} positive · {1} negative", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
       h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
@@ -624,7 +632,7 @@ function healthDetails(cap) {
   const models = cap.deployments.length
     ? h(
         "table",
-        {},
+        { class: "stacked" },
         h(
           "thead",
           {},
@@ -638,11 +646,11 @@ function healthDetails(cap) {
               "tr",
               {},
               h("td", {}, h("strong", { text: d.kind === "extractive" ? tx("Quotes only") : d.name }), d.model && d.kind !== "extractive" ? h("div", { class: "small muted mono", text: d.model }) : null),
-              h("td", {}, h("span", { class: "badge", text: KIND[d.kind]() })),
-              h("td", { text: num(d.answers) }),
-              h("td", {}, num(d.failedOver), d.helperFailedOver ? h("div", { class: "small muted", text: tx("background tasks: {0}", num(d.helperFailedOver)) }) : null),
-              h("td", { text: d.p95FirstTokenMs === null ? "—" : seconds(d.p95FirstTokenMs) }),
-              withCost ? h("td", { text: d.cost === null ? "—" : money(d.cost) }) : null,
+              h("td", { "data-label": tx("Kind") }, h("span", { class: "badge", text: KIND[d.kind]() })),
+              h("td", { "data-label": tx("Answers"), text: num(d.answers) }),
+              h("td", { "data-label": tx("Failed over") }, num(d.failedOver), d.helperFailedOver ? h("div", { class: "small muted", text: tx("background tasks: {0}", num(d.helperFailedOver)) }) : null),
+              h("td", { "data-label": tx("First words (slowest 5%)"), text: d.p95FirstTokenMs === null ? "—" : seconds(d.p95FirstTokenMs) }),
+              withCost ? h("td", { "data-label": tx("Estimated cost"), text: d.cost === null ? "—" : money(d.cost) }) : null,
             ),
           ),
         ),
@@ -652,7 +660,7 @@ function healthDetails(cap) {
   const budgets = limited.length
     ? h(
         "table",
-        {},
+        { class: "stacked" },
         h("thead", {}, h("tr", {}, [tx("Widget"), tx("Used today"), tx("At this pace"), tx("Last 7 days, on average")].map((t) => h("th", { scope: "col", text: t })))),
         h(
           "tbody",
@@ -662,9 +670,9 @@ function healthDetails(cap) {
               "tr",
               {},
               h("td", {}, h("strong", { text: b.widgetName })),
-              h("td", { text: tx("{0} of {1} ({2})", num(b.usedToday), num(b.budget), share(b.usedToday, b.budget)) }),
-              h("td", { text: b.usedUp ? tx("Used up until {0}", when(b.resetsAt)) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day") }),
-              h("td", { text: `${num(b.averageDaily)} (${share(b.averageDaily, b.budget)})` }),
+              h("td", { "data-label": tx("Used today"), text: tx("{0} of {1} ({2})", num(b.usedToday), num(b.budget), share(b.usedToday, b.budget)) }),
+              h("td", { "data-label": tx("At this pace"), text: b.usedUp ? tx("Used up until {0}", when(b.resetsAt)) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day") }),
+              h("td", { "data-label": tx("Last 7 days, on average"), text: `${num(b.averageDaily)} (${share(b.averageDaily, b.budget)})` }),
             ),
           ),
         ),
@@ -722,7 +730,7 @@ function usageDetails(usage, models, days, exportFrom) {
     h("p", { class: "muted small", text: tx("Each assistant uses a model type. Its models are tried in order; those without credentials are skipped.") }),
     h(
       "table",
-      {},
+      { class: "stacked" },
       headRow(tx("Type"), tx("Models (in the order they take over)")),
       h(
         "tbody",
@@ -732,7 +740,7 @@ function usageDetails(usage, models, days, exportFrom) {
             "tr",
             {},
             h("td", {}, aliasName(m.alias)),
-            h("td", {}, m.deployments.flatMap((d) => [h("span", { class: `badge ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
+            h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
           ),
         ),
       ),

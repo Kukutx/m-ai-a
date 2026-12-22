@@ -56,6 +56,18 @@ export const consoleShape = {
    * text, as Apple's 44 pt and Material's 48 dp. Buttons keep their size there (the kit's touch-target, styles.css).
    */
   targetTouch: "2.75rem",
-  /** The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there). */
-  sidebar: { width: "16rem", widthIcon: "3rem", widthMobile: "18rem" },
+  /**
+   * The side menu: open, folded to its icons, and as a drawer on phones (at most 85 % of the screen there).
+   * `breakpoint`: the screen width from which the menu stays beside the page; below it, a drawer opened from the bar
+   * at the top. In rem, as the page's content, so the page keeps at least 44rem beside the menu at any text size:
+   * 1024 px at 100 % text, 1280 px at 125 %. A tablet held upright, or sideways with large text, gets the drawer.
+   * The kit's CSS (the `side-menu:` variant) and its script (hooks/use-mobile.ts) both read it.
+   */
+  sidebar: { width: "16rem", widthIcon: "3rem", widthMobile: "18rem", breakpoint: "64rem" },
+  /**
+   * The page's content: at most `width`, and from a `wideFrom` screen at most `wideWidth`, so a wide screen is not left
+   * empty on both sides. The classic console's rule (admin.css: 2400 px from 1600 px). The `wide-page:` variant and the
+   * `max-w-page` and `max-w-page-wide` widths read it.
+   */
+  page: { width: "72rem", wideFrom: "100rem", wideWidth: "150rem" },
 } as const;

@@ -1,6 +1,7 @@
 // A long settings form in categories, as mature consoles show them (Intercom's Messenger settings, Stripe's settings):
 // a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
 import { tx } from "./i18n.js";
+import { trackSave } from "./saving.js";
 import { h } from "./ui.js";
 
 let sectionIds = 0;
@@ -221,19 +222,26 @@ function shortHelp(panel) {
  * The footer of a form in categories: the notes before saving, the error of the last save, a line while changes are
  * not saved yet, and the Save button (`save`, null for a role that may only read), always in view.
  */
-export function sectionFoot(notes, msg, save, extra = null) {
-  const unsaved = h("span", { class: "sf-unsaved", role: "status", hidden: true, text: tx("Changes not saved yet") });
+export function sectionFoot(notes, msg, save, extra = null, { create = false } = {}) {
+  // The save state (lib/saving.js): «Unsaved changes» while the form differs, «No changes» on the button otherwise.
+  const unsaved = h("span", { class: "sf-unsaved save-status", role: "status", hidden: true });
   // `extra`: a field that goes with the save itself, such as the change note of a version.
   const foot = h("div", { class: "sf-foot" }, notes?.el ?? null, msg, extra ? h("div", { class: "sf-extra" }, extra) : null, h("div", { class: "sf-actions" }, unsaved, save && notes ? notes.for(save) : save));
   // The form holding it exists once it is drawn: a change anywhere in it shows the line.
   requestAnimationFrame(() => {
     const form = foot.closest("form");
-    const show = (e) => {
-      if (e.target.closest?.(".sf-foot")) return;
-      unsaved.hidden = false;
-    };
-    form?.addEventListener("input", show);
-    form?.addEventListener("change", show);
+    if (form) trackSave(form, save, unsaved, { create });
+    // A phone scrolls the whole dialog under the row of categories and this footer, both sticky: their heights are the
+    // body's scroll padding (admin.css), so a field that gets the focus (the test chat's question) stops clear of both.
+    const body = foot.closest(".dlg-body");
+    const bar = form?.querySelector(":scope>.sf>.sf-side");
+    if (!body) return;
+    const sizes = new ResizeObserver(() => {
+      body.style.setProperty("--sf-foot-h", `${foot.offsetHeight}px`);
+      body.style.setProperty("--sf-bar-h", `${bar?.offsetHeight ?? 0}px`);
+    });
+    sizes.observe(foot);
+    if (bar) sizes.observe(bar);
   });
   return foot;
 }
