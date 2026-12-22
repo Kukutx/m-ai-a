@@ -30,7 +30,7 @@ export interface Column<T> {
   stack?: boolean;
   /** A value of any number of parts (what needs a look): under its row it has a line of its own, as wide as the row. */
   line?: boolean;
-  /** Left out on phones, where opening the row's subject says it. */
+  /** Not opened on phones, where opening the row's subject says it: a closed row says at most its `glance`. */
   wide?: boolean;
   /** The row's menu («⋯»): at the row's end, without a heading in sight. */
   corner?: boolean;
@@ -178,7 +178,7 @@ export function DataTable<T>({
     <div ref={box} className="@container/rows text-card-foreground tabular-nums">
       <ul className="divide-y rounded-lg border bg-card @lg/rows:hidden" aria-label={label}>
         {rows.map((r) => (
-          <PhoneRow key={rowKey(r)} row={r} first={first} facts={facts.filter((c) => !c.wide)} corner={corner} />
+          <PhoneRow key={rowKey(r)} row={r} first={first} facts={facts.filter((c) => !c.wide || c.glance)} corner={corner} />
         ))}
       </ul>
       <div className="hidden @lg/rows:block">
@@ -247,12 +247,12 @@ function glanceOf<T>(c: Column<T>, r: T): React.ReactNode {
 function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; facts: Column<T>[]; corner: Column<T>[] }) {
   const id = React.useId();
   const [open, setOpen] = React.useState(false);
-  const inside = facts.filter((c) => !c.glance || typeof c.glance === "function");
+  const inside = facts.filter((c) => !c.wide && (!c.glance || typeof c.glance === "function"));
   const folds = facts.length > 1 && inside.length > 0;
   // With nothing to open, a value shows whole; once open, what stood for a value makes room for the value itself.
   const glances = [...facts, first]
-    .filter((c) => !open || typeof c.glance !== "function")
-    .map((c) => ({ c, node: glanceOf(folds || c === first || typeof c.glance !== "function" ? c : { ...c, glance: true }, row) }))
+    .filter((c) => !open || c.wide || typeof c.glance !== "function")
+    .map((c) => ({ c, node: glanceOf(folds || c === first || c.wide || typeof c.glance !== "function" ? c : { ...c, glance: true }, row) }))
     .filter(({ node }) => node !== null && node !== undefined && node !== false);
   const shown = folds ? inside : facts.filter((c) => !c.glance);
   const menu = corner.map((c) => (

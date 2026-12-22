@@ -93,16 +93,6 @@ function texts(o: WidgetOptions, base: Strings, lang: string, chosen = false): {
   return { t, lang: !chosen && asked && /^[a-z]{2,3}$/.test(asked) ? asked : lang, aiLang: lang };
 }
 
-/** A kept record (Client.keep) held anonymous id `a`. */
-function heldIn(record: string | null, a: string | null): boolean {
-  try {
-    const v: unknown = JSON.parse(record ?? "[]");
-    return !!a && Array.isArray(v) && v.some((k: { a?: unknown } | null) => k?.a === a);
-  } catch {
-    return false;
-  }
-}
-
 class App {
   private readonly client: Client;
   private readonly env: Env;
@@ -856,8 +846,9 @@ class App {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
     // Gone from this device in another tab, or someone else's now: the way back to it goes too.
     if (e.key === null || ["hidden", "kept", "who"].some((k) => e.key === this.client.key(k))) this.syncPrevious();
-    // This tab's conversation deleted from this device in another tab: nothing of it stays here either.
-    if (e.key === this.client.key("kept") && this.client.isolated && heldIn(e.oldValue, this.client.get("anon")) && !this.client.holdsKept()) this.dropHere();
+    // This tab's conversation deleted from this device, or kept no more, in another tab: its id has ended, so nothing of it
+    // stays here either. Another conversation kept instead ends nothing: this one goes on.
+    if (e.key === this.client.key("kept") && !e.newValue && e.oldValue?.includes(`"${this.client.get("anon")}"`)) this.dropHere();
     const id = this.chat.conversationId;
     if (e.key === this.client.key("hidden") && id && !this.client.listed(id)) this.dropHere(false);
     if (e.key !== this.client.key("privacyAck")) return;
@@ -869,9 +860,11 @@ class App {
 
   /**
    * The conversation on screen went from this device in another tab: it goes here too, with its words not sent, what
-   * follows it and, where it had its own (`id`), this tab's visitor id and session.
+   * follows it and, where it had its own (`id`), this tab's visitor id and session. Not while a person is asked for or
+   * answers here (1.0.56): the server ends no id then, and the reply comes to this tab.
    */
   private dropHere(id = true) {
+    if (id && this.personHere()) return;
     if (id) this.client.dropIdentity();
     if (this.built) this.composer.discard();
     this.newChat();
@@ -889,7 +882,7 @@ class App {
     if (this.heldId !== "-" && this.heldId !== this.idNow()) {
       this.client.reread();
       this.dropHere(false);
-    } else if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
+    } else if (this.heldKept && !this.client.holdsKept()) this.dropHere();
     else if (id && !this.client.listed(id)) this.dropHere(false);
     this.syncPrevious();
   };
@@ -1323,8 +1316,8 @@ class App {
     const id = this.chat.conversationId;
     const days = this.client.keepDays;
     const until = id && days ? this.client.keptUntil(id) : null;
-    // With the close question on, offered once the server said this tab's id owns the conversation alone.
-    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && this.client.asksKeep && !this.client.isSole(id));
+    // Offered once the server said this tab's id owns the conversation alone.
+    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && !this.client.isSole(id));
     this.clearBtn.hidden = !id || this.nav.view !== "chat";
     // Download: once the conversation on screen has words to put in the file.
     this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!(m.content.trim() || m.images?.length));
@@ -1342,12 +1335,13 @@ class App {
     let said: string;
     let kept = false;
     if (client.keptUntil(id) !== null) {
-      client.unkeep(id);
       client.asked(id); // chosen: not asked at the close
+      // The conversation goes on in this tab, under another id (Client.stopKeeping).
+      void client.stopKeeping(id).catch(() => {});
       // Gone from this device only: the server's own keeping is said here, where it could be taken for a deletion.
       said = `${t.unkept} ${t.keepServer}`;
     } else {
-      // With the close question on, the server closes this tab's id to it first (Client.keep); one kept on this device.
+      // The server closes this tab's id to it first (Client.keep); one kept on this device.
       const replaces = client.replacesKept(id);
       client.asked(id); // chosen: not asked at the close, also while the server answers
       // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile
@@ -1422,10 +1416,10 @@ class App {
   }
 
   private openMenu(last = false) {
-    // Kept or not may have changed in another tab; with the close question on, keeping waits for the server's count.
+    // Kept or not may have changed in another tab; keeping waits for the server's count.
     this.syncKeep();
     const id = this.chat.conversationId;
-    if (id && this.client.asksKeep && !this.client.isSole(id) && this.client.keptUntil(id) === null)
+    if (id && this.client.keepDays && !this.client.isSole(id) && this.client.keptUntil(id) === null)
       void this.client.soleConversation(id).then(() => this.built && this.syncKeep());
     const items = this.menuItems();
     if (!items.length) return;
@@ -2129,9 +2123,11 @@ class App {
     no.addEventListener("click", () => {
       // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
       // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
-      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return go();
+      // Nothing is kept, and the server ends its id after the same days.
+      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return client.endLater(id), go();
       // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
       if (human.began === began && chat.conversationId === id) this.clearChat();
+      else client.endLater(id);
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.
       card.remove();
@@ -2166,8 +2162,9 @@ class App {
     this.newChat();
     if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
-    // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
-    void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
+    // The server did not end the conversation's id (Client.endIdentity): said, as a copy of it (another tab) may still open
+    // it, while the chat is open: after No closed it nobody reads it, and it would come up at the next opening.
+    void ended?.then((ok) => ok || !this.opened || this.showBanner(this.env.t.chatClearedHere));
   }
 
   /**
@@ -2382,16 +2379,16 @@ class App {
     }
     this.handoffBtn.setAttribute("aria-disabled", "true");
     try {
-      await this.ask();
+      await this.ask(undefined, undefined, this.pointerInput);
     } finally {
       this.syncHandoff();
     }
   }
 
-  /** Asks for a person (`offer`: the card answered Yes); a failure shows, unless the visitor waits by now. True when asked. */
-  private async ask(offer?: ViewMessage, team?: string | null): Promise<boolean> {
+  /** Asks for a person (`offer`: the card answered Yes; `quiet`: a card shown first draws no outline); a failure shows, unless the visitor waits by now. True when asked. */
+  private async ask(offer?: ViewMessage, team?: string | null, quiet?: boolean): Promise<boolean> {
     try {
-      return await this.chat.human.request(offer, team);
+      return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();

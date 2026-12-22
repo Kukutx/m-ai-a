@@ -95,7 +95,7 @@ ${S} .ga-wait .ga-link-btn{min-height:28px}
   .ga-actions .ga-icon-btn::before{content:none}
   .ga-actions:not(.ga-actions-text){gap:0;margin-inline-start:-13px}
   .ga-actions:not(.ga-actions-text)>.ga-meta{margin-inline-start:13px;max-width:calc(100% - 13px)}
-  .ga-link-btn,.ga-confirm-row .ga-btn{min-height:44px}
+  .ga-link-btn,.ga-confirm-row .ga-btn,.ga-handoff>.ga-btn{min-height:44px}
   .ga-banner .ga-icon-btn{width:44px;height:44px;margin-block:-9px}
   .ga-cite{position:relative}
   .ga-cite::before{content:"";position:absolute;inset:-6px -2px}

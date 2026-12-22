@@ -106,8 +106,6 @@ for (const text of [1, 1.25]) {
       test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its edge`, async ({ page, request, baseURL }) => {
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await open(page, request, baseURL, id);
-        // A conversation's row holds its menu: a tap on the row opens it.
-        if (id === "conversations") await page.getByRole("list", { name: "Conversazioni" }).locator("button[aria-labelledby][aria-expanded]").click();
         const icon = page.getByRole("button", { name, exact: true });
         await icon.scrollIntoViewIfNeeded();
         await expect(icon).toHaveText("");

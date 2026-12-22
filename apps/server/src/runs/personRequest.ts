@@ -66,7 +66,12 @@ const PERSON = both(
 const PERSON_BEFORE_OWN = set("mensch menschen mitarbeiter mitarbeiterin berater beraterin jemandem ansprechpartner");
 const PERSON_BEFORE = both(PERSON_BEFORE_OWN, set("оператором человеком сотрудником специалистом консультантом людиною працівником співробітником"));
 
+/** Whether a word (without accents, in lower case) only says that a person is asked for («operatore», «human», «parlare»). */
+const ASKED = new Set([...TALK, ...PERSON, ...PERSON_BEFORE, ...set("people persons humans agents operators persone operatori personas personnes personen pessoas")].map((w) => w.normalize("NFD").replace(/\p{M}/gu, "")));
+export const asksForAPersonWord = (word: string): boolean => ASKED.has(word);
+
 /** Talking about someone is not asking for them ("talk about people", "parlare di qualcuno"). */
+export const isAboutWord = (word: string): boolean => ABOUT.has(word);
 const ABOUT = set("about of di del della de du des sobre über despre për о об про عن tungkol");
 
 /** Words for a person on a help desk, enough on their own. */
@@ -171,6 +176,10 @@ const ASKING = set(
 
 /** Every word a message that only asks for a person may hold: only words of the server's languages. */
 const REQUEST = new Set([...TALK_OWN, ...TALK_AFTER_MI, ...PERSON_OWN, ...PERSON_BEFORE_OWN, ...DESK_OWN, ...FILLER_OWN, ...THANKS, ...ASKING]);
+
+const REQUEST_PLAIN = new Set([...REQUEST].map((w) => w.normalize("NFD").replace(/\p{M}/gu, "")));
+/** Whether a word (without accents, in lower case) may stand in a message that only asks for a person: it names no subject. */
+export const isRequestWord = (word: string): boolean => REQUEST_PLAIN.has(word);
 
 /** What a Chinese request may hold besides the request (I want, please, help me, hello, thanks): no negation, no topic. */
 const ZH_REST = /^[我要想请问帮给一下吧呢啊呀哦嗯你您好谢麻烦了可以能吗的转接找人工客服务真跟和与说话聊沟通联系直马上现在立刻快点坐席\s,，.。!！?？、~～…]*$/u;

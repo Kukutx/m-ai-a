@@ -288,7 +288,7 @@ function DocumentCount({ source: s }: { source: KnowledgeSource }) {
   return (
     <span className="font-semibold text-heading tabular-nums">
       {formats(lang).num(s.documentCount)}
-      {isFeed(s.type) ? <span className="block text-sm text-muted-foreground">{t("suggested questions")}</span> : null}
+      {isFeed(s.type) ? <span className="block text-sm whitespace-normal text-muted-foreground">{t("suggested questions")}</span> : null}
     </span>
   );
 }

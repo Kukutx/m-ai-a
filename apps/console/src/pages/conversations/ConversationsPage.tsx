@@ -149,28 +149,30 @@ export function ConversationsPage() {
     {
       head: t("Site"),
       stack: true,
-      glance: true,
-      cell: (c) => (
+      wide: true,
+      glance: (c) => (
         <>
-          <span dir="auto" className="@max-lg/rows:hidden">{fromText(sources, c) || "—"}</span>
-          <span dir="auto" className="line-clamp-1 @lg/rows:hidden">{sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}</span>
+          <span className="sr-only">{t("Site")}: </span>
+          <span dir="auto" className="line-clamp-1">
+            {sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}
+          </span>
         </>
       ),
+      cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span>,
     },
     { head: t("Messages"), numeric: true, wide: true, cell: (c) => f.num(c.messageCount) },
     {
       head: t("Last activity"),
-      glance: true,
-      cell: (c) => (
-        <>
-          <span className="whitespace-nowrap @max-lg/rows:hidden">{dateTime(lang, c.updatedAt)}</span>
-          {/* A long state (who handles it) gives way to the time, on one line. */}
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 @lg/rows:hidden">
-            <RequestBadge conversation={c} className="max-w-fit min-w-0 grow basis-36" />
-            {shortTime(lang, c.updatedAt)}
-          </span>
-        </>
+      wide: true,
+      // A long state (who handles it) gives way to the time, on one line.
+      glance: (c) => (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <RequestBadge conversation={c} className="max-w-fit min-w-0 grow basis-36" />
+          <span className="sr-only">{t("Last activity")}: </span>
+          {shortTime(lang, c.updatedAt)}
+        </span>
       ),
+      cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span>,
     },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
