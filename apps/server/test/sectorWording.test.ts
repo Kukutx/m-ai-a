@@ -72,7 +72,7 @@ describe("model rules by sector", () => {
   /** Sentences of the rules of before 1.0.55 that speak of an office. */
   const OLD = [
     "Keep this organization's own part (booking, offices, local fees and local steps) from its sources.",
-    "and never for this organization's own facts (its offices, opening hours, local services, events, people). ",
+    "and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ",
     "When they ask to talk to or write to an office or service, give its official contacts from the sources and call handoff_to_human too. ",
     "When they ask to talk to or write to an office or service, give its official contacts from the sources and offer to pass the request to a person. ",
     "A question about an office (opening hours, address, what it does) is not a request for a person: answer it.",

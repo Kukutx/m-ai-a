@@ -59,6 +59,8 @@ export default {
   stepHandoff: "Vzpostavljanje stika z operaterjem",
   stepPlaybook: "Pregled postopka",
   stepPage: "Branje strani",
+  stepOfficial: "Preverjanje uradnih spletnih mest",
+  stepLaw: "Branje predpisa",
   memoryTitle: "Kaj si zapomnim",
   memoryHint: "Podatki, ki ste mi jih zaupali in si jih zapomnim za naslednje pogovore. Izbrišite tiste, za katere ne želite, da si jih zapomnim.",
   memoryEmpty: "Zaenkrat nimam shranjenih podatkov.",

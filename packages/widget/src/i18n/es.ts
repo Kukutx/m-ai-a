@@ -59,6 +59,8 @@ export default {
   stepHandoff: "Contactando con el equipo",
   stepPlaybook: "Consultando la guía",
   stepPage: "Leyendo la página",
+  stepOfficial: "Consultando sitios web oficiales",
+  stepLaw: "Leyendo la norma",
   memoryTitle: "Lo que recuerdo",
   memoryHint: "Cosas que me contaste y que recuerdo entre conversaciones. Borra lo que no quieras que recuerde.",
   memoryEmpty: "Todavía no recuerdo nada.",

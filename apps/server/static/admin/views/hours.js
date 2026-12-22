@@ -2,8 +2,9 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed } from "../lib/auth.js";
 import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
-import { field, narrow } from "../lib/form.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, markField, markUnsaved, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { field, narrow, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
@@ -305,13 +306,13 @@ export async function hours(main) {
   const view = await api("GET", "/operator-hours");
   // Without hours and with a browser on UTC, a new schedule starts in the organization's own zone (startZone).
   const orgZone = !view.hours && viewerZone() === "UTC" ? await api("GET", "/assistants").then(teamZone, () => null) : null;
-  draw(main, view, false, orgZone);
+  draw(main, view, null, orgZone);
 }
 
-function draw(main, view, savedNotice = false, orgZone = null) {
+function draw(main, view, savedAt = null, orgZone = null) {
   const write = allowed("config:write");
   const s = stateOf(view.hours, orgZone);
-  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
+  const msg = h("div");
   // Adding or removing a range is a change too (no input event): the form is made below, before any click.
   const changed = () => markUnsaved(form);
 
@@ -558,10 +559,18 @@ function draw(main, view, savedNotice = false, orgZone = null) {
         busySubmit(e, async () => {
           try {
             const saved = await api("PUT", "/operator-hours", inputOf(s));
+            // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+            if (changedWhileSaving(form)) {
+              done();
+              msg.replaceChildren();
+              bar?.saved();
+              return;
+            }
             done();
-            announce(tx("Saved."));
+            // Drawn again from what the server saved, with «Saved at …» by the button and the message at the bottom.
             main.replaceChildren();
-            draw(main, saved, true, orgZone);
+            draw(main, saved, new Date(), orgZone);
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -579,9 +588,10 @@ function draw(main, view, savedNotice = false, orgZone = null) {
       ),
     ),
     schedule,
-    msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
+  // Save with its state, in view at the bottom while the week is longer than the window.
+  const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   if (!write) readOnly(form);
   // Saving with a range left without its times: each one said under it, the first focused (markIncomplete). Only the

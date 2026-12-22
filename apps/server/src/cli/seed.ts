@@ -31,6 +31,7 @@ import { installDemoGallery } from "../templates/gallery.js";
 import { commandName } from "./command.js";
 import { DEMO_DOCS } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
+import { FIRST_RUN_ORGANIZATION, markFirstRunOrganization } from "../lib/firstRunOrganization.js";
 
 /** This tool as it was started, for its hints. */
 const seed = commandName("seed");
@@ -94,7 +95,8 @@ try {
     console.error(`The assistant's texts do not fit: ${textProblem(opts.texts)}`);
     process.exitCode = 2;
   } else {
-    const tenantId = await createTenant(sql, "Default");
+    const tenantId = await createTenant(sql, FIRST_RUN_ORGANIZATION);
+    await markFirstRunOrganization(sql, tenantId);
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "seed", k.hash, k.prefix);
 
