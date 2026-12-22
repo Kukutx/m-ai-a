@@ -78,7 +78,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -527,10 +527,16 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     actorId: z.string().max(64).optional(),
     from: z.iso.datetime({ offset: true }).optional(),
     to: z.iso.datetime({ offset: true }).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
   });
   route(app, {
       method: "get", path: "/v1/admin/audit-log", tag: A, summary: "Audit log of admin changes",
-      description: "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API.",
+      description:
+        "Newest first. `action` matches exactly (`widgets.update`) or by resource (`widgets`). Entries cannot be changed or deleted through the API. " +
+        "1.0.55: `q` finds the entries about something by its ID, or by part of its name, title or e-mail address, as it is named now " +
+        "(assistants, sites, sources, playbooks, test sets, actions, MCP servers, people, API keys) or as sent with the change. " +
+        `A search reads at most the ${AUDIT_SEARCH_WINDOW} newest entries the other filters leave: a page may hold fewer than \`limit\` entries, ` +
+        "or none, while `nextCursor` goes on.",
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {

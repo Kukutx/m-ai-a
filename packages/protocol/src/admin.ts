@@ -4097,6 +4097,11 @@ export const Me = z.object({
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
   tenantName: z.string().optional(),
+  /**
+   * True while the organization has the name the installation's first setup gave it ("Default", 1.0.55): the console
+   * does not show that name. False once it is renamed, and for every other organization.
+   */
+  tenantNameFromSetup: z.boolean().optional(),
   /** See `ConsoleUser.widgetScope` (1.0.51); null or absent: every site. Always null for an API key. */
   widgetScope: z.array(Id).nullable().optional(),
   /** The name visitors see when this person answers, as they set it in My account (1.0.51); null: none set. Null for an API key. */
