@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OutputMarking, Region } from "@m-ai-a/protocol";
+import { OutputMarking, Region, isServerImagePath } from "@m-ai-a/protocol";
 import { LANGUAGES, type Language } from "./i18n/languages/index.js";
 import { readModelsFile } from "./models/registry.js";
 import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
@@ -7,6 +7,28 @@ import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
 const bool = z
   .enum(["true", "false", "1", "0", "yes", "no"])
   .transform((v) => v === "true" || v === "1" || v === "yes");
+
+/** An https:// address with a host that parses (a port out of range, a bad host or `https:///x` refused here, by name). */
+function httpsAddress(v: string): boolean {
+  if (!/^https:\/\/[^/\s]\S*$/.test(v)) return false;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A picture of the installation's mascot (WIDGET_MASCOT_*): an https:// address, or an address on this server that
+ * starts with / (such as /immagini/mascot-256.png, published by the reverse proxy as the sign-in page's images are).
+ */
+const MascotPicture = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((v) => httpsAddress(v) || isServerImagePath(v), "must be an https:// address or an address on this server that starts with /")
+  .optional();
 
 /** The longest a worker waits for a background job unless JOB_MAX_RUN_MS says otherwise (6 hours). */
 export const JOB_MAX_RUN_MS_DEFAULT = 6 * 3_600_000;
@@ -297,6 +319,17 @@ const EnvSchema = z.object({
   SERVE_WIDGET: bool.default(true),
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
+  /**
+   * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
+   * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
+   * the mark beside the answers, the character above the greeting. Each optional; unset = that place shows the
+   * widget's own picture, else none (docs/configuration.md).
+   */
+  WIDGET_MASCOT_BUTTON: MascotPicture,
+  WIDGET_MASCOT_BUTTON_MOVING: MascotPicture,
+  WIDGET_MASCOT_HEADER: MascotPicture,
+  WIDGET_MASCOT_MESSAGE: MascotPicture,
+  WIDGET_MASCOT_WELCOME: MascotPicture,
   /**
    * Enables the platform API (`/v1/platform/*`: create, suspend and delete
    * tenants) for this bearer token. Unset = the platform API does not exist.

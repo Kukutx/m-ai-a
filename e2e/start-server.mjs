@@ -34,6 +34,9 @@ env.SECRET_KEY = "e2e-only-secret-key-not-for-real-use-0123456789";
 const sink = await startMailSink(join(root, "e2e", `.mail${suffix}.jsonl`));
 env.SMTP_URL = `smtp://127.0.0.1:${sink.port}`;
 env.MAIL_FROM = "Console <console@example.com>";
+// The Mascot style's pictures of this installation (mascot-look.spec.js serves them with page.route).
+for (const [k, file] of [["BUTTON", "button.svg"], ["BUTTON_MOVING", "button-moving.svg"], ["HEADER", "mark.svg"], ["MESSAGE", "mark-small.svg"], ["WELCOME", "welcome.svg"]])
+  env[`WIDGET_MASCOT_${k}`] = `https://images.example.test/mascot-${file}`;
 for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OLLAMA_BASE_URL", "EMBEDDINGS_BASE_URL", "RERANK_BASE_URL", "LOCAL_EMBEDDINGS", "MODELS_CONFIG"]) delete env[k];
 
 // Without the demo gallery a new installation gets: the tests keep one assistant and widget (demo.spec.js gives the page its sites).
