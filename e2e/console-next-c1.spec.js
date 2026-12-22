@@ -941,7 +941,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
       (await (await request.post("/v1/admin/sources", { headers: admin(), data: { name: `Verified answers ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json());
     const first = await (await request.put(`/v1/admin/sources/${answers.id}/answers`, { headers: admin(), data: { question: raced, answer: "At the town hall." } })).json();
     // The rated reply is a real one, so its correction is linked to it.
-    const c = await chat(request, baseURL, `e2e-rated-${tag}`, ratedQuestion);
+    const c = await chat(request, baseURL, `e2e-correct-rated-${tag}`, ratedQuestion);
     const { items } = await (await request.get(`/v1/conversations/${c.id}/messages`, { headers: { origin: baseURL, authorization: `Bearer ${c.token}` } })).json();
     const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
     const reworded = `Waste tax office ${tag}?`;

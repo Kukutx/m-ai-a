@@ -54,7 +54,8 @@ async function expectNamed(page, button, words) {
   await expect(shown(page)).toHaveCount(0);
   await button.hover();
   await expect(shown(page)).toContainText(words);
-  await page.mouse.move(2, 2);
+  // In steps, as a hand moves it: the tooltip waits for a move outside the way from the button to it.
+  await page.mouse.move(2, 2, { steps: 8 });
   await expect(shown(page)).toHaveCount(0);
   await button.focus();
   await page.keyboard.press("Tab");

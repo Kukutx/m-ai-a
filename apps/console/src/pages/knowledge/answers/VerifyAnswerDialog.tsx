@@ -6,9 +6,9 @@
  * The answer goes into an answers source (or a new one); a question that source already answers, in any wording,
  * gets its answer replaced instead of a second one, never unseen: the window opens on the answer that is there, and
  * asks before it replaces one it did not show (another wording typed here, one saved meanwhile). The assistants chosen
- * read the source from then on, and a test set can check the answer on every run. Trying again after a later step failed updates the answer saved the first
- * time, never a second one. A save someone else's save overtook (409 `changed`) keeps what was typed and offers to read
- * the answer again.
+ * read the source from then on, and a test set can check the answer on every run. Trying again after a later step
+ * failed updates the answer saved the first time, never a second one. A save someone else's save overtook (409
+ * `changed`) keeps what was typed and offers to read the answer again.
  *
  * What the answer is written for goes with the save (`origin`), so the gap or the reply counts as answered though the
  * question is rewritten here; it does only once every assistant concerned reads the answer, so the window says it
