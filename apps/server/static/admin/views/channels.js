@@ -221,7 +221,7 @@ const FIELD_TEXT = () => ({
   authHeader: [tx("Token header"), tx("Authorization sends Bearer <token>; another name sends the token as it is.")],
   botToken: [tx("Bot token"), tx("From @BotFather (/newbot). Paste it here only, never in chat or mail.")],
   groups: [tx("Answer in groups"), tx("Off: private chats only. On: in groups the bot answers only when mentioned or replied to (keep its privacy mode on).")],
-  typing: [tx("Show \"typing…\""), tx("While an answer is written the person sees \"typing…\".")],
+  typing: [tx("Show “typing…”"), tx("While an answer is written the person sees “typing…”.")],
   botUsername: [tx("Bot user name"), tx("Read from Telegram when the channel is switched on.")],
   botId: [tx("Bot id"), tx("Read from Telegram when the channel is switched on.")],
   secret: [tx("Signing secret"), tx("Signs the calls that play incoming messages (X-Simulator-Signature).")],
@@ -232,7 +232,7 @@ const FIELD_TEXT = () => ({
   buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
   maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
   reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
-  "whatsapp.typing": [tx("Show \"typing…\""), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
+  "whatsapp.typing": [tx("Show “typing…”"), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
   reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
   reopenLanguage: [tx("Template language"), tx("The language code of the template's approved translation (it, en_US…).")],
   pageId: [tx("Page ID"), tx("The Facebook Page's ID (Page → About → Page transparency, or the Meta app's Messenger settings).")],
@@ -592,7 +592,8 @@ export function settingRows(adapter, c, write) {
       // Write-only: the saved value is never shown, only that there is one (to those who only read, in words).
       if (!write) return field(label, h("span", { style: "font-weight:normal", text: c?.secrets?.[f.name] ? tx("saved") : tx("Not set") }));
       // Saved: dots in the box (a sentence there is cut on a phone), and what to do under it.
-      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "" });
+      // The dots stand for the saved value, which an empty box keeps: not an example.
+      input = secretInput({ name: `secrets.${f.name}`, placeholder: c?.secrets?.[f.name] ? "••••••••" : "", "data-placeholder": "default" });
       savedMark = h("span", { text: `${tx("Saved: leave empty to keep it.")} ` });
       savedMark.hidden = !c?.secrets?.[f.name];
       savedMarks.set(f.name, [input, savedMark]);
@@ -878,10 +879,12 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
       narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
+    // The readiness check before Save, which stays at the dialog's foot as in every dialog; its items link to the
+    // other pages where they are fixed, not to Channels, where this dialog is.
+    h("h3", { class: "rd-heading", text: tx("Readiness check") }),
+    readinessBox(w.id, { here: "channels" }),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
-    h("h3", { class: "rd-heading", text: tx("Readiness check") }),
-    readinessBox(w.id),
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);

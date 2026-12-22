@@ -539,7 +539,7 @@ async function searchTester() {
   // said in its label; the question's example stays as its placeholder.
   const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
-  const groups = h("input", { name: "access", placeholder: "staff" });
+  const groups = h("input", { name: "access", placeholder: tx("e.g. {0}", "staff") });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -966,7 +966,9 @@ function sourceForm(done) {
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Add knowledge"), form);
+  // Adding and editing a source open at one size, whatever its type: the type chosen here can be an API, whose fields
+  // go two to a row, and the same source does not change shape between Add and Edit.
+  const dlg = modal(tx("Add knowledge"), form, { wide: true });
 }
 
 const SYNC_OPTIONS = [[0, tx("Only when I click Sync")], [6, tx("Every 6 hours")], [24, tx("Daily")], [168, tx("Weekly")]];
@@ -1036,7 +1038,8 @@ function sourceEdit(s) {
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
   guardUnsaved(form);
-  const dlg = modal(tx("Edit {0}", s.name), form, apiBox ? { wide: true } : undefined);
+  // The size of «Add knowledge», for every type.
+  const dlg = modal(tx("Edit {0}", s.name), form, { wide: true });
 }
 
 const BODY_FORMATS = [["text", tx("Plain text")], ["markdown", tx("Markdown")], ["html", tx("HTML")]];

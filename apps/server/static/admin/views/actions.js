@@ -109,7 +109,8 @@ function actionForm(x) {
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
   f.method.value = x?.method ?? "POST";
-  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_request_status.");
+  // The format under the name, and again in the error when it is broken; its example is the placeholder.
+  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64).");
   explainPattern(f.name, nameRule);
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
@@ -144,8 +145,7 @@ function actionForm(x) {
           }
         }),
     },
-    // The name's shape is in its placeholder, and its rule shows when it is broken.
-    row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    row(field(tx("Tool name"), f.name, nameRule), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
     field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),

@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, helpLine } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h } from "../lib/ui.js";
 import { field, narrow, row, saveBar, setHint } from "../lib/form.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
@@ -85,7 +85,9 @@ export function vendorCard(view) {
           }
         }),
     },
-    helpLine(tx("Who supplies and runs this installation, for privacy and tender documents."), tx("One set for the whole server. Leave a field empty until you know it."), "muted"),
+    h("p", { class: "muted", text: tx("Who supplies and runs this installation, for privacy and tender documents.") }),
+    // The form has no «(optional)» marks (data-all-optional): said once, in sight, before its fields (GOV.UK).
+    h("p", { class: "muted small", text: tx("Every field is optional: leave one empty until you know it. One set for the whole server.") }),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     row(field(tx("Legal name"), f.legalName), field(tx("Registered address"), f.address)),
     row(
