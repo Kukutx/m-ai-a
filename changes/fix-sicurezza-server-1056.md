@@ -6,7 +6,7 @@
 
 ### Fixes
 
-- **An erasure a person confirmed by chat command is carried out, once.** The server process that holds the chat erases, records and confirms it. When that process stops or loses the chat first, the confirmation keeps waiting and the next process carries it out, also when the ten minutes it could be given in have passed meanwhile.
+- **A server process that stops, or another one that takes the chat over, no longer loses an erasure a person confirmed by chat command.** The process that holds the chat erases, records and confirms it once. Until then the person's Yes keeps waiting for the next one, also when the ten minutes it could be given in have passed meanwhile. The person's last word counts: a No that follows the Yes before anything is erased keeps everything.
 - **On a messaging channel, a text goes out once, from the pass that holds the chat.** After the wait for its turn to send, a server process checks in one step that it still holds the chat and that the organization is active. When another process has taken the chat over, it sends nothing and leaves the chat as that process has it. The same holds for the message that asks a person to write again.
 - **The message that asks a person to write again goes only while a reply is kept for them.** With every kept reply withdrawn, the request is withdrawn too. A reply kept later in the same closed window asks with a request of its own.
 - **A channel's text that was sent stays sent.** A try that fails changes a text only while it still waits. When another server process has taken the chat over and sent the text meanwhile, the text keeps its state, the console offers no **Try again** for it, and the log does not say that it could not be sent.
