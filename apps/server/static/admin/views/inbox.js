@@ -254,7 +254,17 @@ function teamShown(params) {
 }
 /** What the address says of the filter by group `team`. */
 const teamInAddress = (team) => (team ? { team } : hasOwnTeam() ? { groups: "all" } : {});
+/**
+ * Keeps the choice `v`. An address that says nothing of it follows the last choice: the one being left says first which list
+ * it showed, so the way back shows that list again.
+ */
 const keepTeam = (v) => {
+  const p = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  if (hasOwnTeam() && !p.has("team") && !p.has("groups")) {
+    for (const [k, x] of Object.entries(teamInAddress(teamShown(p)))) p.set(k, x);
+    document.querySelector(`main > .page[data-route="${CSS.escape(location.hash)}"]`)?.setAttribute("data-route", `#/inbox?${p}`);
+    history.replaceState(history.state, "", `#/inbox?${p}`);
+  }
   try {
     localStorage.setItem(teamKey(), v || "all");
   } catch {}

@@ -109,9 +109,11 @@ test("with an office of one's own the Inbox opens on it; every office is one pre
   // Back to one's own, kept too.
   await link("mine").click();
   await expect(page).toHaveURL(/team=mine/);
-  // The browser's way back shows the list it left, whatever was chosen since.
+  await expect(link("mine")).toHaveAttribute("aria-current", "true");
+  // The browser's way back shows the list it left, whatever was chosen since, also when its address did not say which.
   await page.goBack();
   await expect(link("all")).toHaveAttribute("aria-current", "true");
+  await expect.poll(() => titles(shown)).toContain("Cambio di residenza");
   await page.goForward();
   await expect(link("mine")).toHaveAttribute("aria-current", "true");
   await page.goto("about:blank");
