@@ -3,7 +3,7 @@
 // first entry is at the top. Nothing in it scrolls by itself, however short the window is. The account card grows with a
 // long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
+import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, watchBack } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -145,6 +145,40 @@ test("in the account's menu everything starts on one line down its side, and not
   await expectAccessible(page, { include: ".side" });
 });
 
+test("with text of 200 % the menu widens: no word breaks, and the number stays in it; up to 125 % it keeps its width", async ({ page, request }) => {
+  await setFrame(request, false);
+  await asPersonAnswering(page, CLASSIC, "admin");
+  await signIn(page);
+  await page.locator('.side [data-view="inbox"]').evaluate((el) => {
+    el.querySelector(".nav-count")?.remove();
+    el.insertAdjacentHTML("beforeend", '<span class="nav-count">99+</span>');
+  });
+  for (const [width, px] of [[1366, 16], [1366, 20], [1366, 32], [1093, 32]]) {
+    await page.setViewportSize({ width, height: 768 });
+    const seen = await page.evaluate((px) => {
+      document.documentElement.style.fontSize = `${px}px`;
+      const menu = document.querySelector(".side-col").getBoundingClientRect();
+      const range = document.createRange();
+      const broken = [];
+      const texts = document.createTreeWalker(document.querySelector(".side"), NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        if (!text.parentElement.checkVisibility() || text.parentElement.closest(".account-menu, .sr-only")) continue;
+        for (const { index, 0: word } of text.data.matchAll(/\S+/g)) {
+          range.setStart(text, index);
+          range.setEnd(text, index + word.length);
+          const parts = [...range.getClientRects()].filter((r) => r.width > 0);
+          if (new Set(parts.map((r) => Math.round(r.top))).size > 1) broken.push(word);
+        }
+      }
+      return { width: menu.width, broken, count: document.querySelector(".side .nav-count").getBoundingClientRect().right <= menu.right - 8 };
+    }, px);
+    const label = `${width} px, text ${px} px: ${JSON.stringify(seen)}`;
+    if (px < 32) expect(seen.width, label).toBe(248);
+    expect(seen, label).toMatchObject({ broken: [], count: true });
+  }
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
@@ -156,6 +190,38 @@ test.describe("on a phone", () => {
       await expectHelpAtEnd(page.locator(".mobilebar"), { label: "phone" });
     });
   }
+
+  test("the open drawer keeps the keyboard, the page behind it stays, and Escape, a phone's Back or a wider window close it", async ({ page, request }) => {
+    await setFrame(request, false);
+    await watchBack(page);
+    await signIn(page);
+    await longPage(page, CLASSIC);
+    const [button, side] = [page.locator(".mobilebar .btn").first(), page.locator(".side")];
+    const main = page.locator("main").last();
+    const { href } = new URL(page.url());
+    await button.click();
+    await expect(page.locator(".nav [aria-current=page]")).toBeFocused();
+    const stops = await page.locator(".side :is(button, summary, a[href], select)").count();
+    for (let i = 0; i < stops + 4; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => ({ outside: document.activeElement !== document.body && !document.activeElement.closest(".side"), scrolled: scrollY }));
+      expect(at, `after ${i + 1} times Tab`).toEqual({ outside: false, scrolled: 0 });
+    }
+    await page.keyboard.press("Escape");
+    await expect(side).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await expect(side).toBeVisible();
+    await goBack(page);
+    await expect(side).toBeHidden();
+    await expect(button).toBeFocused();
+    expect(page.url()).toBe(href);
+    // Wider with the drawer open: the menu is beside the page again, and the page within reach.
+    await button.click();
+    await page.setViewportSize({ width: 1200, height: 844 });
+    await expect(page.locator("body")).not.toHaveClass(/nav-open/);
+    expect(await main.evaluate((el) => !el.closest("[inert]"))).toBe(true);
+  });
 
   test("the drawer shows the account card whole", async ({ page, request }) => {
     await setFrame(request, false);

@@ -279,6 +279,42 @@ export async function expectPageStays(page, shown, { inSight, list, label }) {
   await at(0);
 }
 
+/** A phone's Back, as Chromium tells a page of it (CloseWatcher): the browser of these tests has no such key. */
+export const watchBack = (page) =>
+  page.addInitScript(() => {
+    window.CloseWatcher = class extends window.CloseWatcher {
+      constructor(...args) {
+        super(...args);
+        window.lastWatcher = this;
+      }
+    };
+  });
+export const goBack = (page) => page.evaluate(() => window.lastWatcher.requestClose());
+
+/** The menu's look, light and dark: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
+export async function menuLook(page, where) {
+  const look = {};
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.locator(where.entries).nth(2).hover();
+    look[colorScheme] = await page.evaluate(async (at) => {
+      // Colours that change with a transition are read once it is over.
+      await new Promise((done) => setTimeout(done, 400));
+      const entry = (el) => ({ ground: getComputedStyle(el).backgroundColor, text: getComputedStyle(el).color, icon: getComputedStyle(el.querySelector("svg")).color });
+      const entries = [...document.querySelectorAll(at.entries)];
+      return {
+        ground: getComputedStyle(document.querySelector(at.side).parentElement).backgroundColor,
+        current: entry(entries.find((el) => el.getAttribute("aria-current") === "page")),
+        hovered: entry(entries[2]),
+        other: entry(entries[3]),
+      };
+    }, where);
+  }
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
+  look.icons = await page.locator(where.entries).evaluateAll((els) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector("svg path").getAttribute("d"), el.querySelector("svg").getBoundingClientRect().width]));
+  return look;
+}
+
 /** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */
 export async function expectShortPageHoldsMenu(page, where) {
   await page.addStyleTag({ content: "main { padding-bottom: 0 !important; } main > * { display: none !important; }" });

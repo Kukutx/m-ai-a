@@ -96,6 +96,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
@@ -167,6 +170,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
 }
@@ -277,6 +283,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
 }
@@ -349,6 +358,9 @@
   --button-fill-hover: linear-gradient(var(--gradient-angle), var(--button-hover-from), var(--button-hover-via) var(--gradient-via-at), var(--button-hover-to));
   --decor-fill: linear-gradient(var(--gradient-angle), var(--decor-from), var(--decor-via) var(--gradient-via-at), var(--decor-to));
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
+  --menu-ground: color-mix(in srgb, var(--primary) 3%, var(--sidebar));
+  --menu-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --menu-chosen: color-mix(in srgb, var(--primary) 12%, transparent);
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
 }

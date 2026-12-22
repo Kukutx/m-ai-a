@@ -87,8 +87,9 @@ function SidebarProvider({
   const [openMobile, setOpenMobile] = React.useState(false)
   // m-ai-a: a phone's Back closes the drawer, where the browser tells the page of it, instead of leaving the page.
   React.useEffect(() => {
-    if (!openMobile || !("CloseWatcher" in window)) return
-    const back = new CloseWatcher()
+    const { CloseWatcher: Watcher } = window as { CloseWatcher?: new () => { onclose: (() => void) | null; destroy: () => void } }
+    if (!openMobile || !Watcher) return
+    const back = new Watcher()
     back.onclose = () => setOpenMobile(false)
     return () => back.destroy()
   }, [openMobile])
