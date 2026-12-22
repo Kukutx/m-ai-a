@@ -714,6 +714,28 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("sends to a computer whose rest ends while the others of its batch answer", async () => {
+    const [anna, bruno] = [await person("anna35@shop.example", "agent"), await person("bruno35@shop.example", "agent")];
+    await register(anna.token, browser("http://rests.example:81/anna35").subscription);
+    await register(bruno.token, browser("http://rests.example:81/bruno35").subscription);
+    const r = await request();
+    const [job] = await claimAll();
+    const [device] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`;
+    const to: string[] = [];
+    const rested = Date.now() + 400;
+    // Anna's rest is over well after the batch began and well before Bruno's answer.
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      if (to.length === 1) await until(() => Date.now() > rested + 100);
+      return 201;
+    };
+    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting: new Map([[device!.id, rested]]) }]]);
+    expect(await deliverOperatorAlert({ ...deps, send, services }, job!)).toBe(2);
+    expect(to).toEqual(["/bruno35", "/anna35"]);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("a job that runs again after the database failed tells the computers left, and none twice", async () => {
     const people = [];
     for (let i = 0; i < 10; i++) {

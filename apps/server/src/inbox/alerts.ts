@@ -595,8 +595,9 @@ export async function pushToDevices(
         else if (!part.apart) return false;
       }
       if (part.apart && !(await part.apart)) return false;
-      const statuses = await Promise.all(batch.filter((x) => restOf(x) <= 0).map((x) => one(state, x)));
-      later.push(...batch.filter((x) => restOf(x) > 0));
+      const due = batch.filter((x) => restOf(x) <= 0);
+      const statuses = await Promise.all(due.map((x) => one(state, x)));
+      later.push(...batch.filter((x) => !due.includes(x) || restOf(x) > 0));
       // No answer at all for so many: the service is down or out of reach, and the next batch would wait as long.
       silent = statuses.some((status) => status > 0) ? 0 : silent + statuses.filter((status) => status === NO_ANSWER).length;
       if (silent) state.slowUntil = Date.now() + SLOW_MS;
