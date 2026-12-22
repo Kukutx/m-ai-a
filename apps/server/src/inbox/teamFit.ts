@@ -142,13 +142,13 @@ function read(text: string): Message {
         else if (phraseAt("settled", words, i, language) && !words.slice(Math.max(from, i - 3), i).some((_, k, near) => phraseAt("deny", near, k, language))) m.doubt = true;
       }
     }
-    // The subject's words, without fixed phrases, those of a place apart. A place lasts for the next three words of the sentence.
+    // The subject's words, without denials («nn» is no subject) and fixed phrases, those of a place apart. A place lasts for the next three words of the sentence.
     let hidden = 0;
     let empty = 0;
     let beside = 0;
     for (let i = first; i < m.words.length; i++) {
       const word = m.words[i]!;
-      hidden = Math.max(hidden, i + phraseAt("fixed", m.words, i, language));
+      hidden = Math.max(hidden, i + phraseAt("fixed", m.words, i, language), i + phraseAt("deny", m.words, i, language));
       empty = Math.max(empty, i + phraseAt("empty", m.words, i, language));
       const cue = phraseAt("beside", m.words, i, language);
       if (cue) beside = i + cue + 3;
