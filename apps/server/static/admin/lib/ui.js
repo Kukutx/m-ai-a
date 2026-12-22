@@ -1658,6 +1658,9 @@ const ICONS = {
   settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
+  // Alerts on this computer (1.0.55): on and off.
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
+  belloff: "M8.7 3A6 6 0 0 1 18 8c0 2.2.3 3.8.6 5M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   signout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",

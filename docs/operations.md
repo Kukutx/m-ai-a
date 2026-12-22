@@ -55,6 +55,12 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+Serve the console over HTTP/2 at the proxy (ingress-nginx and the
+[single-server Caddyfile](../deploy/single-server/Caddyfile) do with HTTPS).
+The console keeps event streams open (the Inbox and the request open); over
+HTTP/1.1 a browser opens only six connections to one server, and with several
+console tabs open its other requests wait.
+
 ### Images of the sign-in page
 
 The sign-in page's logos, picture and background (*Settings → Theme and sign-in
