@@ -1,19 +1,20 @@
-import { allowConsoleError, expect, seed, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, seed, test as base, withTestDatabase } from "./helpers.js";
 
 // A widget created from the Public services template (1.0.56), as quick setup creates it, in a real browser: the
 // conversation stays in the open tab, and the first close asks whether to keep it on the device. Yes keeps that one only,
 // for the default days; No, closing without choosing and closing the tab leave nothing of it on the device. With no office
 // open, a request left for the team stays with the team whatever the answer.
 
-test.use({ locale: "it-IT", timezoneId: "Europe/Rome" });
-
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
 const FIRST = "Quali documenti servono per la carta d'identità?";
 const SECOND = "Quando è aperto lo sportello?";
 const QUESTION = "Conservare questa conversazione su questo dispositivo per 7 giorni?";
 
-/** An assistant and a widget created from the template with what quick setup sends; `remove()` deletes both. */
-async function presetWidget(request) {
+/**
+ * An assistant and a widget created from the template with what quick setup sends. Both go after the test, with the team's
+ * hours it set: in a fixture, so that a test out of time says where it stopped.
+ */
+async function presetWidget({ request }, use) {
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const admin = async (method, path, data) => {
     const res = await request.fetch(`/v1/admin${path}`, { method, headers, ...(data === undefined ? {} : { data }) });
@@ -31,16 +32,14 @@ async function presetWidget(request) {
     theme: { teaser: t.widget.teaser, preset: t.widget.preset, ...t.widget.theme },
     features: { helpCenter: t.widget.helpCenter, ...t.widget.features, attachments: false },
   });
-  return {
-    id: widget.id,
-    widget,
-    admin,
-    remove: async () => {
-      await request.delete(`/v1/admin/widgets/${widget.id}`, { headers });
-      await request.delete(`/v1/admin/assistants/${assistant.id}`, { headers });
-    },
-  };
+  await use({ id: widget.id, widget, admin });
+  await admin("PUT", "/operator-hours", { hours: null });
+  await request.delete(`/v1/admin/widgets/${widget.id}`, { headers });
+  await request.delete(`/v1/admin/assistants/${assistant.id}`, { headers });
 }
+
+const test = base.extend({ w: presetWidget });
+test.use({ locale: "it-IT", timezoneId: "Europe/Rome" });
 
 /** Opens the chat: on the start tab (the template has the help center's tabs), then into the conversation or a new one; `home` false: it opens on the conversation. */
 async function openChat(page, id, home = true) {
@@ -106,257 +105,215 @@ async function leaveRequest(w, panel) {
   await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata");
 }
 
-test("the first close asks; Yes: another tab finds that conversation and no other, for 7 days, then neither the device nor the server gives it", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("the first close asks; Yes: another tab finds that conversation and no other, for 7 days, then neither the device nor the server gives it", async ({ page, request, w }) => {
   noDialogs(page);
-  try {
-    // The default days: not written on the widget.
-    expect(w.widget.features).toMatchObject({ storage: "session", keep: true, keepAsk: true });
-    expect(w.widget.features).not.toHaveProperty("keepDays");
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    await closeButton(panel).click();
-    await answer(panel, "No").click();
-    await closed(panel);
-    await openChat(page, w.id);
-    await ask(panel, SECOND);
-    const id = await inTab(page, w.id, "conversation");
-    await closeButton(panel).click();
-    await expect(card(panel)).toContainText("Scegliere «Sì» solo su un dispositivo personale, non su un computer pubblico.");
-    expect(await onDevice(page)).toEqual([]);
-    await answer(panel, "Sì, conserva").click();
-    await closed(panel);
-    expect(await onDevice(page)).toEqual([`m-ai-a:${w.id}:kept`]);
-    const [record] = await kept(page, w.id);
-    expect(record.c).toBe(id);
-    expect(Math.round((record.u - record.t) / 86_400_000)).toBe(7);
-    expect(await reaches(request, w.id, record.a)).toEqual([id]);
+  // The default days: not written on the widget.
+  expect(w.widget.features).toMatchObject({ storage: "session", keep: true, keepAsk: true });
+  expect(w.widget.features).not.toHaveProperty("keepDays");
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  await closeButton(panel).click();
+  await answer(panel, "No").click();
+  await closed(panel);
+  await openChat(page, w.id);
+  await ask(panel, SECOND);
+  const id = await inTab(page, w.id, "conversation");
+  await closeButton(panel).click();
+  await expect(card(panel)).toContainText("Scegliere «Sì» solo su un dispositivo personale, non su un computer pubblico.");
+  expect(await onDevice(page)).toEqual([]);
+  await answer(panel, "Sì, conserva").click();
+  await closed(panel);
+  expect(await onDevice(page)).toEqual([`m-ai-a:${w.id}:kept`]);
+  const [record] = await kept(page, w.id);
+  expect(record.c).toBe(id);
+  expect(Math.round((record.u - record.t) / 86_400_000)).toBe(7);
+  expect(await reaches(request, w.id, record.a)).toEqual([id]);
 
-    const next = await nextTab(page);
-    const panel2 = await openChat(next, w.id);
-    await expect(question(panel2, SECOND)).toBeVisible();
-    await history(panel2);
-    await expect(panel2.locator(".ga-history-open")).toHaveCount(1);
-    // Its days over: on the server, whatever the device says, then on the device.
-    await withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${id}`);
-    expect(await reaches(request, w.id, record.a)).toBe("identity_ended");
-    const late = await nextTab(next);
-    const panel3 = await openChat(late, w.id);
-    await expect(panel3.locator(".ga-greet")).toBeVisible();
-    await expect(panel3.locator(".ga-msg-user")).toHaveCount(0);
-    await expect.poll(() => onDevice(late)).toEqual([]);
-  } finally {
-    await w.remove();
-  }
+  const next = await nextTab(page);
+  const panel2 = await openChat(next, w.id);
+  await expect(question(panel2, SECOND)).toBeVisible();
+  await history(panel2);
+  await expect(panel2.locator(".ga-history-open")).toHaveCount(1);
+  // Its days over: on the server, whatever the device says, then on the device.
+  await withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${id}`);
+  expect(await reaches(request, w.id, record.a)).toBe("identity_ended");
+  const late = await nextTab(next);
+  const panel3 = await openChat(late, w.id);
+  await expect(panel3.locator(".ga-greet")).toBeVisible();
+  await expect(panel3.locator(".ga-msg-user")).toHaveCount(0);
+  await expect.poll(() => onDevice(late)).toEqual([]);
 });
 
-test("No: nothing of it stays on the device nor in the tab, and the server gives it to nobody", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("No: nothing of it stays on the device nor in the tab, and the server gives it to nobody", async ({ page, request, w }) => {
   noDialogs(page);
-  try {
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    const anon = await inTab(page, w.id, "anon");
-    await closeButton(panel).click();
-    await answer(panel, "No").click();
-    await closed(panel);
-    for (const k of ["conversation", "anon", "session", "aside"]) expect(await inTab(page, w.id, k), k).toBeNull();
-    expect(await onDevice(page)).toEqual([]);
-    await expect.poll(() => reaches(request, w.id, anon)).toBe("identity_ended");
-  } finally {
-    await w.remove();
-  }
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  const anon = await inTab(page, w.id, "anon");
+  await closeButton(panel).click();
+  await answer(panel, "No").click();
+  await closed(panel);
+  for (const k of ["conversation", "anon", "session", "aside"]) expect(await inTab(page, w.id, k), k).toBeNull();
+  expect(await onDevice(page)).toEqual([]);
+  await expect.poll(() => reaches(request, w.id, anon)).toBe("identity_ended");
 });
 
-test("closed without choosing: it goes on in this tab, a tap away; the tab closed with the chat open asks nothing, and nothing of it is left", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("closed without choosing: it goes on in this tab, a tap away; the tab closed with the chat open asks nothing, and nothing of it is left", async ({ page, w }) => {
   noDialogs(page);
-  try {
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    await closeButton(panel).click();
-    await expect(card(panel)).toBeVisible();
-    await closeButton(panel).click();
-    await closed(panel);
-    expect(await onDevice(page)).toEqual([]);
-    await openChat(page, w.id);
-    await panel.getByRole("button", { name: "Continua la conversazione precedente" }).click();
-    await expect(question(panel, FIRST)).toBeVisible();
-    // Another one, answered, and the tab closed with the chat open.
-    await menu(panel, "Nuova conversazione");
-    await ask(panel, SECOND);
-    await history(panel);
-    await expect(panel.locator(".ga-history-open")).toHaveCount(2);
-    await panel.locator(".ga-history-open").filter({ hasText: "carta d'identità" }).click();
-    await expect(question(panel, FIRST)).toBeVisible();
-    const next = await nextTab(page);
-    await next.goto(`/demo?widget=${w.id}&locale=it`);
-    expect(await onDevice(next)).toEqual([]);
-    const panel2 = await openChat(next, w.id);
-    await expect(panel2.locator(".ga-greet")).toBeVisible();
-    await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
-    await expect(panel2.getByRole("button", { name: "Continua la conversazione precedente" })).toHaveCount(0);
-  } finally {
-    await w.remove();
-  }
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  await closeButton(panel).click();
+  await expect(card(panel)).toBeVisible();
+  await closeButton(panel).click();
+  await closed(panel);
+  expect(await onDevice(page)).toEqual([]);
+  await openChat(page, w.id);
+  await panel.getByRole("button", { name: "Continua la conversazione precedente" }).click();
+  await expect(question(panel, FIRST)).toBeVisible();
+  // Another one, answered, and the tab closed with the chat open.
+  await menu(panel, "Nuova conversazione");
+  await ask(panel, SECOND);
+  await history(panel);
+  await expect(panel.locator(".ga-history-open")).toHaveCount(2);
+  await panel.locator(".ga-history-open").filter({ hasText: "carta d'identità" }).click();
+  await expect(question(panel, FIRST)).toBeVisible();
+  const next = await nextTab(page);
+  await next.goto(`/demo?widget=${w.id}&locale=it`);
+  expect(await onDevice(next)).toEqual([]);
+  const panel2 = await openChat(next, w.id);
+  await expect(panel2.locator(".ga-greet")).toBeVisible();
+  await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
+  await expect(panel2.getByRole("button", { name: "Continua la conversazione precedente" })).toHaveCount(0);
 });
 
-test("a second tab open on the kept one, which this tab stops keeping: gone there and from the device, it goes on here; the copy the device had opens nothing", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("a second tab open on the kept one, which this tab stops keeping: gone there and from the device, it goes on here; the copy the device had opens nothing", async ({ page, request, w }) => {
   noDialogs(page);
-  try {
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    const id = await inTab(page, w.id, "conversation");
-    // From the menu, with the question on: the server closes the id to it before the device writes it.
-    const closing = page.waitForResponse((r) => r.url().endsWith("/close-identity"));
-    await menu(panel, /^Conserva per 7 giorni/);
-    expect((await (await closing).json()).conversationId).toBe(id);
-    await expect(panel.locator(".ga-banner")).toContainText("La conversazione resta su questo dispositivo");
-    const [record] = await kept(page, w.id);
-    expect(record).toMatchObject({ c: id, v: 2 });
-    expect(await reaches(request, w.id, record.a)).toEqual([id]);
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  const id = await inTab(page, w.id, "conversation");
+  // From the menu, with the question on: the server closes the id to it before the device writes it.
+  const closing = page.waitForResponse((r) => r.url().endsWith("/close-identity"));
+  await menu(panel, /^Conserva per 7 giorni/);
+  expect((await (await closing).json()).conversationId).toBe(id);
+  await expect(panel.locator(".ga-banner")).toContainText("La conversazione resta su questo dispositivo");
+  const [record] = await kept(page, w.id);
+  expect(record).toMatchObject({ c: id, v: 2 });
+  expect(await reaches(request, w.id, record.a)).toEqual([id]);
 
-    const other = await page.context().newPage();
-    const panelB = await openChat(other, w.id);
-    await expect(question(panelB, FIRST)).toBeVisible();
+  const other = await page.context().newPage();
+  const panelB = await openChat(other, w.id);
+  await expect(question(panelB, FIRST)).toBeVisible();
 
-    await menu(panel, /^Non conservare più/);
-    await expect(panel.locator(".ga-banner")).toContainText("La conversazione non è più conservata su questo dispositivo");
-    await expect(panelB.locator(".ga-msg-user")).toHaveCount(0);
-    expect(await onDevice(page)).toEqual([]);
-    await expect.poll(() => reaches(request, w.id, record.a)).toBe("identity_ended");
-    // Here it goes on, also after a reload, under an id of its own.
-    await ask(panel, SECOND);
-    await page.reload();
-    const again = await openChat(page, w.id);
-    await expect(question(again, FIRST)).toBeVisible();
-    await expect(question(again, SECOND)).toBeVisible();
-    expect(await inTab(page, w.id, "conversation")).toBe(id);
-    expect(await inTab(page, w.id, "anon")).not.toBe(record.a);
-  } finally {
-    await w.remove();
-  }
+  await menu(panel, /^Non conservare più/);
+  await expect(panel.locator(".ga-banner")).toContainText("La conversazione non è più conservata su questo dispositivo");
+  await expect(panelB.locator(".ga-msg-user")).toHaveCount(0);
+  expect(await onDevice(page)).toEqual([]);
+  await expect.poll(() => reaches(request, w.id, record.a)).toBe("identity_ended");
+  // Here it goes on, also after a reload, under an id of its own.
+  await ask(panel, SECOND);
+  await page.reload();
+  const again = await openChat(page, w.id);
+  await expect(question(again, FIRST)).toBeVisible();
+  await expect(question(again, SECOND)).toBeVisible();
+  expect(await inTab(page, w.id, "conversation")).toBe(id);
+  expect(await inTab(page, w.id, "anon")).not.toBe(record.a);
 });
 
-test("a person asked for and waited for: the close asks nothing, and the conversation stays in the tab", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("a person asked for and waited for: the close asks nothing, and the conversation stays in the tab", async ({ page, w }) => {
   noDialogs(page);
-  try {
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    const id = await inTab(page, w.id, "conversation");
-    await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
-    await expect(panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
-    await closeButton(panel).click();
-    await closed(panel);
-    await expect(card(panel)).toHaveCount(0);
-    expect(await inTab(page, w.id, "conversation")).toBe(id);
-    expect(await onDevice(page)).toEqual([]);
-  } finally {
-    await w.remove();
-  }
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  const id = await inTab(page, w.id, "conversation");
+  await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+  await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+  await expect(panel.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+  await closeButton(panel).click();
+  await closed(panel);
+  await expect(card(panel)).toHaveCount(0);
+  expect(await inTab(page, w.id, "conversation")).toBe(id);
+  expect(await onDevice(page)).toEqual([]);
 });
 
 for (const choice of ["No", "Sì, conserva"])
-  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, request }) => {
-    const w = await presetWidget(request);
+  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, request, w }) => {
     noDialogs(page);
-    try {
-      const panel = await openChat(page, w.id);
-      await ask(panel, FIRST);
-      const id = await inTab(page, w.id, "conversation");
-      const anon = await inTab(page, w.id, "anon");
-      await leaveRequest(w, panel);
-      await closeButton(panel).click();
-      await expect(card(panel)).toContainText("La richiesta resta comunque attiva.");
-      await answer(panel, choice).click();
-      await closed(panel);
-      const open = async () => expect(await w.admin("GET", `/conversations/${id}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
-      await open();
+    const panel = await openChat(page, w.id);
+    await ask(panel, FIRST);
+    const id = await inTab(page, w.id, "conversation");
+    const anon = await inTab(page, w.id, "anon");
+    await leaveRequest(w, panel);
+    await closeButton(panel).click();
+    await expect(card(panel)).toContainText("La richiesta resta comunque attiva.");
+    await answer(panel, choice).click();
+    await closed(panel);
+    const open = async () => expect(await w.admin("GET", `/conversations/${id}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
+    await open();
 
-      if (choice === "No") {
-        // The tab holds what it held: the conversation under its own id, and the request it follows; the device nothing.
-        expect(await inTab(page, w.id, "conversation")).toBe(id);
-        expect(await inTab(page, w.id, "anon")).toBe(anon);
-        expect(JSON.parse(await inTab(page, w.id, "handoff"))).toMatchObject({ c: id });
-        expect(await onDevice(page)).toEqual([]);
-        await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-        await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
-        const again = await openChat(page, w.id, false);
-        await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
-      } else expect((await kept(page, w.id)).map((k) => k.c)).toEqual([id]);
+    if (choice === "No") {
+      // The tab holds what it held: the conversation under its own id, and the request it follows; the device nothing.
+      expect(await inTab(page, w.id, "conversation")).toBe(id);
+      expect(await inTab(page, w.id, "anon")).toBe(anon);
+      expect(JSON.parse(await inTab(page, w.id, "handoff"))).toMatchObject({ c: id });
+      expect(await onDevice(page)).toEqual([]);
+      await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+      await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+      const again = await openChat(page, w.id, false);
+      await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    } else expect((await kept(page, w.id)).map((k) => k.c)).toEqual([id]);
 
-      const next = await nextTab(page);
-      await next.goto(`/demo?widget=${w.id}&locale=it`);
-      expect(await onDevice(next)).toEqual(choice === "No" ? [] : [`m-ai-a:${w.id}:kept`]);
-      if (choice !== "No") {
-        await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-        await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
-      }
-      const panel2 = await openChat(next, w.id);
-      if (choice === "No") {
-        await expect(panel2.locator(".ga-greet")).toBeVisible();
-        await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
-        await history(panel2);
-        await expect(panel2.locator(".ga-history-open")).toHaveCount(0);
-      } else await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
-    } finally {
-      await w.admin("PUT", "/operator-hours", { hours: null });
-      await w.remove();
+    const next = await nextTab(page);
+    await next.goto(`/demo?widget=${w.id}&locale=it`);
+    expect(await onDevice(next)).toEqual(choice === "No" ? [] : [`m-ai-a:${w.id}:kept`]);
+    if (choice !== "No") {
+      await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+      await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
     }
+    const panel2 = await openChat(next, w.id);
+    if (choice === "No") {
+      await expect(panel2.locator(".ga-greet")).toBeVisible();
+      await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
+      await history(panel2);
+      await expect(panel2.locator(".ga-history-open")).toHaveCount(0);
+    } else await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
   });
 
 test.describe("a phone, 390 px with the text at 125 % (Chrome zooms the page by it), the browser's bars in sight", () => {
   test.use({ viewport: { width: 312, height: 531 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true });
 
-  test("offices closed, a request left: the question at the close, its whole line and both answers are in sight", async ({ page, request }) => {
-    const w = await presetWidget(request);
-    try {
-      const panel = await openChat(page, w.id);
-      await ask(panel, FIRST);
-      await leaveRequest(w, panel);
-      await closeButton(panel).click();
-      for (const part of [panel.locator(".ga-resume-q"), answer(panel, "Sì, conserva"), answer(panel, "No")]) await expect(part).toBeInViewport({ ratio: 1 });
-      expect(await panel.locator(".ga-keep-text").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
-    } finally {
-      await w.admin("PUT", "/operator-hours", { hours: null });
-      await w.remove();
-    }
+  test("offices closed, a request left: the question at the close, its whole line and both answers are in sight", async ({ page, w }) => {
+    const panel = await openChat(page, w.id);
+    await ask(panel, FIRST);
+    await leaveRequest(w, panel);
+    await closeButton(panel).click();
+    for (const part of [panel.locator(".ga-resume-q"), answer(panel, "Sì, conserva"), answer(panel, "No")]) await expect(part).toBeInViewport({ ratio: 1 });
+    expect(await panel.locator(".ga-keep-text").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
   });
 });
 
-test("the browser's storage full: Yes says it did not work, the card stays and nothing is written; No still lets it go", async ({ page, request }) => {
-  const w = await presetWidget(request);
+test("the browser's storage full: Yes says it did not work, the card stays and nothing is written; No still lets it go", async ({ page, request, w }) => {
   noDialogs(page);
   allowConsoleError(page, /QuotaExceeded/);
-  try {
-    const panel = await openChat(page, w.id);
-    await ask(panel, FIRST);
-    const anon = await inTab(page, w.id, "anon");
-    // Filled to its last character by the site itself.
-    await page.evaluate(() => {
-      let fill = "";
-      for (let n = 1 << 23; n >= 1; n >>= 1)
-        try {
-          localStorage.setItem("site", fill + "x".repeat(n));
-          fill += "x".repeat(n);
-        } catch {
-          /* less */
-        }
-    });
-    await closeButton(panel).click();
-    await answer(panel, "Sì, conserva").click();
-    await expect(panel.locator(".ga-banner")).toBeVisible();
-    await expect(card(panel)).toBeVisible();
-    await expect(panel).toHaveClass(/ga-open/);
-    expect(await onDevice(page)).toEqual([]);
-    await answer(panel, "No").click();
-    await closed(panel);
-    await expect.poll(() => reaches(request, w.id, anon)).toBe("identity_ended");
-    expect(await inTab(page, w.id, "conversation")).toBeNull();
-  } finally {
-    await w.remove();
-  }
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  const anon = await inTab(page, w.id, "anon");
+  // Filled to its last character by the site itself.
+  await page.evaluate(() => {
+    let fill = "";
+    for (let n = 1 << 23; n >= 1; n >>= 1)
+      try {
+        localStorage.setItem("site", fill + "x".repeat(n));
+        fill += "x".repeat(n);
+      } catch {
+        /* less */
+      }
+  });
+  await closeButton(panel).click();
+  await answer(panel, "Sì, conserva").click();
+  await expect(panel.locator(".ga-banner")).toBeVisible();
+  await expect(card(panel)).toBeVisible();
+  await expect(panel).toHaveClass(/ga-open/);
+  expect(await onDevice(page)).toEqual([]);
+  await answer(panel, "No").click();
+  await closed(panel);
+  await expect.poll(() => reaches(request, w.id, anon)).toBe("identity_ended");
+  expect(await inTab(page, w.id, "conversation")).toBeNull();
 });
