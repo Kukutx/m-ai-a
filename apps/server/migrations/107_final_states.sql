@@ -13,9 +13,11 @@
 --     as it starts, ends there with a line in the log: the run stays cancelled and no question is asked.
 -- States left out: knowledge_sources (syncs again), tenants (resumes), support_grants (each change holds its row locked
 -- and checks its state first).
--- Locks: SHARE ROW EXCLUSIVE on each table, one after the other in the order the server's transactions write them (so
--- one still running finishes instead of crossing this): reads go on, writes wait until the commit; each lock is waited
--- for at most 5 s. No table is read or rewritten, no column added.
+-- Locks: SHARE ROW EXCLUSIVE on each table, one after the other: reads go on, writes wait until the commit; each lock is
+-- waited for at most 5 s. In the order the server writes them as it answers and works, so such a transaction still
+-- running finishes instead of crossing this. A deletion by cascade (an organization, a widget, an assistant) takes them in
+-- another order: the two may cross, and the database ends one of them (40P01), rolled back whole; when it is this
+-- migration, the next start applies it. No table is read or rewritten, no column added.
 -- Safe to run twice: functions and triggers are replaced (dropped and created: OR REPLACE for a trigger needs
 -- PostgreSQL 14; dropping one that is there makes reads wait too, one that is not there does not). Rollback: they stay, and an older version runs with them.
 

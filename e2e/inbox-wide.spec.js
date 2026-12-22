@@ -1119,6 +1119,7 @@ test("on a phone a channel conversation's refresh does not move the page after i
     await withTestDatabase((sql) => sql`UPDATE messages SET created_at = (SELECT min(created_at) FROM messages WHERE conversation_id = ${cid}) - interval '1 minute' WHERE conversation_id = ${cid} AND role = 'user'`);
     // The channel state is read at each refresh while a text is kept: one kept, so every refresh draws the channel.
     await withTriggersOff((sql) => sql`UPDATE channel_outbound SET state = 'kept' WHERE conversation_id = ${cid} AND source LIKE 'joined:%'`);
+    expect((await api("GET", `/conversations/${cid}/channel?limit=200`)).items.map((o) => o.state), "one text kept").toContain("kept");
     let reads = 0;
     page.on("request", (r) => r.url().includes(`/v1/admin/conversations/${cid}/channel`) && reads++);
     await phoneAt(page, 20, { key: true });

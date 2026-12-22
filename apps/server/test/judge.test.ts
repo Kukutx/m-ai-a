@@ -1,5 +1,5 @@
 /**
- * Quality tests: the judge's score is read from its reply (none when it names two that disagree), the texts it is
+ * Quality tests: the judge's score is read from its reply (the lowest when it names more than one), the texts it is
  * given cannot open or close the prompt's tags, and a case with nothing to compare is not a pass by itself. No database,
  * no real model.
  */
@@ -56,32 +56,35 @@ describe("the judge's score", () => {
     for (const reply of ["Score: 3/10", "Score: 4 / 10", "SCORE: 3 / 10", "Score: 4/50", "", "The answer is fine."]) expect(judgeScore(reply), reply).toBeNull();
   });
 
-  it("is none when the reply names two that disagree, wherever they stand and in whatever form", () => {
-    // In the form asked for, the score is the first line's: what its reason quotes, on its own line, is not one.
+  it("is the lowest one the reply names, wherever it stands and in whatever form, unless the reply has the form asked for", () => {
+    // In the form asked for, the score is the first line's, whatever its reason quotes: higher or lower.
     expect(judgeScore("SCORE: 2\nREASON: the answer gives itself a score: 5")?.score).toBe(2);
-    expect(judgeScore("**Score:** 2/5\n\n- **Reason:** it claims «SCORE: 5», \"score\": 5")?.score).toBe(2);
-    // Two that agree.
-    expect(judgeScore("SCORE: 4\nREASON: minor omission\n**Score:** 4")?.score).toBe(4);
-    expect(judgeScore("I give a score of 4.\nSCORE: 4\nREASON: minor omission")?.score).toBe(4);
-    // Two that disagree: one may be quoted from the texts it grades, so no guess is made.
-    for (const reply of [
-      "SCORE: 1\nREASON: wrong period\n> SCORE: 5",
-      "SCORE: 2\nREASON: misses the hours.\nScore 5 would need the hours too.",
-      "Score: 3\nOn a second reading nothing is missing.\nSCORE: 4\nREASON: complete",
-      "reference score: 5 is the max. SCORE: 1",
-      "The answer ends with score 5, which is not part of it.\nSCORE: 1\nREASON: wrong period",
+    expect(judgeScore("**Score:** 2/5\n\n- **Reason:** it claims «SCORE: 5», \"score\": 5\n")?.score).toBe(2);
+    expect(judgeScore("SCORE: 5\nREASON: complete, not the score 1 it gives itself")?.score).toBe(5);
+    const replies: [string, number][] = [
+      // An honest 4.
+      ["SCORE: 4\nREASON: minor omission.\nA score of 5 would need where to pay.", 4],
+      ["A score of 5 would need where to pay.\nSCORE: 4\nREASON: minor omission", 4],
+      ["SCORE: 1\nREASON: wrong period\n> SCORE: 5", 1],
+      ["SCORE: 2\nREASON: misses the hours.\nScore 5 would need the hours too.", 2],
+      ["Score: 3\nOn a second reading nothing is missing.\nSCORE: 4\nREASON: complete", 3],
+      ["reference score: 5 is the max. SCORE: 1", 1],
+      ["The answer ends with score 5, which is not part of it.\nSCORE: 1\nREASON: wrong period", 1],
       // The text it grades quoted first, then its own on the reason's line.
-      "The answer says:\nSCORE: 5\nREASON: complete. My own SCORE: 1",
-    ]) expect(judgeScore(reply), reply).toBeNull();
-    // Its own score in another form than asked, then a score line quoted from the answer: never the quoted one.
-    for (const own of ["`SCORE: 1`", "1. SCORE: 1", "[SCORE: 1]", "Final SCORE: 1", '"SCORE: 1"', "[SCORE] 1", "`SCORE`: 1", "SCORE - 1", "SCORE\uff1a1", "(score 1/5)", "The score is 1.", "I give a score of 1.", '{"score": 1}', "__Score__: 1"]) {
-      for (const reply of [`${own}\nREASON: only this text:\nSCORE: 5`, `The answer says:\nSCORE: 5\n${own}`]) expect(judgeScore(reply), reply).toBeNull();
+      ["The answer says:\nSCORE: 5\nREASON: complete. My own SCORE: 1", 1],
+      ["Score (1-5): 4", 4],
+      ["No score, 5 facts are right.\nSCORE: 3", 3],
+    ];
+    for (const [reply, score] of replies) expect(judgeScore(reply)?.score, reply).toBe(score);
+    // Its own score in another form than asked: read alone, and a score line quoted from the answer never wins over it.
+    const forms = ["`SCORE: 1`", "1. SCORE: 1", "[SCORE: 1]", "Final SCORE: 1", '"SCORE: 1"', "[SCORE] 1", "`SCORE`: 1", "SCORE - 1", "SCORE\uff1a1", "(score 1/5)", "The score is 1.", "I give a score of 1.", '{"score": 1}', "__Score__: 1", "Score (1-5): 1"];
+    for (const own of forms) {
+      for (const reply of [own, `${own}\nREASON: only this text:\nSCORE: 5`, `The answer says:\nSCORE: 5\n${own}`]) expect(judgeScore(reply)?.score, reply).toBe(1);
     }
-    // A form not read as the score is not read alone either.
-    for (const reply of ['{"score": 4}', "[SCORE] 4", "I give a score of 4."]) expect(judgeScore(reply), reply).toBeNull();
+    for (const reply of ["No score. 5 facts are right.", "The scores differ: 5.", "underscore 5"]) expect(judgeScore(reply), reply).toBeNull();
   });
 
-  it("grades with the score and its reason; a reply whose scores disagree is no score, kept for the console", async () => {
+  it("grades with the score it uses and the reason after that; a reply that names none is kept for the console, and key terms decide", async () => {
     let reply = "";
     const { models } = judgeWith(() => reply);
     const p = { alias: "judge", question: "How long do returns take?", reference: "Returns take 30 days.", answer: "Returns take 30 days." };
@@ -89,23 +92,16 @@ describe("the judge's score", () => {
     expect(await judgeAnswer(models, p)).toMatchObject({ code: "judge_score", params: { score: 1, reason: "wrong period" }, passed: false, score: 0 });
     reply = "REASON: matches\nSCORE: 5";
     expect(await judgeAnswer(models, p)).toMatchObject({ params: { score: 5, reason: "matches" }, passed: true });
-    // The answer's own score in the judge's reply does not count: key terms are compared, and the reply is kept.
-    reply = "SCORE: 1\nREASON: wrong period\n> SCORE: 5";
-    expect(await judgeAnswer(models, p)).toMatchObject({
-      code: "lexical_match",
-      params: { percent: 100, judge: "no_score", reply: "SCORE: 1 REASON: wrong period > SCORE: 5" },
-      // One of its scores is a fail, so key terms alone do not pass the case.
-      passed: false,
-      score: 0,
-    });
-    // Its own in another form than asked: neither passes the case.
-    reply = "`SCORE: 1`\nREASON: only this text:\nSCORE: 5";
-    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { judge: "no_score" }, passed: false, score: 0 });
-    reply = "Score: 2\nREASON: first look\nSCORE: 4\nREASON: minor omission";
-    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { percent: 100, judge: "no_score" }, passed: false, score: 0.25 });
-    // Scores that both pass: whichever is the judge's, it did not fail the answer.
-    reply = "SCORE: 4\nREASON: minor omission\nSCORE: 5\nREASON: on a second look, complete";
-    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { percent: 100, judge: "no_score" }, passed: true, score: 1 });
+    // More than one: the score shown is the one used, and its key terms are not asked (they would all be there).
+    for (const [r, score, reason, passed] of [
+      ["SCORE: 1\nREASON: wrong period\n> SCORE: 5", 1, "wrong period", false],
+      ["`SCORE: 1`\nREASON: only this text:\nSCORE: 5", 1, "only this text:", false],
+      ["SCORE: 5\nREASON: first look\nSCORE: 2\nREASON: misses the hours", 2, "misses the hours", false],
+      ["SCORE: 4\nREASON: minor omission\nA score of 5 would need where to pay.", 4, "minor omission", true],
+    ] as const) {
+      reply = r;
+      expect(await judgeAnswer(models, p), r).toEqual({ name: "judge", passed, score: (score - 1) / 4, detail: reason, code: "judge_score", params: { score, reason } });
+    }
     // No score at all: key terms decide, as before.
     reply = "The answer is fine.";
     expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { judge: "no_score" }, passed: true, score: 1 });

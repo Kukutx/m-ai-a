@@ -458,30 +458,24 @@ export function judgeAlias(models: ModelRegistry, alias: string): string {
   return models.hasAlias("judge") && models.atLeastAsPrivate("judge", alias) ? "judge" : auxAlias(models, alias);
 }
 
-/** A score, also in Markdown or out of 5: `SCORE: 4`, `**Score:** 4`, `Score = 4/5`. */
-const SCORE = /(?<![\p{L}\p{N}])score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/giu;
-/** A score in any other form (`"score": 1`, `[SCORE] 1`, `score of 1`): never read as the score, only as another one. */
-const NAMED_SCORE = /(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?[^\p{L}\p{N}]{0,8}([1-5])(?!\d|\s*\/(?!\s*5(?!\d)))/giu;
-/** The form the prompt asks for: the score first, then the reason, whose text (on its line) may quote another score. */
-const ASKED_FORM = /^([\s>*_#-]*score[\s*_:=#]{0,8}[1-5](?:\s*\/\s*5)?[\s>*_#.,;|-]*reason\W*?[:=])[^\n]*/iu;
+/**
+ * A score from 1 to 5 that a judge's reply names, in whatever form: `SCORE: 4`, `**Score:** 4/5`, `"score": 4`,
+ * `Score (1-5): 4`, `a score of 4`.
+ */
+const NAMED_SCORE = /(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?(?:\s*\(1\s*[-–—]\s*5\))?[^\p{L}\p{N}.,;!?]{0,8}([1-5])(?!\d|\s*\/(?!\s*5(?!\d)))/giu;
+/** The form the prompt asks for, also in Markdown: the score, its reason on one line, and nothing else. */
+const ASKED_FORM = /^[\s>*_#-]*score[\s*_:=#]{0,8}[1-5](?:\s*\/\s*5)?[\s>*_#.,;|-]*reason\W*?[:=][^\n]*\s*$/iu;
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
 
-/** Every score a judge's reply names, wherever it stands, each with where it ends: the first one read, then the others. */
-function scoresIn(reply: string): { score: number; end: number }[] {
-  const text = reply.replace(ASKED_FORM, "$1");
-  const all = (re: RegExp) => [...text.matchAll(re)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length }));
-  const read = all(SCORE);
-  return read.length ? [...read, ...all(NAMED_SCORE)] : [];
-}
-
 /**
- * The judge's score. Null when the reply gives no score, or different ones: the prompt asks for one, and a reply that
- * names two may be quoting one from the texts it grades (no guess is made). `end`: where the first score ends, for the
- * reason after it.
+ * The judge's score, and where it ends (for the reason after it): in the form asked for the first one, whatever the
+ * reason quotes; in any other reply the lowest it names, since a higher one may be quoted from the texts it grades.
+ * Null when it names none.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  const found = scoresIn(reply);
-  return found.length && found.every((f) => f.score === found[0]!.score) ? found[0]! : null;
+  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length }));
+  if (!named.length || ASKED_FORM.test(reply)) return named[0] ?? null;
+  return named.reduce((low, n) => (n.score < low.score ? n : low));
 }
 
 /** Characters that show nothing (a zero-width space, a soft hyphen, a variation selector): a tag reads the same with them. */
@@ -537,12 +531,8 @@ export async function judgeAnswer(
   const status = out.text === null ? out.status : undefined;
   p.log?.warn({ alias: p.alias, reason: miss, ...(status ? { status } : {}) }, "quality test: the judge model gave no score, key terms compared instead");
   const check = lexicalCheck(p.answer, p.reference, " (judge did not answer)", miss);
-  if (!out.text) return check;
-  // Different scores, one of them a fail: the judge may have failed the answer, so its key terms do not pass it.
-  const lowest = Math.min(1, ...scoresIn(out.text).map((f) => (f.score - 1) / 4));
-  const doubt = lowest < JUDGE_PASS ? { passed: false, score: Math.min(check.score, lowest) } : {};
   // The start of a reply without a score, so the console shows why (test content; never logged).
-  return { ...check, ...doubt, params: { ...check.params, reply: out.text.replace(/\s+/g, " ").slice(0, JUDGE_REPLY_CHARS) } };
+  return out.text ? { ...check, params: { ...check.params, reply: out.text.replace(/\s+/g, " ").slice(0, JUDGE_REPLY_CHARS) } } : check;
 }
 
 /** The judge check by key terms only: without a judge model, or `judge` says why the judge model gave no score. */
