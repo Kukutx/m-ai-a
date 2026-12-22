@@ -42,8 +42,8 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
-  /** A person is asked for here: the other tabs of the conversation hear it (1.0.56). */
-  asks(): void;
+  /** A person is asked for here or the request `failed`: the other tabs of the conversation hear it (1.0.56). */
+  asks(failed?: boolean): void;
   /**
    * The conversation held behind the question whether to continue (putAside) is held no longer: `continued` (loaded
    * again), else left (a new chat, a question that started a new one, another visitor). A loaded conversation's mode
