@@ -105,40 +105,50 @@ export function useSession(session) {
   clearInterval(timer);
   timer = current ? setInterval(checkSession, 4 * 60_000) : null;
   // A tab looked at again asks at once: one left open while its session ended or changed in another tab clears before
-  // it is read.
+  // it is read. A tab that never ran on the cookie has nothing to ask.
   if (current && !listening) {
     listening = true;
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkSession());
-    window.addEventListener("focus", checkSession);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && lookedAt());
+    window.addEventListener("focus", lookedAt);
   }
 }
+
+let away = () => {};
+/** What happens when a tab that lost its session is looked at again; auth.js sets it (someone may have signed in again in another tab). */
+export const onLookedAtWithoutSession = (handler) => (away = handler);
+const lookedAt = () => (current ? checkSession() : away());
 
 /** What happens when the keep-alive finds this tab's session ended; auth.js sets it (as for a refused request). */
 export const onSessionGone = (handler) => (gone = handler);
 
-/** The keep-alive, one at a time: the session ended (401) goes to `gone`; another person's session reloads the page. */
+/** The keep-alive, one at a time: the session ended (401) goes to `gone`; another person's session reloads the page (reloadFor). */
 function checkSession() {
-  if (!current) return;
   checking ??= requestAs("/v1/admin/session/keep-alive", { method: "POST", headers: sessionHeaders() }, (r) => (r.status === 204 ? null : r.json()))
     .then(({ res, data }) => {
       const details = data?.error?.details;
       if (!current) return;
       if (res?.status === 401) gone();
-      else if (res?.status === 409 && details?.reason === "session_changed" && !sameOwner(details.session)) {
-        changeIdentity();
-        location.reload();
-      }
+      else if (res?.status === 409 && details?.reason === "session_changed" && !sameOwner(details.session) && !reloadFor(details.session)) gone();
     })
-    .finally(() => (checking = null));
+    .finally(() => {
+      checking = null;
+      // Lost here, or by a refused request while this was on its way: someone may have signed in again since it was asked.
+      if (!current) away();
+    });
+}
+
+/** The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. */
+export async function browserSession() {
+  const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
+  const data = res?.ok ? await res.json().catch(() => null) : null;
+  return data?.session ?? null;
 }
 
 /** Asks the server who the browser's session is, and runs on it if there is one. */
 export function probe() {
   probing = (async () => {
     if (!(await previewOn())) return null;
-    const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
-    const data = res?.ok ? await res.json().catch(() => null) : null;
-    useSession(data?.session ?? null);
+    useSession(await browserSession());
     return current;
   })();
   return probing;
@@ -163,6 +173,25 @@ export function sameOwner(next) {
   const moved = next.id !== current.id;
   useSession(next);
   if (moved) switched?.();
+  return true;
+}
+
+/** The session this tab was last loaded again for. */
+const LOADED_FOR = "m-ai-a-admin-loaded-for";
+/**
+ * Someone else's session is in the cookie, and this page is not theirs: whoever is signed in changes, and the page is
+ * loaded again for them (the browser asks first when something is typed). Once for each session: false when it was
+ * already, because the person chose to stay or the page still does not get on with that session. This tab has no session
+ * then, and asks to sign in; it never loads again and again.
+ */
+export function reloadFor(session) {
+  const id = String(session?.id ?? "");
+  try {
+    if (sessionStorage.getItem(LOADED_FOR) === id) return false;
+    sessionStorage.setItem(LOADED_FOR, id);
+  } catch {}
+  changeIdentity();
+  location.reload();
   return true;
 }
 

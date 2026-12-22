@@ -67,7 +67,9 @@ beforeAll(async () => {
 beforeEach(() => {
   sent = [];
   reloads = 0;
+  sessionStorage.removeItem("m-ai-a-admin-loaded-for");
   session.useSession(null);
+  session.onLookedAtWithoutSession(() => {});
   session.onSessionGone(() => {});
   session.onSessionSwitch(null);
   ui.onConfirmRequired(null);
@@ -148,6 +150,44 @@ describe("api() on the browser's console session", () => {
     last().answer(changed({ id: "ses_b", tenantId: "ten_1", actor: { type: "user", id: "usr_b" } }));
     expect(await outcome(call)).toBe(PENDING);
     expect([forgot, reloads]).toEqual([1, 1]);
+  });
+
+  it("someone else's session the page was loaded again for already: no second time, and the call is refused as after an ended session", async () => {
+    const B = { id: "ses_b", tenantId: "ten_1", actor: { type: "user", id: "usr_b" } };
+    const told: unknown[] = [];
+    ui.onSessionEnd((_key: string | null, sentOn: string | null) => {
+      told.push(sentOn);
+      return true;
+    });
+    session.useSession(A);
+    void ui.api("GET", "/assistants");
+    last().answer(changed(B));
+    await tick();
+    expect(reloads).toBe(1);
+    // The person chose to stay, or the page that was loaded again still is not theirs.
+    const write = ui.api("POST", "/sources", { name: "typed by the one before" });
+    expect(last().init.headers).toMatchObject({ "x-m-ai-a-session": "ses_a" });
+    last().answer(changed(B));
+    expect(await outcome(write)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    const file = ui.requestFile("/conversations/export", (r: { json: () => unknown }) => r.json());
+    last().answer(changed(B));
+    expect(await outcome(file)).toMatchObject({ value: { res: { ok: false, status: 401 } } });
+    expect([reloads, told]).toEqual([1, ["ses_a", "ses_a"]]);
+    // Yet another session is another person's sign-in: once for that one.
+    void ui.api("GET", "/assistants");
+    last().answer(changed({ ...B, id: "ses_b2" }));
+    await tick();
+    expect(reloads).toBe(2);
+  });
+
+  it("another session found by a request sent before this tab lost its own reloads nothing", async () => {
+    session.useSession(A);
+    const calls = [ui.api("GET", "/assistants"), ui.requestFile("/conversations/export", (r: { json: () => unknown }) => r.json())];
+    session.useSession(null);
+    for (const s of sent) s.answer(changed({ ...A, id: "ses_a2" }));
+    expect(await outcome(calls[0]!)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    expect(await outcome(calls[1]!)).toMatchObject({ value: { res: { ok: false, status: 401 } } });
+    expect(reloads).toBe(0);
   });
 
   it("the same person signed in again elsewhere: the call is sent again on the new session", async () => {
@@ -270,6 +310,34 @@ describe("the keep-alive, when the tab is looked at again", () => {
     await tick();
     await tick();
     expect([reloads, session.cookieSession()?.id]).toEqual([1, "ses_a2"]);
+  });
+
+  it("finds someone else's session the page was loaded again for already: the page is told that its own ended", async () => {
+    let gone = 0;
+    session.onSessionGone(() => (gone++, session.useSession(null)));
+    session.useSession(A);
+    for (let i = 0; i < 2; i++) {
+      lookAgain();
+      keepAlive()[i]!.answer(changed({ id: "ses_b", tenantId: "ten_1", actor: { type: "user", id: "usr_b" } }));
+      await tick();
+      await tick();
+    }
+    expect([reloads, gone]).toEqual([1, 1]);
+  });
+
+  it("without a session the page is told to look for one: when looked at, and after a check that lost its own meanwhile", async () => {
+    let looked = 0;
+    session.onLookedAtWithoutSession(() => looked++);
+    session.useSession(A);
+    lookAgain();
+    expect(looked).toBe(0);
+    session.useSession(null);
+    keepAlive()[0]!.answer(changed({ ...A, id: "ses_a2" }));
+    await tick();
+    await tick();
+    expect(looked).toBe(1);
+    lookAgain();
+    expect([looked, keepAlive().length, reloads]).toEqual([2, 1, 0]);
   });
 
   it("one on its way when whoever is signed in changes does nothing, and does not hold up the next", async () => {

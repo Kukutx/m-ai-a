@@ -3,7 +3,7 @@
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
 import { frameBand, frameFooter, mountFrame } from "./frame.js";
-import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
+import { NEVER, cookieSession, identitySignal, onIdentityChange, reloadFor, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
@@ -214,14 +214,16 @@ export async function api(method, path, body, again = false) {
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
+  // The browser's session is someone else's and this page is not loaded again for them (once is enough, or this tab lost
+  // its own meanwhile): a refused request.
+  let notTheirs = false;
   if (onCookie && !again) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
       if (sameOwner(details.session)) return api(method, path, body, true);
-      changeIdentity();
-      location.reload();
-      return NEVER;
+      if (cookieSession() && reloadFor(details.session)) return NEVER;
+      notTheirs = true;
     }
     if (res.status === 403 && details?.reason === "confirm_required" && !form && confirmAgain) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
@@ -230,7 +232,8 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  const ended = (res.status === 401 || notTheirs) && sessionEnded(key, sentOn);
+  if (ended || notTheirs) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -239,7 +242,7 @@ export async function api(method, path, body, again = false) {
  * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
  * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
  * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers).
+ * gets the page afresh (and this never answers), once: then it is a refused request (401).
  */
 export async function requestFile(path, read) {
   const key = getKey();
@@ -252,9 +255,9 @@ export async function requestFile(path, read) {
   const details = first.data?.error?.details;
   if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
   if (sameOwner(details.session)) return once();
-  changeIdentity();
-  location.reload();
-  return NEVER;
+  if (cookieSession() && reloadFor(details.session)) return NEVER;
+  sessionEnded(key, first.sentOn);
+  return { ...first, res: { ok: false, status: 401 } };
 }
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */

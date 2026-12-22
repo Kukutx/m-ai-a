@@ -5,7 +5,7 @@ import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { changeIdentity, cookieSession, forgetKept, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere } from "./ui.js";
 
 export let me = null;
@@ -157,8 +157,10 @@ export function loginView(error) {
     });
   };
   load();
-  return signInCard(null, lead, msg, methods, others);
+  return (signInPage = signInCard(null, lead, msg, methods, others));
 }
+/** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
+let signInPage = null;
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
 function ssoForm(o, { primary }) {
@@ -208,8 +210,11 @@ function toSignInPage(error) {
   render(error);
 }
 
+/** The browser's session this tab was signed out of on purpose. */
+let signedOutOf = null;
 export async function signOut() {
   if (!(await mayLeave())) return;
+  signedOutOf = cookieSession()?.id ?? null;
   // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
   await alertsSignedOut();
   const key = getKey();
@@ -377,6 +382,31 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
+/**
+ * A tab that lost the browser's session is looked at again: someone may have signed in again in another tab meanwhile.
+ * The same person goes on where they were, with what was typed (drawn afresh when their role or sites changed). For
+ * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
+ * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
+ * purpose stays so until another session than that one is there.
+ */
+async function backAgain() {
+  const before = me;
+  if (signedInHere() || !(before || signInPage?.isConnected)) return;
+  const session = await browserSession();
+  // Signed in here meanwhile (another look may have been faster), or signed out.
+  if (!session || me !== before || signedInHere()) return;
+  if (!before) {
+    if (session.id === signedOutOf || !signInPage?.isConnected) return;
+    useSession(session);
+    return render();
+  }
+  if (session.tenantId === before.tenantId && session.actor.id === before.id) {
+    useSession(session);
+    // Not known who they are now (no answer): the tab asks again when it is looked at again.
+    await resumed(before, againDialog).catch(() => cookieSession()?.id === session.id && useSession(null));
+  } else reloadFor(session);
+}
+onLookedAtWithoutSession(backAgain);
 // The same person goes on with another session of theirs (signed in again in another tab): who are they now?
 onSessionSwitch(() => me && resumed(me, null, true).catch(() => {}));
 
@@ -427,6 +457,8 @@ async function resumed(before, dlg, quiet = false) {
   if (!quiet) announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
 }
 
+/** "Sign in again" while it is open. */
+let againDialog = null;
 function signInAgain() {
   asking = true;
   const before = me;
@@ -459,8 +491,11 @@ function signInAgain() {
     );
     (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
   };
-  const dlg = modal(tx("Sign in again"), body);
+  const dlg = (againDialog = modal(tx("Sign in again"), body));
   dlg.classList.add("narrow", "sign-in-again");
-  dlg.addEventListener("close", () => (asking = false));
+  dlg.addEventListener("close", () => {
+    asking = false;
+    againDialog = null;
+  });
   start();
 }
