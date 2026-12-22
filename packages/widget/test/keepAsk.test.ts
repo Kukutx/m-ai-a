@@ -1568,6 +1568,38 @@ describe("New conversation from History and the help center, and a kept conversa
       expect(w.$(".ga-msg-assistant")).toBeNull();
     });
 
+  for (const [where, show] of [
+    [
+      "History",
+      async (w: W) => {
+        w.$$(".ga-tab")[1]!.click();
+        await until(() => w.$(".ga-history-item"));
+      },
+    ],
+    [
+      "an article of the help center",
+      async (w: W) => {
+        w.$$(".ga-tab")[2]!.click();
+        await until(() => w.$(".ga-help-row"));
+        w.$<HTMLButtonElement>(".ga-help-row")!.click();
+        await until(() => w.$(".ga-article-ask"));
+      },
+    ],
+  ] as const)
+    it(`Close pressed with ${where} on screen asks first whether to keep the conversation; Yes keeps it and closes`, async () => {
+      server(HELP);
+      withRoutes(help);
+      const w = mount();
+      await ask(w);
+      await show(w);
+      closeBtn(w).click();
+      await until(() => card(w));
+      yes(w).click();
+      await until(() => !opened(w));
+      expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+      expect(card(w)).toBeNull();
+    });
+
   it("a conversation kept under another id, opened from History, becomes this tab's: read under its own id", async () => {
     const sent = server(ASK);
     const w = mount();
