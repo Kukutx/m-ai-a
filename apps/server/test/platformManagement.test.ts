@@ -388,6 +388,47 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     expect(grantFree).toBe(true);
   });
 
+  it("takes a revoke's grants in id order, as disabling an operator does, so the two never wait on each other", async () => {
+    const ops = await operator("operations");
+    const customer = await createTenant(t.sql, "Customer revoked while its operator is disabled");
+    const own = await t.user("owner", "owner-order@customer.example.org", customer);
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    // Two entries of one operator (a write entry does not reuse a reading one): the revoke ends the higher id.
+    const a = (await enter(ops, customer, "configuration")).body.grant.id as string;
+    const b = (await enter(ops, customer, "write")).body.grant.id as string;
+    expect(a).not.toBe(b);
+    const [lo, hi] = [a, b].sort();
+    // Disabling the operator takes their grants in id order (endOperatorSupport): holding the lower, it would wait for
+    // the higher. The revoke waits for the lower too, holding neither.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const holding = new Promise<void>((r) => (taken = r));
+    const disabling = t.sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM support_grants WHERE id = ${lo!} FOR UPDATE`;
+      taken();
+      await held;
+    });
+    await holding;
+    const revoking = t.call(own.token, "POST", `/support/${hi}/revoke`);
+    await vi.waitFor(async () => {
+      const [w] = await t.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%support_grants%' AND pid <> pg_backend_pid()`;
+      expect(w!.n).toBeGreaterThan(0);
+    });
+    const higherFree = await t.sql`SELECT 1 FROM support_grants WHERE id = ${hi!} FOR UPDATE NOWAIT`.then(
+      () => true,
+      () => false,
+    );
+    release();
+    await disabling;
+    expect((await revoking).status).toBe(200);
+    expect(higherFree).toBe(true);
+    const ended = await t.sql<{ id: string; status: string }[]>`SELECT id, status FROM support_grants WHERE id IN ${t.sql([lo!, hi!])} ORDER BY id`;
+    expect(ended.map((g) => g.status)).toEqual(["ended", "revoked"]);
+  });
+
   it("ends a support session left unused for SUPPORT_IDLE_MINUTES, and no longer counts it as open; the grant stays", async () => {
     const ops = await operator("operations");
     const customer = await createTenant(t.sql, "Customer left open");
