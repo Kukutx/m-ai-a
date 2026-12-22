@@ -219,12 +219,12 @@ describe("the help assistant's answer", () => {
 });
 
 describe("the prompt and the connection's context window", () => {
-  /** A guide of six long parts that all fit the question. */
-  const longGuide = () => {
+  /** A guide of six long parts (about 3,500 characters each, or `repeat` sentences) that all fit the question. */
+  const longGuide = (repeat = 60) => {
     const dir = mkdtempSync(join(tmpdir(), "guide-"));
     mkdirSync(join(dir, "it"));
     mkdirSync(join(dir, "en"));
-    const body = (n: number) => `Per collegare un modello premi **Aggiungi modello** (${n}). ${"Il modello risponde dalle fonti della base di conoscenza. ".repeat(60)}`;
+    const body = (n: number) => `Per collegare un modello premi **Aggiungi modello** (${n}). ${"Il modello risponde dalle fonti della base di conoscenza. ".repeat(repeat)}`;
     const parts = [1, 2, 3, 4, 5, 6].map((n) => `## Collegare un modello ${n}\n\n${body(n)}\n`).join("\n");
     writeFileSync(join(dir, "it", "guida.md"), `# Guida\n\n${parts}`);
     writeFileSync(join(dir, "en", "guide.md"), "# Guide\n\n## Models\n\nConnect a model.\n");
@@ -256,11 +256,12 @@ describe("the prompt and the connection's context window", () => {
   });
 
   it("counts a question in another script (Chinese) a token a character, so it fits the window too", async () => {
-    const guide = longGuide();
+    // Parts of about 1,500 characters: how many fit follows the room left closely.
+    const guide = longGuide(26);
     const { view, own } = reg(4096);
-    // A long question typed in Chinese, with the guide's words in it (the search finds the parts by them).
-    const zh = { ...q, question: `Come collego un modello? ${"请详细说明每一个步骤".repeat(90)}` };
-    expect(zh.question.length).toBeGreaterThan(900);
+    // A long question typed in Chinese (up to the 1,000 characters a question may have), with the guide's words in it.
+    const zh = { ...q, question: `Come collego un modello? ${"请详细说明每一个步骤".repeat(97)}` };
+    expect(zh.question.length).toBeLessThanOrEqual(1000);
     await answerHelp(guide, view, zh, { timeoutMs: 5000 });
     const call = own.calls[0]!;
     const text = call.system + call.messages.map((m) => ("content" in m ? String(m.content) : "")).join("");
