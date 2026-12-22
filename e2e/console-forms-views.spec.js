@@ -489,18 +489,21 @@ for (const [name, size] of [
     expect(seen.names).toEqual(["Label", "Address", "Short description (optional)", "Icon", "Language", "Text (optional)"]);
     expect(await audit(panel, { only: "fields" })).toEqual([]);
     // Four in a line only where each text field has 200 px; otherwise two a line, «×» at the end of the first.
+    // Everywhere «×» stands level with the Label's box, and the Label's name sits just over its box.
     const link = await panel.locator(".link-row:not(.link-head)").first().evaluate((row) => {
       const at = (sel) => row.querySelector(sel).querySelector("input, select").getBoundingClientRect();
       const [label, url, desc, icon] = [".link-label", ".link-url", ".link-desc", ".link-icon"].map(at);
       const remove = row.querySelector(".link-remove button").getBoundingClientRect();
-      return { one: Math.round(label.top) === Math.round(desc.top), narrowest: Math.round(Math.min(label.width, url.width, desc.width)), lines: [label, url, desc, icon].map((r) => Math.round(r.top)), removeTop: Math.round(remove.top), labelTop: Math.round(label.top) };
+      const name = row.querySelector(".link-label .link-cell-name").getBoundingClientRect();
+      return { one: Math.round(label.top) === Math.round(desc.top), narrowest: Math.round(Math.min(label.width, url.width, desc.width)), lines: [label, url, desc, icon].map((r) => Math.round(r.top)), removeTop: remove.top, labelTop: label.top, nameGap: name.height ? label.top - name.bottom : 0 };
     });
+    expect(Math.abs(link.removeTop - link.labelTop), "«×» level with the Label's box").toBeLessThanOrEqual(1);
+    expect(link.nameGap, "the Label's name just over its box").toBeLessThanOrEqual(8);
     if (link.one) expect(link.narrowest, "a text field of a link in one line").toBeGreaterThanOrEqual(200);
     else if (size.width > 430) {
       expect(link.lines[0]).toBe(link.lines[1]);
       expect(link.lines[2]).toBe(link.lines[3]);
       expect(link.lines[2]).toBeGreaterThan(link.lines[0]);
-      expect(link.removeTop).toBeLessThan(link.lines[2]);
     }
   });
 
