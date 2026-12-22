@@ -434,7 +434,10 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
         let here = 0;
         let go = () => {};
         const both = new Promise<void>((r) => (go = r));
-        return () => (++here === 2 && go(), both);
+        return () => {
+          if (++here === 2) go();
+          return both;
+        };
       };
       // Both codes are counted before either is looked at, and both refused before either takes back what was counted.
       const [bothCounted, bothRefused] = [two(), two()];

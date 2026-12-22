@@ -299,8 +299,8 @@ test("the same person signed in again after their role or sites were lowered: an
   expect((await admin(request, "PATCH", `/users/${id}`, { role: "agent" })).status()).toBe(200);
   await cookieOf(context, baseURL, email);
   await lookAgain(page);
-  await expect(menu("inbox")).toHaveCount(1);
-  await expect(menu("overview")).toHaveCount(0);
+  // The agent's menu itself: the page is loaded again for the new role, and while it is empty it has no Overview either.
+  await expect(page.locator('.nav:has([data-view="inbox"]):not(:has([data-view="overview"]))')).toHaveCount(1);
   await expect.poll(seen).toEqual({ role: "agent", widgetScope: null });
 
   // Their sites are narrowed and they sign in again: the same role, yet the page is drawn afresh for one site (nothing
