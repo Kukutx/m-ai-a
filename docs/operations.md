@@ -193,6 +193,12 @@ a certificate from your organization's own authority: run the check with
   then gets the same answer with nothing of it done. Work already started (a
   request past that point, a job, an alert, an e-mail) waits for its
   connection, so a full pool delays it and never loses or repeats it.
+  A job whose statement is stopped keeps what it had already saved, and is
+  tried again as after any other failure, if its kind has attempts left: after
+  30 seconds, then after twice as long each time. After the last attempt it is
+  marked as failed, with the database's message. In a sync, a page whose
+  statement is stopped counts as a page that failed: the others go on, and the
+  next sync reads it again.
   Migrations, vector index builds, maintenance tasks, the conversations export
   and what takes longer the more there is (deleting a knowledge source, an
   assistant, a channel or an organization, erasing a person) run without the

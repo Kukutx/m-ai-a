@@ -350,6 +350,24 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(runs).toBe(1);
   });
 
+  it("tries a job again whose statement was stopped at the limit, and keeps what it had saved", async () => {
+    const id = await enqueueJob(sql, tenantId, "check_suggestions", {});
+    let slow = true;
+    const worker = new JobWorker(limited, createLogger("silent"), {
+      check_suggestions: async (job) => {
+        await limited`UPDATE jobs SET payload = payload || '{"saved": true}' WHERE id = ${job.id}`;
+        if (slow) await limited`SELECT pg_sleep(${(LIMIT_MS * 3) / 1000})`;
+      },
+    });
+    const state = () => sql`SELECT status, attempts, last_error, payload, round(extract(epoch FROM run_after - updated_at))::int AS wait FROM jobs WHERE id = ${id}`;
+    await worker.tick();
+    expect(await state()).toEqual([{ status: "queued", attempts: 1, last_error: "canceling statement due to statement timeout", payload: { saved: true }, wait: 30 }]);
+    slow = false;
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${id}`;
+    await worker.tick();
+    expect(await state()).toMatchObject([{ status: "succeeded", attempts: 2, last_error: null }]);
+  });
+
   it("applies a migration that runs longer than the limit, also after waiting for another instance's run", async () => {
     const dir = await mkdtemp(join(tmpdir(), "d5-migrations-"));
     try {
