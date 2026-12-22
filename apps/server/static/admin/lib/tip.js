@@ -30,6 +30,8 @@ let timer = 0;
 let watch = 0;
 let closedAt = Number.NEGATIVE_INFINITY;
 let focusedAt = Number.NEGATIVE_INFINITY;
+/** Where the pointer was last: a page that scrolls under a pointer at rest tells of it as if it had come over something. */
+let restsAt = "";
 /** The button a finger is held on whose name shows: its press is not carried out. */
 let held = null;
 
@@ -107,6 +109,11 @@ export function startTips() {
     "pointerover",
     (e) => {
       if (e.pointerType === "touch" || !(e.target instanceof Element)) return;
+      const at = `${e.clientX},${e.clientY}`;
+      const still = at === restsAt;
+      restsAt = at;
+      // The keyboard's name stays while the pointer rests.
+      if (still && owner && owner === document.activeElement) return;
       if (tip?.contains(e.target)) return giveWay(e) || clearTimeout(timer);
       const el = e.target.closest(WITH_TIP);
       if (el && el === owner) return clearTimeout(timer);
@@ -119,8 +126,20 @@ export function startTips() {
     },
     { passive: true },
   );
-  document.addEventListener("pointermove", (e) => owner && e.target instanceof Node && tip.contains(e.target) && giveWay(e), { passive: true });
-  document.documentElement.addEventListener("pointerleave", () => (owner ? later(hide, LEAVE) : clearTimeout(timer)));
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      restsAt = `${e.clientX},${e.clientY}`;
+      if (owner && e.target instanceof Node && tip.contains(e.target)) giveWay(e);
+    },
+    { passive: true },
+  );
+  // A finger lifted leaves the page too: its name has its own time (pointerup).
+  document.documentElement.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "touch") return;
+    if (owner) later(hide, LEAVE);
+    else clearTimeout(timer);
+  });
   document.addEventListener(
     "pointerdown",
     (e) => {

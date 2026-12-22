@@ -44,7 +44,7 @@
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
 .nav-item[data-view="inbox"]>.nav-count{position:absolute;inset-inline-end:8px}
 /* A laptop's short window (1366×768 and the like): closer rows. */
-@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}}
+@media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}.side .help-entry{padding-bottom:var(--space-1)}.side .account{padding-block:0 var(--space-1)}.side .account>.who{padding-block:6px}}
 /* The menu is one piece (1.0.56): the pages, «Help» and the account follow one another, nothing is held over them. Where
    there is room to spare, «Help» and the account rest at the menu's foot. Only the phone's drawer scrolls by itself, whole:
    a soft shade at the bottom says that there is more (data-more, lib/menu.js). */

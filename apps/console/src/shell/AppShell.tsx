@@ -214,7 +214,7 @@ function AccountMenu({ me }: { me: Me }) {
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
   // Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own.
-  const role = me.type === "support" ? t("Provider support") : key ? `${t("Admin key")}${DOT}${t(ROLE[me.role])}` : t(ROLE[me.role]);
+  const role = me.type === "support" ? t("Provider support") : key ? `${t("Key")}${DOT}${t(ROLE[me.role])}` : t(ROLE[me.role]);
   // Not the name the installation's first setup gave the organisation («Default»), as in the classic console.
   const place = me.tenantNameFromSetup ? null : me.tenantName;
   return (

@@ -244,18 +244,20 @@ function render(error) {
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
-  // A key shows its name, a key icon and "Admin key · Owner", so it does not read like a person.
+  // A key shows its name, a key icon and "Key · Owner" (on hover "Admin key · Owner"), so it does not read like a person;
+  // the short word keeps it on one line in Italian too.
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   // An operator of the provider by their platform role alone: their base role (always Viewer) says nothing true, and the
   // provider's own organization is the only one they are in. A «·» goes to the next line with its word, never left at a
   // line's end.
-  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
+  const role = isKey ? `${tx("Key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
   const org = me.platformRole || me.tenantNameFromSetup ? "" : me.tenantName || "";
-  const roleLine = (org ? `${role} · ${org}` : role).replace("\u00a0", " ");
+  const said = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : role;
+  const roleLine = (org ? `${said} · ${org}` : said).replace("\u00a0", " ");
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
   // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
   // one for the pages it does not have yet.

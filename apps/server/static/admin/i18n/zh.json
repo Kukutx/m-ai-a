@@ -472,6 +472,7 @@
 "The API could not be read.": "无法读取 API。",
 "Keep forever": "永久保留",
 "Keep in sync": "自动同步",
+"Key": "密钥",
 "Key created. Copy it now: it is shown only once.": "密钥已创建。请立即复制：它只显示这一次。",
 "Key \"{0}\" created.": "密钥“{0}”已创建。",
 "API key (shown once)": "API 密钥（只显示一次）",
