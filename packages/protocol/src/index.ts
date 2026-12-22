@@ -162,6 +162,8 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    /** The line under the input box while a person answers (1.0.55). */
+    humanNotice: z.string(),
     keepAskQuestion: z.string(),
     keepAskText: z.string(),
     keepAskYes: z.string(),
@@ -583,6 +585,12 @@ export const Message = z.object({
    * model wrote with it (none for a message that only asked for a person). Absent otherwise.
    */
   handoffProposed: z.literal(true).optional(),
+  /** A person's reply that went by e-mail to the address the visitor left (1.0.55, POST /v1/admin/conversations/{id}/reply/email), not in the chat. Absent: in the chat. */
+  via: z.literal("email").optional(),
+  /** With `via`, in the console for those who reply to visitors: the address it went to. */
+  viaAddress: z.string().optional(),
+  /** With `via`, in the console: the mail server did not confirm it (or it is being sent), so it may not have gone out. */
+  viaUncertain: z.literal(true).optional(),
   /**
    * The run that writes (or wrote) this assistant answer (1.0.42; absent on replies by a person and on
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
