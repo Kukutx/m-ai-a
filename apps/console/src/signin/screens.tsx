@@ -268,31 +268,47 @@ export function SignInStep({
   );
 }
 
-/** The second factor after a right password: the authenticator app's code, or a recovery code. */
+/** The ways through the second factor. */
+export type SecondFactorMode = "totp" | "recovery" | "passkey";
+
+/**
+ * The second factor after a right password: the authenticator app's code, a recovery code or a passkey. A passkey stands
+ * under the code; without an authenticator app it is the first way offered.
+ */
 export function SecondFactorStep({
   email,
   methods,
   mode,
+  passkey = false,
   error = null,
+  passkeyError = null,
   busy = false,
   ended = false,
   code = "",
   onSubmit,
+  onPasskey,
   onMode,
   onRestart,
   onChangeAccount = onRestart,
 }: {
   email?: string;
   methods: string[];
-  mode: "totp" | "recovery";
+  mode: SecondFactorMode;
+  /** The account has a passkey and this browser can use it. */
+  passkey?: boolean;
+  /** What is wrong with the code. */
   error?: React.ReactNode;
-  busy?: boolean;
+  /** What went wrong with the passkey. */
+  passkeyError?: React.ReactNode;
+  /** The way that waits for the server: only its button spins. */
+  busy?: "code" | "passkey" | false;
   /** This sign-in is over (too many wrong codes, too late): the step says why, and only the way back is left. */
   ended?: boolean;
   /** A code already typed (the gallery). */
   code?: string;
   onSubmit: (code: string) => void;
-  onMode: (mode: "totp" | "recovery") => void;
+  onPasskey?: () => void;
+  onMode: (mode: SecondFactorMode) => void;
   /** Back to the first step, the same address in it. */
   onRestart: () => void;
   /** Back to the first step for someone else. */
@@ -300,17 +316,62 @@ export function SecondFactorStep({
 }) {
   const { t } = useI18n();
   const recovery = mode === "recovery";
-  const both = !ended && methods.includes("totp") && methods.includes("recovery");
+  const first = mode === "passkey";
+  // From the passkey a recovery code is the other way; between the two codes, each from the other.
+  const other = !ended && methods.includes("recovery") && (first || methods.includes("totp"));
+  // Back where the person was: the browser's prompt took the focus, and the button was off until the answer.
+  const passkeyRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (passkeyError && !busy) passkeyRef.current?.focus();
+  }, [passkeyError, busy]);
   return (
     <AuthLayout
       title={t("Two-step verification")}
-      description={recovery ? t("Enter one of the recovery codes you saved.") : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")}
+      description={
+        first
+          ? t("Confirm with your passkey to finish signing in.")
+          : recovery
+            ? t("Enter one of the recovery codes you saved.")
+            : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")
+      }
       back={ended ? undefined : { onClick: onRestart }}
     >
       {email ? <AccountChip email={email} onChange={ended ? undefined : onChangeAccount} /> : null}
-      <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} ended={ended} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
+      {first ? (
+        <FormError message={passkeyError} />
+      ) : (
+        <CodeField
+          key={mode}
+          kind={recovery ? "recovery" : "totp"}
+          busy={busy === "code"}
+          blocked={busy === "passkey"}
+          ended={ended}
+          error={error}
+          notice={passkeyError}
+          onSubmit={onSubmit}
+          submitLabel={t("Verify and sign in")}
+          initial={code}
+        />
+      )}
+      {passkey && !ended ? (
+        <Button
+          wrap
+          type="button"
+          id="signin-passkey"
+          ref={passkeyRef}
+          variant={first ? "flat" : "outline"}
+          size="xl"
+          className={first ? "w-full [[role=alert]+&]:mt-4" : "mt-4 w-full"}
+          autoFocus={first}
+          disabled={!!busy}
+          onClick={onPasskey}
+        >
+          {busy === "passkey" ? <Spinner /> : null}
+          {t("Use a passkey")}
+        </Button>
+      ) : null}
       {ended ? <StartAgain onClick={onRestart} /> : null}
-      {both ? (
+      {other ? (
         <p data-other-code="" className="mt-4.5 text-center">
           <Button wrap type="button" variant="link" size="inline" onClick={() => onMode(recovery ? "totp" : "recovery")}>
             {recovery ? t("Use the authenticator app") : t("Use a recovery code")}

@@ -24,8 +24,10 @@ export function CodeField({
   label,
   hint = true,
   busy,
+  blocked = false,
   ended = false,
   error,
+  notice,
   onSubmit,
   submitLabel,
   autoFocus = true,
@@ -37,9 +39,13 @@ export function CodeField({
   /** The line under the field. */
   hint?: boolean;
   busy: boolean;
+  /** Another way is waiting for its answer: nothing can be sent here meanwhile. */
+  blocked?: boolean;
   /** This sign-in has ended: the field is closed and nothing can be sent. */
   ended?: boolean;
   error: React.ReactNode;
+  /** What was refused beside the field (a passkey): said in the same place, the field unmarked. */
+  notice?: React.ReactNode;
   onSubmit: (code: string) => unknown;
   submitLabel: string;
   /** Off where the person first reads instructions above it (setting up the app). */
@@ -64,7 +70,7 @@ export function CodeField({
   }, [error]);
 
   const submit = () => {
-    if (busy) return;
+    if (busy || blocked) return;
     // A code of the wrong shape is said here: the server would count it as a try.
     if (totp ? digits.length !== 6 : !isRecoveryCode(value)) {
       setShort(true);
@@ -95,7 +101,7 @@ export function CodeField({
   return (
     <SignInForm onSubmit={submit}>
       <FieldGroup spacing="tight">
-        <FormError message={message} />
+        <FormError message={message || notice} />
         <Field data-invalid={message && !ended ? true : undefined}>
           <FieldLabel variant="strong" htmlFor={id}>{label ?? (totp ? t("Verification code") : t("Recovery code"))}</FieldLabel>
           {totp ? (
@@ -113,7 +119,7 @@ export function CodeField({
           ) : null}
         </Field>
         {ended ? null : (
-          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy || blocked}>
             {busy ? <Spinner /> : null}
             {submitLabel}
           </Button>

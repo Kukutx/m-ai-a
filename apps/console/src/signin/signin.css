@@ -8,6 +8,40 @@
    a background the texts and the form stand side by side.
 
    data-panel: there is a picture or a background; data-picture: the picture shows; data-background: a background is set. */
+
+/* The page's scroll bar as the classic console's: thin, its room kept also while there is none, so the page stands in the
+   same place in both and stays there when it grows past the window. The room is there while a menu holds the page still
+   (data-scroll-locked) too: nothing more to make up for. */
+html:has(.signin-page) {
+  scrollbar-gutter: stable;
+}
+html:has(.signin-page) body[data-scroll-locked] {
+  margin-right: 0 !important;
+}
+@media (pointer: fine) {
+  html:has(.signin-page)::-webkit-scrollbar {
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb {
+    min-height: 2rem;
+    border: 0.125rem solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--input) padding-box;
+  }
+  html:has(.signin-page)::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--muted-foreground);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  html:has(.signin-page) {
+    scrollbar-width: thin;
+  }
+}
+
 .signin-page {
   position: relative;
   display: grid;
@@ -181,6 +215,9 @@
   line-height: 1.2;
   letter-spacing: -0.01em;
   text-wrap: balance;
+}
+.signin-page :is(p, [data-slot="field-error"]) {
+  text-wrap: pretty;
 }
 .signin-sub {
   font-size: 0.9375rem;

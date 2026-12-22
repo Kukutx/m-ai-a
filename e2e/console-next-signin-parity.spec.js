@@ -1,4 +1,4 @@
-// One sign-in design in both consoles (1.0.56): the classic console's page (/admin/) and the new console's (/console/)
+// One sign-in design in both consoles (1.0.57): the classic console's page (/admin/) and the new console's (/console/)
 // are drawn with the same settings, and the parts of the page stand in the same place, with the same size, text, colour
 // and corners. Sign-in, code and recovery code step; from a 1366x768 window to a 2576x1300 one and a 390 px phone; light
 // and dark; with the installation's mark, picture and background, and with none. Then every other step in a few of these
@@ -157,6 +157,12 @@ const FIRST = {
   "wrong-key": { ...STEPS["sign-in"], ...KEY, ...KEY_MESSAGE },
   "key-first": { ...KEY_PAGE, ...KEY, ...MESSAGE },
 };
+/** An account's passkey: under the app's code, refused there, and as the first way where there is no app. */
+const PASSKEY = {
+  passkey: { ...STEPS.code, passkey: ['.login-card form > button[type="button"].btn', "#signin-passkey"] },
+  "passkey-refused": { ...STEPS.code, ...MESSAGE, passkey: ['.login-card form > button[type="button"].btn', "#signin-passkey"] },
+  "passkey-first": { ...COMMON, back: STEPS.code.back, account: STEPS.code.account, who: STEPS.code.who, passkey: ['.login-card form > button[type="button"].btn', "#signin-passkey"], recovery: STEPS.code.recovery },
+};
 STEPS.recovery = { ...STEPS.code, code: ['.login-card input[name="recovery"]', '.signin-body input[name="recovery-code"]'] };
 
 /** What a page with the installation's own mark does not show, and one without any image of the installation. */
@@ -168,6 +174,8 @@ const PANEL_FROM = 1181;
 
 /** Within so many px: two renderings of one design round a line's height or a border differently, by no more than this. */
 const NEAR = 3;
+/** How far the page goes past its own width: the window without the room both keep for the scroll bar. */
+const sideways = (page) => page.evaluate(() => Math.round(document.documentElement.scrollWidth - document.documentElement.getBoundingClientRect().width));
 
 const SIZES = {
   1366: { viewport: { width: 1366, height: 768 } },
@@ -191,8 +199,8 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   const context = await browser.newContext({ ...SIZES[size], baseURL, colorScheme: scheme, locale: "it-IT" });
   const page = await context.newPage();
   if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
-  // A browser without passkeys: only /admin/ offers one so far, a button more at the set-up of the second factor.
-  await page.addInitScript(() => delete window.PublicKeyCredential);
+  // A browser without passkeys, but where the step is about one: at the set-up of the second factor only /admin/ offers one.
+  if (!PASSKEY[step]) await page.addInitScript(() => delete window.PublicKeyCredential);
   await page.route("**/parity/*.svg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: PICTURES[new URL(route.request().url()).pathname.split("/").pop()] }));
   await page.route("**/admin/", async (route) => {
     const res = await route.fetch();
@@ -220,8 +228,9 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   await page.route("**/auth/password", (route) =>
     REFUSED[step]
       ? REFUSED[step](route)
-      : route.fulfill({ json: SET_UP.includes(step) ? { next: "setup", pending: "parity", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true } : { next: "second-factor", pending: "parity", methods: ["totp", "recovery"], expiresIn: 300 } }),
+      : route.fulfill({ json: SET_UP.includes(step) ? { next: "setup", pending: "parity", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true } : { next: "second-factor", pending: "parity", methods: step === "passkey-first" ? ["passkey", "recovery"] : PASSKEY[step] ? ["totp", "passkey", "recovery"] : ["totp", "recovery"], expiresIn: 300 } }),
   );
+  await page.route("**/auth/passkey/options", (route) => refuse(route, 409, "no_passkey"));
   await page.route("**/auth/second-factor", (route) => (step === "too-many-codes" ? refuse(route, 410, "too_many_codes") : refuse(route, 401, "code_wrong", { left: step === "last-try" ? 1 : 3 })));
   await page.route("**/auth/setup/totp", (route) => route.fulfill({ json: { secret: "KM3U 7AX7 IFAP BH2V 42FY FM62 7CL5 Y3EQ", uri: "otpauth://totp/example", qrSvg: `data:image/svg+xml,${encodeURIComponent(QR)}` } }));
   await page.route("**/auth/setup/totp/confirm", (route) =>
@@ -266,6 +275,7 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     await password.fill("a quiet bookshelf in the corner");
     await press("Accedi");
     await expect(page.locator('.login-card .notice, .signin-card [data-slot="alert"]')).toBeVisible();
+    if (step === "choose-organization") await expect(page.locator('.org-choice input, .signin-body [role="radio"]').first()).toBeFocused();
   } else if (!["sign-in", "sso", "key-first"].includes(step)) {
     await email.fill(who);
     await password.fill("a quiet bookshelf in the corner");
@@ -285,6 +295,13 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
           await toCorrect(code);
         }
         if (step === "recovery-codes") await expect(page.getByRole("heading", { level: 1, name: "Codici di recupero" })).toBeVisible();
+      }
+    } else if (PASSKEY[step]) {
+      const passkey = page.getByRole("button", { name: "Usa una passkey", exact: true });
+      await (step === "passkey-first" ? expect(passkey).toBeFocused() : expect(code).toBeFocused());
+      if (step === "passkey-refused") {
+        await passkey.click();
+        await expect(page.getByRole("alert")).toBeVisible();
       }
     } else {
       await expect(code).toBeVisible();
@@ -356,12 +373,14 @@ const read = (page, parts, which) =>
         // What stands before its words, drawn with borders: a line across the card, a fold's chevron.
         const b = how.before ? getComputedStyle(el, "::before") : null;
         const outer = (side, ...edges) => Math.round(parseFloat(b[side]) + (b.boxSizing === "content-box" ? edges.reduce((sum, k) => sum + parseFloat(b[k]), 0) : 0));
+        // How words on more than one line are broken: evenly, without a last word alone, or as they come.
+        const wrap = words.length && range.getBoundingClientRect().height > 2 * parseFloat(s.fontSize) ? { wrap: s.textWrapStyle } : {};
         const visible = surface[3] > 0 || (parseFloat(s.borderTopWidth) > 0 && drawn(s.borderTopColor)[3] > 0);
         return {
           box: place,
           text: how.begins && text ? text.split(". ")[0] : text,
           placeholder: field ? el.placeholder : "",
-          look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
+          look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, ""), ...wrap } : null,
           near: how.near,
           before: b && { width: outer("width", "borderLeftWidth", "borderRightWidth"), height: outer("height", "borderTopWidth", "borderBottomWidth"), look: [b.content, ...["Top", "Right"].map((side) => (parseFloat(b[`border${side}Width`]) > 0 ? b[`border${side}Style`] : "none")), b.transform].join(" ") },
           // How tall its words are together: a label on two lines in one console and on one in the other shows here.
@@ -532,6 +551,7 @@ const SHOWN = [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"],
 const STEPS_IN = [
   ...SHOWN.map((shown) => ["every other step of the two sign-ins", MORE, ...shown]),
   ...[SHOWN[0], SHOWN[1], SHOWN[4]].map((shown) => ["whatever is met in the first step of the two sign-ins", FIRST, ...shown]),
+  ...[SHOWN[0], SHOWN[1], SHOWN[4]].map((shown) => ["a passkey at the code step of the two sign-ins", PASSKEY, ...shown]),
 ];
 for (const [what, steps, size, scheme, text = 1] of STEPS_IN) {
   test(`${what} is one design: ${size} px, ${scheme}${text === 1 ? "" : `, text at ${text * 100} %`}`, async ({ browser, baseURL }) => {
@@ -545,7 +565,7 @@ for (const [what, steps, size, scheme, text = 1] of STEPS_IN) {
           mkdirSync(process.env.SIGN_IN_SHOTS, { recursive: true });
           await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `step-${step}-${size}${text === 1 ? "" : `-${text * 100}`}-${scheme}-${which ? "console" : "admin"}.png`), fullPage: true });
         }
-        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${step}, ${path}: sideways`).toBe(0);
+        expect.soft(await sideways(page), `${step}, ${path}: sideways`).toBe(0);
         await context.close();
       }
       const missing = Object.entries(both[0]).filter(([part, v]) => !v && !PRODUCT.includes(part) && !(size === 390 && ["lead", "service"].includes(part))).map(([part]) => part);
@@ -614,12 +634,33 @@ for (const path of ["/admin/", "/console/"]) {
       await page.waitForTimeout(100);
       expect(await moving(page), `${width} px`).toEqual([]);
       expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length), `${width} px: running animations`).toBe(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px: sideways`).toBe(0);
+      expect(await sideways(page), `${width} px: sideways`).toBe(0);
     }
     await page.setViewportSize({ width: 1526, height: 780 });
     await page.waitForTimeout(3_000);
     expect(await moving(page), "some seconds later").toEqual([]);
     expect(await movingWhilePressed(page), "a press moves the page").toEqual([]);
     await context.close();
+  });
+
+  test(`the form on ${path} stays in its place when the page scrolls and when a menu holds it still`, async ({ playwright, baseURL }) => {
+    // Playwright hides the scroll bars unless told otherwise, and then nothing here could move.
+    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+    try {
+      const { page, context } = await open(browser, path, { size: 1526, scheme: "light", theme: "m-ai-a", look: PAGE, step: "sign-in", baseURL });
+      const across = () => page.locator(".login-card, .signin-card").evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right].map(Math.round));
+      const before = await across();
+      await page.setViewportSize({ width: 1526, height: 420 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight > innerHeight), "the page scrolls").toBe(true);
+      expect(await across(), "in a window lower than the page").toEqual(before);
+      if (path === "/console/") {
+        await page.getByRole("button", { name: /Lingua e tema/ }).click();
+        await expect(page.getByRole("menu")).toBeVisible();
+        expect(await across(), "with the language menu open").toEqual(before);
+      }
+      await context.close();
+    } finally {
+      await browser.close();
+    }
   });
 }

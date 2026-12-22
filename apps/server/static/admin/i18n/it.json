@@ -846,6 +846,7 @@
 "{0} on {1}": "{0} su {1}",
 "Recovery command run on the server": "Comando di recupero eseguito sul server",
 "The passkey was not used. Try again, or use another way.": "La passkey non è stata usata. Riprova oppure usa un altro modo.",
+"The passkey was not accepted. Try again, or use another way.": "La passkey non è stata accettata. Riprova oppure usa un altro modo.",
 "This passkey is already registered.": "Questa passkey è già registrata.",
 "No passkey of this account works on this address of the console. Use a code.": "Nessuna passkey di questo account funziona su questo indirizzo della console. Usa un codice.",
 "The passkey could not be checked. Start adding it again.": "Non è stato possibile verificare la passkey. Ricomincia ad aggiungerla.",

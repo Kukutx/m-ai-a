@@ -519,7 +519,8 @@ function secondFactorView(step, flow) {
                 const response = await startAuthentication({ optionsJSON });
                 await continueSignIn(await authPost("/auth/passkey", { pending: step.pending, response }), flow);
               } catch (err) {
-                msg.replaceChildren(failure(err));
+                // The server refuses a passkey as it refuses a code; the person typed none.
+                msg.replaceChildren(reason(err) === "code_wrong" ? lastTry(err, tx("The passkey was not accepted. Try again, or use another way.")) : failure(err));
                 if (ENDED.has(reason(err))) endStep(back.parentNode, back);
               }
             }),
@@ -577,6 +578,8 @@ function secondFactorView(step, flow) {
     lead.textContent = tx("Confirm with your passkey to finish signing in.");
     toggle.onclick = () => {
       useRecovery = true;
+      // The code's button is the main one now.
+      passkey.classList.remove("primary");
       recoveryField.hidden = false;
       recovery.required = true;
       submit.hidden = false;

@@ -115,11 +115,11 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
   const titleId = React.useId();
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   // Each step moves focus to its title, so a screen reader hears where it is, unless the step put it in its field
-  // (the e-mail, the key), as sign-in pages do.
+  // (the e-mail, the key) or, where a passkey is the first way, on its button, as sign-in pages do.
   const cardRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLInputElement && cardRef.current?.contains(active)) return;
+    if ((active instanceof HTMLInputElement || active?.id === "signin-passkey") && cardRef.current?.contains(active)) return;
     titleRef.current?.focus();
   }, [title]);
   React.useEffect(() => {

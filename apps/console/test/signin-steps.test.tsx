@@ -3,6 +3,7 @@
 // clean, "Forgot password?" asks for a link to this console, a set-password link opens its own step and leaves the
 // address bar, each step puts focus on its heading, and the page says what the console is once, with no label pill,
 // step picture or greeting beside the mascot.
+import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,8 @@ import { bridgeSignOut } from "../src/session/api";
 import { SessionProvider } from "../src/session/session";
 import { AuthLayout, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 import { SignIn } from "../src/signin/SignIn";
+
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: vi.fn(), WebAuthnAbortService: { cancelCeremony: vi.fn() } }));
 
 const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false };
 const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -155,6 +158,115 @@ describe("the code step", () => {
     // "Change account" goes back to the sign-in.
     fireEvent.click(screen.getByRole("button", { name: "Change account" }));
     expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+});
+
+describe("a password for more than one organization", () => {
+  it.each([
+    ["to choose", { organizations: [{ id: "ten_1", name: "Northwind" }, { id: "ten_2", name: "Fabrikam" }] }, () => screen.getByRole("radio", { name: "Northwind" })],
+    ["to write", {}, () => screen.getByLabelText("Organization id")],
+  ])("puts the focus on the organization %s, however late it is drawn", async (_, details, field) => {
+    server({ "/auth/password": () => refused(409, "tenant_required", details) });
+    // The next frame comes before the choice: nothing to focus yet.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    signIn();
+    await passwordSignIn();
+    await screen.findByText(/work in more than one organization/);
+    expect(document.activeElement).toBe(field());
+  });
+});
+
+describe("a passkey", () => {
+  /** A browser with passkeys, its prompt answered by `prompt`. */
+  const browser = (prompt: () => Promise<unknown>) => {
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("PublicKeyCredential", class {});
+    return vi.mocked(startAuthentication).mockReset().mockImplementation(prompt as never);
+  };
+  const refusedPrompt = (name: string) => () => Promise.reject(Object.assign(new Error("x"), { name }));
+  const codeStep = async (methods: string[], answers: Record<string, Answer> = {}) => {
+    const calls = server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods }),
+      "/auth/passkey/options": () => json({ challenge: "c1", allowCredentials: [{ id: "k1", type: "public-key" }] }),
+      ...answers,
+    });
+    signIn();
+    await passwordSignIn();
+    await screen.findByRole("heading", { name: "Two-step verification" });
+    return calls;
+  };
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it("is the first way for an account without an authenticator app, with the focus, and signs in", async () => {
+    const prompt = browser(() => Promise.resolve({ id: "k1", response: {} }));
+    const calls = await codeStep(["passkey", "recovery"], { "/auth/passkey": () => json({ next: "done", token: "t1", recoveryCodes: ["AAAA-BBBB-CCCC"] }) });
+    expect(screen.getByText("Confirm with your passkey to finish signing in.")).toBeTruthy();
+    expect([screen.queryByLabelText("Recovery code"), screen.queryByLabelText("Verification code")]).toEqual([null, null]);
+    expect(document.activeElement).toBe(button("Use a passkey"));
+    fireEvent.click(button("Use a passkey")!);
+    // The answer goes on as after a code (here, recovery codes to save).
+    await screen.findByText("AAAA-BBBB-CCCC");
+    expect(prompt.mock.calls[0]![0].optionsJSON).toMatchObject({ challenge: "c1" });
+    expect(calls.filter((c) => c.path.startsWith("/auth/passkey"))).toEqual([
+      { path: "/auth/passkey/options", body: { pending: "p1" } },
+      { path: "/auth/passkey", body: { pending: "p1", response: { id: "k1", response: {} } } },
+    ]);
+  });
+
+  it("stands under the authenticator app's code, and leaves room for a recovery code", async () => {
+    browser(() => new Promise(() => undefined));
+    await codeStep(["totp", "passkey", "recovery"]);
+    expect(document.activeElement).toBe(screen.getByLabelText("Verification code"));
+    expect([button("Use a passkey"), button("Use a recovery code")].map(Boolean)).toEqual([true, true]);
+    fireEvent.click(button("Use a recovery code")!);
+    expect(await screen.findByLabelText("Recovery code")).toBeTruthy();
+    expect(button("Use a passkey")).not.toBeNull();
+  });
+
+  it.each([
+    ["in a browser without passkeys", ["passkey", "recovery"], () => undefined],
+    ["for an account without one", ["totp", "recovery"], () => browser(() => Promise.resolve({}))],
+  ])("is not offered %s", async (_, methods, ready) => {
+    ready();
+    await codeStep(methods);
+    expect(button("Use a passkey")).toBeNull();
+    expect(screen.getByLabelText(methods.includes("totp") ? "Verification code" : "Recovery code")).toBeTruthy();
+  });
+
+  it.each([
+    ["closed by the person", refusedPrompt("NotAllowedError"), undefined, "The passkey was not used. Try again, or use another way."],
+    ["not accepted", () => Promise.resolve({}), () => refused(401, "code_wrong", { left: 3 }), "The passkey was not accepted. Try again, or use another way."],
+    ["not accepted, one try left", () => Promise.resolve({}), () => refused(401, "code_wrong", { left: 1 }), "Last try: if the next code is wrong too, you will have to start the sign-in again.The passkey was not accepted. Try again, or use another way."],
+  ])("%s: says so, marks no field, and has the focus again", async (_, prompt, answer, words) => {
+    browser(prompt);
+    await codeStep(["totp", "passkey"], answer ? { "/auth/passkey": answer } : {});
+    fireEvent.click(button("Use a passkey")!);
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(button("Use a passkey")));
+  });
+
+  it("leaves with the browser's prompt when a recovery code is chosen instead, before it comes and while it is open", async () => {
+    const options = later();
+    let closed!: (e: Error) => void;
+    const prompt = browser(() => new Promise((_, no) => (closed = no)));
+    const cancel = vi.mocked(WebAuthnAbortService.cancelCeremony).mockReset().mockImplementation(() => closed(Object.assign(new Error("x"), { name: "AbortError" })));
+    await codeStep(["passkey", "recovery"], { "/auth/passkey/options": () => options.answer });
+    // Before the prompt: it does not come afterwards.
+    fireEvent.click(button("Use a passkey")!);
+    fireEvent.click(button("Use a recovery code")!);
+    const recovery = await screen.findByLabelText("Recovery code");
+    options.send(json({ challenge: "c1" }));
+    await waitFor(() => expect(button("Use a passkey")).toHaveProperty("disabled", false));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(recovery);
+    // While it is open: it is closed with the step.
+    fireEvent.click(button("Use a passkey")!);
+    await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    fireEvent.click(button("Change account")!);
+    expect(await screen.findByLabelText("E-mail")).toBeTruthy();
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -109,6 +109,34 @@ test("the code step names the account, and a recovery code starts without the ap
   await expect(page.locator("#signin-email")).toBeVisible();
 });
 
+test("a person whose second factor is a passkey signs in with it", async ({ page, request, baseURL }) => {
+  const p = await person(request, baseURL);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
+  await english(page);
+  // The passkey is made in the classic console, where the second factor is set up with one.
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-admin-lang", "en"));
+  await page.goto("/admin/");
+  await page.locator('.login-card input[name="email"]').fill(p.email);
+  await page.locator('.login-card input[name="password"]').fill(PW);
+  await page.locator('.login-card form.signin-form button[type="submit"]').click();
+  await page.getByRole("button", { name: "Passkey", exact: true }).click();
+  await page.getByRole("button", { name: "Create passkey" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Recovery codes" })).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto("/console/");
+  await passwordSignIn(page, p.email);
+  await expect(page.getByRole("heading", { level: 1, name: "Two-step verification" })).toBeVisible();
+  const passkey = page.getByRole("button", { name: "Use a passkey" });
+  await expect(passkey).toBeFocused();
+  await expect(page.getByRole("button", { name: "Use a recovery code" })).toBeVisible();
+  await passkey.click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await expect(page.locator(".signin-page")).toHaveCount(0);
+});
+
 test("focus goes to the heading of the authenticator app's setup", async ({ page, request, baseURL }) => {
   const p = await person(request, baseURL);
   await english(page);
