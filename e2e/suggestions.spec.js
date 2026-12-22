@@ -346,7 +346,7 @@ test("the answers editor marks a visitor's question until its first line changes
     // Saved with only a heading mark added: the server keeps the mark too.
     await field.fill(`## ${question}`);
     await dialog.getByRole("button", { name: "Save answer" }).click();
-    await expect(dialog.getByText("Saved.")).toBeVisible();
+    await expect(page.locator(".toast-text")).toHaveText(/^Verified answer saved/);
     const [saved] = await (await page.request.get(`/v1/admin/sources/${source.id}/answers`, { headers })).json();
     expect(saved).toMatchObject({ question, questionFromVisitor: true });
   } finally {

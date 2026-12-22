@@ -15,6 +15,7 @@ import { passwordRule } from "../../auth/password.js";
 import { qualifies, requestMeta, SignIns, type AccountRow } from "../../auth/signIn.js";
 import { inBackground } from "../../lib/background.js";
 import { ApiError, badRequest, conflictBecause, forbidden } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { trySend } from "../../lib/mail.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -124,7 +125,8 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             }
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
-            const text = mailText({ kind: "reset", organisation: a.tenant_name, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token), minutes: LINK_SECONDS.reset / 60 });
+            const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, !!cfg.PLATFORM_ADMIN_TOKEN);
+            const text = mailText({ kind: "reset", organisation, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
         });

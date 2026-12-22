@@ -510,9 +510,9 @@ test("the focus follows the work: the heading of a request opened with Enter, «
   await expect(dlg.locator(".row.end .btn.primary")).toHaveText("Save");
   await dlg.locator('input[name="publicName"]').fill("Anna");
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
+  const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Saved with Enter: the line is drawn again with the name and «Change» keeps the focus.
   await dlg.locator('input[name="publicName"]').press("Enter");
@@ -548,9 +548,9 @@ test("«Unanswered after» in its dialog: Cancel and Save at its foot; a number 
   const before = await hours.inputValue();
   await hours.fill(String(Number(before) + 1));
   await page.keyboard.press("Escape");
-  const ask = page.locator("dialog[open]", { hasText: "Leave without saving your changes?" });
+  const ask = page.locator("dialog[open]", { hasText: "Save your changes before leaving?" });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(dlg).toBeVisible();
   // Cancel is the choice to drop it: closed, nothing saved.
   await dlg.locator(".row.end .btn", { hasText: "Cancel" }).click();
@@ -1204,7 +1204,7 @@ test("typing while «Prendi in carico» takes a moment: the text, the cursor and
       await (size.width > 900 ? mine.locator('.ib-view[data-view="mine"]') : mine.locator(".ib-back")).click();
       const leave = page.locator("dialog[open]");
       await expect(leave, what).toContainText("Uscire senza salvare le modifiche?");
-      await leave.getByRole("button", { name: "Annulla" }).click();
+      await leave.getByRole("button", { name: "Continua a modificare" }).click();
       await expect(page, what).toHaveURL(new RegExp(`tab=waiting&c=${cid}$`));
       await expect(mine.locator(".ib-input"), what).toHaveValue("Buongiorno, la aiuto subito");
       // Emptied, so the next round leaves without a question.
@@ -1344,13 +1344,13 @@ test("the quick reply's dialog ends in «Annulla» beside «Aggiungi»: «Annull
     await page.keyboard.press("Escape");
     await expect(dialog, what).toHaveCount(0);
     await expect(opener, what).toBeFocused();
-    // Something typed: «Annulla» asks first; staying keeps it, leaving closes.
+    // Something typed: «Annulla» asks first; «Continua a modificare» keeps it, leaving closes.
     await opener.click();
     await dialog.getByLabel("Titolo").fill("Saluto e2e");
     await foot.getByRole("button", { name: "Annulla" }).click();
     const ask = page.locator("dialog[open]", { hasText: "Uscire senza salvare le modifiche?" });
     await expect(ask, what).toBeVisible();
-    await ask.getByRole("button", { name: "Annulla" }).click();
+    await ask.getByRole("button", { name: "Continua a modificare" }).click();
     await expect(dialog.getByLabel("Titolo"), what).toHaveValue("Saluto e2e");
     await page.keyboard.press("Escape");
     await expect(ask, what).toBeVisible();

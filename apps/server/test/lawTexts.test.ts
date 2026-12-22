@@ -427,6 +427,18 @@ describe("the check of an answer that relies on law texts", () => {
     expect(check("Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Rivolgiti all'Ufficio Protocollo.", [OWN_OFFICE]).text).toBe("Rivolgiti all'Ufficio Protocollo.");
   });
 
+  it("reads the name of an official page the answer links as a name, not as a law it states", () => {
+    // The answer links an official page under its name (officialNote); a name with a law in it is not a law the
+    // sentence states, so it was taken out (and held back while written) though nothing in it relies on a law.
+    const url = "https://www.funzionepubblica.gov.it/accesso-documentale";
+    const page: SourcePassage = { index: 3, documentId: "o3", title: "Accesso documentale - Legge 241/1990", url, heading: null, content: "La richiesta di accesso si presenta all'ufficio che ha formato il documento.", official: "www.funzionepubblica.gov.it" };
+    const text = `Questa informazione non è presente nel sito: l'ho presa dal sito funzionepubblica.gov.it ([Accesso documentale - Legge 241/1990](${url})). La richiesta si presenta all'ufficio che ha formato il documento [3]. Per il Comune rivolgiti all'Ufficio Protocollo [1].`;
+    expect(check(text, [OWN_OFFICE, page])).toEqual({ text, dropped: [] });
+    // The same name linked to another address, and a law named outside the link, are still checked.
+    expect(check(`Vedi [Accesso documentale - Legge 241/1990](https://example.org/altro) [3].`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
+    expect(check(`Secondo l'art. 22 della legge 241/1990 ([Accesso documentale](${url})) hai 30 giorni [3].`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
+  });
+
   it("leaves an answer with nothing to take out exactly as it was", () => {
     const text = "Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2].";
     expect(check(text)).toEqual({ text, dropped: [] });
@@ -512,6 +524,14 @@ describe("what the visitor sees while the answer is written", () => {
     expect(shown).toBe("Il Comune non lo indica.\n");
     expect(held).toBe(true);
     expect(check(text, [OWN_OFFICE]).text.startsWith(shown.trim())).toBe(true);
+  });
+
+  it("holds nothing of an answer that links an official page whose name has a law in it", () => {
+    const url = "https://www.funzionepubblica.gov.it/accesso-documentale/";
+    const page: SourcePassage = { index: 3, documentId: "o3", title: "Accesso documentale - Legge 241/1990", url, heading: null, content: "La richiesta di accesso si presenta all'ufficio che ha formato il documento.", official: "www.funzionepubblica.gov.it" };
+    // Linked without the closing slash and with an anchor: the same page.
+    const text = `Questa informazione non è presente nel sito: l'ho presa dal sito funzionepubblica.gov.it ([Accesso documentale - Legge 241/1990](${url.slice(0, -1)}#come)). La richiesta si presenta all'ufficio che ha formato il documento [3].`;
+    expect(stream(pieces(text), [OWN_OFFICE, page])).toEqual({ shown: text, held: false });
   });
 
   it("holds nothing of an answer the check leaves as it is, the organisation's numbers included", () => {

@@ -1,5 +1,5 @@
 import { messages } from "../i18n/messages.js";
-import { answerPart } from "../knowledge/answerText.js";
+import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { quotablePassages } from "../knowledge/relevance.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "./types.js";
 
@@ -34,8 +34,16 @@ export class ExtractiveChat implements ChatModel {
     // Passages that fit the question too weakly are not quoted: an unrelated question gets the "nothing found" text.
     const fitting = quotedPassages(req);
     const best = fitting[0];
-    // A verified answer ranked first is the team's own answer to this question: quote only that.
-    const top = best?.verified ? [best] : fitting.slice(0, 3);
+    // A verified answer ranked first is the team's own answer to this question: quote only that. Otherwise three parts:
+    // a short page given whole gives the section the search matched in it, and the next one it matched there (as when
+    // its two best passages were given apart), not the page's start.
+    // A verified answer further down gives its answer, without the other ways its question is asked.
+    const parts = best?.verified
+      ? []
+      : fitting
+          .flatMap((s) => (s.matched ? [{ s, at: s.matched }, ...(s.alsoMatched ? [{ s, at: s.alsoMatched }] : [])] : [{ s, at: s.verified ? { heading: s.title, content: answerPart(s) } : s }]))
+          .slice(0, 3);
+    const top = best?.verified ? [best] : [...new Set(parts.map((x) => x.s))];
     const t = messages(req.language);
     let text: string;
     if (best?.verified) {
@@ -43,11 +51,8 @@ export class ExtractiveChat implements ChatModel {
     } else if (top.length === 0) {
       text = t.extractiveNothing;
     } else {
-      const parts = top.map((s) => {
-        const excerpt = summarize(s.content, 420);
-        return `**${s.heading ?? s.title}** [${s.index}]\n\n${excerpt}`;
-      });
-      text = `${t.extractiveIntro}\n\n${parts.join("\n\n")}`;
+      const quoted = parts.map(({ s, at }) => `**${at.heading ?? s.title}** [${s.index}]\n\n${summarize(at.content, 420)}`);
+      text = `${t.extractiveIntro}\n\n${quoted.join("\n\n")}`;
     }
     // What it cites, as a copy may stand in for a passage under its number.
     yield { type: "sources", sources: top };
@@ -65,7 +70,7 @@ export class ExtractiveChat implements ChatModel {
 const LINK = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g;
 
 function summarize(content: string, max: number): string {
-  const clean = content.replace(/\s+/g, " ").trim();
+  const clean = tablesAsText(content).replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
   const cut = clean.slice(0, max);
   const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("。"));

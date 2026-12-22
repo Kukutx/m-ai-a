@@ -145,7 +145,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     await form.locator("select[name=language]").selectOption("it");
     await expect(form.getByRole("tab", { name: "Italiano" })).toBeVisible();
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     expect((await (await admin(request, "GET", "/settings/sign-in-page")).json()).page).toMatchObject({ title: italian.title, language: "it", texts: {} });
 
     await expectPage("it-IT", italian);
@@ -160,7 +160,7 @@ test("the sign-in page shows one language: the installation's texts in theirs, t
     const english = form.getByRole("tab", { name: /^English\b/ });
     await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(english).toHaveAccessibleName(/^English\W+1 main text not yet in this language$/);
     await expect.poll(async () => (await (await admin(request, "GET", "/settings/sign-in-page")).json()).page.texts).toEqual({ en: { title: "Welcome to the console", serviceText: "M-AI-A is a service of Example" } });
     // English has its own texts now: it is not offered for the main texts, whose version it would hide.
@@ -205,7 +205,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await signInForm.locator("input[name=logo]").fill(MARK);
     await signInForm.locator("input[name=logoName]").fill("Marchio E2E");
     await signInForm.getByRole("button", { name: "Save" }).click();
-    await expect(signInForm.getByText("Saved.")).toBeVisible();
+    await expect(signInForm.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(look.locator('input[name="brand.name"]')).toHaveAttribute("placeholder", "Marchio E2E");
     await expect(look.locator(".logo-box img")).toHaveAttribute("src", MARK);
     await expect(look.getByText("Built-in icon", { exact: true })).toBeHidden();
@@ -214,7 +214,7 @@ test("Settings: the Console look's defaults follow the installation's mark, also
     await look.locator('input[name="brand.subtitle"]').fill("Servizi digitali E2E");
     // Saving the look keeps the new mark in the menu (it put back the one the card was drawn with).
     await look.getByRole("button", { name: "Save" }).click();
-    await expect(look.getByText("Saved.")).toBeVisible();
+    await expect(look.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
     await expect(page.locator(".side .brand img")).toHaveAttribute("src", MARK);
     await expect(page.locator(".side .brand .brand-text")).toContainText("Marchio E2E");
   } finally {
