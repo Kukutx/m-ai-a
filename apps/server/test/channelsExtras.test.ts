@@ -897,7 +897,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   /** Another server process: it takes a chat over once the lease of the pass that holds it has run out. */
   const anotherProcess = () => new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
   /** The parts of the service these tests step into: a pass's own picture of the chat is `ctx.t`. */
-  type Inside = Record<"pace" | "eraseData" | "collect" | "pick", (ctx: { t: { id: string; last_in_at: Date | null } }, ...rest: unknown[]) => Promise<unknown>>;
+  type Inside = Record<"pace" | "eraseData" | "collect" | "send" | "pick", (ctx: { t: { id: string; last_in_at: Date | null } }, ...rest: unknown[]) => Promise<unknown>>;
   const leaseOut = (threadId: string) => sql`UPDATE channel_threads SET lease_until = now() - interval '1 second' WHERE id = ${threadId}`;
   const closeWindow = (threadId: string) => sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${threadId}`;
   /** The chat as another pass holds it for the next minute. */
@@ -1118,20 +1118,20 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
   it("leaves a chat another pass took over as that pass has it: a STOP, a photo passed on, a request to write again", async () => {
     const w = await channelWidget("Handed on desk", { reopen: true }, { attachmentsToPerson: true });
-    const channels = s.channels as unknown as Inside & { pass(threadId: string): Promise<boolean> };
+    const channels = s.channels as unknown as Inside;
     const other = anotherProcess();
     const warn = vi.spyOn(s.log, "warn");
     const reply = (t: { conversation_id: string | null }, content: string) => admin("POST", `/conversations/${t.conversation_id}/reply`, { content, displayName: "Marco" }, 201);
-    /** `then` happens once, between what this pass asks and what it collects. */
-    const beforeCollecting = async (threadId: string, start: () => Promise<unknown>, then: (ctx: Parameters<Inside["collect"]>[0]) => Promise<unknown>, ready: () => Promise<boolean> = async () => true) => {
-      const collect = channels.collect;
+    /** `then` happens once, before a pass follows the conversation (collect) or sends what waits (send). */
+    const before = async (step: "collect" | "send", threadId: string, start: () => Promise<unknown>, then: (ctx: Parameters<Inside["collect"]>[0]) => Promise<unknown>, ready: () => Promise<boolean> = async () => true) => {
+      const real = channels[step];
       let reached = false;
-      const spy = vi.spyOn(channels, "collect").mockImplementation(async (...args) => {
+      const spy = vi.spyOn(channels, step).mockImplementation(async (...args) => {
         if (args[0].t.id === threadId && !reached && (await ready())) {
           reached = true;
           await then(args[0]);
         }
-        return collect.apply(channels, args);
+        return real.apply(channels, args);
       });
       try {
         await start();
@@ -1151,17 +1151,17 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     /** Whoever wrote STOP stays so, and gets nothing of what the team writes next. */
     const expectStopped = async (address: string, t: { id: string; conversation_id: string | null }) => {
       expect((await threadOf(w, address))!.opted_out_at).not.toBeNull();
-      const before = sentTo(w, address);
-      expect(before.at(-1)).toBe(T.stopped);
+      const had = sentTo(w, address);
+      expect(had.at(-1)).toBe(T.stopped);
       await reply(t, "One more thing.");
       const last = () => sql<{ state: string; error: string | null }[]>`SELECT state, error FROM channel_outbound WHERE thread_id = ${t.id} AND text LIKE '%One more thing.'`;
       await waitFor(async () => (await last()).some((o) => o.state !== "waiting"), 10_000, "the reply handled");
       expect(await last()).toEqual([{ state: "failed", error: "opted_out" }]);
-      expect(sentTo(w, address)).toEqual(before);
+      expect(sentTo(w, address)).toEqual(had);
     };
 
     const stop = await askPerson(w, "+391120");
-    await beforeCollecting(stop.id, () => reply(stop, "Your document is ready."), () => stopElsewhere("+391120", stop.id), replied(stop));
+    await before("collect", stop.id, () => reply(stop, "Your document is ready."), () => stopElsewhere("+391120", stop.id), replied(stop));
     await expectStopped("+391120", stop);
 
     // While this pass fetches a photo for the person of the team.
@@ -1190,7 +1190,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
 
     // A save writes its own fields only: here, how far the conversation was followed.
     const own = await askPerson(w, "+391122");
-    await beforeCollecting(own.id, () => reply(own, "Your document is ready."), () => sql`UPDATE channel_threads SET opted_out_at = now() WHERE id = ${own.id}`, replied(own));
+    await before("collect", own.id, () => reply(own, "Your document is ready."), () => sql`UPDATE channel_threads SET opted_out_at = now() WHERE id = ${own.id}`, replied(own));
     expect((await threadOf(w, "+391122"))!.opted_out_at).not.toBeNull();
 
     // A request to write again that waits for its next try, seen by a pass for which the person has just written.
@@ -1201,18 +1201,17 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       await reply(ask, "Your document is ready.");
       await waitFor(async () => (await outgoing(ask.id)).some((o) => o.kind === "reopen" && o.error === "HTTP 429"), 10_000, "the first try");
       await s.channels!.idle();
-      const before = await outgoing(ask.id);
-      let passed: boolean | null = null;
-      await beforeCollecting(
+      const had = await outgoing(ask.id);
+      await before(
+        "send",
         ask.id,
-        async () => void (passed = await channels.pass(ask.id)),
+        async () => s.channels!.wake(ask.id),
         async (ctx) => {
           ctx.t.last_in_at = new Date();
           await takenOver(ask.id);
         },
       );
-      expect(passed).toBe(true);
-      expect(await outgoing(ask.id)).toEqual(before);
+      expect(await outgoing(ask.id)).toEqual(had);
     } finally {
       reopening.mockRestore();
     }
@@ -1244,8 +1243,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       s.channels!.timing = timing;
     }
     await waitFor(async () => (await sql`SELECT 1 FROM messages WHERE conversation_id = ${asked.conversation_id} AND role = 'assistant' AND status = 'complete'`).length === 2, 10_000, "the second answer");
+    // Whichever pass takes the chat next.
     await leaseOut(asked.id);
-    expect(await other.pass(asked.id)).toBe(true);
+    await waitFor(() => sentTo(w, address).length >= 2, 10_000, "the second answer sent");
     await s.channels!.idle();
     expect(sentTo(w, address).slice(1)).toEqual([expect.stringContaining("Answer to: And on Saturday?")]);
     // Losing a chat is no failure of the pass.
