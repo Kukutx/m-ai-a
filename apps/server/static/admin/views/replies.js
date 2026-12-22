@@ -404,12 +404,12 @@ export async function replies(main) {
       mayChange(r)
         ? h(
             "div",
-            { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
-            rowAction("edit", tx("Edit"), { class: "ghost", "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
+            { class: "rp-tools row-acts" },
+            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
+            h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
+            rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             h("button", {
-              class: "btn ghost danger",
+              class: "btn danger",
               type: "button",
               text: tx("Delete"),
               "aria-label": tx("Delete: {0}", r.title),

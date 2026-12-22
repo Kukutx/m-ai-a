@@ -159,19 +159,21 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    row however long the name is (1.0.56). Their steps are in rem, so a larger text size counts as a narrower page and
    no word is cut and a number of millions stays in its tile: the five at the top from 11rem each beside their icons, those of «Health and forecast», which
    are explained in sentences, from 15rem. The rows are even, as above: 3 + 2, 3 + 3, 4 + 3. */
-.figures{container:figures/inline-size;margin-bottom:var(--space-4)}
+.figures{container:figures/inline-size;margin-bottom:var(--space-5)}
 .figures>.grid{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
-.figures>.grid>.kpi{container-type:normal;display:grid;grid-template:subgrid/minmax(0,1fr);grid-row:span 3;align-content:start;min-width:0;overflow:visible}
-/* A number of millions is never broken: it goes on under the icon, in the tile's own free space, and the tile, which is a
-   card, does not scroll for it. */
+/* One to a row there is nothing to level: a tile has the lines it says, with no room for one it lacks. */
+.figures>.grid>.kpi{container-type:normal;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;overflow:visible}
+/* A number of millions is never broken, and the tile, which is a card, does not scroll for it. */
 .figures .v{white-space:nowrap}
-/* The five at the top compare themselves with the time before: that line level too. */
-.figures>.grid:has(>a.kpi)>.kpi{grid-row:span 4}
+/* A name or a line of detail on two lines shares its words between them: none ends in a word or a number alone. */
+.figures :is(.k,.small,.delta){text-wrap:balance}
 .figures .delta{margin-top:0}
 .figure-more{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
 @container figures (min-width:35rem){
   .figures>.grid:has(>a.kpi){grid-template-columns:repeat(6,minmax(0,1fr))}
-  .figures>.grid:has(>a.kpi)>.kpi{grid-column:span 2}
+  .figures>.grid:has(>a.kpi)>.kpi{grid-column:span 2;grid-row:span 3;grid-template-rows:subgrid}
+  /* Where they compare themselves with the time before, that line is level too. */
+  .figures>.grid:has(>.kpi>.delta)>.kpi{grid-row:span 4}
   .figures>.grid:has(>a.kpi)>.kpi:nth-child(n+4){grid-column:span 3}
 }
 @container figures (min-width:59rem){
@@ -180,6 +182,7 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 }
 @container figures (min-width:31rem){
   .card .figures>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card .figures>.grid>.kpi{grid-row:span 3;grid-template-rows:subgrid}
   .card .figures>.grid>.kpi:nth-child(7){grid-column:span 2}
 }
 @container figures (min-width:47rem){
@@ -331,7 +334,11 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 td.bad,.bad{color:var(--danger)}
 td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
-td.row .btn{padding:4px 10px;font-size:.8125rem}
+:is(td.row,.row-acts) .btn{padding:4px 10px;font-size:.8125rem}
+/* More than one action in a row's cell: one line at every width with a table, in a narrow card and beside a long status
+   too; the other columns wrap first, and a phone's cards wrap their actions (table.stacked). keep-line: the same, asked
+   for by name. Not .one-line: that class clamps a hint to one line and would take the cell out of the table. */
+td.row:is(.keep-line,:has(>:is(.btn,.menu-box)~:is(.btn,.menu-box))){white-space:nowrap}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
 @media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
@@ -346,16 +353,13 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
 /* Addresses (address() in lib/ui.js) break after their punctuation only in a narrow card (below); elsewhere they wrap as before. */
 .addr wbr{display:none}
 /* In a table (phones have their own layout below): the main column keeps at least 9rem, so a long line elsewhere (a status
-   that explains itself) never cuts its name inside a word; and such a line keeps a reading width, leaving the room to the others.
-   A table with such lines wraps its row actions as a narrow card does, so a wide window gives that room to the lines and names. */
+   that explains itself) never cuts its name inside a word; and such a line keeps a reading width, leaving the room to the others. */
 @media (min-width:601px){
   table:has(td.row) td:first-child{min-width:9rem}
   td .status-line{max-width:var(--status-line-measure,52ch)}
-  table:has(td .status-line) td.row{white-space:normal;padding-bottom:4px}
-  table:has(td .status-line) td.row>*{margin-bottom:6px}
 }
 /* A narrow card (a narrow window, or the menu beside it; phones have their own layout below): cells and column names are tighter,
-   row actions and column names wrap, addresses break after their punctuation, the other columns keep whole words. Narrow is
+   column names wrap, addresses break after their punctuation, the other columns keep whole words. Narrow is
    measured in the card's own font (ch): a wider font, such as the M-AI-A theme's, needs the room sooner. */
 @media (min-width:601px){
   /* At any width: a table with row actions lets its column names wrap before it grows wider than its card; one still wider
@@ -374,9 +378,6 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) td{overflow-wrap:break-word}
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
-  /* A row-actions cell marked keep-line keeps its buttons on one line (phones still stack them, table.stacked). Not
-     .one-line: that class clamps a hint to one line and would take the cell out of the table. */
-  td.row.keep-line{white-space:nowrap}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
@@ -1246,11 +1247,13 @@ tbody tr td{transition:background-color .1s}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}
 .toast-action:focus-visible,.toast-close:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
-/* Clear of a dialog's footer (its Save) and of a page's save bar. */
+/* Clear of a dialog's footer (its Save); on a page with a save bar, above the bar's place at the bottom of the window also
+   while no bar is there, so it does not move when one comes or goes. A bar elsewhere: lib/saving.js keepOffBars. */
 body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
+body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-3))}
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}
-  body:has(.save-bar.sticky) .toast-host,body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
+  body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
 }
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
 @media (prefers-reduced-motion:no-preference){.toast-host:popover-open .toast{animation:toast-in .16s ease-out}}
