@@ -17,6 +17,9 @@ import { consoleApp, TestMailer, type ConsoleApp } from "./fixtures/consoleApp.j
 const DB = process.env.TEST_DATABASE_URL;
 const SECRET = "Mario Rossi, codice fiscale RSSMRA80A01H501U";
 
+/** What reminders.ts holds a person back for after `refusals` failures in a row (on operator_reminders `r`). */
+const HOLD_SQL = "LEAST(interval '1 hour', interval '2 minutes' * power(2, GREATEST(LEAST(r.refusals, 10) - 1, 0)))";
+
 /** Send errors as nodemailer gives them. */
 const smtpError = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
 const addressRefused = (to: string) =>
@@ -412,16 +415,18 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       expect([failure.message, tries]).toEqual([failure.message, 1]);
       const [tried, ...more] = await held();
       expect([failure.message, tried?.refusals, more.length]).toEqual([failure.message, 0, 0]);
-      // Back: the other person at once, the one tried 2 minutes later.
+      // Back: the other person at once, the one tried 2 minutes later (still held after a minute and a half).
       expect([failure.message, await round()]).toEqual([failure.message, 1]);
-      await t.sql`UPDATE operator_reminders SET refused_at = now() - interval '3 minutes' WHERE user_id = ${tried!.user_id}`;
+      await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '90 seconds' WHERE user_id = ${tried!.user_id}`;
+      expect([failure.message, await round()]).toEqual([failure.message, 0]);
+      await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '60 seconds' WHERE user_id = ${tried!.user_id}`;
       expect([failure.message, await round()]).toEqual([failure.message, 1]);
     }
     expect(t.mail.to(people[0]!.email)).toHaveLength(SERVER_FAILURES.length);
     expect(t.mail.to(people[1]!.email)).toHaveLength(SERVER_FAILURES.length);
   });
 
-  it("any other failure holds only that person back, 2 minutes, without counting it: nobody is held up", async () => {
+  it("any other failure holds only that person back, longer each time up to 15 minutes: nobody is held up", async () => {
     // As with a refused address: 200 requests only they could be told of, or three of them first in the round.
     for (const failure of OTHER_FAILURES("x@example.com")) {
       await t.sql`DELETE FROM conversations`;
@@ -442,7 +447,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       for (let i = 0; i < 3; i++) await sendReminders({ sql: t.sql, mailer: failing, log, cfg: t.s.cfg });
       expect([failure.message, t.mail.to(good.email).length]).toEqual([failure.message, 1]);
       const [row] = await t.sql<{ refusals: number }[]>`SELECT refusals FROM operator_reminders WHERE user_id = ${bad.id} AND refused_at IS NOT NULL`;
-      expect([failure.message, row?.refusals]).toEqual([failure.message, 0]);
+      expect([failure.message, row?.refusals]).toEqual([failure.message, 1]);
     }
 
     await t.sql`DELETE FROM conversations`;
@@ -465,14 +470,20 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     for (let i = 0; i < 3; i++) await sendReminders({ sql: t.sql, mailer: three, log, cfg: t.s.cfg });
     expect(t.mail.to(fine.email)).toHaveLength(1);
 
-    // 2 minutes even after refusals of the address had made the hold longer; the count stays.
+    // Counted: 4 minutes after the second failure in a row.
+    const leftOf = async (id: string) =>
+      (
+        await t.sql<{ refusals: number; minutes: number }[]>`
+          SELECT refusals, round(extract(epoch FROM (refused_at + ${t.sql.unsafe(HOLD_SQL)}) - now()) / 60)::int AS minutes FROM operator_reminders r WHERE user_id = ${id}`
+      )[0];
+    await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '3 minutes' WHERE user_id = ${bads[0]!.id}`;
+    await sendReminders({ sql: t.sql, mailer: three, log, cfg: t.s.cfg });
+    expect(await leftOf(bads[0]!.id)).toEqual({ refusals: 2, minutes: 4 });
+    // At most 15 minutes, even after refusals of the address had made the hold longer.
     await t.sql`UPDATE operator_reminders SET refusals = 5, refused_at = now() - interval '40 minutes' WHERE user_id = ${bads[0]!.id}`;
     await sendReminders({ sql: t.sql, mailer: three, log, cfg: t.s.cfg });
-    const [after] = await t.sql<{ refusals: number; held: boolean }[]>`
-      SELECT refusals, refused_at BETWEEN now() - interval '31 minutes' AND now() - interval '29 minutes' AS held
-      FROM operator_reminders WHERE user_id = ${bads[0]!.id}`;
-    expect(after).toEqual({ refusals: 5, held: true });
-    await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '3 minutes' WHERE user_id = ${bads[0]!.id}`;
+    expect(await leftOf(bads[0]!.id)).toEqual({ refusals: 6, minutes: 15 });
+    await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '16 minutes' WHERE user_id = ${bads[0]!.id}`;
     let tried = 0;
     const counting = {
       configured: true,
@@ -541,6 +552,38 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     const server = refusing(new Set([people[0]!.email, people[2]!.email, people[3]!.email]));
     expect(await roundWith(server.mailer)).toBe(2);
     expect(t.mail.sent.map((m) => m.to)).toEqual([people[1]!.email, people[4]!.email]);
+  });
+
+  it("people whose e-mail keeps failing never stop a round before the others (rounds 30 s apart)", async () => {
+    const roundsApart = async (n: number, mailer: { configured: boolean; send: (m: { to: string }) => Promise<void> }) => {
+      for (let i = 0; i < n; i++) {
+        await sendReminders({ sql: t.sql, mailer, log, cfg: t.s.cfg });
+        await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '30 seconds' WHERE refused_at IS NOT NULL`;
+      }
+    };
+    const failingFor = (who: Set<string>, failure: () => Error) => ({
+      configured: true,
+      send: async (m: { to: string }) => {
+        if (who.has(m.to)) throw failure();
+        await t.mail.send(m as never);
+      },
+    });
+    const dataRefused = () => smtpError("Data command failed: 554 5.7.1 not authorized", { code: "EENVELOPE", command: "DATA", responseCode: 554, response: "554 5.7.1 not authorized" });
+    // Twelve whose e-mail fails for a reason that may pass, and four whose failure looks like the server's.
+    for (const [count, failure] of [[12, () => new Error("554 5.7.1 rejected")], [4, dataRefused]] as const) {
+      await t.sql`DELETE FROM conversations`;
+      await t.sql`DELETE FROM operator_reminders`;
+      t.mail.sent = [];
+      const bads = [];
+      for (let i = 0; i < count; i++) bads.push(await remindedPerson());
+      await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ANY(${bads.map((b) => b.id)})`;
+      const good = await remindedPerson();
+      await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${good.id}`;
+      await waiting(30, siteB);
+      await waiting(6);
+      await roundsApart(12, failingFor(new Set(bads.map((b) => b.email)), failure));
+      expect([count, t.mail.to(good.email).length]).toEqual([count, 1]);
+    }
   });
 
   it("holds a refused address back for longer after each refusal, at most an hour", async () => {

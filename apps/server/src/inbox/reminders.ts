@@ -43,11 +43,14 @@ const ROUND_LIMIT = 200;
 const MAX_REFUSALS = 3;
 /**
  * A person whose e-mail was not sent is left out (their requests too, unless someone else can be reminded of them) for
- * a while, so nobody's failure holds up the others: 2 minutes, doubled with each refusal of their address in a row up to
- * an hour (an address refused every time is tried now and then); 2 minutes for any other failure, without counting it
- * (a mail server outage delays nobody by more after it ends). A reminder sent clears it. On operator_reminders `r`.
+ * a while, so nobody's failure holds up the others: 2 minutes, doubled with each failure in a row (`refusals`), up to an
+ * hour when the mail server refused their address for good (tried now and then) and up to 15 minutes for a failure that
+ * may pass (a 4xx, the message refused without naming them); 2 minutes, not counted, when the mail server failed (an
+ * outage delays nobody by more after it ends). A reminder sent clears it. The hold is HOLD(refusals) from `refused_at`,
+ * which is set so that what is left of it is the one wanted. On operator_reminders `r`.
  */
-const HOLD = `LEAST(interval '1 hour', interval '2 minutes' * power(2, GREATEST(LEAST(r.refusals, 10) - 1, 0)))`;
+const holdOf = (refusals: string) => `LEAST(interval '1 hour', interval '2 minutes' * power(2, GREATEST(LEAST(${refusals}, 10) - 1, 0)))`;
+const HOLD = holdOf("r.refusals");
 const NOT_HELD_BACK = `(r.refused_at IS NULL OR r.refused_at <= now() - ${HOLD})`;
 
 export const reminderLanguage = (lang: string | null | undefined): MailLanguage => (lang === "it" || lang === "zh" ? lang : "en");
@@ -80,6 +83,8 @@ export interface DueRequest {
 
 interface Person {
   email: string;
+  /** Their last e-mail was not sent (now no longer held back): tried after those whose was. */
+  failed: boolean;
   language: MailLanguage;
   organisation: string;
   requests: DueRequest[];
@@ -141,7 +146,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     const eligible = await alertRecipients(sql, req);
     if (!eligible.length) continue;
     for (const p of await unreadBy(sql, req, eligible)) {
-      const person = people.get(p.id) ?? { email: p.email, language: reminderLanguage(p.language), organisation: req.organisation, requests: [] };
+      const person = people.get(p.id) ?? { email: p.email, failed: p.failed, language: reminderLanguage(p.language), organisation: req.organisation, requests: [] };
       person.requests.push(req);
       people.set(p.id, person);
     }
@@ -149,7 +154,9 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
 
   let sent = 0;
   let refused = 0;
-  for (const [userId, person] of people) {
+  // Those with no recent failure first, so people whose e-mail keeps failing never stop a round before them (and an
+  // outage is noticed at the first of them).
+  for (const [userId, person] of [...people].sort(([, a], [, b]) => Number(a.failed) - Number(b.failed))) {
     const stamp = new Date();
     const claimed: DueRequest[] = [];
     for (const req of person.requests) if (await claimReminder(sql, userId, req, stamp)) claimed.push(req);
@@ -176,7 +183,13 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
       WHERE user_id = ${userId} AND conversation_id = ANY(${claimed.map((r) => r.id)}) AND reminded_at = ${stamp}`;
     const why = sendFailure(failed, person.email);
     if (why === "address") await sql`UPDATE operator_reminders SET refused_at = now(), refusals = refusals + 1 WHERE user_id = ${userId}`;
-    // Any other failure: 2 minutes from now, whatever the count (which stays).
+    // A failure that may pass: counted, at most 15 minutes from now.
+    else if (why === "other")
+      await sql`
+        UPDATE operator_reminders r SET refusals = r.refusals + 1,
+          refused_at = now() - ${sql.unsafe(holdOf("r.refusals + 1"))} + LEAST(interval '15 minutes', ${sql.unsafe(holdOf("r.refusals + 1"))})
+        WHERE r.user_id = ${userId}`;
+    // The mail server failed: 2 minutes from now, whatever the count (which stays).
     else await sql`UPDATE operator_reminders r SET refused_at = now() - ${sql.unsafe(HOLD)} + interval '2 minutes' WHERE r.user_id = ${userId}`;
     if (why === "server" || ++refused >= MAX_REFUSALS) break;
   }
@@ -184,9 +197,9 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
 }
 
 /** Of these people, the ones with the reminder on since before the request waited, who have not opened it nor been reminded of it since. */
-async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id: string; email: string; language: string }[]> {
-  return sql<{ id: string; email: string; language: string }[]>`
-    SELECT u.id, u.email, r.language FROM console_users u
+async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id: string; email: string; language: string; failed: boolean }[]> {
+  return sql<{ id: string; email: string; language: string; failed: boolean }[]>`
+    SELECT u.id, u.email, r.language, r.refused_at IS NOT NULL AS failed FROM console_users u
     JOIN operator_reminders r ON r.user_id = u.id AND r.tenant_id = u.tenant_id
     LEFT JOIN operator_reads o ON o.user_id = u.id AND o.conversation_id = ${req.id}
     WHERE u.tenant_id = ${req.tenant_id} AND u.id = ANY(${users}) AND NOT u.disabled
