@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings: the installation's language and the organization's name
 import { LANG, LANGS, setLang, tx } from "../lib/i18n.js";
 import { allowed } from "../lib/auth.js";
-import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine, notice } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine } from "../lib/ui.js";
 import { field, row, saveBar } from "../lib/form.js";
 import { readout } from "../lib/readout.js";
 
