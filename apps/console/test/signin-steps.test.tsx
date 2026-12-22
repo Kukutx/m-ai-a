@@ -164,7 +164,7 @@ describe("the first step", () => {
   const described = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent);
 
   it("has the admin key folded under the other ways, its line read with its field, and says there when it is refused", async () => {
-    const calls = server({ "/v1/admin/me": () => refused(401, "unauthorized") });
+    const calls = server({ "/auth/console-session/key": () => refused(401, "invalid_key") });
     signIn();
     const key = await screen.findByLabelText("Admin key");
     const fold = key.closest("details")!;
@@ -178,6 +178,7 @@ describe("the first step", () => {
     expect(fold.open).toBe(true);
     await waitFor(() => expect(document.activeElement).toBe(key));
     expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
+    expect(calls.find((c) => c.path === "/auth/console-session/key")?.body).toEqual({ key: "ga_admin_wrong" });
   });
 
   it("offers the organizations one password opens, to choose by name", async () => {

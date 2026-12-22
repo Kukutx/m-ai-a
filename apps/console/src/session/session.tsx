@@ -160,22 +160,23 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
   /** Goes on with the browser's session, if there is one: the console opened, or someone signed in in another tab. */
   const find = React.useCallback(async (): Promise<void> => {
     let move = ++moves.current;
-    // Under the sign-in of an ended session the pages stay, whatever is found missing: the person can sign in there.
-    const covered = now.current.status === "signed-in";
+    // Where a sign-in is already shown (over the pages of an ended session, or alone), it stays when nobody is found.
+    const show = (next: SessionState) => {
+      if (move === moves.current && now.current.status === "loading") setState(next);
+    };
     try {
       const { session } = await api<ConsoleSessionProbe>("/auth/console-session");
       if (move !== moves.current) return;
-      if (!session) return covered ? undefined : leaveTo({ status: "signed-out", ended: false });
+      if (!session) return show({ status: "signed-out", ended: false });
       move = moves.current + 1; // the one `take` makes now
       await take(session.id, session.idleMinutes);
     } catch (err) {
-      if (move !== moves.current || covered) return;
       const refused = err instanceof ApiError ? err : null;
       // Ended between the two questions, or this server has no such session: the sign-in.
-      if (refused?.status === 401 || refused?.status === 404) return leaveTo({ status: "signed-out", ended: false });
-      return leaveTo({ status: "loading", failed: refused?.reason === "cookie_ambiguous" ? "two-sessions" : "open" });
+      if (refused?.status === 401 || refused?.status === 404) show({ status: "signed-out", ended: false });
+      else show({ status: "loading", failed: refused?.reason === "cookie_ambiguous" ? "two-sessions" : "open" });
     }
-  }, [leaveTo, take]);
+  }, [setState, take]);
 
   const enterSupport = React.useCallback(
     async (name: string) => {
@@ -190,18 +191,18 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
     setState({ status: "loading" });
     if (own.current()) {
       supportTab.forget();
-      return leaveTo({ status: "signed-out", ended: false });
+      return setState({ status: "signed-out", ended: false });
     }
     const name = supportTab.name();
     if (!name) return find();
     try {
       await enterSupport(name);
     } catch (err) {
-      if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return leaveTo({ status: "loading", failed: "open" });
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return setState({ status: "loading", failed: "open" });
       supportTab.forget();
-      return leaveTo({ status: "signed-out", ended: true, support: true });
+      return setState({ status: "signed-out", ended: true, support: true });
     }
-  }, [enterSupport, find, leaveTo, setState]);
+  }, [enterSupport, find, setState]);
 
   /** This tab's session is over: its pages stay as they were, under a sign-in (or, for a support session, under its end). */
   const ended = React.useCallback(() => {

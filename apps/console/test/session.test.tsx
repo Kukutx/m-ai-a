@@ -132,6 +132,16 @@ describe("two tabs of one browser", () => {
     expect(two.session.state).toEqual(signedInAs("A"));
   });
 
+  it("a sign-in shown stays as it is when the other tab's word leads to nobody, or to no answer", async () => {
+    const b = browser();
+    const tab = await open();
+    await said("in");
+    b.offline = true;
+    await said("in");
+    expect(b.calls).toHaveLength(3);
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: false });
+  });
+
   it("without a word between them, a tab learns of the sign-out with its next request", async () => {
     vi.stubGlobal("BroadcastChannel", undefined);
     const b = browser();

@@ -91,9 +91,12 @@ for (const preview of ["true", "platform"] as const) {
       const { name, support, op } = await inside();
       const none = await c.page(null, "GET", "/v1/admin/me", { id: name });
       expect(none.status).toBe(401);
-      for (const authorization of [`Bearer ${name}`, name, "Bearer "]) {
-        const r = await c.page(null, "GET", "/v1/admin/me", { id: name, h: { authorization } });
-        expect([authorization, r.status]).toEqual([authorization, 401]);
+      for (const [authorization, status] of [[`Bearer ${name}`, 401], [name, 401], ["Bearer ", 400]] as const) {
+        // The operator's cookie beside it changes nothing: with Authorization no cookie is read.
+        for (const cookie of [null, support.cookie]) {
+          const r = await c.page(cookie, "GET", "/v1/admin/me", { id: name, h: { authorization } });
+          expect([authorization, r.status]).toEqual([authorization, status]);
+        }
       }
       // In the address (its history, a referrer) it is not even read; and the cookie's checks come before the name.
       expect((await c.page(null, "GET", `/v1/admin/me?session=${name}`)).status).toBe(401);

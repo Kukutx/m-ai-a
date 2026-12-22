@@ -40,34 +40,54 @@ export interface Call {
   body: Record<string, unknown> | null;
 }
 
-export function browser(answers: (path: string, who: Person, init: RequestInit | undefined) => Response | Promise<Response> | null = () => null) {
+interface Cookie {
+  who: Who;
+  id: string;
+}
+export interface Browser {
+  calls: Call[];
+  /** The browser's cookie: who, and their session's public id. */
+  cookie: Cookie | null;
+  /** Sessions that ended on their own (expired, revoked): the cookie may still be there. */
+  over: Set<string>;
+  /** The support session opened from the cookie of this id. */
+  support: { of: string } | null;
+  /** The server does not answer at all. */
+  offline: boolean;
+  info: (c?: Cookie | null) => ConsoleSessionInfo;
+  /** The server signs someone in: the browser's cookie is theirs from now on, and what came before is over. */
+  signIn: (who: Who) => ConsoleSessionInfo;
+  paths: () => string[];
+}
+
+type Answers = (path: string, who: Person, init: RequestInit | undefined) => Response | null | Promise<Response | null>;
+
+export function browser(answers: Answers = () => null): Browser {
   let made = 0;
   const calls: Call[] = [];
-  const b = {
+  const b: Browser = {
     calls,
-    /** The browser's cookie: who, and their session's public id. */
-    cookie: null as { who: Who; id: string } | null,
-    /** Sessions that ended on their own (expired, revoked): the cookie may still be there. */
-    over: new Set<string>(),
-    /** The support session opened from the cookie of this id. */
-    support: null as { of: string } | null,
-    /** The server does not answer at all. */
+    cookie: null,
+    over: new Set(),
+    support: null,
     offline: false,
-    info: (c = b.cookie): ConsoleSessionInfo => {
+    info: (c = b.cookie) => {
       const me = ME[c!.who];
       return {
         id: c!.id, expiresAt: "2099-01-01T00:00:00.000Z", idleMinutes: 60, method: "password", factor: null, tenantId: me.tenantId, confirmWith: ["password"],
         actor: { type: "user", id: me.id, name: me.name, email: me.email, role: me.role },
       };
     },
-    /** The server signs someone in: the browser's cookie is theirs from now on, and what came before is over. */
-    signIn: (who: Who): ConsoleSessionInfo => {
+    signIn: (who) => {
       if (b.cookie) b.over.add(b.cookie.id);
       b.cookie = { who, id: `ses_${who}${++made}` };
       return b.info();
     },
     paths: () => calls.map((c) => `${c.method} ${c.path}`),
-    fetch: vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const path = String(input);
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const named = headers["X-M-AI-A-Session"];
@@ -92,7 +112,6 @@ export function browser(answers: (path: string, who: Person, init: RequestInit |
       }
       return (await answers(path, who, init)) ?? json({}, 404);
     }),
-  };
-  vi.stubGlobal("fetch", b.fetch);
+  );
   return b;
 }

@@ -210,9 +210,10 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     const answers = [];
     for (const key of [t.adminKey, "ga_ak_not_a_key_at_all"]) {
       const r = await c.page(null, "POST", "/auth/console-session/key", { body: { key } });
-      answers.push([r.status, r.body, r.headers.get("set-cookie")]);
+      const { requestId: _, ...error } = r.body.error;
+      answers.push([r.status, error, r.headers.get("set-cookie")]);
     }
-    expect(answers[0]).toEqual([403, expect.objectContaining({ error: expect.objectContaining({ details: { reason: "console_platform_only" } }) }), null]);
+    expect(answers[0]).toEqual([403, expect.objectContaining({ details: { reason: "console_platform_only" } }), null]);
     expect(answers[1]).toEqual(answers[0]);
   });
 
@@ -230,24 +231,27 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect((await c.admin(tab, "GET", "/me")).status).toBe(401);
   });
 
-  it("ends the operator's session as every other: expired, unused, revoked elsewhere, disabled, demoted, removed, suspended", async () => {
-    const ways: [string, (x: Awaited<ReturnType<typeof signedIn>>) => Promise<unknown>, (() => Promise<unknown>)?][] = [
+  it("ends the operator's session as every other: expired, unused, revoked elsewhere, disabled, removed", async () => {
+    const ways: [string, (x: Awaited<ReturnType<typeof signedIn>>) => Promise<unknown>][] = [
       ["expired", ({ who }) => t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${who.id}`],
       ["unused", ({ who }) => t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '61 minutes' WHERE user_id = ${who.id}`],
       ["revoked", async ({ who }) => expect((await c.admin(await c.signIn(who), "DELETE", "/me/sessions")).body).toEqual({ ended: 1 })],
       ["disabled", ({ who }) => t.sql.begin((tx) => updateOperator(tx, platformId, who.id, { disabled: true }))],
       ["removed", ({ who }) => t.sql.begin((tx) => removeOperator(tx, platformId, who.id))],
-      ["the organization suspended", () => t.sql`UPDATE tenants SET status = 'suspended' WHERE id = ${platformId}`, () => t.sql`UPDATE tenants SET status = 'active' WHERE id = ${platformId}`],
     ];
-    for (const [how, end, undo] of ways) {
+    for (const [how, end] of ways) {
       const x = await signedIn();
       expect((await provider(x.tab, "GET", "/tenants")).status, how).toBe(200);
       await end(x);
       for (const r of [await c.admin(x.tab, "GET", "/me"), await provider(x.tab, "GET", "/tenants")]) {
         expect([how, r.status, reasonOf(r), r.headers.get("set-cookie")]).toEqual([how, 401, "session_ended", null]);
       }
-      await undo?.();
     }
+    // Another role holds from the next call, on the same session. (The provider's own organization cannot be suspended.)
+    const x = await signedIn();
+    await t.sql.begin((tx) => updateOperator(tx, platformId, x.who.id, { role: "viewer" }));
+    expect((await provider(x.tab, "POST", "/tenants", { name: "Not a viewer's" })).status).toBe(403);
+    expect((await provider(x.tab, "GET", "/tenants")).status).toBe(200);
   });
 
   it("takes a marked call with a code beside it, once, or with a proof given before; never with neither, on the cookie alone", async () => {
