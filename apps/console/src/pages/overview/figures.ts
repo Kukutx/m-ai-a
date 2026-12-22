@@ -147,7 +147,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: "!",
       text: t("With the console closed, nobody gets alerts of new requests"),
       link: { pageId: "team" },
-      detail: t("Those who answer can turn on alerts on their own computer; or check the office e-mail under Operator hours."),
+      detail: t("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."),
     });
 
   // A source the health report explains (what it means, what to do) is not listed twice on the page.

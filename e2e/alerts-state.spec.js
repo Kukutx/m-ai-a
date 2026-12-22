@@ -47,7 +47,15 @@ test("the Overview says that nobody would be told of a request, and opens the pe
   await openPage(page, "overview");
   const line = page.locator("section.page:not(.pending) ul.attention li", { hasText: "Con la console chiusa nessuno riceve avvisi di nuove richieste" });
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText("Chi risponde può attivare gli avvisi sul proprio computer");
+  await expect(line).toContainText("Chi risponde può attivarli dal proprio computer");
+  // What to do is read whole on a phone with larger text too.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "20px"));
+  const [whole, shown] = await line.locator(".clamp").evaluate((el) => [el.scrollHeight, el.clientHeight]);
+  expect(whole, "the advice is cut").toBeLessThanOrEqual(shown);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  await page.setViewportSize({ width, height });
   await line.getByRole("link").click();
   await expect(page).toHaveURL(/#\/team$/);
   nobody = false;
