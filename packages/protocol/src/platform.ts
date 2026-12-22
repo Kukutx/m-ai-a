@@ -14,7 +14,7 @@
  * The tenant shapes (`Tenant`, `TenantInput`, `TenantPatch`…) stay in admin.ts; this file adds the rest.
  */
 import { z } from "zod";
-import { AuditEvent, Tenant } from "./admin.js";
+import { AuditEvent, PLATFORM_ROLES, Tenant } from "./admin.js";
 import { TenantHealth } from "./platformHealth.js";
 
 export * from "./platformHealth.js";
@@ -39,7 +39,7 @@ export type TenantKind = z.infer<typeof TenantKind>;
  * - `billing`: usage and billing exports, contract fields.
  * - `viewer`: read the customer list and health.
  */
-export const PlatformRole = z.enum(["platform_owner", "operations", "support", "billing", "viewer"]);
+export const PlatformRole = z.enum(PLATFORM_ROLES);
 export type PlatformRole = z.infer<typeof PlatformRole>;
 
 /**

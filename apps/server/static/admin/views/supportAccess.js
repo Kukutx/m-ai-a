@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice, present } from "../lib/ui.js";
+import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
 import { me } from "../lib/auth.js";
 
 /** What each scope lets the provider's operator do, as the approval names it. */
@@ -26,7 +26,6 @@ const MODE_NAME = () => ({
   standing_configuration: tx("Configuration approved in advance"),
   off: tx("Off"),
 });
-const ROLE_NAME = () => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support") });
 const hours = (n) => plural(n, tx("{0} hour", n), tx("{0} hours", n));
 const sitesText = (g) => (g.sites ? plural(g.sites.length, tx("{0} site", g.sites.length), tx("{0} sites", g.sites.length)) : tx("Every site"));
 /** An owner signed in as a person: only they decide on support access (a key never does). */
@@ -83,7 +82,7 @@ function draw(v, history, reload) {
     !live
       ? null
       : v.operators.length
-        ? h("ul", { class: "small" }, v.operators.map((o) => h("li", {}, h("span", { dir: "auto", text: o.name }), ` · ${ROLE_NAME()[o.role] ?? o.role}`)))
+        ? h("ul", { class: "small" }, v.operators.map((o) => h("li", {}, h("span", { dir: "auto", text: o.name }), ` · ${platformRoleName(o.role)}`)))
         : h("p", { class: "muted small", text: tx("Nobody yet.") }),
     h("h3", { text: tx("The provider") }),
     providerFacts(v.provider),
@@ -285,8 +284,7 @@ function approveDialog(g, reload) {
     tickField,
     field(tx("Hours"), length, tx("At most {0}.", g.hours)),
     helpLine(tx("Your approval is kept as the organization's instruction to the provider."), tx("It is stored with the access and in the audit log, with your name and the time.")),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Approve") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Approve") }), { msg }),
   );
   const dlg = modal(tx("Approve support access"), form);
 }

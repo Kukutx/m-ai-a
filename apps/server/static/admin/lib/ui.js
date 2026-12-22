@@ -279,6 +279,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -681,7 +683,7 @@ function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
-  nextFrame(() => clearOfFooter(el));
+  nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -691,8 +693,8 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
  * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
  * footer holds the notice and can take half the dialog).
  */
-export function clearOfFooter(el) {
-  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+export function clearOfFooter(el, footer = ".sf-foot") {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
   let scroller = foot.parentElement;
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -1416,13 +1418,14 @@ export function rowMenu(label, items) {
 /**
  * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
  * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
- * Escape. What deletes or revokes keeps its word (a plain `btn danger`, or an item of rowMenu). `props` as h()'s:
- * onclick, disabled, data-…
+ * Escape. `short`: a shorter word to show on a large screen (a part of `text`, so who speaks what they read reaches it);
+ * `text` is then the name there too, on hover and on focus. What deletes or revokes keeps its word (a plain `btn danger`,
+ * or an item of rowMenu). `props` as h()'s: onclick, disabled, data-…
  */
-export function rowAction(glyph, text, { class: cls = "", ...props } = {}) {
+export function rowAction(glyph, text, { class: cls = "", short = null, ...props } = {}) {
   const name = h("span", { class: "row-act-name", text });
-  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name);
-  // The browser's own tip, as on «⋯»; none where the word is in view.
+  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name, short ? h("span", { class: "row-act-short", "aria-hidden": "true", text: short }) : null);
+  // The browser's own tip, as on «⋯»; none where the whole text is in view.
   button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
   button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
   // On focus the word opens towards the middle of the window, so it is never cut at its edge.
@@ -1936,13 +1939,29 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
- * and the primary button, bottom-right.
+ * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
  */
-export function formActions(primary) {
+export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+  if (msg) {
+    msg.classList.add("form-answer");
+    let tall = 0;
+    if (typeof ResizeObserver === "function")
+      new ResizeObserver(() => {
+        // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+        if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+        else msg.removeAttribute("tabindex");
+        // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+        const grown = tall && msg.offsetHeight - tall;
+        tall = msg.offsetHeight;
+        const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+        if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, ".form-actions");
+      }).observe(msg);
+  }
+  return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
