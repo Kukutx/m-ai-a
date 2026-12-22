@@ -106,26 +106,31 @@ test("a card with changes not saved stays open with its save bar in view, and sa
   await expect(state).toHaveText("Delete conversations after (days): 120");
 });
 
-test("Save keeps its place whether or not something changed, and each tick box's hint stands as near to it as the others", async ({ page }) => {
-  await head(page, "set-data").click();
-  const form = card(page, "set-data").locator("form");
+test("Save keeps its place whether or not something changed, and each tick box's hint stands right under it", async ({ page }) => {
   const end = async (el) => { const b = await el.boundingBox(); return Math.round(b.x + b.width); };
-  const save = form.locator('.save-bar button[type="submit"]');
-  const edge = await end(form);
-  expect(Math.abs((await end(save)) - edge)).toBeLessThanOrEqual(1);
-  await form.locator('input[name="dailyTokenBudget"]').fill("50000");
-  await expect(form.locator('.save-status[data-state="unsaved"]')).toBeVisible();
-  expect(Math.abs((await end(save)) - edge)).toBeLessThanOrEqual(1);
+  // The look has a second button, which takes a line of its own.
+  for (const [name, change] of [["set-brand", (form) => form.getByRole("textbox").first().fill("Example desk")], ["set-data", (form) => form.locator('input[name="dailyTokenBudget"]').fill("50000")]]) {
+    await head(page, name).click();
+    const form = card(page, name).locator("form");
+    const save = form.locator('.save-bar button[type="submit"]');
+    const edge = await end(form);
+    expect(Math.abs((await end(save)) - edge), name).toBeLessThanOrEqual(1);
+    await change(form);
+    await expect(form.locator('.save-status[data-state="unsaved"]')).toBeVisible();
+    expect(Math.abs((await end(save)) - edge), `${name}, changed`).toBeLessThanOrEqual(1);
+  }
+  const form = card(page, "set-data").locator("form");
   const gaps = await form.locator(".fm-check:has(> .check-hint)").evaluateAll((els) =>
     els.map((el) => Math.round(el.querySelector(":scope > .check-hint").getBoundingClientRect().top - el.querySelector(".fm-check-text").getBoundingClientRect().bottom)),
   );
   expect(gaps.length).toBeGreaterThan(1);
-  expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(2);
+  expect(Math.max(...gaps), "under a text of one line as of two").toBeLessThanOrEqual(5);
   // A finger still has 44 px around the text: just above it is the box's too.
-  const text = form.locator(".fm-check-text").last();
+  const hinted = form.locator(".fm-check:has(> .check-hint)").last();
+  const text = hinted.locator(".fm-check-text");
   await text.scrollIntoViewIfNeeded();
   const box = await text.boundingBox();
-  const tick = form.locator('.fm-check input[type="checkbox"]').last();
+  const tick = hinted.locator('input[type="checkbox"]');
   const was = await tick.isChecked();
   await page.touchscreen.tap(box.x + 20, box.y - 8);
   expect(await tick.isChecked()).toBe(!was);
