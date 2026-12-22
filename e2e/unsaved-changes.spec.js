@@ -82,7 +82,8 @@ test("Users and access: the single sign-on secret is no sign-in field; typed and
 test("a logo chosen asks before leaving, though its file field is emptied once read", async ({ page }) => {
   await signIn(page);
   await openPage(page, "settings");
-  const form = shown(page).locator("form", { has: page.getByRole("button", { name: "Choose an image…" }) });
+  // The Console look's form (the frame's card has image buttons too).
+  const form = shown(page).locator('form:has(input[name="brand.name"])');
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
   await form.locator("input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
   await expect(form.getByRole("button", { name: "Remove logo" })).toBeVisible();
