@@ -273,6 +273,7 @@ function KeysSection() {
     { head: t("Role"), cell: (k) => t(PLATFORM_ROLE[k.role]) },
     {
       head: t("Ends"),
+      glance: "label",
       cell: (k) =>
         k.revokedAt ? <Badge variant="neutral">{t("Revoked")}</Badge> : Date.parse(k.expiresAt) < Date.now() ? <Badge variant="neutral">{t("Expired")}</Badge> : day(lang, k.expiresAt),
     },

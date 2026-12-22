@@ -114,6 +114,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
   const columns: Column<PlatformLogEntry>[] = [
     {
       head: t("What"),
+      glance: (e) => fullTime(lang, e.at),
       cell: (e) => (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="font-medium">{LOG_ACTION[e.action] ? t(LOG_ACTION[e.action]!) : <span className="font-mono text-sm">{e.action}</span>}</span>
@@ -149,6 +150,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       : []),
     {
       head: t("Outcome"),
+      glance: true,
       cell: (e) => (e.status < 400 ? <Badge variant="success">{t("Done")}</Badge> : <Badge variant="attention">{t("Refused ({0})", e.status)}</Badge>),
     },
   ];
