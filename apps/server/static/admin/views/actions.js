@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { address, api, present, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
@@ -55,10 +55,16 @@ export async function actions(main) {
                   h(
                     "td",
                     { "data-label": tx("Rules") },
-                    x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
-                    x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
-                    x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
-                    x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
+                    // A dash where it has none, as MCP servers' tools: an empty cell read as not loaded.
+                    ...(() => {
+                      const rules = present(
+                        x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                        x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
+                        x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
+                        x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
+                      );
+                      return rules.length ? rules : [h("span", { class: "muted", text: "—" })];
+                    })(),
                   ),
                   h(
                     "td",
