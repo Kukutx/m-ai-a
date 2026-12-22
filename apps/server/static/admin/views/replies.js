@@ -8,7 +8,7 @@ import { installation, languageName as ownName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
-import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
+import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask, rowAction } from "../lib/ui.js";
 import { check, field, row, saveBar } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 
@@ -286,9 +286,8 @@ function replyForm(r, onSaved) {
         ? null
         : h("span", { class: "hint", text: tx("Replies for the whole team are added by admins.") })
       : check(personal, tx("Only for me"), teamAllowed ? null : tx("Replies for the whole team are added by admins.")),
-    out,
     // «Cancel» beside it, as in the other dialogs: it closes the dialog (asking first about what was typed), as Esc does.
-    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: r ? tx("Save") : tx("Add") }), { msg: out }),
   );
   // Closed with changes typed and not saved, the dialog asks first, as the other forms do.
   const saved = guardUnsaved(form);
@@ -417,7 +416,7 @@ export async function replies(main) {
             { class: "rp-tools" },
             h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
             h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
+            rowAction("edit", tx("Edit"), { class: "ghost", "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
             h("button", {
               class: "btn ghost danger",
               type: "button",

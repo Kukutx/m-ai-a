@@ -1,0 +1,273 @@
+// The side menu of either console beside a long page: where its parts are in the window at the page's top, middle and end,
+// and whether anything moves by itself.
+import { expect } from "./helpers.js";
+
+/** Where the parts are, in each console. */
+export const CLASSIC = { side: ".side", head: ".brand", entries: ".side .nav .nav-item", card: ".side .account > .who", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
+export const APP = {
+  side: '[data-slot="sidebar-container"]',
+  head: "[data-sidebar=header]",
+  entries: '[data-slot="sidebar-container"] nav a',
+  card: '[data-slot="sidebar-footer"] button[aria-haspopup]',
+  role: '[data-slot="sidebar-footer"] button[aria-haspopup] [dir="auto"] >> nth=0',
+  lang: "m-ai-a-console-lang",
+  box: ".cf-box",
+  main: "main",
+};
+
+/** Makes the page, and those opened after it, 2400 px longer, so it scrolls at every window size. */
+export const longPage = (page, { main }) => page.locator(main).last().evaluate((el) => void (el.style.paddingBottom = "2400px"));
+
+/** Scrolls the page to a part of its length (0 its top, 1 its end), the menu left as it is, and measures the menu. */
+export async function menuAt(page, where, part) {
+  await page.evaluate((p) => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * p), part);
+  return page.evaluate(async (at) => {
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    const side = document.querySelector(at.side);
+    const rect = (el) => el.getBoundingClientRect();
+    const box = document.querySelector(at.box);
+    const [s, c] = [rect(side), rect(document.querySelector(at.card))];
+    // Down to where the menu has to reach: the window's bottom, or the end of the box that holds it.
+    const foot = Math.min(innerHeight, box ? rect(box).bottom : innerHeight);
+    const entries = [...document.querySelectorAll(at.entries)];
+    const head = side.querySelector(at.head);
+    // An entry in sight that something else covers.
+    const covered = entries.filter((el) => {
+      const r = rect(el);
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (y < Math.max(0, s.top) || y > Math.min(foot, s.bottom)) return false;
+      return !el.contains(document.elementFromPoint(x, y));
+    });
+    return {
+      // Empty between the menu's bottom and where it has to reach, and between the card and the menu's bottom.
+      gap: foot - s.bottom,
+      underCard: s.bottom - c.bottom,
+      cardInside: c.top >= Math.max(0, s.top) && c.bottom <= foot,
+      covered: covered.map((el) => el.textContent.trim()),
+      entriesInside: entries.every((el) => rect(el).bottom <= foot),
+      // Its first part: its head, which the frame leaves out, or its first entry.
+      first: rect(head.getClientRects().length ? head : entries[0]).top,
+      /** What is cut off in the menu itself. */
+      over: side.scrollHeight - side.clientHeight,
+      // The menu, or parts of it, that scroll by themselves.
+      inner: [side, ...side.querySelectorAll("*")].filter((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)).length,
+    };
+  }, where);
+}
+
+/** Nothing of the menu moves by itself: its parts' places over 60 frames, at the page's top and with the band half gone. */
+export async function expectStill(page, where) {
+  for (const y of [0, 41]) {
+    const places = await page.evaluate(
+      async ([at, top]) => {
+        scrollTo(0, top);
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const seen = new Set();
+        for (let i = 0; i < 60; i++) {
+          await new Promise(requestAnimationFrame);
+          seen.add([at.side, at.card, `${at.entries}[aria-current="page"]`].map((s) => Object.values(document.querySelector(s).getBoundingClientRect().toJSON()).join()).join("|"));
+        }
+        return [...seen];
+      },
+      [where, y],
+    );
+    expect(places, `scrolled ${y} px`).toHaveLength(1);
+  }
+}
+
+/**
+ * The menu is one piece at this window size: nothing in it scrolls by itself, and scrolled down to the page's middle and end
+ * its foot is at the window's bottom, the whole card in sight. `fits`: at the middle its first part is in sight too.
+ */
+export async function expectOnePiece(page, where, { fits, label }) {
+  for (const [name, part] of [["top", 0], ["middle", 0.5], ["end", 1]]) {
+    const at = await menuAt(page, where, part);
+    const said = `${label}, the page at its ${name}: ${JSON.stringify(at)}`;
+    expect(at.inner, said).toBe(0);
+    expect(at.over, said).toBeLessThanOrEqual(1);
+    expect(at.covered, said).toEqual([]);
+    if (name === "top") continue;
+    // No empty strip under the menu, nor under the card in it.
+    expect(Math.abs(at.gap), said).toBeLessThanOrEqual(1.5);
+    expect(at.underCard, said).toBeLessThanOrEqual(12);
+    expect(at.cardInside, said).toBe(true);
+    expect(at.entriesInside, said).toBe(true);
+    // (At the page's end the frame's footer takes the window's bottom, and the menu's top has moved on with the page.)
+    if (name === "middle") expect(at.first >= -0.5, said).toBe(fits);
+  }
+}
+
+/**
+ * A menu taller than the window moves with the page, step by step the same way and as much, until its foot is at the
+ * window's bottom or its top at the window's top; there it stays. From a rest it starts from where it was, at once; a page
+ * that turns in the middle of a run may leave it at the edge a little longer, and never makes it jump.
+ */
+export async function expectMovesWithPage(page, where, { label }) {
+  const steps = await page.evaluate(async (at) => {
+    const side = document.querySelector(at.side);
+    const top = () => side.getBoundingClientRect().top;
+    const height = side.offsetHeight;
+    const more = height - innerHeight;
+    const end = document.documentElement.scrollHeight - innerHeight;
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const seen = [];
+    const go = async (to, how, turned) => {
+      const [y, from] = [scrollY, top()];
+      scrollTo(0, to);
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      // With the page, held at the window's two edges; and always inside its column (under the band, over the footer).
+      const c = side.parentElement.getBoundingClientRect();
+      const due = Math.max(c.top, Math.min(Math.max(-more, Math.min(0, from - (scrollY - y))), c.bottom - height));
+      const is = top();
+      const holding = turned && (from <= 1 - more || from >= -1) && is >= Math.min(from, due) - 1 && is <= Math.max(from, due) + 1;
+      if (Math.abs(is - due) > 1 && !holding) seen.push({ how, y, to: scrollY, from, due, is });
+    };
+    const run = async (by, times, how, turned = false) => {
+      for (let i = 0; i < times; i++) await go(scrollY + by, how, turned);
+    };
+    scrollTo(0, 0);
+    await wait(200);
+    const start = top();
+    await run(40, Math.ceil((more + start) / 40) + 12, "down");
+    const down = Math.abs(Math.round(top() + height - innerHeight));
+    await run(-15, 12, "turned back up", true);
+    // It may stay at the edge a little longer, as the page was fast; then it leaves it.
+    const left = top() + more > Math.min(more, 20) - 1;
+    await run(9, 3, "turned back down", true);
+    await wait(200);
+    await run(-20, 3, "up after a rest");
+    await wait(200);
+    await run(-40, Math.ceil(more / 40) + 2, "up");
+    const up = Math.abs(Math.round(top()));
+    await wait(200);
+    await run(25, 2, "down from the top edge");
+    for (const [to, how] of [[end, "to the end"], [end - 300, "back from the end"], [0, "to the start"], [end / 2, "to the middle"], [end / 2 - 60, "up from the middle"], [0, "to the start again"]]) {
+      await wait(200);
+      await go(to, how);
+    }
+    return { seen, more, down, up, left, back: top() === start };
+  }, where);
+  expect(steps.more, label).toBeGreaterThan(0);
+  expect(steps, label).toEqual({ seen: [], more: steps.more, down: 0, up: 0, left: true, back: true });
+}
+
+/** Tab goes through every entry to the card and back, from the page's middle: what has the focus is always whole in sight. */
+export async function expectFocusInSight(page, where, { label }) {
+  await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
+  const count = await page.locator(where.entries).count();
+  const focused = () =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      const el = document.activeElement;
+      const r = el.getBoundingClientRect();
+      return { name: el.textContent.trim(), whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, card: el.matches("summary, button[aria-haspopup]"), top: Math.round(r.top), y: Math.round(scrollY) };
+    });
+  await page.locator(where.entries).first().focus();
+  const seen = [await focused()];
+  for (let i = 0; i < count + 3 && !seen.at(-1).card; i++) {
+    await page.keyboard.press("Tab");
+    seen.push(await focused());
+  }
+  expect(seen.at(-1).card, label).toBe(true);
+  for (let i = seen.length; i > 1; i--) {
+    await page.keyboard.press("Shift+Tab");
+    seen.push(await focused());
+  }
+  await expect(page.locator(where.entries).first()).toBeFocused();
+  expect(seen.filter((s) => !s.whole), label).toEqual([]);
+}
+
+/** On a phone: «Help» stands at the end of the bar at the top, however long the name before it is, with nothing past the window. */
+export async function expectHelpAtEnd(bar, { label }) {
+  const read = () =>
+    bar.evaluate((el) => {
+      const [box, help] = [el, [...el.querySelectorAll("button")].at(-1)].map((e) => e.getBoundingClientRect());
+      // The button may take part of the bar's own blank: its icon is what stands at the end.
+      return { atEnd: help.right <= box.right && help.right >= box.right - parseFloat(getComputedStyle(el).paddingRight) - 1, over: document.documentElement.scrollWidth - innerWidth };
+    });
+  expect(await read(), label).toEqual({ atEnd: true, over: 0 });
+  await bar.evaluate((el) => {
+    // The bar's first text is the name: its buttons have none.
+    document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode().textContent = "Comune di Esempio della Val Lunga e delle Colline di Levante";
+  });
+  expect(await read(), `${label}, a long name`).toEqual({ atEnd: true, over: 0 });
+}
+
+/** A page shorter than the menu is as tall as the menu, so all of it can be reached there too. */
+export async function expectShortPageHoldsMenu(page, where) {
+  await page.addStyleTag({ content: "main { padding-bottom: 0 !important; } main > * { display: none !important; }" });
+  const at = await menuAt(page, where, 1);
+  expect(at.cardInside, JSON.stringify(at)).toBe(true);
+  expect(at.inner).toBe(0);
+}
+
+/**
+ * The account card with a 40-character name and the longest role: whole, on as many lines as they take, inside the card;
+ * with short words it keeps its height, 51 to 53 px. The long words stay for what the test measures next.
+ */
+export async function expectCardWhole(page, where, { label }) {
+  const seen = await page.locator(where.card).evaluate((card, [name, role]) => {
+    const [first, second] = card.querySelectorAll(".who-text > span, [data-slot=avatar] ~ span > span");
+    const read = () => {
+      const c = card.getBoundingClientRect();
+      const cut = [first, second].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
+      });
+      return { height: c.height, cut: cut.map((el) => el.textContent) };
+    };
+    [first.textContent, second.textContent] = ["Sam", "Owner"];
+    const short = read();
+    [first.textContent, second.textContent] = [name, role];
+    const long = read();
+    return { short, long };
+  }, ["Maria Example Long-Surname Of-The-Office", "Proprietario della piattaforma"]);
+  expect(seen.short.cut, label).toEqual([]);
+  expect(seen.short.height, label).toBeGreaterThan(50);
+  expect(seen.short.height, label).toBeLessThan(54);
+  expect(seen.long.cut, label).toEqual([]);
+  expect(seen.long.height, label).toBeGreaterThan(seen.short.height + 10);
+}
+
+/** Before the sign-in: the console is a person's who answers requests, in Italian. `set(away)`: their state, changed elsewhere. */
+export async function asPersonAnswering(page, where, role) {
+  let away = false;
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), where.lang);
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", name: "Anna Example", email: "anna@example.com", role, tenantName: "Comune di Esempio", tenantNameFromSetup: false } });
+  });
+  await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: { answers: true, away, awaySince: away ? "2026-01-01T09:00:00.000Z" : null } }));
+  return async (value) => {
+    away = value;
+    // The page seen again: the state is read again.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  };
+}
+
+/** The account card says «Away» on the role's line: it is as tall as before, and the menu's entries stay where they were. */
+export async function expectSameCardAway(page, where, { role, set }) {
+  const read = () =>
+    page.evaluate((at) => {
+      const [card, side, last] = [document.querySelector(at.card), document.querySelector(at.side), [...document.querySelectorAll(at.entries)].at(-1)];
+      return { card: card.getBoundingClientRect().height, needs: side.scrollHeight, last: last.getBoundingClientRect().bottom, place: card.textContent.includes("Comune di Esempio") };
+    }, where);
+  for (const [width, height] of [[1526, 780], [1366, 768], [2061, 1030]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(where.role)).toHaveText(role);
+    const available = await read();
+    expect(available.place).toBe(true);
+    await set(true);
+    await expect(page.locator(where.role)).toHaveText(`${role} · Assente`);
+    expect(await read(), `${width}x${height}, ${role}`).toEqual(available);
+    await set(false);
+  }
+}
+
+/** The entries' names, and where each starts below the first, in whole pixels. */
+export const entryPlaces = (page, { entries }) =>
+  page.locator(entries).evaluateAll((els) => {
+    const from = els[0].getBoundingClientRect().top;
+    // The name alone, without the number waiting beside it.
+    return els.map((el) => [el.querySelector("span").textContent.trim(), Math.round(el.getBoundingClientRect().top - from)]);
+  });

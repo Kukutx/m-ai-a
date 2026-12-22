@@ -156,9 +156,8 @@ test("each page from the menu fits the screen, with its controls on it and big e
   const drawer = await page.getByRole("button", { name: OPENER }).isVisible();
   const sideMenu = await page.getByRole("navigation", { name: PAGES }).isVisible();
   expect(drawer !== sideMenu, "either the drawer's button or the side menu, never both or neither").toBe(true);
-  // Every page built in the new console, and one still in the classic one (its notice).
-  const all = consolePages().filter((p) => p.id !== "account");
-  const pages = [...all.filter((p) => p.built), all.find((p) => !p.built)].filter(Boolean).map((p) => p.id);
+  // Every page built in the new console (the menu opens the others in the classic one).
+  const pages = consolePages().filter((p) => p.built && p.id !== "account").map((p) => p.id);
   const found = [];
   for (const id of pages) {
     await openFromMenu(page, id, drawer);

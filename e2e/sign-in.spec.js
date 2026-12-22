@@ -100,7 +100,8 @@ test("a new installation offers the admin key first, with the password folded", 
     await route.fulfill({ response: res, json: { ...(await res.json()), tenantName: "Comune di Esempio", tenantNameFromSetup: false } });
   });
   await page.reload();
-  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner · Comune di Esempio");
+  await expect(page.locator(".side .who .role")).toHaveText("Admin key · Owner");
+  await expect(page.locator(".side .who .place")).toHaveText("Comune di Esempio");
   await expect(page.locator(".side .who .avatar svg.icon")).toHaveCount(1);
 });
 

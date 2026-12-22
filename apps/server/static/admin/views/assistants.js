@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -56,8 +56,7 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions: Edit, History and Delete in a wide card; in a narrow one (admin.css .row-wide/.row-narrow, GitHub
-   * and Linear) Edit and «⋯» with History, then Delete after a line.
+   * A row's actions: Edit and History (words or icons, see rowAction), and Delete with its word.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -71,16 +70,13 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const narrow = rowMenu(tx("More actions for {0}", a.name), [{ label: tx("History"), run: history }, canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
-      canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
-      narrow,
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
+      rowAction("audit", tx("History"), { onclick: history }),
+      canDelete ? h("button", { class: "btn danger", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };
   main.append(

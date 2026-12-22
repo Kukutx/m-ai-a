@@ -19,8 +19,8 @@ in the menu.
 The rest follows by itself:
 
 - **Menu.** `src/shell/nav.ts` already lists every page of the classic console, in its order, with its title, icon
-  and permission. The entry with the folder's id becomes built: it opens the new page instead of «still in the
-  classic console», and the console opens on the first built page a role may see.
+  and permission. The entry with the folder's id becomes built: it opens the new page instead of the classic
+  console's, and the console opens on the first built page a role may see.
 - **Address.** `src/router.tsx` opens it at `/console/<id>` for the roles with that permission. Its code is downloaded
   when it is first opened; once a page is on screen, the other pages the person may open are downloaded in the
   background. A download that fails shows under the page's title, with a button to reload (`src/pages/PageLoader.tsx`).

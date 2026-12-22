@@ -7,28 +7,28 @@
 import {
   Activity,
   Bot,
-  BookOpen,
+  Book,
   Building,
   Building2,
   KeyRound,
-  ChartLine,
+  ChartNoAxesColumn,
+  CircleCheck,
   Clock,
-  FlaskConical,
+  Cpu,
   Gauge,
   Inbox,
-  LayoutDashboard,
+  LayoutGrid,
+  Link,
   ListChecks,
-  MessagesSquare,
+  MessageSquare,
   Plug,
   ScrollText,
-  Server,
   Settings,
   ShieldCheck,
   Smartphone,
-  SquareMousePointer,
+  SquareCode,
   UserCog,
   Users,
-  Webhook,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -52,40 +52,40 @@ export interface Group {
   pages: Page[];
 }
 
-/** The menu as written below, in its order; each page marked built when its folder is in pages/. */
+/** The menu as written below, in its order, with the classic console's icons; each page marked built when its folder is in pages/. */
 const withBuilt = (groups: { label: string | null; pages: Omit<Page, "built">[] }[]): readonly Group[] =>
   groups.map((g) => ({ ...g, pages: g.pages.map((p) => ({ ...p, built: PAGES.has(p.id) })) }));
 
 export const GROUPS: readonly Group[] = withBuilt([
-  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutDashboard, perm: "analytics:read" }] },
+  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutGrid, perm: "analytics:read" }] },
   {
     label: msg("Activity"),
     pages: [
       { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read" },
       { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read" },
       { id: "teams", title: msg("Groups"), icon: Building, perm: "config:read" },
-      { id: "conversations", title: msg("Conversations"), icon: MessagesSquare, perm: "conversations:read" },
-      { id: "insights", title: msg("Insights"), icon: ChartLine, perm: "analytics:read" },
+      { id: "conversations", title: msg("Conversations"), icon: MessageSquare, perm: "conversations:read" },
+      { id: "insights", title: msg("Insights"), icon: ChartNoAxesColumn, perm: "analytics:read" },
     ],
   },
   {
     label: msg("Build"),
     pages: [
       { id: "assistants", title: msg("Assistants"), icon: Bot, perm: "config:read" },
-      { id: "models", title: msg("AI models"), icon: Server, perm: "config:read" },
-      { id: "knowledge", title: msg("Knowledge"), icon: BookOpen, perm: "config:read" },
+      { id: "models", title: msg("AI models"), icon: Cpu, perm: "config:read" },
+      { id: "knowledge", title: msg("Knowledge"), icon: Book, perm: "config:read" },
       { id: "actions", title: msg("Actions"), icon: Zap, perm: "config:read" },
       { id: "playbooks", title: msg("Playbooks"), icon: ListChecks, perm: "config:read" },
       { id: "mcp", title: msg("MCP servers"), icon: Plug, perm: "config:read" },
-      { id: "evals", title: msg("Quality tests"), icon: FlaskConical, perm: "config:read" },
+      { id: "evals", title: msg("Quality tests"), icon: CircleCheck, perm: "config:read" },
     ],
   },
   {
     label: msg("Deploy"),
     pages: [
-      { id: "widgets", title: msg("Widgets"), icon: SquareMousePointer, perm: "config:read" },
+      { id: "widgets", title: msg("Widgets"), icon: SquareCode, perm: "config:read" },
       { id: "channels", title: msg("Channels"), icon: Smartphone, perm: "config:read" },
-      { id: "webhooks", title: msg("Webhooks"), icon: Webhook, perm: "config:read" },
+      { id: "webhooks", title: msg("Webhooks"), icon: Link, perm: "config:read" },
     ],
   },
   {
