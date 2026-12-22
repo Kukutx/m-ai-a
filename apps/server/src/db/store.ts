@@ -1237,7 +1237,7 @@ const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtext
 const tryLockOwner = async (tx: Tx, o: Owner): Promise<boolean> =>
   (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0)) AS ok`)[0]!.ok;
 
-/** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
+/** The conversation an owner's id is closed to (closeIdentity; '' for none, endLater), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
   tx<{ conversation_id: string; until: Date; ended: boolean }[]>`
     SELECT conversation_id, until, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities
@@ -1293,8 +1293,8 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
 }
 
 /**
- * The conversation an owner's id is closed to, or null; `until`: the end of its days; ended: past them, or ended by
- * the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
+ * The conversation an owner's id is closed to ('' for none: endLater), or null; `until`: the end of its days; ended:
+ * past them, or ended by the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
  */
 export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; until: Date; ended: boolean } | null> {
   const [closed] = await closedTo(sql, owner);
@@ -1302,30 +1302,44 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
 }
 
 /**
- * A request for a person waits in the inbox, or a person answers, in any conversation of the id, whichever tab asked: the
- * reply comes to that id, so the visitor ends it nowhere meanwhile. Asked first, under the owner's lock: the rows are
- * locked, in one order, so a request being recorded now is waited for and counted, and what is read next is as an erasure
- * or retention running now leaves it.
+ * A request for a person waits in the inbox, or a person answers, in conversation `id` of the owner's id, or one was asked
+ * for in another of its conversations, whichever tab asked: the reply is read with that id, so it does not end at once
+ * (endLater). Asked first, under the owner's lock: the rows are locked, in one order, so a request being recorded now is
+ * waited for and counted, and what is read next is as an erasure or retention running now leaves it.
  */
-const personAsked = async (tx: Tx, o: Owner): Promise<boolean> =>
+const personAsked = async (tx: Tx, o: Owner, id: string): Promise<boolean> =>
   (
-    await tx<Pick<ConversationRow, "mode" | "handoff_at" | "handoff_resolved_at" | "handoff_released_at">[]>`
-      SELECT mode, handoff_at, handoff_resolved_at, handoff_released_at FROM conversations
+    await tx<Pick<ConversationRow, "id" | "mode" | "handoff_at" | "handoff_resolved_at" | "handoff_released_at">[]>`
+      SELECT id, mode, handoff_at, handoff_resolved_at, handoff_released_at FROM conversations
       WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
       ORDER BY id FOR NO KEY UPDATE`
-  ).some((r) => r.mode === "human" || waitingSince(r) !== null);
+  ).some((r) => r.mode === "human" || (r.id === id ? waitingSince(r) : r.handoff_at) !== null);
+
+/**
+ * The visitor gave the id up with conversation `id` while a person is asked for (personAsked): it ends in `days` days,
+ * closed to the conversation until then as closeIdentity does it. With other conversations it is closed to none ('') and
+ * reads them all until that end, as the reply may come to another; it starts none either way. A closure it has holds.
+ */
+const endLater = (tx: Tx, o: Owner, id: string, days: number) => tx`
+  INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+  SELECT ${o.tenantId}, ${o.widgetId}, ${o.subjectId}, CASE WHEN count(*) = 1 THEN ${id} ELSE '' END, now() + make_interval(days => ${days})
+  FROM conversations WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+  ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
 
 /**
  * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
  * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
  * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
- * to and from other ids go (visitor_links), and none is made again (linkVisitor). False, and nothing changes, while a
- * person is asked for (personAsked).
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor). False while a person is asked for
+ * (personAsked): it ends in `days` days, the widget's, or when its closure says (endLater).
  */
-export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<boolean> {
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
-    if ((await personAsked(tx, owner)) && !(await closedTo(tx, owner))[0]?.ended) return false;
+    if ((await personAsked(tx, owner, id)) && !(await closedTo(tx, owner))[0]?.ended) {
+      await endLater(tx, owner, id, days);
+      return false;
+    }
     // Erased meanwhile: no record of the id is made again.
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
@@ -1344,10 +1358,10 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
  * device no more, and the tab showing it goes on. Only while the id owns exactly that conversation (as closeIdentity
  * counts), and `next` was never used. A closure is not lifted by it: the new id is closed to the conversation too, until
  * the same end. Under the owner locks of both ids. The links that count one visitor once name the new id. Not while a
- * person is asked for (personAsked: the tab that asked follows the id it had). Null once moved; else why not, and nothing
- * changed.
+ * person is asked for (personAsked: the tab that asked follows the id it had, which ends later as revokeIdentity has it).
+ * Null once moved; else why not.
  */
-export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string): Promise<"other_conversations" | "request_waiting" | null> {
+export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string, days: number): Promise<"other_conversations" | "request_waiting" | null> {
   return inTransaction(sql, async (tx) => {
     const to = { ...owner, subjectId: next };
     for (const o of [owner, to].sort((a, b) => (a.subjectId < b.subjectId ? -1 : 1))) await lockOwner(tx, o);
@@ -1356,12 +1370,15 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
         SELECT id FROM conversations
         WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
         LIMIT 2`;
-    const asked = await personAsked(tx, owner);
+    const asked = await personAsked(tx, owner, id);
     const own = await owned(owner);
     if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return "other_conversations";
     if ((await owned(to)).length || (await closedTo(tx, to)).length) return "other_conversations";
     if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return "other_conversations";
-    if (asked) return "request_waiting";
+    if (asked) {
+      await endLater(tx, owner, id, days);
+      return "request_waiting";
+    }
     await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
@@ -1372,7 +1389,7 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
         root_subject_id = CASE WHEN root_subject_id = ${owner.subjectId} THEN ${next} ELSE root_subject_id END
       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
-    await revokeIdentity(tx, owner, id);
+    await revokeIdentity(tx, owner, id, days);
     return null;
   });
 }
@@ -1417,13 +1434,13 @@ export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Prom
 }
 
 /**
- * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
+ * Another conversation than the one the owner's id is closed to (closeIdentity; '': none, endLater) is none of its own. `conv`: the
  * conversation's id column in the query (a run's read joins its conversation as `cv`).
  */
 export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id`) => sql`
   AND NOT EXISTS (SELECT 1 FROM closed_identities ci
                   WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
-                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
+                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id NOT IN (${conv}, ''))`;
 
 /**
  * The conversations of a subject (a data access or erasure request names it): also one that has gone on under a new

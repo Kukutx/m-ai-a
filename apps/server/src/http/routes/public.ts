@@ -383,7 +383,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         token,
         expiresAt: expiresAt.toISOString(),
         subject: { id: subjectId, kind: subjectKind, name: subjectName },
-        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId ?? null } : {}),
+        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId || null } : {}),
       };
       c.header("Cache-Control", "no-store");
       return c.json(res, 201);
@@ -406,8 +406,10 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "kept on the device ends, and nothing is lost for the visitor. Where the id was closed to the conversation, the " +
         "new one is too, until the same end. Only while the id owns that conversation and no other, and the new one was " +
         "never used: otherwise 409 `conflict` and nothing changes. With or without it, 409 with `details.reason` " +
-        "`request_waiting` (1.0.56) and nothing changes while a request for a person waits, or a person answers, in a " +
-        "conversation of the id: the reply comes to it.",
+        "`request_waiting` (1.0.56) while a request for a person waits, or a person answers, in the conversation, or one was " +
+        "asked for in another conversation of the id: the reply is read with that id, so it ends later, after the widget's " +
+        "days kept on the device (`features.keepDays`) or when its closure says. Until then it starts no other " +
+        "conversation, and an id that has this one only is closed to it, as by close-identity.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },
@@ -420,9 +422,10 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
       const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
       if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
+      const days = widget.features.keepDays ?? KEEP_DAYS_DEFAULT;
       const why = body.nextAnonymousId
-        ? await moveIdentity(s.sql, owner, body.conversationId, `anon:${body.nextAnonymousId}`)
-        : (await revokeIdentity(s.sql, owner, body.conversationId))
+        ? await moveIdentity(s.sql, owner, body.conversationId, `anon:${body.nextAnonymousId}`, days)
+        : (await revokeIdentity(s.sql, owner, body.conversationId, days))
           ? null
           : "request_waiting";
       if (why) throw why === "request_waiting" ? requestWaiting() : conflictBecause("this visitor id has other conversations, or the new one was used before", why);

@@ -46,7 +46,7 @@ let endedIds: string[] = [];
 let closeGate: Promise<void> | null = null;
 /** More of the public config (a person on call). */
 let configExtra: Json = {};
-/** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy; 409: a person was asked for); then it ends the id. */
+/** The next answers to ending an id (POST /v1/sessions/end), in turn (0: no network; 503: the server busy; 409: a person was asked for, the id is closed to its conversation and ends later, as while a request waits); then it ends the id. */
 let revokeFails: number[] = [];
 /** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
 let handoffGate: Promise<void> | null = null;
@@ -112,9 +112,12 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
       if (path === "/v1/conversations/conv_1/events")
         return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start: (c) => void follows.push((frame) => c.enqueue(new TextEncoder().encode(frame))) }) } as unknown as Response;
       if (path === "/v1/sessions/end") {
-        const fail = revokeFails.shift();
+        const fail = revokeFails.shift() ?? (conv.handoffWaitingSince || conv.mode === "human" ? 409 : undefined);
         if (fail === 0) throw new TypeError("offline");
-        if (fail === 409) return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
+        if (fail === 409) {
+          closedIds[(body as { anonymousId: string }).anonymousId] ??= "conv_1";
+          return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
+        }
         if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
         const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
@@ -622,6 +625,7 @@ describe("the question at the first close whether to keep the conversation (keep
       return { w, sent };
     };
     const cancelled = (sent: { method: string; path: string }[]) => sent.filter((r) => r.method === "DELETE" || /\/(end|cancel)$/.test(r.path));
+    const A = "a".repeat(24);
 
     it("the close asks, as the reply comes into this conversation, and says that neither answer cancels the request; Yes keeps it", async () => {
       const { w, sent } = await waits(LEFT);
@@ -634,12 +638,17 @@ describe("the question at the first close whether to keep the conversation (keep
       expect(cancelled(sent)).toEqual([]);
     });
 
-    it("No closes and leaves the request and the conversation as they are: the reply still comes here in this tab", async () => {
+    it("No closes and leaves the request and the conversation as they are: the reply still comes here in this tab, and the server ends the id after its days (closed to the conversation)", async () => {
       const { w, sent } = await waits(LEFT);
       await closeAsks(w);
       no(w).click();
       await closed(w);
       expect(kept()).toEqual([]);
+      await until(() => closedIds[A]);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(closedIds).toEqual({ [A]: "conv_1" });
+      expect(kept()).toEqual([]);
+      expect(w.$(".ga-banner")).toBeNull();
       expect(cancelled(sent)).toEqual([]);
       expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
       w.handle.open();
@@ -660,7 +669,13 @@ describe("the question at the first close whether to keep the conversation (keep
       await until(() => !w.$(".ga-msg-assistant"));
       expect(card(w)).toBeNull();
       expect(opened(w)).toBe(true);
+      await until(() => closedIds[A]);
       expect(cancelled(sent)).toEqual([]);
+      // The next question under a new id: the one closed is not asked to start another.
+      await ask(w);
+      const next = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
+      expect(next).not.toBe(A);
+      expect(sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST").map((r) => r.anon)).toEqual([next]);
     });
 
     it("with a contact left with it, the reply goes there: nothing about where it can be read", async () => {
@@ -705,7 +720,7 @@ describe("the question at the first close whether to keep the conversation (keep
       const ended = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions/end");
       const inTab = () => window.sessionStorage.getItem("m-ai-a:wgt_1:conversation");
 
-      it("it leaves a request: the card says it stays, and No leaves the request, the conversation and its id as they are", async () => {
+      it("it leaves a request: the card says it stays, and No leaves the request and the conversation as they are, the id closed to it for the days", async () => {
         const { w, sent } = await asking();
         const c = card(w);
         update(LEFT);
@@ -714,6 +729,7 @@ describe("the question at the first close whether to keep the conversation (keep
         expect(says(w, IT.keepAskTab)).toBe(true);
         no(w).click();
         await closed(w);
+        await until(() => Object.keys(closedIds).length);
         await new Promise((r) => setTimeout(r, 50));
         expect(ended(sent)).toEqual([]);
         expect(inTab()).toBe("conv_1");
@@ -750,6 +766,8 @@ describe("the question at the first close whether to keep the conversation (keep
         window.dispatchEvent(new StorageEvent("storage", { key: KEPT_KEY, oldValue: null, newValue: record }));
         no(w).click();
         await closed(w);
+        await until(() => Object.keys(closedIds).length);
+        await new Promise((r) => setTimeout(r, 50));
         expect(window.localStorage.getItem(KEPT_KEY)).toBe(record);
         expect(ended(sent)).toEqual([]);
       });
@@ -790,13 +808,16 @@ describe("the question at the first close whether to keep the conversation (keep
         };
         afterEach(() => there.close());
 
-        it("No ends nothing: the conversation and its id stay, also here", async () => {
+        it("No ends nothing: the conversation and its id stay, also here; the id is closed to the conversation, so it ends with its days", async () => {
           const { w, sent } = await asking();
           await asks("conv_1");
           no(w).click();
           await closed(w);
+          await until(() => Object.keys(closedIds).length);
           await new Promise((r) => setTimeout(r, 50));
+          expect(closedIds).toEqual({ [window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!]: "conv_1" });
           expect(ended(sent)).toEqual([]);
+          expect(kept()).toEqual([]);
           expect(inTab()).toBe("conv_1");
           w.handle.open();
           update(LEFT);
@@ -851,7 +872,7 @@ describe("the question at the first close whether to keep the conversation (keep
       });
     });
 
-    it("asked from this page while the card asks, in vain after No: nothing ends, the conversation stays", async () => {
+    it("asked from this page while the card asks, in vain after No: nothing ends now, the conversation stays, its id closed to it for the days", async () => {
       configExtra = { handoff: { enabled: true, url: null, label: null } };
       handoffFails = true;
       let answer!: () => void;
@@ -867,6 +888,7 @@ describe("the question at the first close whether to keep the conversation (keep
       answer();
       await new Promise((r) => setTimeout(r, 50));
       expect(sent.filter((r) => r.path === "/v1/sessions/end")).toEqual([]);
+      expect([closedIds, kept()]).toEqual([{ [window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!]: "conv_1" }, []]);
       expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
     });
 
@@ -887,6 +909,7 @@ describe("the question at the first close whether to keep the conversation (keep
       await until(() => !w.$(".ga-wait")!.hidden);
       expect(w.$(".ga-msg-assistant")).not.toBeNull();
       expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+      expect([Object.values(closedIds), endedIds, kept()]).toEqual([["conv_1"], [], []]);
     });
 
     it("left from this page while the card asks: the card stays and says so, and Yes keeps the conversation", async () => {
@@ -1867,9 +1890,10 @@ describe("No and Delete conversation end the conversation's id on the server (1.
     expect(revokeFails).toEqual([]);
   });
 
-  it("Delete conversation, or No, while a person was asked for in another tab: the server ends nothing, told once; gone here, and said that another tab may still show it", async () => {
+  it("Delete conversation, or No, while a person was asked for in another tab: the server ends nothing now, told once; gone here, and said that another tab may still show it, where the chat is still open", async () => {
     for (const how of ["delete", "no"]) {
       window.sessionStorage.clear();
+      closedIds = {};
       const sent = server(ASK);
       revokeFails = [409];
       const w = mount();
@@ -1881,7 +1905,15 @@ describe("No and Delete conversation end the conversation's id on the server (1.
         no(w).click();
       }
       expect(window.sessionStorage.getItem(ANON)).toBeNull();
-      await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere));
+      if (how === "delete") await until(() => w.$(".ga-banner")?.textContent?.includes(IT.chatClearedHere));
+      else {
+        // No closed the chat: nothing waits in it for the next opening.
+        await until(() => Object.keys(closedIds).length);
+        await new Promise((r) => setTimeout(r, 50));
+        w.handle.open();
+        await until(() => w.$(".ga-suggestion"));
+        expect(w.$(".ga-banner")).toBeNull();
+      }
       expect(revokes(sent)).toHaveLength(1);
       expect(endedIds).toEqual([]);
       w.handle.destroy();

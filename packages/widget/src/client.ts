@@ -492,7 +492,7 @@ export class Client {
    * after the server closed this tab's visitor id to it (close-identity): the id then starts and reads no other
    * conversation, also a copy of it, so what the device keeps reaches that one alone; one kept at a time. `current`:
    * whether the visitor's choice still stands when the server answers (not No, Delete, a close, another conversation
-   * meanwhile); nothing is written otherwise, nor when this tab's identity changed meanwhile.
+   * meanwhile); nothing is written otherwise, nor when this tab's identity changed meanwhile: the id ends all the same.
    */
   async keep(id: string, current: () => boolean = () => true): Promise<number | null> {
     const a = this.get("anon");
@@ -504,6 +504,7 @@ export class Client {
       const r = await this.request<ClosedIdentity>("POST", CLOSE(id));
       if (r.conversationId !== id) return null;
       end = Date.parse(r.until);
+      this.shut = a;
     } catch {
       return null; // owned with another conversation, or unknown now: not kept
     }
@@ -569,39 +570,43 @@ export class Client {
    * later page lists it either. `gone` false only when even that could not be checked.
    * Where conversations are kept on their own (isolated), its id goes from this tab at once, and the server ends it
    * (`ended`: true once it says so, false when it did not, see endIdentity): a copy of the id or its session, another
-   * tab's too, reads nothing more. An id that also reaches a conversation a person was asked for in stays for that one: this
-   * one is hidden here.
+   * tab's too, reads nothing more. An id that also reaches a conversation a person was asked for in stays here for that
+   * one, and this one is hidden: told too, the server ends the id later.
    */
   forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
-    const a = this.get("anon");
-    const ending = this.isolated && !!a && this.ownsOne(id);
+    const a = this.isolated && this.get("anon");
+    const alone = a && this.ownsOne(id);
+    const ended = a ? this.endIdentity(id, a) : null;
     this.gone(id);
-    if (!ending) this.hide(id);
-    if (!ending && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
+    if (!alone) this.hide(id);
+    if (!alone && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
     if (this.keptIds().includes(id)) this.set("kept", null, "local");
     this.newVisitor();
     // The next id's start names no session of the one given up (see prior).
     this.prior = undefined;
     const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
-    return { gone, ended: ending ? this.endIdentity(id, a!) : null };
+    return { gone, ended };
   }
 
   /**
    * This tab's id reaches conversation `id` only (none: a new one): not when a request for a person was followed under
    * the id in this tab, also after a page load or New conversation, for another conversation (that one stays reachable
-   * and the next shares the id), unless the id is closed to the conversation kept with it, which it alone reaches.
+   * and the next shares the id), unless the id is closed to its conversation (kept, or No with a request left).
    */
   private ownsOne(id?: string): boolean {
     const h = parsed(this.get("helped") ?? this.get("handoff")) as Note | null;
-    return !(h && (h.a ?? this.get("anon")) === this.get("anon") && h.c !== id) || this.holdsKept();
+    return !(h && (h.a ?? this.get("anon")) === this.get("anon") && h.c !== id) || this.holdsKept() || this.shut === this.get("anon");
   }
+
+  /** The anonymous id this page had the server close to its conversation (keep), kept or not. */
+  private shut: string | null = null;
 
   /**
    * The server ends anonymous id `a`, the one of conversation `id` (POST /v1/sessions/end, 1.0.55): its sessions, copies
    * too, read nothing more and it gets no new one. A plain-text body without a session, kept alive: no preflight, so a
    * page being left still sends it. Told again after a failure (END_RETRY_MS). True once the server says it is ended
-   * (now or before) or that the id has nothing to end there; false when it could not be told, or ends nothing as a
+   * (now or before) or that the id has nothing to end there; false when it could not be told, or ends it later as a
    * person is asked for (whichever tab asked). `next`: the new id the conversation goes on under (stopKeeping).
    */
   private async endIdentity(id: string, a: string, next?: string): Promise<boolean> {
@@ -830,13 +835,13 @@ export class Client {
 
   /**
    * A new anonymous visitor id from the next session on, without reporting a new visitor (onIdentity). The visitor's own
-   * choices (language, privacy acknowledgement) and this tab's other conversations (aside) stay; what belonged to the
-   * earlier id's conversation goes.
+   * choices (language, privacy acknowledgement) and this tab's other conversations (aside), with those History lists no
+   * more (hidden: opened again, one brings its id back), stay; what belonged to the earlier id's conversation goes.
    */
   private newVisitor() {
     if (this.fresh(this.session)) this.prior = this.session;
     this.reread();
-    for (const k of [...OWN.filter((k) => !["lang", "privacyAck", "aside"].includes(k)), "anon", "session", "who"]) this.set(k, null);
+    for (const k of [...OWN.filter((k) => !["lang", "privacyAck", "aside", "hidden"].includes(k)), "anon", "session", "who"]) this.set(k, null);
   }
 
   private anonymousId(): string {

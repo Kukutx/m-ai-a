@@ -2097,9 +2097,13 @@ class App {
     no.addEventListener("click", () => {
       // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
       // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
-      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return go();
+      // Nothing is kept, and the server ends its id after the same days: closed to it, not ended (a request on its way
+      // would be refused).
+      const later = () => void client.keep(id, () => false);
+      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return later(), go();
       // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
       if (human.began === began && chat.conversationId === id) this.clearChat();
+      else later();
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.
       card.remove();
@@ -2134,8 +2138,9 @@ class App {
     this.newChat();
     if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
-    // The server did not end the conversation's id (Client.endIdentity): said, as a copy of it (another tab) may still open it.
-    void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
+    // The server did not end the conversation's id (Client.endIdentity): said, as a copy of it (another tab) may still open
+    // it, while the chat is open: after No closed it nobody reads it, and it would come up at the next opening.
+    void ended?.then((ok) => ok || !this.opened || this.showBanner(this.env.t.chatClearedHere));
   }
 
   /**

@@ -474,8 +474,8 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 
 /**
  * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
- * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`). Refused
- * while a person is asked for in a conversation of the id (1.0.56, 409 `request_waiting`).
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`). While a
+ * person is asked for in a conversation of the id (1.0.56, 409 `request_waiting`) it ends later, after the widget's days.
  */
 export const EndIdentityRequest = z.object({
   widgetId: Id,

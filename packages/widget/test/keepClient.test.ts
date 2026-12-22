@@ -43,7 +43,7 @@ let local: MemoryStorage;
 let owners: Record<string, string>;
 let closed: Record<string, string>;
 let ended: string[];
-/** The conversations with a request for a person waiting: their id does not end. */
+/** The conversations with a request for a person waiting: their id ends later, closed to its one conversation. */
 let asked: string[];
 let sent: { method: string; path: string; anon: string; body: Record<string, string | undefined> }[];
 /** The status every request but the config gets while set (0: no network). */
@@ -92,7 +92,10 @@ const configWith = (features: object, extra: object = {}) =>
       if (path === "/v1/sessions/end") {
         const { anonymousId: a, conversationId: c, nextAnonymousId: next } = body;
         if (owners[c!] !== a) return refused(404, "not_found");
-        if (owned(a!).some((x) => asked.includes(x))) return refused(409, "conflict", "request_waiting");
+        if (owned(a!).some((x) => asked.includes(x))) {
+          closed[a!] ??= c!;
+          return refused(409, "conflict", "request_waiting");
+        }
         if (next) {
           owners[c!] = next;
           // The closure goes with it.
@@ -295,7 +298,7 @@ describe("conversations kept on this device", () => {
     expect((await fetch("https://a.example/v1/conversations/conv_1", { headers: { authorization: `Bearer ${session.token}` } })).status).toBe(401);
   });
 
-  it("stopping or deleting while a person was asked for in it, in another tab: the server ends nothing, and that tab still reads the reply", async () => {
+  it("stopping or deleting while a person was asked for in it, in another tab: the server ends nothing now, and that tab still reads the reply", async () => {
     const c = await tab();
     await c.keep("conv_1");
     // The other tab took the kept one up, and asked for a person: this one does not know.

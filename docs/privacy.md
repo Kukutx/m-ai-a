@@ -185,7 +185,7 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `who` | The widget's storage | Whose items these are: `a` (anonymous) or `u` (signed in) followed by a short tag computed from the subject id (not the id itself), `r…` after a refused sign-in, `x` after a sign-out, so the next person on a shared browser never sees the previous one's conversation | Until the visitor clears the site's data; replaced when someone else uses the widget in this browser |
 | `conversation` | The widget's storage | The id of the open conversation | Until the visitor starts a new chat or deletes it, or someone else uses the widget in this browser |
 | `handoff` | The widget's storage | An open request for a person: the conversation id, the last event seen, the number of unread replies and when it was last active, so the next pages keep following the replies (the unread badge) | Removed when the request is over; forgotten 24 hours after its last activity |
-| `helped` | `sessionStorage` | The conversation a person was asked in from this tab and the anonymous id it was asked under (1.0.55), so that with `features.keep` **Delete conversation** or **No** on another conversation of that id does not end the one the team answers | Removed with the anonymous id (**Delete conversation** or **No** on that conversation, someone else using the widget); gone when the tab closes |
+| `helped` | `sessionStorage` | The conversation a person was asked in from this tab and the anonymous id it was asked under (1.0.55), so that with `features.keep` **Delete conversation** or **No** on another conversation of that id leaves the id in the tab for the one the team answers | Removed with the anonymous id (**Delete conversation** or **No** on that conversation, someone else using the widget); gone when the tab closes |
 | `notices` | The widget's storage | The notices the chat showed in the last 5 conversations (at most 20 each) that are not stored with the messages, such as the confirmation of a request for a person: the notice's text and the message it follows | Kept for the last 5 conversations; removed when someone else uses the widget in this browser |
 | `privacyAck` | The widget's storage | Only when the widget asks for the acknowledgement of the privacy notice: the version acknowledged and when (`<version>,<time>`) | Until the visitor clears the site's data; asked for again after the days set and when the notice changes; removed when someone else uses the widget in this browser |
 | `active` | The widget's storage | When the visitor was last in the chat (1.0.50): when they opened or closed it, or the page was hidden with it open, so a conversation left alone too long starts new ([below](#opening-the-chat-again)). Unchanged while the question whether to continue is on screen | Replaced at each opening and closing; removed when someone else uses the widget in this browser |
@@ -255,7 +255,8 @@ A conversation stays on the device as the widget's storage says (above). What a 
   not offered to them: their conversations follow their account). With a request left while nobody of the team can answer
   it is asked too (1.0.56), also with nothing answered yet, and the card adds that the request stays active either way and,
   unless the visitor left a contact with it, that without keeping the conversation the reply can be read only while the
-  tab is open. **No** then deletes nothing: the conversation goes on in the tab, where the reply comes. So it does when
+  tab is open. **No** then deletes nothing: the conversation goes on in the tab, where the reply comes and where whoever
+  uses the tab next finds it, until the tab closes; nothing of it is kept on the device. So it does when
   the request was left in another tab of the same conversation (a duplicated tab), also while the card is on screen: the
   tab that asks for a person tells the others at once, through the `BroadcastChannel` named above, with only the
   conversation id. Closing the tab or
@@ -278,22 +279,26 @@ A conversation stays on the device as the widget's storage says (above). What a 
   elsewhere (a copy of the tab) receives nothing more. After **Stop keeping** the conversation goes on in the tab that
   shows it, until the tab closes: the server moves it to a new anonymous id, which no device keeps, as it ends the one it
   was kept with; the new id is closed to it too, until the same end. While a request for a person waits, or a person
-  answers, the server ends no id at the visitor's choice, whichever tab asked: with two tabs on one conversation, what is
-  chosen in one never takes the reply from the other. Then, and when the server cannot be told (no connection, after two
-  more tries), **Delete conversation** and **No** say that the conversation went from this device, but that another tab
-  open on it may still show it; at **Stop keeping** the tab goes on under the id it has. What remains then: on the device, only what a tab still open on
-  the conversation holds, until it closes; on the server, the id, which nothing ends by itself once the team closes the
-  request, so that the tab that asked still finds the reply. It ends when the conversation is deleted from the device in
-  that tab, and in any case it reaches nothing once retention deletes the conversation. An id closed to its conversation
-  ends with its days all the same, also while a request waits: that is the day the visitor was told. An id that also reaches
-  a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
+  answers, the server does not end the id at once, whichever tab asked: with two tabs on one conversation, what is
+  chosen in one never takes the reply from the other. The id ends later: after the days set for keeping
+  (`features.keepDays`), counted from the visitor's choice (**No**, also with a request left, **Delete conversation** or
+  **Stop keeping**), or, if the conversation was kept on the device, on the day the visitor was told. It ends then also
+  while a request waits, and closing the request does not end it sooner, so that the tab that asked still finds the reply.
+  Until then it is closed to that conversation, as when kept. Then, and when the server cannot be told (no connection,
+  after two more tries), a chat still open after **Delete conversation**, or a **No** that deletes, says that the
+  conversation went from this device, but that another tab open on it may still show it; at **Stop keeping** the tab goes on under the id it has. What
+  remains then: on the device, only what a tab still open on the conversation holds, until it closes; on the server, the
+  id until its day, or, where the server could not be told, until retention deletes the conversation. An id that reaches
+  other conversations too (the one started after a person was asked for in a tab shares its id until the id is closed) is
+  closed to none of them: it reads them all until the same day and starts no other. In the tab it stays for the
+  conversation a person was asked for in, and the one deleted is hidden there.
   The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a
   conversation or the one it had goes on under another id, or for its days; retention then deletes it, and so does
   erasing the visitor's data. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a
   request for a person, from the moment it is sent) keeps nothing. For a record an earlier version kept without that
   closure, the server closes the id at the next load if that conversation is the only one it has, and it stays until the
   day it was kept to; otherwise, and for any but the last one kept, the record goes. One whose closure the server does not
-  hold is not taken up either. **No** and **Delete conversation** drop the conversation's id and session from the tab at once; the language
+  hold is not taken up either. **Delete conversation**, and **No** where it deletes, drop the conversation's id and session from the tab at once; the language
   chosen, the privacy acknowledgement and another conversation kept on the device stay. One conversation is kept at a
   time on the device: keeping another replaces it, and the card and the menu say so. As a result:
   - History shows the conversations used in the tab (the last 6) and the one kept on the device; each is read,

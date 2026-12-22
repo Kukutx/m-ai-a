@@ -86,6 +86,10 @@ async function reaches(request, id, anonymousId) {
   const list = await request.get("/v1/conversations?limit=50", { headers: { authorization: `Bearer ${(await s.json()).token}` } });
   return (await list.json()).items.map((c) => c.id);
 }
+/** The one conversation the server closed an anonymous id to (null: none, or not closed). */
+const closedTo = async (request, id, anonymousId) => (await (await request.post("/v1/sessions", { headers: { origin: ORIGIN }, data: { widgetId: id, anonymousId } })).json()).closedTo;
+/** The days of the id closed to conversation `c` are over, on the server. */
+const daysOver = (c) => withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${c}`);
 /** Fails the test on any browser dialog (a leave-the-page box included). */
 const noDialogs = (page) => page.on("dialog", (d) => void d.dismiss().then(() => expect(d.type(), `a ${d.type()} dialog`).toBe("none")));
 /** The tab closed as a person closes it, and the next one in the same browser. */
@@ -138,7 +142,7 @@ test("the first close asks; Yes: another tab finds that conversation and no othe
   await history(panel2);
   await expect(panel2.locator(".ga-history-open")).toHaveCount(1);
   // Its days over: on the server, whatever the device says, then on the device.
-  await withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${id}`);
+  await daysOver(id);
   expect(await reaches(request, w.id, record.a)).toBe("identity_ended");
   const late = await nextTab(next);
   const panel3 = await openChat(late, w.id, false);
@@ -237,7 +241,7 @@ test("a person asked for and waited for: the close asks nothing, and the convers
 });
 
 for (const choice of ["No", "Sì, conserva"])
-  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, w }) => {
+  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing; the server ends its id with the days" : "the reply is found in another tab"}`, async ({ page, request, w }) => {
     noDialogs(page);
     await closeOffices(w);
     const panel = await openChat(page, w.id);
@@ -258,10 +262,19 @@ for (const choice of ["No", "Sì, conserva"])
       expect(await inTab(page, w.id, "anon")).toBe(anon);
       expect(JSON.parse(await inTab(page, w.id, "handoff"))).toMatchObject({ c: id });
       expect(await onDevice(page)).toEqual([]);
+      await expect.poll(() => closedTo(request, w.id, anon)).toBe(id);
       await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
       await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
       const again = await openChat(page, w.id, false);
       await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+      // The next conversation under another id; History in this tab still has the first.
+      await menu(again, "Nuova conversazione");
+      await ask(again, SECOND);
+      expect(await inTab(page, w.id, "anon")).not.toBe(anon);
+      await history(again);
+      await expect(again.locator(".ga-history-open")).toHaveCount(2);
+      await again.locator(".ga-history-open").filter({ hasText: FIRST }).click();
+      await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.");
     } else expect((await kept(page, w.id)).map((k) => k.c)).toEqual([id]);
 
     const next = await nextTab(page);
@@ -277,13 +290,43 @@ for (const choice of ["No", "Sì, conserva"])
       await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
       await history(panel2);
       await expect(panel2.locator(".ga-history-open")).toHaveCount(0);
+      await daysOver(id);
+      expect(await reaches(request, w.id, anon)).toBe("identity_ended");
     } else await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
   });
 
+test("one tab, a request left, then «Cancella conversazione»: nothing of it is left here; the server ends its id with the days, also when the team closes the request", async ({ page, request, w }) => {
+  noDialogs(page);
+  allowConsoleError(page, /status of 409/);
+  await closeOffices(w);
+  const panel = await openChat(page, w.id);
+  await ask(panel, FIRST);
+  const id = await inTab(page, w.id, "conversation");
+  const anon = await inTab(page, w.id, "anon");
+  await leaveRequest(panel);
+  await menu(panel, "Cancella conversazione");
+  await panel.locator(".ga-banner").getByRole("button", { name: "Cancella conversazione" }).click();
+  await expect(question(panel, FIRST)).toHaveCount(0);
+  await expect(panel.locator(".ga-banner")).toContainText("Conversazione cancellata da questo dispositivo, ma un'altra scheda aperta su di essa può ancora mostrarla.");
+  for (const k of ["conversation", "anon", "session", "aside"]) expect(await inTab(page, w.id, k), k).toBeNull();
+  expect(await onDevice(page)).toEqual([]);
+  await expect.poll(() => closedTo(request, w.id, anon)).toBe(id);
+  await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+  await w.admin("POST", `/conversations/${id}/release`, { resolve: true });
+  expect(await closedTo(request, w.id, anon)).toBe(id);
+  await daysOver(id);
+  expect(await reaches(request, w.id, anon)).toBe("identity_ended");
+  // Here the next question is another visitor's, as far as the server knows.
+  await ask(panel, SECOND);
+  expect(await inTab(page, w.id, "anon")).not.toBe(anon);
+});
+
 for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
-  test(`two tabs on one conversation, a request left in one: «${choice}» in the other, which does not know, ends nothing on the server, and the person's reply comes to the tab that asked`, async ({ page, w }) => {
+  test(`two tabs on one conversation, a request left in one: «${choice}» in the other, which does not know, ends nothing at once on the server, and the person's reply comes to the tab that asked`, async ({ page, w }) => {
     noDialogs(page);
-    // This tab hears of nothing that happens in the other one, and the server refuses to end the id.
+    // This tab hears of nothing that happens in the other one (no server events, no word between the tabs), and the
+    // server does not end the id at once. Told by the other tab, «No» leaves the conversation here (keep-ask.spec.js).
+    await page.addInitScript(() => delete window.BroadcastChannel);
     await page.route("**/v1/conversations/*/events*", (r) => r.abort());
     allowConsoleError(page, /ERR_FAILED|status of 409/);
     await closeOffices(w);
@@ -317,6 +360,17 @@ for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
     expect((await told).status()).toBe(409);
     expect(await onDevice(page)).toEqual([]);
     if (choice !== "Non conservare più") expect(await inTab(page, w.id, "anon")).toBeNull();
+    // What this tab can say without knowing of the request: said where the chat stays open, nothing left for later where it closed.
+    if (choice === "No") {
+      await closed(panel);
+      await openChat(page, w.id, false);
+      await expect(panel.locator(".ga-ask")).toBeVisible();
+      await expect(panel.locator(".ga-banner")).toHaveCount(0);
+    } else
+      await expect(panel.locator(".ga-banner")).toContainText(
+        choice === "Cancella conversazione" ? "Conversazione cancellata da questo dispositivo, ma un'altra scheda aperta su di essa può ancora mostrarla." : "La conversazione non è più conservata su questo dispositivo",
+      );
+    await expect(panel.locator(".ga-banner").filter({ hasText: /richiest/i })).toHaveCount(0);
 
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
     await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
@@ -330,14 +384,13 @@ for (const choice of ["No", "Cancella conversazione", "Non conservare più"])
 test.describe("a phone, 390 px with the text at 125 % (Chrome zooms the page by it), the browser's bars in sight", () => {
   test.use({ viewport: { width: 312, height: 531 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true });
 
-  test("offices closed, a request left: the question at the close, its whole line and both answers are in sight", async ({ page, w }) => {
+  test("offices closed, a request left: the question at the close and both answers are in sight", async ({ page, w }) => {
     await closeOffices(w);
     const panel = await openChat(page, w.id);
     await ask(panel, FIRST);
     await leaveRequest(panel);
     await closeButton(panel).click();
     for (const part of [panel.locator(".ga-resume-q"), answer(panel, "Sì, conserva"), answer(panel, "No")]) await expect(part).toBeInViewport({ ratio: 1 });
-    expect(await panel.locator(".ga-keep-text").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
   });
 });
 

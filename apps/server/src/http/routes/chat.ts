@@ -411,15 +411,18 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "(POST /v1/sessions answers 409 with `details.reason` `identity_ended`) and its sessions are refused on every " +
         "route (401 `unauthorized`, `details.reason` `identity_ended`; open event streams end), so a copy of it reads " +
         "nothing. The conversation stays on the server under the site's rules. 409 with `details.reason` " +
-        "`request_waiting` (1.0.56) while a request for a person waits, or a person answers, in a conversation of the id: " +
-        "nothing changes, and the reply comes to it. 403 for a signed-in user.",
+        "`request_waiting` (1.0.56) while a request for a person waits, or a person answers, in the conversation, or one was " +
+        "asked for in another conversation of the id: the reply is read with that id, so it ends later, after the widget's " +
+        "days kept on the device (`features.keepDays`) or when its closure says. Until then it starts no other " +
+        "conversation, and an id that has this one only is closed to it, as by close-identity. 403 for a " +
+        "signed-in user.",
       auth: "session",
       response: { status: 204, description: "Ended" },
     },
     async (c) => {
       if (c.get("session").subjectKind !== "anonymous") throw forbidden("only an anonymous visitor's id is ended");
       const conv = await ownedConversationOr404(c, param(c, "id"));
-      if (!(await revokeIdentity(sql, owner(c), conv.id))) throw requestWaiting();
+      if (!(await revokeIdentity(sql, owner(c), conv.id, c.get("widget").features.keepDays ?? KEEP_DAYS_DEFAULT))) throw requestWaiting();
       return c.body(null, 204);
     },
   );
