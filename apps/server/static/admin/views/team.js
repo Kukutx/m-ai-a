@@ -104,6 +104,7 @@ function scopeDialog(u, widgets) {
           if (some.checked && !ids.length) return msg.replaceChildren(notice(tx("Choose at least one site, or every site."), true));
           try {
             await api("PATCH", `/users/${u.id}`, { widgetScope: some.checked ? ids : null });
+            saved();
             dlg.close();
             toast(tx("Sites of {0} saved.", who));
             await backToRow(u.id);
@@ -118,6 +119,8 @@ function scopeDialog(u, widgets) {
     list,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
+  // Closing the dialog with sites chosen and not saved asks first.
+  const saved = guardUnsaved(form);
   const dlg = modal(tx("Sites of {0}", who), form);
 }
 

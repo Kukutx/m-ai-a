@@ -167,6 +167,7 @@ function setup(o: Setup = {}) {
     banner: vi.fn(),
     syncHandoff: vi.fn(),
     modeChanged: vi.fn(),
+    asks: vi.fn(),
     unheld: vi.fn(),
     cleared: vi.fn(),
     signIn: vi.fn(),
@@ -1027,6 +1028,18 @@ describe("page tools and approvals", () => {
     expect(vm.confirm).toBeNull();
     expect(vm.tools[0]!.state).toBe("declined");
     expect(s.view.announce).toHaveBeenLastCalledWith(T.declined);
+  });
+
+  it("a step ends done, failed or, where the server could not tell, unknown (1.0.56)", async () => {
+    const ends = [{ isError: false }, { isError: true }, { isError: true, outcome: "unknown" }, { isError: false, outcome: "unknown" }];
+    const s = setup({
+      events: ends.flatMap((end, i) => [
+        ev("tool.started", { callId: `c${i}`, name: "book", title: "Booking" }),
+        ev("tool.completed", { callId: `c${i}`, name: "book", ...end }),
+      ]),
+    });
+    await s.chat.send("Book a visit");
+    expect(s.chat.messages[1]!.tools.map((x) => x.state)).toEqual(["done", "error", "unknown", "unknown"]);
   });
 });
 

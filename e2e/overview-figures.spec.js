@@ -12,7 +12,14 @@ const FIGURES = { conversations: 1234, engaged: 980, resolved: 742, handoffs: 57
 /** The health report of the same installation: who answered in three ways, and every line a figure can have. */
 const HEALTH = { answers: 2217, failed: 14, byKind: { cloud: 1986, local: 0, extractive: 217, other: 14 }, failovers: 31, extractiveNoModel: 12, extractiveBudget: 205, helperFailovers: 8, p50FirstTokenMs: 1240, p95FirstTokenMs: 4870 };
 
-async function overview(page, now = {}, health = {}) {
+/** Signed out, with no answer mocked: overview() again. */
+async function leave(page) {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.context().clearCookies();
+  await page.evaluate(() => sessionStorage.clear());
+}
+
+async function overview(page, now = {}, health = {}, before = {}) {
   await page.route(/\/v1\/admin\/capacity\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
@@ -21,7 +28,7 @@ async function overview(page, now = {}, health = {}) {
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...FIGURES, ...now }, previous: { ...body.previous, ...FIGURES, conversations: 1100, resolved: 700 } } });
+    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...FIGURES, ...now }, previous: { ...body.previous, ...FIGURES, conversations: 1100, resolved: 700, ...before } } });
   });
   await signIn(page, { lang: "it" });
   await expect(page.locator(FIGURE)).toHaveCount(5);
@@ -86,6 +93,55 @@ for (const [width, height, text, columns] of [
     });
   });
 }
+
+for (const [width, height, text] of [
+  [1366, 768, 16],
+  [1526, 790, 16],
+  [390, 844, 20],
+])
+  test(`no number, «·» or short word of a figure stands alone on a line, and the figures keep the page's gap: ${width} px, text at ${text} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    const none = Object.fromEntries(Object.keys(FIGURES).map((k) => [k, 0]));
+    for (const now of [none, {}, { conversations: 1_234_567, questions: 2_345_678, unanswered: 128_345, feedbackUp: 64_123, feedbackDown: 9_456 }]) {
+      if (now !== none) await leave(page);
+      await overview(page, now);
+      await page.evaluate(() => document.fonts.ready);
+      const alone = await page.locator(TILES).evaluateAll((tiles) => tiles.flatMap((tile) => [...tile.querySelectorAll(".k, .v, .small, .delta, li")].flatMap((el) => {
+        const lines = [];
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode())
+          for (const m of node.data.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(node, m.index);
+            range.setEnd(node, m.index + m[0].length);
+            const { bottom } = range.getBoundingClientRect();
+            const line = lines.find((l) => Math.abs(l.bottom - bottom) < 4);
+            if (line) line.words.push(m[0]);
+            else lines.push({ bottom, words: [m[0]] });
+          }
+        return lines.length > 1 ? lines.filter((l) => l.words.length === 1 && (l.words[0].length < 5 || /\d/.test(l.words[0]))).map((l) => `${el.textContent}: «${l.words[0]}»`) : [];
+      })));
+      expect(alone).toEqual([]);
+      // From the figures down, every part of the page is as far from the next.
+      const gaps = await page.locator("section.page:not(.pending) .content").evaluate((el) => {
+        const parts = [...el.children].filter((c) => c.offsetHeight).map((c) => ({ figures: c.matches(".figures"), box: c.getBoundingClientRect() }));
+        return parts.slice(1).map((p, i) => Math.round(p.box.top - parts[i].box.bottom)).slice(parts.findIndex((p) => p.figures));
+      });
+      expect(gaps.length).toBeGreaterThan(1);
+      expect(new Set(gaps).size, `the gaps: ${gaps}`).toBe(1);
+    }
+  });
+
+test("on a phone a figure with nothing to compare with ends under its last line, as the others do", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  // No rating in the time before: the last figure has no comparison.
+  await overview(page, {}, {}, { feedbackUp: 0, feedbackDown: 0 });
+  await expect(page.locator(FIGURE).last().locator(".delta")).toHaveCount(0);
+  const under = await page.locator(TILES).evaluateAll((tiles) => tiles.map((t) => Math.round(t.getBoundingClientRect().bottom - t.lastElementChild.getBoundingClientRect().bottom)));
+  expect(new Set(under).size, `room under the last line: ${under}`).toBe(1);
+});
 
 test("one conversation, one question and one rating are said as one", async ({ page }) => {
   await overview(page, { conversations: 1, engaged: 1, resolved: 1, handoffs: 0, questions: 1, unanswered: 1, feedbackUp: 1, feedbackDown: 0 });

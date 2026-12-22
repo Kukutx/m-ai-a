@@ -4,8 +4,8 @@ import type { Citation, Message } from "@m-ai-a/protocol";
 export interface ToolChip {
   callId: string;
   title: string;
-  /** `stopped`: still under way or waiting when the answer was stopped (not done). */
-  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
+  /** `stopped`: still under way or waiting when the answer was stopped (not done). `unknown`: it may have been done or not. */
+  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped" | "unknown";
 }
 
 /**
@@ -40,12 +40,13 @@ export interface TeamChoice {
   open: boolean;
 }
 
-/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue. */
+/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue; `back` (1.0.56): when each closed one is back, by its name. */
 export interface TeamWords {
   pick: string;
   suggested: string;
   unavailable: string;
   any: string;
+  back?: Record<string, string>;
 }
 
 /** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */

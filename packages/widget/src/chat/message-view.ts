@@ -10,7 +10,7 @@ import { DOTS, I, LINK_ICONS, fileLabel, h, link, markdownOptions, themeImage } 
 import { clock, formatDate, maskedData } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
-import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
+import { breakable, citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { RTL } from "../rtl.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
 import { sectorTexts, tabsOn, type Env, type Nav } from "../state.js";
@@ -418,9 +418,9 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     const quiet = done && vm.tools.every((x) => x.state === "done");
     const list = h("div", { class: quiet ? "ga-tools ga-tools-done" : "ga-tools" });
     for (const { state, title } of vm.tools) {
-      const icon = state === "running" ? h("span", { class: "ga-spin" }) : h("span", { html: state === "error" || state === "declined" || state === "stopped" ? I.x : state === "waiting" ? I.tool : I.ok });
-      const label = state === "declined" ? `${title} · ${t.declined}` : title;
-      list.appendChild(h("span", { class: `ga-tool${state === "error" ? " ga-tool-error" : ""}` }, icon, h("span", { text: label })));
+      const icon = h("span", state === "running" ? { class: "ga-spin" } : { html: state === "done" ? I.ok : state === "waiting" || state === "unknown" ? I.tool : I.x });
+      const word = ({ declined: t.declined, unknown: t.unsure } as { [state: string]: string | undefined })[state];
+      list.appendChild(h("span", { class: `ga-tool${state === "error" ? " ga-tool-error" : ""}` }, icon, h("span", { text: word ? `${title} · ${word}` : title })));
     }
     wrap.appendChild(list);
   }
@@ -660,13 +660,6 @@ const formAfter = (ho: Handoff | null | undefined) => ho?.recorded === false || 
 /** A link's short text: its site's name (an address of mailto: by itself), breaking over lines only after . @ / and -. */
 const site = (href: string) => ((u) => breakable(u.host || u.pathname))(new URL(href));
 
-/** A contact's text, breaking over lines only after . @ / and - (never inside a word). */
-const breakable = (s: string) =>
-  s
-    .replace(/[.@/-]/g, "$&\n")
-    .split("\n")
-    .flatMap((part, i) => (i ? [h("wbr"), part] : [part]));
-
 /**
  * An offer of a person (1.0.47): the question, what happens, Yes and No; Escape is No. A group named by its heading (the
  * question, or that nobody can answer now), so it is read once when it takes the focus (nothing else reads it out). A past
@@ -708,12 +701,13 @@ function proposalCard(d: MessageDeps, vm: ViewMessage, kept?: string): HTMLEleme
   const button = (text: string, k: string, primary?: boolean, marks: (string | false)[] = []) =>
     h("button", { class: primary ? "ga-btn ga-btn-primary" : "ga-btn", type: "button", "aria-disabled": p.busy && "true", "data-k": k }, h("span", { text }), ...marks.flatMap((m) => (m ? [" ", h("small", { text: m })] : [])));
   // With groups (1.0.55): one button per group, the proposed one first and marked, then «not sure» (none), then No. A
-  // group nobody of which can answer now says so, the proposed one too.
+  // group nobody of which can answer now says so, the proposed one too, which is then drawn as the others (1.0.56): in the
+  // primary colour it looked open, or chosen already.
   const g = x.groups;
   const pick = g ? para("p", g.words.pick, " ga-team-pick") : null;
   const choices = g
     ? [...g.list].sort((a, b) => +(b.id === g.proposed) - +(a.id === g.proposed)).map((team) => {
-        const b = button(team.name, `t:${team.id}`, team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
+        const b = button(team.name, `t:${team.id}`, team.open && team.id === g.proposed, [team.id === g.proposed && g.words.suggested, !team.open && g.words.unavailable]);
         b.addEventListener("click", () => d.answer(vm, true, team.id));
         return b;
       })
