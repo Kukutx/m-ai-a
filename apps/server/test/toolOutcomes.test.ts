@@ -1158,7 +1158,12 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       const w = await visitor();
       const booked = await ask(w, "just book");
       await completed(booked);
-      await sql`UPDATE messages SET status = 'streaming' WHERE id = ${(await waitEvent(booked, "message.started")).messageId}`;
+      const { messageId } = await waitEvent(booked, "message.started");
+      await sql.begin(async (tx) => {
+        // A finished answer does not turn back by itself (107_final_states.sql).
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE messages SET status = 'streaming' WHERE id = ${messageId}`;
+      });
       expect(await completed(await ask(w, "what happened?"))).toContain("[This answer was cut short before it was finished. Already done: book.]");
     });
 
