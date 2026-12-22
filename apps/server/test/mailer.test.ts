@@ -4,8 +4,8 @@
  * one line whatever it holds.
  */
 import { createTransport } from "nodemailer";
-import { describe, expect, it } from "vitest";
-import { createMailer, mailOutcome, SMTP_TIMEOUTS, type MailMessage } from "../src/lib/mail.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMailer, mailOutcome, mailWorks, SMTP_TIMEOUTS, WORKS_HOLDS_MS, WORKS_WAIT_MS, type MailMessage } from "../src/lib/mail.js";
 
 const MAIL_FROM = "Assistant console <no-reply@example.com>";
 
@@ -26,6 +26,56 @@ function capture() {
 }
 
 const base: MailMessage = { to: "visitor@example.org", subject: "Oggetto", text: "Testo" };
+
+describe("mailWorks", () => {
+  afterEach(() => void vi.useRealTimers());
+  /** A mailer whose mail server answers as told: to a look (`verify`) and to a send. */
+  const server = (verify: () => Promise<unknown>, sendMail: () => Promise<unknown> = async () => ({})) => {
+    const look = vi.fn(verify);
+    return { look, mailer: createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM }, { sendMail, verify: look } as never) };
+  };
+  const down = () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED"), { code: "ESOCKET" }));
+
+  it("is false without mail, and what the mail server answers with it; asked again only once the answer is old", async () => {
+    vi.useFakeTimers();
+    expect(await mailWorks(createMailer({ SMTP_URL: undefined, MAIL_FROM: undefined }))).toBe(false);
+    let up = false;
+    const { look, mailer } = server(() => (up ? Promise.resolve(true) : down()));
+    expect(await mailWorks(mailer)).toBe(false);
+    up = true;
+    expect([await mailWorks(mailer), look.mock.calls.length]).toEqual([false, 1]);
+    vi.advanceTimersByTime(WORKS_HOLDS_MS + 1);
+    expect([await mailWorks(mailer), look.mock.calls.length]).toEqual([true, 2]);
+  });
+
+  it("learns it from an e-mail sent, not from an address refused", async () => {
+    let answer: () => Promise<unknown> = async () => ({});
+    const { look, mailer } = server(down, () => answer());
+    expect(await mailWorks(mailer)).toBe(false);
+    await mailer.send(base);
+    expect(await mailWorks(mailer)).toBe(true);
+    answer = () => Promise.reject(Object.assign(new Error("no such user"), { code: "EENVELOPE", command: "RCPT TO", responseCode: 550 }));
+    await expect(mailer.send(base)).rejects.toThrow();
+    expect(await mailWorks(mailer)).toBe(true);
+    answer = down;
+    await expect(mailer.send(base)).rejects.toThrow();
+    expect([await mailWorks(mailer), look.mock.calls.length]).toEqual([false, 1]);
+  });
+
+  it("does not wait long for a mail server that does not answer: what was known, and the answer once it is there", async () => {
+    vi.useFakeTimers();
+    let fail = (_: Error) => {};
+    const { look, mailer } = server(() => new Promise((_, reject) => (fail = reject)));
+    const first = mailWorks(mailer);
+    await vi.advanceTimersByTimeAsync(WORKS_WAIT_MS);
+    expect(await first).toBe(true);
+    // Asked meanwhile: one look for all.
+    const second = mailWorks(mailer);
+    fail(new Error("Connection timeout"));
+    expect([await second, look.mock.calls.length]).toEqual([false, 1]);
+    expect(await mailWorks(mailer)).toBe(false);
+  });
+});
 
 describe("createMailer", () => {
   it("sends from MAIL_FROM, with no Reply-To, when nothing else is given", async () => {

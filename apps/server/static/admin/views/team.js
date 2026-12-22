@@ -251,8 +251,8 @@ export async function team(main) {
           { "data-label": tx("Status") },
           u.disabled ? h("span", { class: "badge bad", text: tx("disabled") }) : u.lastLoginAt ? h("span", { class: "badge ok", text: tx("active") }) : h("span", { class: "badge warn", text: tx("invited") }),
           u.signInHeld ? [h("span", { class: "badge warn", text: tx("sign-in held") }), h("div", { class: "small muted", text: tx("Unlock lets them try again at once.") })] : null,
-          // Alerts with the console closed (1.0.56): only for who may answer requests.
-          u.alertsOn === undefined ? null : h("div", { class: "small muted", text: u.alertsOn ? tx("Alerts on") : tx("Alerts off") }),
+          // For who may answer requests and has signed in (1.0.56).
+          u.alertsOn === undefined ? null : h("div", { class: "small muted", text: u.alertsOn ? tx("Alerts with the console closed: on") : tx("Alerts with the console closed: off") }),
         ),
         h(
           "td",

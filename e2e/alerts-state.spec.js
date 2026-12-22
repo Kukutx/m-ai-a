@@ -1,5 +1,5 @@
 // What administrators see of the alerts with the console closed (1.0.56): in «Utenti e accesso» one line for each person
-// who may answer requests, and in the Overview's «Da controllare» one line when nobody of them has alerts on. The
+// who may answer requests, and in the Overview's «Da controllare» one line when a request would be heard by nobody. The
 // server's part is in apps/server/test/alertsState.test.ts; here its answers are given, so no other test changes them.
 import { expect, expectAccessible, openPage, seed, signIn, test } from "./helpers.js";
 
@@ -24,8 +24,8 @@ test("Team says of each person who may answer whether alerts are on; on a laptop
   await signIn(page, { lang: "it" });
   await openPage(page, "team");
   const status = (id) => page.locator(`section.page:not(.pending) tr[data-user="${id}"] td[data-label="Stato"]`);
-  await expect(status(on)).toContainText("Avvisi attivi");
-  await expect(status(off)).toContainText("Avvisi non attivi");
+  await expect(status(on)).toContainText("Avvisi con la console chiusa: attivi");
+  await expect(status(off)).toContainText("Avvisi con la console chiusa: non attivi");
   await expect(status(viewer)).toContainText("invitato");
   await expect(status(viewer)).not.toContainText("Avvisi");
   await expectAccessible(page, { include: `tr[data-user="${on}"]` });
@@ -36,7 +36,7 @@ test("Team says of each person who may answer whether alerts are on; on a laptop
   expect(scroll, "page wider than the screen").toBeLessThanOrEqual(width);
 });
 
-test("the Overview says that nobody who answers has alerts on, and opens the people; nothing when somebody has", async ({ page }) => {
+test("the Overview says that nobody would be told of a request, and opens the people; nothing when somebody would", async ({ page }) => {
   let nobody = true;
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const response = await route.fetch();
@@ -45,9 +45,9 @@ test("the Overview says that nobody who answers has alerts on, and opens the peo
   });
   await signIn(page, { lang: "it" });
   await openPage(page, "overview");
-  const line = page.locator("section.page:not(.pending) ul.attention li", { hasText: "nessuno di chi risponde alle richieste ha gli avvisi attivi" });
+  const line = page.locator("section.page:not(.pending) ul.attention li", { hasText: "Con la console chiusa nessuno riceve avvisi di nuove richieste" });
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText("Ognuno li attiva dal proprio computer");
+  await expect(line).toContainText("Chi risponde può attivare gli avvisi sul proprio computer");
   await line.getByRole("link").click();
   await expect(page).toHaveURL(/#\/team$/);
   nobody = false;

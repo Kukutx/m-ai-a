@@ -25,7 +25,7 @@ Dall'alto verso il basso trovi:
    - **Domande senza risposta**: domande per cui non sono stati trovati contenuti (per una breve domanda di seguito come «e il passaporto?», nulla oltre all'argomento della domanda precedente, e la risposta non ne cita nulla), o per cui l'assistente ha cercato di nuovo nei contenuti senza poterne citare nessuno (ha risposto di non saperlo). Un saluto o un ringraziamento conta quando la ricerca non trova nulla per esso o, senza la riscrittura della query, subito dopo una domanda trova solo l'argomento di quella domanda («perfetto»);
    - **Valutazioni positive**: la quota di valutazioni favorevoli.
 3. **Conversazioni al giorno**: passando sopra una barra vedi le conversazioni risolte e quelle passate a un operatore in quel giorno.
-4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, nessuno di chi risponde alle richieste con gli avvisi attivi (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Canali**.
+4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, richieste all'operatore di cui nessuno verrebbe avvisato con la console chiusa (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Canali**.
 5. **Stato e previsioni**: vedi sotto.
 6. **Consumi e prestazioni** (chiuso per impostazione predefinita): token, tempi di risposta ed elenco dei tipi di modello. Interessa soprattutto l'assistenza tecnica.
 
@@ -651,12 +651,14 @@ Si accede in due modi: con il **single sign-on**, tramite il sistema di autentic
 
 La persona risulta «invitato» fino al primo accesso, poi «attivo». La colonna **Accesso** indica come accede ciascuno, **Verifica in due passaggi** quale ha (o entro quando deve attivarla).
 
-Per chi può rispondere alle richieste, sotto lo stato leggi se riceve gli avvisi anche a console chiusa:
+Per chi può rispondere alle richieste e ha già fatto almeno un accesso, sotto lo stato leggi se riceve gli avvisi con la console chiusa:
 
-- **Avvisi attivi**: almeno un suo computer riceve le notifiche.
-- **Avvisi non attivi**: nessun suo computer le riceve. Non le ha mai attivate, oppure il suo accesso alla console su quel computer è finito: tornano da sole quando accede di nuovo lì.
+- **attivi**: almeno un suo computer riceve le notifiche.
+- **non attivi**: nessun suo computer le riceve. Non le ha mai attivate, il suo browser le mostra solo con la console aperta in una scheda, le ultime non sono mai arrivate, oppure il suo accesso alla console su quel computer è finito: tornano da sole quando accede di nuovo lì.
 
-Ognuno attiva le notifiche dal proprio computer (vedi [Richieste all'operatore](#richieste-alloperatore)): non puoi farlo tu per lui. Quando i visitatori possono chiedere un operatore e nessuno di chi risponde ha gli avvisi attivi, lo dice anche **Da controllare** nella **Panoramica**.
+Ognuno attiva le notifiche dal proprio computer (vedi [Richieste all'operatore](#richieste-alloperatore)): non puoi farlo tu per lui.
+
+**Da controllare**, nella **Panoramica**, indica **Con la console chiusa nessuno riceve avvisi di nuove richieste** quando una richiesta fatta in quel momento non arriverebbe a nessuno. Non lo indica se c'è un altro modo di saperlo: l'[e-mail all'ufficio](#e-mail-allufficio) (se il server di posta funziona), il promemoria via e-mail che qualcuno ha attivato per sé o un helpdesk collegato tramite webhook. Non lo indica nemmeno quando non si accettano richieste: inoltro a un operatore disattivato, oppure fuori orario se le persone leggono solo i contatti.
 
 Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: quando un Amministratore ne invita uno, la console avvisa che il link lo invia un Proprietario.
 

@@ -25,7 +25,7 @@ What is on the page, from top to bottom:
    - **Questions without an answer**: questions that found nothing in your knowledge (for a short follow-up such as «and the passport?», nothing beyond the topic of the question before it, and the answer cites none of it), or for which the assistant searched your knowledge again and could cite none of it (it said it does not know). A greeting or a thank-you counts when the search finds nothing for it, or, without the query rewrite, right after a question finds only that question's topic («perfetto»);
    - **Helpful ratings**: the share of positive ratings.
 3. **Conversations per day**: point at a bar to see resolved and handed-off conversations of that day.
-4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, nobody who answers requests having alerts on (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
+4. **Needs attention**: visitors waiting for a person, questions without an answer, answers rated not helpful, failed answers, a request for a person that nobody would be told of with the console closed (shown to **Owner** and **Admin**), knowledge sources that could not be updated, unreachable MCP servers, AI models near or past their end date, paused widgets and channels that are off, and widgets or channels with readiness items to complete. Each line links to the page where you fix it: a channel opens in **Channels**.
 5. **Health and forecast**: see below.
 6. **Usage and performance** (folded): tokens, response times and the list of model types. Mostly for technical support.
 
@@ -651,12 +651,14 @@ People sign in in one of two ways: with **single sign-on** through your organiza
 
 They show as "invited" until their first sign-in, then "active". The **Sign-in** column says how each person signs in, **Two-step verification** which one they have (or by when they must set it up).
 
-For people who may answer requests, a line under the status says whether they get alerts with the console closed:
+For people who may answer requests and have signed in at least once, a line under the status says whether they get alerts with the console closed:
 
-- **Alerts on**: at least one of their computers gets the notifications.
-- **Alerts off**: none of their computers does. They never turned them on, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
+- **on**: at least one of their computers gets the notifications.
+- **off**: none of their computers does. They never turned them on, their browser gives them only while the console is open in a tab, the last ones never arrived, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
 
-Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them. When visitors may ask for a person and nobody who answers has alerts on, **Needs attention** in the **Overview** says so too.
+Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them.
+
+**Needs attention** in the **Overview** says **With the console closed, nobody gets alerts of new requests** when a request made at that moment would reach nobody. It does not when there is another way: the [e-mail to the office](#e-mail-to-the-office) (while the mail server works), the e-mail reminder someone turned on for themselves, or a help desk connected through a webhook; nor when no request is taken: requests to a person off, or outside the operator hours when people only read the contacts.
 
 Only an **Owner** sends the link to an Owner or Admin: when an Admin invites one, the console says that an Owner sends it.
 

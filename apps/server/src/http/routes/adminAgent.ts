@@ -779,12 +779,13 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "(today included) in time zone `tz` (an IANA name such as Europe/Rome; default UTC; 400 for a UTC offset), the same counts for the period before, " +
         "a daily series and what needs a person. " +
         "For a person limited to some sites (1.0.51), those sites' figures and paused sites; failed sources, tools and ending models are shared and stay. " +
-        "`attention.nobodyAlerted` (1.0.56), for those who manage people: visitors may ask for a person and nobody who may answer gets alerts while the console is closed.",
+        "`attention.nobodyAlerted` (1.0.56), for those who manage people: a request for a person made now would be taken and, with the console closed, " +
+        "heard by nobody: no computer of those who answer gets alerts, no enabled webhook takes `handoff.requested`, and no e-mail goes to the office or as a reminder (or the mail server does not work).",
       auth: "admin", query: OverviewQuery, response: { status: 200, schema: Overview },
     },
     async (c, { query }) => {
       const o = await overview(sql, tid(c), query.days, await checkedTimeZone(query.tz), s.cfg.MODEL_EXPIRY_WARNING_DAYS, c.get("actor").widgetScope ?? null);
-      const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log }, tid(c)) : null;
+      const nobody = toldOfAlerts(c.get("actor")) ? await nobodyAlerted({ sql, cfg: s.cfg, key: s.secretsKey, log: s.log, mailer: s.mailer }, tid(c)) : null;
       return c.json(nobody === null ? o : { ...o, attention: { ...o.attention, nobodyAlerted: nobody } });
     });
 
