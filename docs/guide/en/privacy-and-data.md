@@ -88,6 +88,7 @@ Only if technical support has configured them:
 | Off-site backup storage | Full copies of the database |
 | The product's release page (GitHub by default: `api.github.com` and `raw.githubusercontent.com`), only when the check for newer versions is on (`UPDATE_CHECK`, off by default) | Nothing of the organizations or the visitors: one request a day with the server's version number. Like any connection, it shows the server's IP address and the time |
 | Tracing (monitoring) | Ids, model names, timings; no message text |
+| Mail server (`SMTP_URL`) | Console e-mails to staff, the e-mail to the office about requests for a person (no visitor text) and, where the organization replies by e-mail (**Settings → Replies by e-mail**, on by default), the visitor's e-mail address and the reply written to them |
 
 **Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 

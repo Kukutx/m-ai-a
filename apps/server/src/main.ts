@@ -21,6 +21,7 @@ import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
+import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
 // A setting that cannot work stops the server with one line per problem.
@@ -34,6 +35,9 @@ const { log, sql } = s;
 const exitOnDatabase = (err: unknown): never => exitOnDatabaseProblem(startupProblem(err, targetOf(sql, cfg.DATABASE_URL)), debugLevel(cfg.LOG_LEVEL));
 const applied = await prepareDatabase(sql, cfg.DATABASE_URL, (warning) => log.warn(warning)).catch(exitOnDatabase);
 if (applied.length) log.info({ applied }, "migrations applied");
+// The installation's language chosen in the console replaces DEFAULT_LANGUAGE; read again below, for another server's choice.
+const readLanguage = () => useInstallationLanguage(sql, cfg.DEFAULT_LANGUAGE).catch((err: unknown) => log.warn({ err }, "the installation's language could not be read"));
+await readLanguage();
 // Check of the vector extension (warns when filtered vector search may miss results).
 void vectorSupport(sql, log).catch((err: unknown) => log.warn({ err }, "could not read the pgvector version"));
 // A vector index that an earlier build left invalid, or never built, is not used by search: built again, in the background.
@@ -140,6 +144,7 @@ const timers = [
   setInterval(() => void s.executor.reapStale(cfg.RUN_REAPER_STALE_MS).catch((err) => log.warn({ err }, "reaper failed")), cfg.RUN_REAPER_INTERVAL_MS),
   // Every instance ends waits past their limit: each under its conversation's row lock, skipped when another holds it.
   setInterval(expireDue, cfg.HANDOFF_EXPIRY_INTERVAL_MS),
+  setInterval(() => void readLanguage(), INSTALLATION_REFRESH_MS),
   // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
   setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),
   maintenance("rate-limit-sweep", 3600_000, () => s.limiter.sweep()),

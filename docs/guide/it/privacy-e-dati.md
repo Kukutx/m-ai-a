@@ -88,6 +88,7 @@ Solo se l'assistenza tecnica li ha configurati:
 | Archivio dei backup fuori sede | Copie complete del database |
 | Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
 | Tracciamento (monitoraggio) | Identificativi, nomi dei modelli, tempi; nessun testo dei messaggi |
+| Server di posta (`SMTP_URL`) | Le e-mail della console al personale, l'e-mail all'ufficio sulle richieste di un operatore (senza testo del visitatore) e, dove l'organizzazione risponde per e-mail (**Impostazioni → Risposta per e-mail**, attiva per impostazione predefinita), l'indirizzo e-mail del visitatore e la risposta scritta per lui |
 
 **Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 

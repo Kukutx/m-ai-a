@@ -83,6 +83,23 @@ describe("readiness in words", () => {
     expect(describeItem(en, installation, lines(3))).toBe("Deutsch: 3 texts are only in the main language.");
     expect(describeItem(it_, installation, lines(3))).toBe(makeT("it", CATALOGS)("{0}: {1} texts are only in the main language.", "Deutsch", "3"));
     expect(describeItem(en, installation, item("a_new_check", "something"))).toBe("");
+    // Answer languages (1.0.47): what visitors of a listed language notice, by language names.
+    const answer = item("answer_languages", "no_texts", {
+      lines: [
+        { reason: "no_texts", language: "en", main: "it" },
+        { reason: "no_interface", language: "hr", main: "it" },
+        { reason: "note_off", languages: ["en", "hr"] },
+      ],
+    });
+    expect(describeItem(en, installation, answer)).toContain(
+      "English: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in Italiano. Add texts in English.",
+    );
+    expect(describeItem(en, installation, answer)).toContain("Hrvatski: answers come in this language, but the chat has no interface in it");
+    expect(describeItem(it_, installation, answer)).toContain("Le risposte in English e Hrvatski non dicono in quale lingua è il testo ufficiale");
+    expect(describeItem(en, installation, item("answer_languages", null, { languages: ["it", "en"], note: true }, "ok"))).toBe(
+      "Answers only in Italiano and English; under them the language of the official text is named.",
+    );
+    expect(describeItem(it_, installation, item("answer_languages", null, { languages: ["it"], note: false }, "ok"))).toBe("Risponde solo in Italiano.");
   });
 });
 

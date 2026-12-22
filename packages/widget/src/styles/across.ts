@@ -3,7 +3,7 @@
  * not zoom, very short viewports, and forced colours. A rule for one area goes in that area's file.
  */
 export const ACROSS = /* css */ `
-.ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
+.ga-panel[dir=rtl] :is(.ga-suggestion,.ga-link-card,.ga-team,.ga-notice,.ga-source,.ga-help-row,.ga-menu-item,.ga-content a) svg.ga-dir{transform:scaleX(-1)}
 
 /* Phones zoom into fields under 16px: at least 16px on touch and small screens. After the rules of every area, which reset the font. */
 @media (pointer:coarse),(max-width:640px){.ga-input,.ga-search-input,.ga-contact-field :is(input,textarea){font-size:max(16px,1em)}}
@@ -65,7 +65,7 @@ export const ACROSS = /* css */ `
 @supports selector(:has(a)){.ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
   .ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
-@media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
+@media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-team,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}
   .ga-tab[aria-current=page]::before{background:Highlight}
   .ga-send{border:1px solid ButtonText;forced-color-adjust:none;background:ButtonText;color:ButtonFace}.ga-composer:focus-within{outline:2px solid Highlight}}
