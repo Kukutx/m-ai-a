@@ -1157,7 +1157,7 @@
 "visitor's time zone": "访客所在时区",
 "Time zone": "时区",
 "Tone, length and time zone": "语气、篇幅和时区",
-"Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).": "可选属性：data-locale、data-position、data-preset（default、institutional、minimal、rounded）、data-accent-color（颜色值，或 \"auto\" 使用网站的品牌色）、data-mode、data-z-index、data-z-index-open、data-offset-x 和 data-offset-y（距窗口侧边和底部的像素距离）、data-storage（local，或 session：关闭标签页后清除对话）、data-nonce（聊天组件样式使用的 CSP nonce，默认使用脚本自身的 nonce）、data-icon、data-icon-url、data-launcher-label、data-teaser、data-teaser-delay、data-open、data-launcher=\"false\"。页面上的属性优先于这里保存的设置。JavaScript API：window.MAiA（open、close、toggle、ask、setContext、identify、on）。",
+"Optional attributes: data-locale, data-position, data-preset (default, institutional, minimal, rounded, mascot), data-accent-color (a color, or \"auto\" for the site's brand color), data-mode, data-z-index, data-z-index-open, data-offset-x and data-offset-y (distance in px from the side and the bottom), data-storage (local, or session to forget the conversation when the tab is closed), data-nonce (CSP nonce for the widget's styles; default: the script's own), data-icon, data-icon-url, data-launcher-label, data-teaser, data-teaser-delay, data-open, data-launcher=\"false\". An attribute on the page wins over the settings saved here. JavaScript API: window.MAiA (open, close, toggle, ask, setContext, identify, on).": "可选属性：data-locale、data-position、data-preset（default、institutional、minimal、rounded）、data-accent-color（颜色值，或 \"auto\" 使用网站的品牌色）、data-mode、data-z-index、data-z-index-open、data-offset-x 和 data-offset-y（距窗口侧边和底部的像素距离）、data-storage（local，或 session：关闭标签页后清除对话）、data-nonce（聊天组件样式使用的 CSP nonce，默认使用脚本自身的 nonce）、data-icon、data-icon-url、data-launcher-label、data-teaser、data-teaser-delay、data-open、data-launcher=\"false\"。页面上的属性优先于这里保存的设置。JavaScript API：window.MAiA（open、close、toggle、ask、setContext、identify、on）。",
 "none": "无",
 "Hint message": "提示语",
 "Moving image (optional)": "动态图片（可选）",
@@ -3155,5 +3155,7 @@
 "Longest button label": "按钮标签最大长度",
 "Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.": "一个按钮标签的字符数；标签更长的选项以编号列表显示。0 = 不限。",
 "Longest text in bytes": "最长文本（字节）",
-"UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.": "服务方按字节计数时，一条消息的 UTF-8 字节数；0 = 只按字符计。"
+"UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.": "服务方按字节计数时，一条消息的 UTF-8 字节数；0 = 只按字符计。",
+"Mascot": "吉祥物",
+"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。"
 }
