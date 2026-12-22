@@ -126,13 +126,18 @@ describe("a list-like table states its total", () => {
     expect(t(items(fee), "<thead><tr><th>Nome</th><th>Categoria</th><th>Importo</th><th>Scadenza</th></tr></thead>")).toBe(
       "Totale: 6 voci (Nome, Categoria, Importo, Scadenza). Per categoria: Anagrafe (4), Tributi (2).",
     );
-    // A column of amounts with a few words: no group; a column of words with a few amounts: the words only.
+    // A column with any amount is no group: its groups would not add up to the total.
     const mixed = (i: number) => `<td>${i < 4 ? "€ 16,00" : "Gratuito"}</td><td>${i < 4 ? "Gratuito" : "€ 16,00"}</td>`;
     expect(t(items(mixed), "<thead><tr><th>Nome</th><th>Categoria</th><th>Importo</th><th>Costo</th></tr></thead>")).toBe(
-      "Totale: 6 voci (Nome, Categoria, Importo, Costo). Per categoria: Anagrafe (4), Tributi (2). Per costo: Gratuito (4).",
+      "Totale: 6 voci (Nome, Categoria, Importo, Costo). Per categoria: Anagrafe (4), Tributi (2).",
     );
-    // Values each of their own, one cell empty: no group.
-    const places = ["Nord", "Sud", "Est", "Ovest", "Centro", ""];
+    // A group's name may hold a digit ("Area 2"): it is a group, and the groups add up to the total.
+    const areas = ["Area 2", "Area 2", "Anagrafe", "Anagrafe", "Tributi", "Tributi"];
+    expect(t(items((i) => `<td>${areas[i]}</td>`), "<thead><tr><th>Nome</th><th>Categoria</th><th>Settore</th></tr></thead>")).toBe(
+      "Totale: 6 voci (Nome, Categoria, Settore). Per categoria: Anagrafe (4), Tributi (2). Per settore: Anagrafe (2), Area 2 (2), Tributi (2).",
+    );
+    // A column often empty (two of six) is no group: its groups would not add up to the total.
+    const places = ["Nord", "Nord", "Est", "Est", "", ""];
     expect(t(items((i) => `<td>${places[i]}</td>`), "<thead><tr><th>Nome</th><th>Categoria</th><th>Sede</th></tr></thead>")).toBe(
       "Totale: 6 voci (Nome, Categoria, Sede). Per categoria: Anagrafe (4), Tributi (2).",
     );
@@ -148,6 +153,61 @@ describe("a list-like table states its total", () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => `<tr><td><a href="/servizi/v${i}">Voce</a></td><td>${i % 2 ? "Tributi" : "Anagrafe"}</td></tr>`).join("");
     expect(t(many(10))).toBeNull();
     expect(t(many(11))).toMatch(/^Totale: 11 voci/);
+  });
+
+  it("counts no row that is not an item: a section's heading, an item to come", () => {
+    const names = ["Carta d'identità", "Passaporto", "Residenza", "Certificati", "IMU", "TARI"];
+    const cats = ["Anagrafe", "Anagrafe", "Anagrafe", "Anagrafe", "Tributi", "Tributi"];
+    const items = names.map((n, i) => `<tr><td><a href="/servizi/s${i}">${n}</a></td><td>${cats[i]}</td></tr>`);
+    const t = (extra: string) =>
+      tableTotal(parse(`<table><thead><tr><th>Nome</th><th>Categoria</th></tr></thead><tbody>${[...items.slice(0, 3), extra, ...items.slice(3)].join("\n")}</tbody></table>`).querySelector("table")!, "it");
+    expect(t("")).toBe("Totale: 6 voci (Nome, Categoria). Per categoria: Anagrafe (4), Tributi (2).");
+    expect(t("<tr><th>Altri servizi</th><td></td></tr>")).toBeNull();
+    expect(t("<tr><td><strong>Altri servizi</strong></td><td></td></tr>")).toBeNull();
+    expect(t(`<tr><td><a href="/servizi/altri">Altri servizi</a></td><td></td></tr>`)).toBeNull();
+    expect(t("<tr><td>Altri servizi in arrivo</td><td>-</td></tr>")).toBeNull();
+    expect(t(`<tr><td><a href="/servizi/nuovo">Servizio in arrivo</a></td><td>n.d.</td></tr>`)).toBeNull();
+  });
+
+  it("states no total for a table the page says is a part of a longer list", () => {
+    const rows = Array.from({ length: 11 }, (_, i) => `<tr><td><a href="/servizi/s${i}">Servizio ${i}</a></td><td>${i % 2 ? "Tributi" : "Stato civile"}</td></tr>`).join("");
+    const table = `<table><thead><tr><th>Nome</th><th>Categoria</th></tr></thead><tbody>${rows}</tbody></table>`;
+    // Minified: no space between the elements.
+    const page = (extra: string, url = "https://comune.example.it/servizi") => extractPage(`<html lang="it"><body><main><h1>Servizi</h1>${table}${extra}</main></body></html>`, url).text;
+    expect(page("")).toContain("Totale: 11 voci");
+    for (const extra of [
+      "<p>Pagina 1 di 5</p>",
+      "<p>Page 1 of 5</p>",
+      "<p>Mostrati 11 di 57 risultati</p>",
+      "<p>Elementi visualizzati: 11 di 57</p>",
+      "<p>Visualizzati 11 servizi su 57</p>",
+      "<p>Showing 11 of 57 results</p>",
+      "<p>11 of 57 results</p>",
+      "<p>57 servizi trovati</p>",
+      "<p>Risultati: 57</p>",
+      `<div><span>1</span> <a href="/servizi/2">2</a></div>`,
+      `<ul class="pagination"><li class="active">1</li><li data-page="2">2</li></ul>`,
+      `<p><a href="/servizi/elenco?page=2">Pagina seguente »</a></p>`,
+      `<p><a href="/servizi/elenco">Indietro</a></p>`,
+      `<p><a href="/servizi/elenco">Ultima</a></p>`,
+      `<p><a href="/servizi/elenco">Last</a></p>`,
+      `<select name="vai"><option>1</option><option>2</option><option>3</option></select>`,
+    ]) expect(page(extra), extra).not.toContain("Totale:");
+    // The page states the table's own count, or a count of something else's parts that is not one: the total stays.
+    expect(page("<p>11 servizi trovati</p>")).toContain("Totale: 11 voci");
+    expect(page("<p>Legge 39/2015, de 1 de octubre</p>")).toContain("Totale: 11 voci");
+    // A row's own page in the table ("/servizi/2") is no pager.
+    expect(extractPage(`<html lang="it"><body><main>${table.replace("/servizi/s2", "/servizi/2")}</main></body></html>`, "https://comune.example.it/servizi").text).toContain("Totale: 11 voci");
+  });
+
+  it("states no total for one list split into several tables", () => {
+    const part = (from: number, to: number) =>
+      `<table><thead><tr><th>Nome</th><th>Categoria</th></tr></thead><tbody>${Array.from({ length: to - from }, (_, i) => `<tr><td><a href="/servizi/s${from + i}">Servizio ${from + i}</a></td><td>${i % 2 ? "Tributi" : "Anagrafe"}</td></tr>`).join("")}</tbody></table>`;
+    const page = (body: string) => extractPage(`<html lang="it"><body><main><h1>Servizi</h1>${body}</main></body></html>`, "https://comune.example.it/servizi").text;
+    expect(page(`<h2>A-L</h2>${part(0, 11)}`)).toContain("Totale: 11 voci");
+    expect(page(`<h2>A-L</h2>${part(0, 11)}<h2>M-Z</h2>${part(11, 18)}`)).not.toContain("Totale:");
+    // A second table that is no list (a small one) leaves the first one's total.
+    expect(page(`${part(0, 11)}<table><tr><th>Orari</th></tr><tr><td>9-12</td></tr></table>`)).toContain("Totale: 11 voci");
   });
 
   it("writes the total line in the 13 languages, without a case a column name cannot take", () => {
