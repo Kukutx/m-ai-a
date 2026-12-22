@@ -658,6 +658,89 @@ test("Knowledge, Upload files: the files' results in the dialog's body under the
   }
 });
 
+test("Knowledge: the search glossary saves with the save bar of every page form", async ({ page, request }) => {
+  const read = async () => (await request.get("/v1/admin/search-glossary", { headers: auth() })).json();
+  const before = await read();
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    const card = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Search glossary" }) });
+    const bar = card.locator(".save-bar");
+    await expect(bar).toHaveCount(1);
+    await expect(bar.locator('button[type="submit"]')).toHaveText("No changes");
+    await card.locator("textarea").last().fill(`righe ${stamp()}\nrighe two`);
+    await expect(bar.locator(".save-status")).toHaveText("Unsaved changes");
+    await bar.getByRole("button", { name: "Save" }).click();
+    await expect(bar.locator(".save-status")).toHaveText(/^Saved at \d{1,2}[:.]\d{2}/);
+    await expect(card.getByText("Saved. The next question uses it.")).toBeVisible();
+    await expect(bar.locator('button[type="submit"]')).toHaveText("No changes");
+  } finally {
+    const now = await read();
+    await request.put("/v1/admin/search-glossary", { headers: auth(), data: { groups: before.groups, revision: now.revision } });
+  }
+});
+
+test("Knowledge, a source's answers: the two CSV buttons side by side, «Add an answer» by itself when the three do not fit", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe answers ${stamp()}`, type: "answers" } })).json();
+  try {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await shownPage(page).locator("tr", { hasText: made.name }).getByRole("button", { name: "Answers", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Import CSV" })).toBeVisible();
+    for (const [width, height] of [[1366, 900], [768, 1024], [390, 844], [360, 740]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      const box = async (name) => dialog.getByRole("button", { name, exact: true }).evaluate((el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) }; });
+      const [imp, exp, add] = [await box("Import CSV"), await box("Export CSV"), await box("Add an answer")];
+      // Side by side, Import first.
+      expect(Math.abs(imp.top - exp.top), `${width} px`).toBeLessThanOrEqual(1);
+      expect(exp.left, `${width} px`).toBeGreaterThan(imp.right);
+      // On their line, after them, or on a line of its own under them.
+      if (Math.abs(add.top - exp.top) > 1) expect(add.top, `${width} px`).toBeGreaterThanOrEqual(exp.bottom);
+      else expect(add.left, `${width} px`).toBeGreaterThan(exp.right);
+      const body = await dialog.locator(".dlg-body").evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(body, `${width} px`).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await request.delete(`/v1/admin/sources/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Channels at 360 px: no word of a hint takes a field of the channel's window past its box", async ({ page, request }) => {
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const made = [];
+  try {
+    for (const provider of ["telegram", "whatsapp"]) {
+      const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name: `Righe ${provider} ${stamp()}`, assistantId: assistant.id, defaultLocale: "en" } })).json();
+      made.push(widget);
+      expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider, settings: {} } })).status()).toBe(200);
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const widget of made) {
+      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Set up" }).click();
+      const body = page.locator("dialog[open] .dlg-body");
+      await expect(body).toBeVisible();
+      const past = await body.evaluate((el) => {
+        const edge = el.getBoundingClientRect().right + 1;
+        return [...el.querySelectorAll("input:not([type=hidden]), select, textarea, .hint, label")]
+          .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge)
+          .map((x) => `${x.tagName.toLowerCase()}${x.name ? `[${x.name}]` : ""}: ${Math.round(x.getBoundingClientRect().right - edge)} px «${(x.textContent || "").trim().slice(0, 30)}»`);
+      });
+      expect(past, widget.name).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
+  } finally {
+    for (const w of made) await request.delete(`/v1/admin/widgets/${w.id}`, { headers: auth() });
+  }
+});
+
 test.describe("on a tablet, upright and sideways", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
