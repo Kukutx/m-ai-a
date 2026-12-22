@@ -124,7 +124,9 @@ describe("nothing changes while nothing new is set", () => {
       for (const address of ["default", "formal", "informal"] as const) {
         const forms = LANGUAGE_FILES[l].address as LanguageAddress;
         const own = address === "default" || address === forms.default ? {} : (forms[address] ?? {});
-        expect(Object.keys(own)).toEqual(Object.keys(own).length ? ["takeoverGreeting"] : []);
+        // 1.0.55: Italian's formal form also has the text for a request taken while nobody answers.
+        const texts = l === "it" && address === "formal" ? ["takeoverGreeting", "handoffRecordedSoon"] : ["takeoverGreeting"];
+        expect(Object.keys(own)).toEqual(Object.keys(own).length ? texts : []);
         expect(messages(l, address)).toEqual({ ...messages(l), ...own });
         expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff", address)).toBe(localizedDefault(LANGUAGE_FILES.en.messages.handoff, l, "handoff"));
         const assistant = { handoff: { message: LANGUAGE_FILES.en.messages.handoff }, style: { address } };
