@@ -3794,6 +3794,7 @@ export type AdminDefaults = z.infer<typeof AdminDefaults>;
  */
 export const OrganizationSector = z.enum(["general", "public"]);
 export type OrganizationSector = z.infer<typeof OrganizationSector>;
+
 /** Search glossary (1.0.55): the most groups, terms in a group, and characters in a term. */
 export const MAX_GLOSSARY_GROUPS = 200;
 export const MAX_GLOSSARY_TERMS = 10;
