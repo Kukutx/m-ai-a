@@ -965,6 +965,8 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
       await pickOption(from, EN.handoffCard.yes, w);
       await waitFor(() => label(EN.handoffCard.cancel), 10_000, "asked");
       const t = (await threadOf(from, w.id))!;
+      // No pass still has the chat with the time before this.
+      await s.channels!.idle();
       await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
       return { from, w, thread: t.id, conv: t.conversation_id!, before: sentTo(from, w.id).length };
     };
