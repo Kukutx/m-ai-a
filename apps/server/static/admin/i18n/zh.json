@@ -342,6 +342,7 @@
 "A visitor asks for a person": "访客要求联系工作人员",
 "A visitor writes while a person handles the conversation": "工作人员处理对话期间访客发来消息",
 "A guardrail blocks a question or an answer": "防护规则拦截了一个问题或一条回答",
+"A person's data is erased": "某人的数据被删除",
 "A knowledge source is updated": "知识来源已更新",
 "The weekly insights digest is ready": "每周洞察摘要已生成",
 "A change is recorded in the audit log": "审计日志记录了一项修改",

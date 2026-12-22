@@ -355,6 +355,44 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(sentTo(w, "+391073")).toHaveLength(1);
   }, 60_000);
 
+  it("tells webhooks whose data was erased, by the person or by an admin, with no content and no address", async () => {
+    await admin("POST", "/webhooks", { url: "https://hooks.example/erased", events: ["subject.erased"] }, 201);
+    type Erased = { subjectId: string; by: string; deletedConversations: number; conversationIds: string[]; deletedMemories: number; deletedChannelThreads?: number };
+    const erasedEvents = async () =>
+      (await sql<{ payload: { body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND payload->>'event' = 'subject.erased' ORDER BY created_at, id`).map((j) => j.payload.body);
+    const eventOf = async (subjectId: string) => {
+      const bodies = (await erasedEvents()).filter((b) => (JSON.parse(b) as { data: Erased }).data.subjectId === subjectId);
+      expect(bodies).toHaveLength(1);
+      return { body: bodies[0]!, ...(JSON.parse(bodies[0]!) as { type: string; data: Erased }) };
+    };
+    const w = await channelWidget("Erased hook desk", { dataCommands: true });
+
+    // By the person, with the chat command.
+    await play(w, [msg("+391080", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391080").length === 1, 10_000, "answer");
+    const t = (await threadOf(w, "+391080"))!;
+    await play(w, [msg("+391080", "delete my data")]);
+    await waitFor(() => sentTo(w, "+391080").length === 2, 10_000, "confirmation");
+    await pickOption(w, "+391080", T.more.eraseYes);
+    await waitFor(() => sentTo(w, "+391080").at(-1) === T.more.erased, 10_000, "erased line");
+    const mine = await eventOf(`channel:${t.id}`);
+    expect(mine.type).toBe("subject.erased");
+    expect(mine.data).toEqual({ subjectId: `channel:${t.id}`, by: "person", deletedConversations: 1, conversationIds: [t.conversation_id], deletedMemories: 0, deletedChannelThreads: 1 });
+    expect(mine.body).not.toContain("391080");
+    expect(mine.body).not.toContain("office");
+
+    // By an admin (the console's button): a channel person, then a visitor of the website with nothing left.
+    await play(w, [msg("+391081", "When is the office open?")]);
+    await waitFor(() => sentTo(w, "+391081").length === 1, 10_000, "answer");
+    const t2 = (await threadOf(w, "+391081"))!;
+    await admin("DELETE", `/subjects/${encodeURIComponent(`channel:${t2.id}`)}`, undefined, 200);
+    const theirs = await eventOf(`channel:${t2.id}`);
+    expect(theirs.data).toEqual({ subjectId: `channel:${t2.id}`, by: "admin", deletedConversations: 1, conversationIds: [t2.conversation_id], deletedMemories: 0, deletedChannelThreads: 1 });
+    expect(theirs.body).not.toContain("391081");
+    await admin("DELETE", `/subjects/${encodeURIComponent("user:someone-1")}`, undefined, 200);
+    expect((await eventOf("user:someone-1")).data).toEqual({ subjectId: "user:someone-1", by: "admin", deletedConversations: 0, conversationIds: [], deletedMemories: 0 });
+  }, 60_000);
+
   it("tells a key rotation how long its erasure records still need the former key", async () => {
     const w = await channelWidget("Rotation desk");
     const before = await erasuresKept(sql);

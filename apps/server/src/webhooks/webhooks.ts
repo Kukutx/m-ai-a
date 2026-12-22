@@ -99,6 +99,28 @@ export async function emitWebhook(sql: Tx, tenantId: string, type: WebhookEventT
   return hooks.length;
 }
 
+/** At most this many conversation ids in one `subject.erased` event; `deletedConversations` has the full count. */
+export const ERASED_IDS_MAX = 1000;
+
+/**
+ * `subject.erased` (1.0.55), in the erasure's own transaction: whose data was erased and which conversations, so that
+ * whoever received them by webhook (a helpdesk, an archive) deletes their copies too. No content and no address.
+ */
+export async function emitSubjectErased(
+  sql: Tx,
+  tenantId: string,
+  e: { subjectId: string; conversationIds: string[]; deletedMemories: number; deletedChannelThreads?: number; by: "admin" | "person" },
+): Promise<void> {
+  await emitWebhook(sql, tenantId, "subject.erased", {
+    subjectId: e.subjectId,
+    by: e.by,
+    deletedConversations: e.conversationIds.length,
+    conversationIds: e.conversationIds.slice(0, ERASED_IDS_MAX),
+    deletedMemories: e.deletedMemories,
+    ...(e.deletedChannelThreads !== undefined ? { deletedChannelThreads: e.deletedChannelThreads } : {}),
+  });
+}
+
 /**
  * What a failed delivery stores and shows: the status and its standard reason phrase ("HTTP 500 Internal Server
  * Error"). Never the receiver's answer: it may hold anything, and roles that only read configuration see deliveries.

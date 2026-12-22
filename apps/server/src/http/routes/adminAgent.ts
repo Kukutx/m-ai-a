@@ -68,6 +68,7 @@ import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleThe
 import {
   createWebhook,
   deleteWebhook,
+  emitSubjectErased,
   getWebhook,
   listWebhooks,
   newWebhookSecret,
@@ -558,7 +559,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
         "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
-        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back.",
+        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back. " +
+        "1.0.55: every erasure sends the `subject.erased` webhook, in the same transaction.",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
@@ -576,6 +578,14 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
         ] as const;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
+        const [conversations, memories, threads] = erased;
+        await emitSubjectErased(tx, tid(c), {
+          subjectId,
+          conversationIds: conversations.map((r) => r.id as string),
+          deletedMemories: memories.length,
+          ...(thread ? { deletedChannelThreads: threads.length } : {}),
+          by: "admin",
+        });
         return erased;
       });
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });

@@ -342,6 +342,7 @@
 "A visitor asks for a person": "Un visitatore chiede di parlare con un operatore",
 "A visitor writes while a person handles the conversation": "Un visitatore scrive mentre un operatore gestisce la conversazione",
 "A guardrail blocks a question or an answer": "Una protezione blocca una domanda o una risposta",
+"A person's data is erased": "Vengono cancellati i dati di una persona",
 "A knowledge source is updated": "Una fonte di conoscenza viene aggiornata",
 "The weekly insights digest is ready": "Il riepilogo settimanale delle analisi è pronto",
 "A change is recorded in the audit log": "Una modifica viene registrata nel registro delle attività",
