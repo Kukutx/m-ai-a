@@ -68,7 +68,20 @@
   outline: var(--focus-width) solid var(--ring);
   outline-offset: var(--focus-offset);
 }
-/* Inside menus and lists that clip their overflow. */
-:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus-visible {
+/* Windows contrast themes (forced colours) drop every shadow and repaint the borders: the rings of the fields and of the
+   side menu's entries, shadows, go with them, and only an outline shows where the keyboard is. There every control takes
+   one, in the contrast theme's own highlight colour, whatever the brand. None has one without the focus: Tailwind's
+   outline-hidden draws its own there all the time, so every entry of a menu would look focused. */
+@media (forced-colors: active) {
+  .outline-hidden:not(:focus) {
+    outline-style: none;
+  }
+  :focus-visible:not([tabindex="-1"]) {
+    outline: var(--focus-width) solid Highlight;
+    outline-offset: var(--focus-offset);
+  }
+}
+/* Inside menus and lists that clip their overflow (the pointer gives an item the focus too, seen in a contrast theme). */
+:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus {
   outline-offset: calc(var(--focus-width) * -1);
 }
