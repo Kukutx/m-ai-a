@@ -174,6 +174,9 @@ describe.skipIf(!DB)("platform API and secret rotation (postgres)", () => {
       ["channel_connections", false, 0],
       // Authenticator secrets of console users (none in this test).
       ["console_users", false, 0],
+      // Operator alerts' computers and key pair (1.0.55; none in this test, operatorAlerts.test.ts rotates them).
+      ["operator_push_devices", false, 0],
+      ["instance_settings", false, 0],
     ]);
     expect((await rotateSecrets(sql, during.s.secretsKey)).every((r) => r.rotated === 0)).toBe(true);
 

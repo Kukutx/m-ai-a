@@ -158,8 +158,8 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
     /** Element read for the host brand colour, "tag.class.class" (default ".btn.btn-primary"; "" = none). */
     accentProbe?: string;
     mode?: "light" | "dark" | "auto";
-    /** Design preset: "default", "institutional", "minimal" or "rounded" (docs/theming.md). */
-    preset?: "default" | "institutional" | "minimal" | "rounded";
+    /** Design preset: "default", "institutional", "minimal", "rounded" or "mascot" (docs/theming.md). */
+    preset?: "default" | "institutional" | "minimal" | "rounded" | "mascot";
     icon?: "chat" | "help" | "support" | "sparkle";
     iconUrl?: string;
     launcherLabel?: string;

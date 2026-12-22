@@ -78,7 +78,8 @@ style-src   'self'
 - `img-src`: `blob:` for images the visitor attaches (and attachments shown again), plus the host of the widget's
   own icon (`iconUrl`), of its moving image (`iconUrlAnimated`) and of its header, answer and start-screen pictures
   (`headerIconUrl`, `messageIconUrl`, `welcomeImageUrl`, 1.0.49), if it has them: the assistant server itself when
-  the icon is the organization's logo (`GET /v1/widgets/{id}/logo`). Built-in icons are inline SVG; a blocked image falls back to one,
+  the icon is the organization's logo (`GET /v1/widgets/{id}/logo`), and for the `mascot` preset (1.0.55) the
+  installation's pictures (`WIDGET_MASCOT_*`: the assistant server for an address starting with `/`, else that host). Built-in icons are inline SVG; a blocked image falls back to one,
   or, for those three pictures, to the chat as without them. An SVG among those three made to take the site's colour
   ([theming](theming.md#start-screen-and-header)) is read with `fetch` too, only from the assistant's own host (already
   in `connect-src`, and it must send `Access-Control-Allow-Origin`) or the page's own site, and shown from a `data:`
