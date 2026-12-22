@@ -237,7 +237,7 @@ test("a person asked for and waited for: the close asks nothing, and the convers
 });
 
 for (const choice of ["No", "Sì, conserva"])
-  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, request, w }) => {
+  test(`offices closed, a request left, the close answered «${choice}»: the request stays with the team; ${choice === "No" ? "this tab holds the conversation, and once it is closed the device holds nothing" : "the reply is found in another tab"}`, async ({ page, w }) => {
     noDialogs(page);
     await closeOffices(w);
     const panel = await openChat(page, w.id);
