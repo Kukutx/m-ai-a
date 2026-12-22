@@ -76,7 +76,7 @@ export async function insights(main) {
     list(
       tx("Tools"),
       null,
-      ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name, style: "overflow-wrap:anywhere" })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
+      ins.tools.map((t) => h("tr", {}, h("td", {}, h("code", { text: t.name })), h("td", { class: "small", text: plural(t.calls, tx("{0} call", fmtNumber(t.calls)), tx("{0} calls", fmtNumber(t.calls))) }), h("td", { class: `small${t.errors ? " bad" : " muted"}`, text: plural(t.errors, tx("{0} error", fmtNumber(t.errors)), tx("{0} errors", fmtNumber(t.errors))) }))),
       tx("No tool calls in this period."),
     ),
     list(

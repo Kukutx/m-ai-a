@@ -1,7 +1,8 @@
 // ------------------------------------------------------------------ the name over a button that is only an icon
 // One for the whole console, as Base UI's and Radix's tooltips behave: it waits a moment under the pointer, shows at once
 // on the button beside it and on keyboard focus, and goes with Escape, a press, a scroll or once the pointer has left both
-// the button and it (WCAG 1.4.13). A finger that stays on the button shows it too, as on Android, and letting go then does
+// the button and it (WCAG 1.4.13). It never stands between the pointer and something to press: where it lies over the row
+// above, it goes as soon as the pointer is on one of that row's buttons, which shows its own. A finger that stays on the button shows it too, as on Android, and letting go then does
 // not press the button. In the top layer, so a table that scrolls or a dialog never cuts it. It repeats the button's
 // accessible name for the eyes (aria-hidden).
 
@@ -16,13 +17,19 @@ const LINGER = 1500;
 const GAP = 6;
 const EDGE = 8;
 
+/** After a button took the focus, the page may scroll to show it: the name goes with it. */
+const SCROLLS = 500;
+
 const WITH_TIP = ".row-act,.icon-btn,[data-tip]";
+/** What a pointer presses. */
+const PRESSED = "a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=tab],[role=option]";
 
 let tip = null;
 let owner = null;
 let timer = 0;
 let watch = 0;
 let closedAt = Number.NEGATIVE_INFINITY;
+let focusedAt = Number.NEGATIVE_INFINITY;
 /** The button a finger is held on whose name shows: its press is not carried out. */
 let held = null;
 
@@ -80,6 +87,16 @@ function show(el) {
   watch = setInterval(() => (!el.isConnected || !el.checkVisibility() || el.getAttribute("aria-expanded") === "true") && hide(), 150);
 }
 
+/** The pointer is on the name: what it covers there and can be pressed takes over, with its own name at once. */
+function giveWay(e) {
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !tip.contains(el));
+  if (!under?.closest(PRESSED)) return false;
+  const el = under.closest(WITH_TIP);
+  if (el && el !== owner && textOf(el)) show(el);
+  else hide();
+  return true;
+}
+
 /** Starts it, once for the page. */
 export function startTips() {
   const later = (run, ms) => {
@@ -90,7 +107,7 @@ export function startTips() {
     "pointerover",
     (e) => {
       if (e.pointerType === "touch" || !(e.target instanceof Element)) return;
-      if (tip?.contains(e.target)) return clearTimeout(timer);
+      if (tip?.contains(e.target)) return giveWay(e) || clearTimeout(timer);
       const el = e.target.closest(WITH_TIP);
       if (el && el === owner) return clearTimeout(timer);
       // Nothing to press here: the tip goes, unless the pointer is on its way to it.
@@ -102,6 +119,7 @@ export function startTips() {
     },
     { passive: true },
   );
+  document.addEventListener("pointermove", (e) => owner && e.target instanceof Node && tip.contains(e.target) && giveWay(e), { passive: true });
   document.documentElement.addEventListener("pointerleave", () => (owner ? later(hide, LEAVE) : clearTimeout(timer)));
   document.addEventListener(
     "pointerdown",
@@ -146,11 +164,14 @@ export function startTips() {
   document.addEventListener("focusin", (e) => {
     if (held) return;
     const el = e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
-    if (el?.matches(":focus-visible")) show(el);
-    else if (owner && !owner.matches(":hover")) hide();
+    if (el?.matches(":focus-visible")) {
+      focusedAt = performance.now();
+      show(el);
+    } else if (owner && !owner.matches(":hover")) hide();
   });
   document.addEventListener("focusout", (e) => e.target === owner && hide());
   document.addEventListener("keydown", (e) => e.key === "Escape" && hide(), { capture: true });
-  addEventListener("scroll", hide, { capture: true, passive: true });
+  // The page moved to show the button the keyboard came to: the name with it. Any other scroll takes it away.
+  addEventListener("scroll", () => (owner && owner === document.activeElement && performance.now() - focusedAt < SCROLLS ? place(owner) : hide()), { capture: true, passive: true });
   addEventListener("resize", hide);
 }

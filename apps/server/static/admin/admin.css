@@ -339,6 +339,9 @@ td>strong+.badge{margin-inline-start:2px}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:var(--space-5);box-shadow:var(--shadow-lg)}
 dialog::backdrop{background:var(--overlay)}
+/* The room kept for the scroll bar (html, above) lies outside a dialog's backdrop and takes only the root's colour: the
+   veil itself, or a bright strip stays lit down the right edge. The page under it keeps its ground (the image). */
+html:has(dialog:modal){background:linear-gradient(var(--bg),var(--bg)) var(--overlay)}
 /* Title and Close stay fixed; only the body scrolls. */
 dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
 /* What a window says first stands as far under its title as the first field of a form does. */

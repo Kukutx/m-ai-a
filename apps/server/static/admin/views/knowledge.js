@@ -52,11 +52,12 @@ export async function knowledge(main) {
     };
     // The main action and Edit always; Upload and Sync beside them in a wide card, under «⋯» with Delete in a narrow
     // one (a tablet: admin.css .row-wide, .row-narrow), so the row's buttons never push its columns past the card.
+    // What only some rows have comes first: the row ends at the right, so the others keep one column down the list.
     return [
-      main,
       upload ? rowAction(upload.glyph, upload.label, { class: "row-wide", onclick: upload.run }) : null,
-      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       syncIt ? rowAction(syncIt.glyph, syncIt.label, { class: "row-wide", onclick: syncIt.run, disabled: syncIt.disabled }) : null,
+      main,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
       del ? menu([del], "row-wide") : null,
       menu([upload, syncIt, del], "row-narrow"),
     ];

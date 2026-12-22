@@ -16,6 +16,8 @@ beforeAll(async () => {
 function place(width: number, left: number, right: number) {
   Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
   Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+  // The page's own width (lib/ui.js pageWidth), which happy-dom does not lay out.
+  document.documentElement.getBoundingClientRect = () => ({ width: 390, height: 844, left: 0, top: 0, right: 390, bottom: 844, x: 0, y: 0 }) as DOMRect;
   const menu = ui.h("div", {});
   document.body.append(menu);
   menu.getBoundingClientRect = () => ({ width, height: 200, left: 0, top: 0, right: width, bottom: 200, x: 0, y: 0 });

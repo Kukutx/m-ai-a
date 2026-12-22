@@ -1,9 +1,10 @@
 // What floats over the console's pages (1.0.56): the name over an icon (lib/tip.js) and a row's menu (look.css --float).
 // The name behaves as a tooltip should (WCAG 1.4.13): a moment under the pointer, at once on the next icon and on keyboard
-// focus, reachable with the pointer, gone with Escape, a press or a scroll, never cut by a table or a dialog. Both let the
+// focus, reachable with the pointer, gone with Escape, a press or a scroll, never cut by a table or a dialog, never between
+// the pointer and the row above. Both let the
 // page through, blurred, and their text keeps 4.5:1 over black and over white in every theme, read on the screen; who asks
 // for less transparency, for more contrast or for the system's own colours gets a solid surface.
-import { expect, openPage, signIn, test } from "./helpers.js";
+import { expect, fromSources, openPage, seed, signIn, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const firstRow = (page) => page.locator(`${PAGE} tbody>tr`).first();
@@ -91,8 +92,61 @@ for (const [width, height] of [
   });
 }
 
+test("the name never stands between the pointer and the row above: that row's icon shows its own and takes the press", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  const headers = { authorization: `Bearer ${seed().adminKey}` };
+  const made = [];
+  try {
+    for (const url of ["https://hooks.example.com/one", "https://hooks.example.com/two"]) {
+      const res = await page.request.post("/v1/admin/webhooks", { headers, data: { url, events: ["handoff.requested"] } });
+      expect(res.ok()).toBe(true);
+      made.push((await res.json()).webhook.id);
+    }
+    await signIn(page);
+    await openPage(page, "webhooks");
+    const rows = page.locator(`${PAGE} tbody>tr`);
+    const [above, below] = [0, 1].map((n) => rows.nth(n).getByRole("button", { name: "Edit", exact: true }));
+    const url = (await rows.nth(0).textContent()).match(/https:\S+?\/(?:one|two)/)[0];
+    const middle = async (el) => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    await page.mouse.move(2, 2);
+    await page.mouse.move(...(await middle(below)));
+    await expect(tip(page)).toHaveText("Edit");
+    // One-line rows: the name of the second row's icon lies over the first row's.
+    const [name, icon] = [await tip(page).boundingBox(), await above.boundingBox()];
+    expect(name.y, "the rows are close enough for this test").toBeLessThan(icon.y + icon.height);
+    await page.mouse.move(...(await middle(above)), { steps: 12 });
+    await expect.poll(async () => { const t = await tip(page).boundingBox(); return !!t && t.y + t.height <= icon.y; }, "its own name, over it").toBe(true);
+    expect(await above.evaluate((el) => el.matches(":hover"))).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.getByRole("dialog").getByRole("textbox").first()).toHaveValue(url);
+  } finally {
+    for (const id of made) await page.request.delete(`/v1/admin/webhooks/${id}`, { headers });
+  }
+});
+
+test("with the keyboard, an icon the page scrolls to keeps its name, over it", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openPage(page, "assistants");
+  const [edit, history] = ["Edit", "History"].map((name) => act(page, name));
+  // A window that ends above the row: the keyboard comes back to the row's first icon and the page scrolls to it.
+  await page.setViewportSize({ width: 1366, height: Math.floor((await edit.boundingBox()).y) - 10 });
+  await history.evaluate((el) => el.focus({ preventScroll: true }));
+  const before = await page.evaluate(() => scrollY);
+  await page.keyboard.press("Shift+Tab");
+  await expect(edit).toBeFocused();
+  await expect.poll(() => page.evaluate(() => scrollY), "the page scrolled").toBeGreaterThan(before);
+  await page.waitForTimeout(600);
+  await expect(tip(page)).toHaveText("Edit");
+  const [t, b] = [await tip(page).boundingBox(), await edit.boundingBox()];
+  expect(Math.abs(t.x + t.width / 2 - b.x - b.width / 2)).toBeLessThanOrEqual(1);
+  expect(Math.min(Math.abs(b.y - t.y - t.height), Math.abs(t.y - b.y - b.height))).toBeLessThanOrEqual(8);
+});
+
 test("in a dialog that scrolls, an icon's name is over the dialog's foot and head, inside the window", async ({ page }) => {
   await page.setViewportSize({ width: 1526, height: 790 });
+  await fromSources(page);
   await signIn(page);
   await openPage(page, "webhooks");
   await page.locator(PAGE).getByRole("button", { name: "New webhook" }).first().click();
@@ -217,3 +271,20 @@ for (const [what, media] of [
     expect(how.filter).toBe("none");
     expect(how.ground).toMatch(/^rgb\(/);
   });
+
+test("with a dialog open the page darkens up to its right edge, light and dark", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openPage(page, "webhooks");
+  await page.locator(PAGE).getByRole("button", { name: "New webhook" }).first().click();
+  await expect(page.getByRole("dialog", { name: "New webhook" })).toBeVisible();
+  const read = await reader(context);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(300);
+    // The last 8 px are the room kept for the scroll bar, which no backdrop covers; beside them, the page under the veil.
+    const strip = async (x) => read.evaluate((png) => globalThis.average(png), (await page.screenshot({ clip: { x, y: 600, width: 8, height: 100 } })).toString("base64"));
+    const [edge, beside] = [await strip(1366 - 8), await strip(1366 - 34)];
+    for (const c of [0, 1, 2]) expect(Math.abs(edge[c] - beside[c]), `${colorScheme}: ${edge} beside ${beside}`).toBeLessThan(12);
+  }
+});

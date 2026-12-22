@@ -450,11 +450,12 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
+                      // What only some channels have comes first, so the rest keeps one column down the list.
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       // Switch on, the row's main action, keeps its word.
+                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
                       // The sliders of Settings: the wrench is MCP servers' «Tools».
                       rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
                         ? rowAction("trash", tx("Delete"), {
                             danger: true,

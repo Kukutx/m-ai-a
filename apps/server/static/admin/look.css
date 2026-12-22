@@ -156,9 +156,9 @@ td.row,.row-acts{--row-action-h:2.25rem}
    person asked for less transparency, for more contrast or for their own colours. */
 :root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}
 @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
-  :root{--float-light:1.4;--float:color-mix(in srgb,var(--panel) 80%,transparent);--float-tip:color-mix(in srgb,var(--panel) 66%,transparent);--float-blur:blur(14px) contrast(.4) brightness(var(--float-light)) saturate(1.8)}
-  :root[data-theme="dark"]{--float-light:.45}
-  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--float-light:.45}}
+  :root{--float-light:1.4;--float-ground:80%;--float:color-mix(in srgb,var(--panel) var(--float-ground),transparent);--float-tip:color-mix(in srgb,var(--panel) 66%,transparent);--float-blur:blur(14px) contrast(.4) brightness(var(--float-light)) saturate(1.8)}
+  :root[data-theme="dark"]{--float-light:.45;--float-ground:92%}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--float-light:.45;--float-ground:92%}}
 }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){:root{--float:var(--panel);--float-tip:var(--panel);--float-blur:none}}
 :is(.row-menu,.chart-tip,.tip){-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur);background:var(--float);border-color:color-mix(in srgb,var(--border-strong) 45%,transparent)}
