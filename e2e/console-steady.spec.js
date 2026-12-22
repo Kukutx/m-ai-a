@@ -11,7 +11,7 @@ import { looping, record, said, settle } from "./steady.js";
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** Pages open at once, each with its own targets: the file's tests share one server, so the work is split inside each. */
-const LANES = 8;
+const LANES = 6;
 const HEIGHT = 790;
 const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 /**
@@ -29,7 +29,7 @@ const COARSE = [700, 890, 940, 1024, 1110, 1190, 1281, 1366, 1440, 1526, 1760, 2
 
 const id = (prefix) => `${prefix}_E2EST${randomBytes(8).toString("hex").toUpperCase()}`;
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
-const made = { assistant: null, widgets: [], tenantId: null, requests: {} };
+const made = { assistant: null, widgets: [], tenantId: null, user: null, requests: {} };
 // A reason longer than any line of the header, one that fits a line of its own but not beside the wait, and a short one.
 const LONG = "vorrei parlare con una persona dell'ufficio perché la domanda di iscrizione alla mensa scolastica risulta incompleta e non trovo dove allegare il documento richiesto";
 const LINE = "Vorrei parlare con una persona della mensa";
@@ -141,7 +141,7 @@ async function everywhere({ playwright, browser, baseURL }, testInfo, { lang, ba
   const own = bars ? await playwright.chromium.launch({ ...testInfo.project.use.launchOptions, ignoreDefaultArgs: ["--hide-scrollbars"] }) : null;
   const contexts = [];
   // A context for each page: the pages of one share its connections to the server, and each open request keeps one
-  // open (its events), so with all of them in one context nothing else would load.
+  // open (its events), so with six in one context nothing else would load.
   const open = async () => {
     contexts.push(await (own ?? browser).newContext({ baseURL, viewport: { width: 1366, height: HEIGHT } }));
     if (stopClock)
@@ -218,8 +218,8 @@ for (const [quarter, { lang, frame, bars }] of [
       const loops = new Map();
       for (const width of t.widths) {
         await page.setViewportSize({ width, height: HEIGHT });
-        // Two frames to lay out the new width, then six (150 ms in all) in which it must hold.
-        const r = await page.evaluate(record, t.frames ?? [2, 6, 0]);
+        // Two frames to lay out the new width, then eight (with them about 170 ms) in which it must hold.
+        const r = await page.evaluate(record, t.frames ?? [2, 8, 0]);
         const [first, ...others] = looping(r);
         if (first) loops.set(width, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
       }
