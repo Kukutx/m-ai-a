@@ -326,6 +326,8 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         return isOpen;
       };
       const left = analyze(r.as(1), pausing(claimAndStart, true));
+      // It may fail before the line that expects it to: not an unhandled rejection of the whole run.
+      left.catch(() => {});
       try {
         await waitsForLock("UPDATE topic_reports SET status = $1");
       } finally {
