@@ -51,7 +51,8 @@ stays formal and plain.
 9. **A save says what it did, and Save stays in reach.** Before a change the button says «No changes» (a click saves
    nothing and says so), after one «Unsaved changes» beside it; a refused save keeps every value and shows the reason;
    a save that worked shows «Saved.» at the bottom of the screen and «Saved at 15:32» beside the button, never only
-   to screen readers. A long page form keeps its bar at the bottom of the window (`saveBar`); a dialog keeps its
+   to screen readers. A long page form keeps its bar at the bottom of the window while it has
+   changes to save, and at its own end while it has none (`saveBar`); a dialog keeps its
    actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
    without saving», «Keep editing» and «Save» focused; «Save» only where the form's button saves (a reply or an
    invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a card per row, a
@@ -73,7 +74,7 @@ stays formal and plain.
 | `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
 | `note(text, more?)` | A line in the warning colour, with an optional «?» (rule 6). |
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
-| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window (rule 9). `saved()` after a save that worked. |
+| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). `saved()` after a save that worked. |
 
 Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line and the time), `formActions(primary)` and `rowDetails(name)` in `lib/ui.js` (a dialog's Cancel and main button with the save state; a phone row's «Details»).
 
