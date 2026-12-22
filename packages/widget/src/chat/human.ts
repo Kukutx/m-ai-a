@@ -125,7 +125,7 @@ export class Human {
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
-  /** Updates of the conversation from its events: a check's answer older than one of them is left out. */
+  /** Updates of the conversation from its events, and words of other tabs: a check's answer older than one of them is left out. */
   private seen = 0;
   private following: { id: string; abort: AbortController } | null = null;
   /** Where the conversation's events were last read: following it again picks up from there. */
@@ -217,6 +217,8 @@ export class Human {
    */
   heard(id: unknown, failed?: boolean) {
     this.elsewhere = id;
+    // An answer of the server still on its way is older than this.
+    this.seen++;
     this.d.view.syncHandoff();
     clearTimeout(this.tabTimer);
     this.tabTimer = setTimeout(() => {

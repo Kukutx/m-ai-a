@@ -823,6 +823,33 @@ describe("the question at the first close whether to keep the conversation (keep
           expect(inTab()).toBe("conv_1");
         });
 
+        it("its request fails, then is made again before the server answers here: that answer is too old, and No ends nothing", async () => {
+          const { w, sent } = await asking();
+          let answer!: () => void;
+          const held = new Promise<void>((r) => (answer = r));
+          const real = globalThis.fetch;
+          let reads = 0;
+          vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+            const r = await real(url, init);
+            if ((init?.method ?? "GET") === "GET" && new URL(url).pathname === "/v1/conversations/conv_1") {
+              reads++;
+              await held;
+            }
+            return r;
+          });
+          await asks("conv_1", true);
+          await until(() => reads === 1);
+          await asks("conv_1");
+          answer();
+          await new Promise((r) => setTimeout(r, 50));
+          expect(line(w)).toEqual([true, true]);
+          no(w).click();
+          await closed(w);
+          await new Promise((r) => setTimeout(r, 50));
+          expect(ended(sent)).toEqual([]);
+          expect(inTab()).toBe("conv_1");
+        });
+
         it("no word of it ever comes (that tab was closed): the server is asked after a while, and No deletes again", async () => {
           const { w, sent } = await asking();
           vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
