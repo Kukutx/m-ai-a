@@ -197,6 +197,19 @@ for (const frame of [false, true]) {
       // Idle ones only where all fit.
       const idle = await inSight.evaluateAll((els) => els.filter((el) => !el.querySelector(".ib-count")).length);
       if (idle) expect(await behind.locator(".ib-count").count(), what).toBe(0);
+      // The list they open in lies over the page whole, over its title too.
+      const more = shown.locator(".ib-more > summary");
+      if (await more.isVisible()) {
+        await more.click();
+        const over = await shown.locator(".ib-more > .ib-views").evaluate((list) => {
+          const b = list.getBoundingClientRect();
+          const found = [];
+          for (let y = b.top + 4; y < b.bottom - 4; y += 8) for (const x of [b.left + 12, b.left + b.width / 2]) if (!list.contains(document.elementFromPoint(x, y))) found.push(`${Math.round(x)},${Math.round(y)}`);
+          return found;
+        });
+        expect(over, what).toEqual([]);
+        await page.keyboard.press("Escape");
+      }
     }
   });
 }
@@ -430,6 +443,8 @@ for (const [width, height] of [...NARROW, [390, 844]]) {
     await expect(panel).toBeVisible();
     await expect(button).toHaveAttribute("aria-expanded", "true");
     await expect(panel.locator('[data-view="waiting"]')).toBeFocused();
+    // Clear of the room kept for the page's scroll bar.
+    expect(await panel.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.getBoundingClientRect().width)).toBe(true);
     for (const name of [/^In attesa \d+$/, "Risolte", "Tutti gli uffici", "I miei uffici"]) await expect(panel.getByRole("link", { name })).toBeInViewport({ ratio: 1 });
     expect(await covered(shown, ".ib-rail .ib-view, .ib-rail .ib-foot-link")).toEqual([]);
     await expect(panel.locator(".ib-foot-link")).toHaveCount(4);

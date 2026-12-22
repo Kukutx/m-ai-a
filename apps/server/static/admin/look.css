@@ -91,7 +91,7 @@ main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
   .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
 }
 @media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
-.ib-page>.page-head{position:static;padding:0;background:none}
+.ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}
 /* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
    the one that stays, and the page's title scrolls with the page. */
 @media (min-width:901px){html{scroll-padding-top:calc(var(--space-10) * 2)}}
