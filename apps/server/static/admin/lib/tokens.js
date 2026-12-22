@@ -11,11 +11,11 @@ export const SYSTEM_FONT =
 
 export const MONO_FONT = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
-/** The product's accent: buttons, links and highlights, until an organisation sets its own. */
-export const DEFAULT_ACCENT = "#2563eb";
-
-/** The accent in dark mode, on dark surfaces (the classic console's dark accent). */
-export const DEFAULT_ACCENT_DARK = "#5b8def";
+/**
+ * The product's accent, M-AI-A's teal: whatever has no colour of its own (a new widget, the demo page, the consoles'
+ * tab icon) and the "m-ai-a" theme (themes.ts). apps/server/test/defaultAccent.test.ts names the places that hold a copy.
+ */
+export const DEFAULT_ACCENT = "#0b7f86";
 
 // packages/tokens/src/color.ts
 /**
@@ -261,8 +261,8 @@ export const THEME_ATTRIBUTE = "data-console-theme";
 
 /** xl: a panel standing on the page (the sign-in card). */
 
-/** The designer's primary, from which her gradients are steps. */
-const MAIA_ACCENT = "#0b7f86";
+/** The designer's primary, from which her gradients are steps: the product's accent. */
+const MAIA_ACCENT = DEFAULT_ACCENT;
 const maiaGradient           = {
   angle: 120,
   via: 55,
