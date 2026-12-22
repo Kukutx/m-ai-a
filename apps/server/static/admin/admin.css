@@ -493,7 +493,9 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-account strong{flex:0 0 100%;overflow-wrap:anywhere;font-size:.875rem;font-weight:600;color:var(--ink)}
 .login-account>div>span{font-size:.8125rem;color:var(--muted)}
 .login-account .login-link{font-size:.8125rem;white-space:nowrap}
-.login-card>h1+:not(.login-sub){margin-top:1.25rem}
+.login-card>h1+:not(.login-sub),.login-card>h1+.login-sub[hidden]+*{margin-top:1.25rem}
+/* No line under the heading (the key comes first): what is said before the form keeps the same distance from both. */
+.login-card>.login-sub[hidden]~div>.notice{margin-bottom:1.25rem}
 .login-card>p:not(.login-sub){margin:0 0 1rem}
 /* A hint about the button above it, and a line after a step's main button: apart from it, as a field's hint is. */
 .login-card>.btn.block+p.small{margin:.75rem 0 1rem}

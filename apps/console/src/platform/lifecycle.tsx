@@ -13,9 +13,8 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -124,7 +123,7 @@ function StepButton({ step, onClick, size }: { step: Step; onClick: () => void; 
   const icon =
     step === "suspend" ? <CirclePause aria-hidden="true" /> : step === "reactivate" ? <CirclePlay aria-hidden="true" /> : step === "delete" ? <Trash2 aria-hidden="true" /> : <Undo2 aria-hidden="true" />;
   return (
-    <Button variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
+    <Button wrap variant={step === "reactivate" || step === "undelete" ? "default" : step === "delete" ? "destructive" : "outline"} size={size} onClick={onClick}>
       {icon}
       {t(STEP_LABEL[step])}
     </Button>
@@ -193,7 +192,7 @@ export function LifecycleSection({ customer: c }: { customer: Customer }) {
             name: t("Deletion"),
             value: (
               <span className="flex flex-col gap-1">
-                <Badge variant="attention">{t("Deleted on {0}", fullTime(lang, c.deletion.scheduledFor))}</Badge>
+                <Badge wrap variant="attention">{t("Deleted on {0}", fullTime(lang, c.deletion.scheduledFor))}</Badge>
                 <span className="text-sm text-muted-foreground">{t("Asked by {0} on {1}: {2}", c.deletion.requestedBy, day(lang, c.deletion.requestedAt), c.deletion.reason)}</span>
               </span>
             ),
@@ -265,7 +264,7 @@ function StepFrame({
           <Button variant="outline" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
+          <Button wrap type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={!ready || pending}>
             {pending ? <Spinner aria-hidden="true" /> : null}
             {submit}
           </Button>
@@ -322,12 +321,12 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
         {SUSPENSION_CATEGORIES.map((v) => (
           <div key={v} className="flex items-center gap-3">
             <RadioGroupItem id={`suspend-${v}`} value={v} />
-            <Label htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</Label>
+            <FieldLabel variant="option" htmlFor={`suspend-${v}`}>{t(SUSPENSION_REASON[v])}</FieldLabel>
           </div>
         ))}
       </RadioGroup>
       <Field>
-        <Label htmlFor="suspend-text">{t("Note")}</Label>
+        <FieldLabel htmlFor="suspend-text">{t("Note")}</FieldLabel>
         <Textarea id="suspend-text" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} aria-describedby="suspend-text-hint" />
         <FieldDescription id="suspend-text-hint">{t("Optional: the ticket, the contract, what was agreed. The customer reads it in its audit log.")}</FieldDescription>
       </Field>
@@ -379,14 +378,14 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       onSubmit={() => save.submit()}
     >
       <Field>
-        <Label htmlFor="delete-name" className="leading-snug">
+        <FieldLabel htmlFor="delete-name">
           {t("Type the customer's name to confirm")}
-        </Label>
+        </FieldLabel>
         <Input id="delete-name" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} aria-describedby="delete-name-hint" />
         <FieldDescription id="delete-name-hint">{t("The customer's name: {0}", c.name)}</FieldDescription>
       </Field>
       <Field>
-        <Label htmlFor="delete-reason">{t("Reason")}</Label>
+        <FieldLabel htmlFor="delete-reason">{t("Reason")}</FieldLabel>
         <Textarea id="delete-reason" rows={2} maxLength={1000} required value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="delete-reason-hint" />
         <FieldDescription id="delete-reason-hint">{t("Kept with the deletion and written in the platform log.")}</FieldDescription>
       </Field>
@@ -436,7 +435,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
         <span>{t("None: each site's own daily budget applies")}</span>
       )}
       {can("platform:limits.write") ? (
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Button wrap variant="outline" size="sm" onClick={() => setOpen(true)}>
           <Pencil aria-hidden="true" />
           {t("Change")}
         </Button>
@@ -467,16 +466,16 @@ export function CeilingDialog({ customer: c, onClose }: { customer: Customer; on
       <RadioGroup value={limited ? "on" : "off"} onValueChange={(v) => setLimited(v === "on")} aria-label={t("Daily ceiling for the whole organisation")}>
         <div className="flex items-center gap-3">
           <RadioGroupItem id="ceiling-off" value="off" />
-          <Label htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</Label>
+          <FieldLabel variant="option" htmlFor="ceiling-off">{t("None: each site's own daily budget applies")}</FieldLabel>
         </div>
         <div className="flex items-center gap-3">
           <RadioGroupItem id="ceiling-on" value="on" />
-          <Label htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</Label>
+          <FieldLabel variant="option" htmlFor="ceiling-on">{t("A ceiling for the whole organisation")}</FieldLabel>
         </div>
       </RadioGroup>
       {limited ? (
         <Field>
-          <Label htmlFor="ceiling-value">{t("Tokens a day")}</Label>
+          <FieldLabel htmlFor="ceiling-value">{t("Tokens a day")}</FieldLabel>
           <Input
             id="ceiling-value"
             inputMode="numeric"
@@ -554,11 +553,11 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
               {r.status === "waiting" || r.status === "awaiting_approval" ? (
                 <div className="flex flex-wrap gap-2">
                   {r.status === "awaiting_approval" ? (
-                    <Button size="sm" onClick={() => setApproving(r)}>
+                    <Button wrap size="sm" onClick={() => setApproving(r)}>
                       {t("Approve")}
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
+                  <Button wrap size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
                     {t("Cancel the recovery")}
                   </Button>
                 </div>
@@ -572,7 +571,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
       {cancel.error ? <StepError error={cancel.error} /> : null}
       {!open && c.status === "active" ? (
         <div>
-          <Button variant="outline" onClick={() => setStarting(true)}>
+          <Button wrap variant="outline" onClick={() => setStarting(true)}>
             <KeyRound aria-hidden="true" />
             {t("Start a recovery")}
           </Button>
@@ -613,7 +612,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       onSubmit={() => save.submit()}
     >
       <Field>
-        <Label htmlFor="recovery-email">{t("E-mail address")}</Label>
+        <FieldLabel htmlFor="recovery-email">{t("E-mail address")}</FieldLabel>
         <Input id="recovery-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby="recovery-email-hint" />
         <FieldDescription id="recovery-email-hint">
           {fresh ? t("An address not yet in the organisation: it becomes an owner once a second operator approves.") : t("An owner on record of the organisation.")}
@@ -621,23 +620,23 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       </Field>
       <div className="flex items-start gap-3">
         <Checkbox id="recovery-new" checked={fresh} onCheckedChange={(v) => setFresh(v === true)} className="mt-0.5" />
-        <Label htmlFor="recovery-new" className="leading-snug">
+        <FieldLabel variant="option" htmlFor="recovery-new">
           {t("A new address, asked for in writing by the organisation")}
-        </Label>
+        </FieldLabel>
       </div>
       {fresh ? (
         <Field>
-          <Label htmlFor="recovery-written">{t("Where the written request is kept")}</Label>
+          <FieldLabel htmlFor="recovery-written">{t("Where the written request is kept")}</FieldLabel>
           <Input id="recovery-written" maxLength={500} value={written} onChange={(e) => setWritten(e.target.value)} aria-describedby="recovery-written-hint" />
           <FieldDescription id="recovery-written-hint">{t("A protocol number or a document reference.")}</FieldDescription>
         </Field>
       ) : null}
       <Field>
-        <Label htmlFor="recovery-reason">{t("Reason")}</Label>
+        <FieldLabel htmlFor="recovery-reason">{t("Reason")}</FieldLabel>
         <Textarea id="recovery-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       <Field>
-        <Label htmlFor="recovery-ticket">{t("Ticket")}</Label>
+        <FieldLabel htmlFor="recovery-ticket">{t("Ticket")}</FieldLabel>
         <Input id="recovery-ticket" maxLength={200} value={ticket} onChange={(e) => setTicket(e.target.value)} />
       </Field>
       <CodeInput id="recovery-code" {...save.field} />

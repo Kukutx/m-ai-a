@@ -12,7 +12,7 @@ import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
@@ -91,13 +91,13 @@ export function ManagementCard({ customer }: { customer: Customer }) {
           {managed && customer.status !== "active" ? <p className="text-sm text-muted-foreground">{t("Its console cannot be entered while the customer is suspended.")}</p> : null}
           <div className="flex flex-wrap gap-2">
             {mayEnter ? (
-              <Button onClick={() => setDialog("enter")}>
+              <Button wrap onClick={() => setDialog("enter")}>
                 <LogIn aria-hidden="true" />
                 {t("Enter its console")}
               </Button>
             ) : null}
             {can("platform:tenants.write") ? (
-              <Button variant="outline" onClick={() => setDialog("mode")}>
+              <Button wrap variant="outline" onClick={() => setDialog("mode")}>
                 <Pencil aria-hidden="true" />
                 {t("Change management")}
               </Button>
@@ -338,7 +338,7 @@ export function EnterDialog({ customer, onClose }: { customer: Customer; onClose
             ))}
           </RadioGroup>
           <Field>
-            <Label htmlFor="enter-reason">{t("Why")}</Label>
+            <FieldLabel htmlFor="enter-reason">{t("Why")}</FieldLabel>
             <Textarea id="enter-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="enter-reason-hint" />
             <FieldDescription id="enter-reason-hint">{t("The customer reads it in its log. At least 10 characters.")}</FieldDescription>
           </Field>

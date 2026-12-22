@@ -5,9 +5,8 @@
  */
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Field, FieldDescription, FieldError } from "@m-ai-a/ui/components/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
-import { Label } from "@m-ai-a/ui/components/label";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { CODE_WORDS, type CodeRefusal, codeRefusal, codeUsed, wasCodeUsed } from "../shell/codes";
 
@@ -39,9 +38,7 @@ export function CodeInput({ id, value, onChange, refused }: { id: string } & Cod
   }, [refused]);
   return (
     <Field ref={field} data-invalid={refused ? true : undefined}>
-      <Label htmlFor={id} className="leading-snug">
-        {t("Code from your authenticator app")}
-      </Label>
+      <FieldLabel htmlFor={id}>{t("Code from your authenticator app")}</FieldLabel>
       {/* Above the field, as at the sign-in: below it a phone's keyboard would cover it. */}
       {refused ? <FieldError id={`${id}-error`}>{t(CODE_WORDS[refused.why])}</FieldError> : null}
       <Input

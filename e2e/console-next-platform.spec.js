@@ -645,9 +645,9 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
       await asOperator(page);
       await signIn(page, "/console/");
       for (const name of ["Stato", "Gestione"]) {
-        const label = page.locator("#customers-filters").getByText(name, { exact: true });
+        const label = page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) });
         await expect(label).toBeVisible();
-        const [words, choices] = [await label.boundingBox(), await page.getByRole("group", { name, exact: true }).boundingBox()];
+        const [words, choices] = [await label.boundingBox(), await page.getByRole("combobox", { name, exact: true }).boundingBox()];
         expect(words.x + words.width, `«${name}», before its choices`).toBeLessThanOrEqual(choices.x);
         expect(Math.abs(words.y + words.height / 2 - choices.y - choices.height / 2), `«${name}», on its choices' line`).toBeLessThanOrEqual(1);
       }
@@ -723,33 +723,42 @@ test.describe("the customers on a phone, text at 125 %", () => {
     const box = await first.boundingBox();
     expect(box.y + box.height, "the first customer's name, from the top of the page").toBeLessThan(page.viewportSize().height);
     const filters = page.getByRole("button", { name: /^Filtri/ });
-    const statusOnly = page.getByRole("radio", { name: "Solo stato" });
-    await expect(statusOnly).toBeHidden();
+    const choice = (name) => page.getByRole("combobox", { name, exact: true });
+    await expect(page.locator("main select")).toHaveCount(3);
     // Cards or list too: it waits with the filters, and takes no row under the title.
+    await expect(page.getByRole("combobox")).toHaveCount(0);
     await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(0);
     await step(page, "phone-customers");
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(1);
-    // One choice per line, whole, as wide as the others: nine short words are not read across the lines.
+    // Each with its name above it, one under the other, all as wide as the search and its button; the phone's own list
+    // then shows one choice per line.
+    const seen = [];
     for (const name of ["Stato", "Gestione", "Vista"]) {
-      const group = page.locator("#customers-filters").getByRole("group", { name, exact: true });
-      const seen = await group.getByRole("radio").evaluateAll((all) =>
-        all.map((el) => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          const b = el.getBoundingClientRect();
-          return { x: Math.round(b.x), top: Math.round(b.top), bottom: Math.round(b.bottom), width: Math.round(b.width), cut: el.scrollWidth > el.clientWidth + 1 };
-        }),
-      );
-      expect(new Set(seen.map((s) => `${s.x} ${s.width}`)).size, `«${name}»: one edge, one width`).toBe(1);
-      expect(seen.filter((s, i) => s.cut || (i > 0 && s.top < seen[i - 1].bottom - 1)), `«${name}»: cut, or beside another`).toEqual([]);
+      const [words, field] = [await page.locator("main label").filter({ hasText: new RegExp(`^${name}$`) }).boundingBox(), await choice(name).boundingBox()];
+      expect(words.y + words.height, `«${name}», above its choices`).toBeLessThanOrEqual(field.y);
+      if (seen.length) expect(words.y, `«${name}», under the one before`).toBeGreaterThan(seen.at(-1).y + seen.at(-1).height);
+      seen.push(field);
     }
-    await statusOnly.click();
+    expect(new Set(seen.map((s) => `${Math.round(s.x)} ${Math.round(s.width)}`)).size, "one edge, one width").toBe(1);
+    await choice("Gestione").selectOption("Solo stato");
     await expect(page).toHaveURL(/management=status_only/);
     await expect(filters).toHaveAccessibleName("Filtri (1)");
+    // How the customers are shown is chosen here too, and is not a filter.
+    await choice("Vista").selectOption("Elenco");
+    await expect(page).toHaveURL(/view=list/);
+    await expect(filters).toHaveAccessibleName("Filtri (1)");
+    await choice("Vista").selectOption("Schede");
+    await expect(page).not.toHaveURL(/view=/);
     await fits(page, "the filters");
     await step(page, "phone-filters");
+    // Folded again, the filter that is on is said by its name, and goes with a tap.
+    await filters.click();
+    await expect(page.getByRole("list", { name: "Filtri attivi" }).getByRole("listitem")).toHaveText(["Gestione: Solo stato"]);
+    await step(page, "phone-filter-on");
+    await page.getByRole("button", { name: "Rimuovi il filtro «Gestione: Solo stato»" }).click();
+    await expect(page).not.toHaveURL(/management=/);
+    await expect(filters).toHaveAccessibleName("Filtri");
   });
 });
 
@@ -774,7 +783,7 @@ for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-12
       const running = page.getByRole("status").filter({ hasText: "Aggiornamento…" });
       const before = await top();
       for (const [what, ask] of [
-        ["a filter", () => page.getByRole("radio", { name: "Solo stato" }).click()],
+        ["a filter", () => page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato")],
         ["a search", () => page.getByRole("searchbox").fill("esempio")],
       ]) {
         await ask();
@@ -837,6 +846,29 @@ test.describe("the provider's pages on a phone, text at 200 %", () => {
         await fits(page, "the filters");
       }
     });
+
+  test("a step's dialog keeps its words and its buttons inside it", async ({ page }) => {
+    await asOperator(page);
+    await signIn(page, "/console/");
+    for (const [path, open, name] of [
+      ["ten_e2e_1/overview", "Entra nella console", "enter"],
+      ["ten_e2e_1/settings", "Sospendi", "suspend"],
+      ["ten_e2e_5/settings", "Programma l'eliminazione", "delete"],
+    ]) {
+      await go(page, `/console/platform/customers/${path}`);
+      await page.getByRole("button", { name: open }).first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await settled(page);
+      await step(page, `text-200-dialog-${name}`);
+      expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth), `${name}: wider than the dialog by`).toBeLessThanOrEqual(0);
+      // Lines of a name on two lines do not touch each other.
+      const lines = await dialog.locator("label").evaluateAll((all) => all.filter((el) => parseFloat(getComputedStyle(el).lineHeight) < 1.2 * parseFloat(getComputedStyle(el).fontSize)).map((el) => el.textContent));
+      expect(lines, `${name}: names whose lines touch`).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  });
 });
 
 test.describe("the provider console's customers", () => {
@@ -875,7 +907,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(card(managed, "Unione dei comuni di esempio")).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();
     await expect(card(statusOnly, "Comune di esempio")).toHaveCount(0);
-    await page.getByRole("radio", { name: "Solo stato" }).click();
+    await page.getByRole("combobox", { name: "Gestione", exact: true }).selectOption("Solo stato");
     await expect(page).toHaveURL(/management=status_only/);
     await expect(managed).toHaveCount(0);
     await expect(card(statusOnly, "Unione dei comuni di esempio")).toBeVisible();

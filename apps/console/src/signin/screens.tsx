@@ -177,7 +177,7 @@ export function SignInStep({
           </div>
         ) : null}
         {organizations ? (
-          <div className="flex flex-col gap-1.75">
+          <div className="signin-organizations flex flex-col gap-1.75">
             <Label variant="strong" id="signin-tenant-name">
               {t("Organization")}
             </Label>

@@ -17,14 +17,15 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Building2, CircleCheck, Columns2, List, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { Building2, CircleCheck, Columns2, List, Search, TriangleAlert } from "lucide-react";
 import { formats } from "../format";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
 import { LoadError } from "../shell/ErrorNotice";
+import { FilterBar, type SelectFilter } from "../sites";
 import { type Customer, ShareBar, StatusBadge, signals } from "./health";
-import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, ManagementBadge } from "./management";
+import { boardColumns, MANAGEMENT, MANAGEMENT_HINT, MANAGEMENT_ORDER, ManagementBadge } from "./management";
 import { PlatformHeading } from "./PlatformHeading";
 import type { CustomerManagement, CustomersSearch, CustomerStatus } from "./search";
 import { ago, compact, counted, fullTime } from "./words";
@@ -63,9 +64,28 @@ export function CustomersPage() {
   const rows = React.useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const filtered = Boolean(search.q || search.status || search.management);
   const view = search.view ?? "board";
-  const [filtersOpen, setFiltersOpen] = React.useState(false);
-  /** The choices that hide customers, said on the button that keeps them folded. */
-  const choices = [search.status, search.management].filter(Boolean).length;
+  const filters: SelectFilter[] = [
+    {
+      key: "status",
+      label: t("State"),
+      value: search.status ?? "",
+      options: [
+        ["", t("All")],
+        ["active", t("Active")],
+        ["suspended", t("Suspended")],
+      ],
+      onChange: (v) => go({ status: v ? (v as CustomerStatus) : undefined }),
+      chip: (text) => `${t("State")}: ${text}`,
+    },
+    {
+      key: "management",
+      label: t("Management"),
+      value: search.management ?? "",
+      options: [["", t("All")], ...MANAGEMENT_ORDER.map((m) => [m, t(MANAGEMENT[m])] as const)],
+      onChange: (v) => go({ management: v ? (v as CustomerManagement) : undefined }),
+      chip: (text) => `${t("Management")}: ${text}`,
+    },
+  ];
 
   return (
     <>
@@ -78,78 +98,28 @@ export function CustomersPage() {
         phoneActions={false}
       />
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          {/* On a phone the search and one button; the choices unfold under them, so the first customer is near the top. */}
-          <div className="@container/find w-full sm:contents">
-            {/* Side by side, or with large text the button under the search: by the room there is, not by the number in the button. */}
-            <div className="flex flex-col gap-2 @3xs/find:flex-row @3xs/find:items-center">
-              <SearchBox value={search.q ?? ""} busy={list.isPlaceholderData} onSearch={(q) => go({ q: q || undefined })} />
-              <Button
-                variant="outline"
-                className="self-start sm:hidden @3xs/find:self-auto"
-                aria-expanded={filtersOpen}
-                aria-controls="customers-filters"
-                aria-label={choices ? t("Filters ({0})", choices) : t("Filters")}
-                onClick={() => setFiltersOpen((v) => !v)}
-              >
-                <SlidersHorizontal aria-hidden="true" />
-                {choices || null}
-              </Button>
-            </div>
-          </div>
-          <div id="customers-filters" className={`${filtersOpen ? "flex" : "hidden"} w-full flex-col gap-3 sm:contents`}>
-            <Choice label={t("State")}>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                value={search.status ?? "all"}
-                onValueChange={(v) => v && go({ status: v === "all" ? undefined : (v as CustomerStatus) })}
-                aria-label={t("State")}
-                className={OPTIONS}
-              >
-                <ToggleGroupItem value="all" className={OPTION}>
-                  {t("All")}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="active" className={OPTION}>
-                  {t("Active")}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="suspended" className={OPTION}>
-                  {t("Suspended")}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </Choice>
-            <Choice label={t("Management")}>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                value={search.management ?? "all"}
-                onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
-                aria-label={t("Management")}
-                className={OPTIONS}
-              >
-                <ToggleGroupItem value="all" className={OPTION}>
-                  {t("All")}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="managed" className={OPTION}>
-                  {t(MANAGEMENT.managed)}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="status_only" className={OPTION}>
-                  {t(MANAGEMENT.status_only)}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </Choice>
-            {/* On a phone here, folded with them: under the title it would push the first customer down. */}
-            <div className="w-full sm:hidden">
-              <Choice label={t("View")}>
-                <ViewSwitch view={view} onView={(v) => go({ view: v })} />
-              </Choice>
-            </div>
-          </div>
+        <FilterBar
+          lead={<SearchBox value={search.q ?? ""} busy={list.isPlaceholderData} onSearch={(q) => go({ q: q || undefined })} />}
+          filters={filters}
+          loading={false}
+          named
+          // On a phone here, folded with them: under the title it would push the first customer down.
+          shown={{
+            key: "view",
+            label: t("View"),
+            value: view,
+            options: [
+              ["board", t("Cards")],
+              ["list", t("List")],
+            ],
+            onChange: (v) => go({ view: v === "list" ? "list" : undefined }),
+          }}
+        >
           {/* Read out only: seen, it is the sign that turns in the search field, so the list under it never moves. */}
           <p className="sr-only" role="status">
             {list.isPlaceholderData ? t("Updating…") : null}
           </p>
-        </div>
+        </FilterBar>
 
         {list.isPending ? (
           <div className="flex flex-col gap-2" role="status" aria-label={t("Loading")}>
@@ -194,36 +164,20 @@ export function CustomersPage() {
   );
 }
 
-/** A group's options: on a phone one per line, each as wide as the group; where there is room, in a row, each as wide as its words. */
-const OPTIONS = "w-full flex-col items-stretch sm:w-fit sm:flex-row sm:items-center";
-const OPTION = "flex-none justify-start sm:flex-auto sm:justify-center";
-
 /** The customers as cards or as a list; cards, the usual view, are left out of the address. */
 function ViewSwitch({ view, onView }: { view: "board" | "list"; onView: (view: CustomersSearch["view"]) => void }) {
   const { t } = useI18n();
   return (
-    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")} className={OPTIONS}>
-      <ToggleGroupItem value="board" className={OPTION}>
+    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")}>
+      <ToggleGroupItem value="board">
         <Columns2 aria-hidden="true" />
         {t("Cards")}
       </ToggleGroupItem>
-      <ToggleGroupItem value="list" className={OPTION}>
+      <ToggleGroupItem value="list">
         <List aria-hidden="true" />
         {t("List")}
       </ToggleGroupItem>
     </ToggleGroup>
-  );
-}
-
-/** A group of choices with its name: above it on a phone, before it in the row where there is room (two groups start with «All»). */
-function Choice({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-      <span aria-hidden="true" className="text-sm font-medium">
-        {label}
-      </span>
-      {children}
-    </div>
   );
 }
 
@@ -470,7 +424,8 @@ function SearchBox({ value, busy, onSearch }: { value: string; busy: boolean; on
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 sm:w-72">
+    // On a phone the filter button stays beside it; where the two filters do not fit beside it, it has a row of its own.
+    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 grow-8 basis-40 @lg/filters:basis-full @2xl/filters:basis-40 @4xl/filters:max-w-3xl">
       <Input
         type="search"
         value={text}

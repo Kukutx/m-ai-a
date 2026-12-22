@@ -91,8 +91,6 @@
   "Figures": "Numeri",
   "Figures computed": "Numeri calcolati",
   "Figures only: no conversations, visitors or people's addresses.": "Solo numeri: nessuna conversazione, nessun visitatore, nessun indirizzo delle persone.",
-  "Filters": "Filtri",
-  "Filters ({0})": "Filtri ({0})",
   "Fixed for the provider's staff": "Fissa per il personale del fornitore",
   "Floor for every customer": "Minimo per tutti i clienti",
   "For scripts that call the platform API: each has one role and an end date, and never manages operators or keys.": "Per gli script che chiamano l'API della piattaforma: ciascuna ha un ruolo e una scadenza e non gestisce mai operatori o chiavi.",

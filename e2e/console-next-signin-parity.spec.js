@@ -325,9 +325,9 @@ const read = (page, parts, which) =>
         return [...ink.getImageData(0, 0, 1, 1).data];
       };
       const seen = (el, how = {}) => {
-        // The words' own box: from the first letter to the last, whatever holds them.
+        // The words' own box: from the first letter to the last, whatever holds them; not what a closed fold keeps.
         const words = [];
-        if (el) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
+        if (el) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim() && n.parentElement.checkVisibility()) words.push(n);
         if (how.first) words.splice(1);
         const range = document.createRange();
         if (words.length) {
@@ -398,7 +398,7 @@ const read = (page, parts, which) =>
         const { begins, ...how } = places[2] ?? {};
         const el = document.querySelector(places[which]);
         out[part] = seen(el, how);
-        if (!out[part] || !el.matches("input") || !el.labels[0]) continue;
+        if (!out[part] || how.box || !el.matches("input") || !el.labels[0]) continue;
         const [hint, mark] = lines(el);
         const own = { label: seen(el.labels[0], { first: true, ink: true }), icon: icon(el), hint: hint && seen(hint, { begins }), mark: mark && seen(mark) };
         for (const [name, what] of Object.entries(own)) if (what) out[`${part} ${name}`] = what;

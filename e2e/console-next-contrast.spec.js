@@ -4,7 +4,7 @@
 // focus, each has one with it, and on the screen it is a whole ring around the control. And what a fill or a colour said
 // is said another way: what is on or chosen, the shape of a button, of a bar and of a box over the page, the lines of a
 // chart; read on the screen.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
@@ -22,12 +22,7 @@ async function signIn(page, path) {
 
 async function openSignIn(page, path) {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
-  await expect(field).toBeVisible();
+  await expect(await nextKeyField(page)).toBeVisible();
 }
 
 /** The controls on the page outlined without the focus: each would look like the place of the keyboard. */

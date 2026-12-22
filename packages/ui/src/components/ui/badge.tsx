@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils"
 import { Slot } from "radix-ui"
 
 const badgeVariants = cva(
-  "inline-flex min-h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-pill border border-transparent px-2.25 py-0.5 text-2xs font-semibold whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
+  "inline-flex min-h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden border border-transparent px-2.25 py-0.5 text-2xs font-semibold whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
   {
     variants: {
       variant: {
@@ -31,9 +31,16 @@ const badgeVariants = cva(
         // on a tint of that text (GitHub's Counter), so it reads on a plain and on a filled button alike.
         tally: "min-h-5 min-w-5 px-1.5 bg-current/15 tabular-nums",
       },
+      // m-ai-a: a label with a reason or a date in it wraps where it has no room (large text, phones) instead of running
+      // off the page: a pill on one line, a rounded box on more.
+      wrap: {
+        true: "max-w-full shrink rounded-[min(var(--pill-radius),calc(var(--spacing)*3))] text-start whitespace-normal",
+        false: "rounded-pill",
+      },
     },
     defaultVariants: {
       variant: "default",
+      wrap: false,
     },
   }
 )
@@ -41,6 +48,7 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = "default",
+  wrap = false,
   asChild = false,
   ...props
 }: React.ComponentProps<"span"> &
@@ -51,7 +59,7 @@ function Badge({
     <Comp
       data-slot="badge"
       data-variant={variant}
-      className={cn(badgeVariants({ variant }), className)}
+      className={cn(badgeVariants({ variant, wrap }), className)}
       {...props}
     />
   )

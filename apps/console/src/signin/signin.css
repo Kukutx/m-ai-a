@@ -300,6 +300,11 @@
   & [data-slot="alert-description"] {
     font-size: inherit;
     line-height: inherit;
+    & summary {
+      padding-block: 0.125rem;
+      font-weight: 500;
+      color: inherit;
+    }
   }
   /* A second way under the main one, and one that can wait: a quiet line around the first, none around the other. */
   & [data-slot="button"][data-variant="outline"] {
@@ -443,6 +448,13 @@
     flex: 1;
     align-self: stretch;
     font-size: inherit;
+  }
+}
+/* The organizations to choose from: their name as a field's, each one's as large as what is typed in a field. */
+.signin-organizations [data-slot="label"] {
+  font-size: 0.875rem;
+  &[data-variant="option"] {
+    font-size: 0.9375rem;
   }
 }
 /* On the password's own line, nearer to it than the next field is. */

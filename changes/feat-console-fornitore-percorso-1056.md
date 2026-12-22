@@ -32,7 +32,8 @@
   under itself.
 - **Provider console: the filters have their names, and no half of the board is empty.** "State" and "Management" stand
   before their choices at every width; both began with an unexplained "All". A column no customer is in is not drawn, and
-  the other takes the whole width with its cards from the left. On a phone each choice has a line of its own.
+  the other takes the whole width with its cards from the left. The bar is the one of Conversations and Insights: on a
+  phone the filters unfold with their names above them, and folded again, each one that is on is a chip that takes it off.
 - **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
   cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the

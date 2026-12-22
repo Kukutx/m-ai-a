@@ -61,7 +61,7 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
         <span className="text-sm text-muted-foreground">{day(lang, customer.deletion.scheduledFor)}</span>
       </span>
     ) : (
-      <Badge variant="attention">
+      <Badge wrap variant="attention">
         <BadgeDot />
         {t("Deletion scheduled")}
       </Badge>
@@ -70,7 +70,7 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
     const reason = customer.suspensionReason ? t(SUSPENSION_REASON[customer.suspensionReason.category]) : null;
     return (
       <span className={stacked ? STACKED : "contents"}>
-        <Badge variant="neutral">
+        <Badge wrap={!stacked} variant="neutral">
           <BadgeDot />
           {reason && !stacked ? `${t("Suspended")}: ${reason}` : t("Suspended")}
         </Badge>
