@@ -5772,6 +5772,49 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
   });
 
+  it("Continue on the question whether to continue: no row at once under the answer chosen (the visitor just acted)", async () => {
+    sessionStorage.clear();
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1", "m-ai-a:wgt_1:active": `${Date.now() - 20 * 60_000}c` }));
+    const at = new Date().toISOString();
+    const item = (m: Json) => ({ conversationId: "conv_1", citations: [], status: "complete", feedback: null, createdAt: at, ...m });
+    const w = mount(undefined, { resumeConversation: "ask" }, (path) => {
+      if (path === "/v1/conversations/conv_1/messages") return json({ items: [item({ id: "msg_u", role: "user", content: "Orari?" }), item({ id: "msg_a", role: "assistant", content: ANSWER })], nextCursor: null });
+      if (path === "/v1/conversations/conv_1") return json({ id: "conv_1", title: null, createdAt: at, updatedAt: at, handoffRequestedAt: null, mode: "assistant", agentName: null });
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-resume"));
+    expect(w.$(".ga-end")).toBeNull();
+    (w.$$(".ga-resume .ga-btn").find((b) => b.textContent === "Continua") as HTMLButtonElement).click();
+    await until(() => w.$(".ga-msg-assistant"));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
+  it("no row while a request for a person waits, even under an AI answer the visitor said helped", async () => {
+    const w = mount(undefined, {}, (path, method, body, init) => {
+      if (path.endsWith("/config")) return json({ ...config(), handoff: { enabled: true, url: null, label: null } });
+      if (path === "/v1/conversations/conv_1/handoff" && method === "POST") return json({ message: "Un operatore risponderà qui.", url: null, requestedAt: OLD });
+      if (path === "/v1/conversations/conv_1/events") return conversationEvents([]);
+      return answeredAt(Date.now())(path, method, body, init);
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+    await until(() => w.sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+    await new Promise((r) => setTimeout(r, 50));
+    // The request waits; the next question still goes to the AI, whose answer the visitor rates.
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    await until(() => w.$(".ga-msg-assistant .ga-actions button[data-rating=up]"));
+    w.$<HTMLButtonElement>(".ga-msg-assistant .ga-actions button[data-rating=up]")!.click();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.$(".ga-msg-assistant .ga-actions button[data-rating=up]")!.getAttribute("aria-pressed")).toBe("true");
+    expect(w.$(".ga-end")).toBeNull();
+  });
+
   it("History's delete runs once however often it is pressed, and moves the focus only from its own row", async () => {
     let deletes = 0;
     let answer: (r: Response) => void = () => undefined;

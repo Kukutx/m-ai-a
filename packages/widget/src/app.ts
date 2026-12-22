@@ -1874,6 +1874,8 @@ class App {
       // Busy while it loads; Send waits too (Composer.submit): the draft comes back on screen before anything is sent.
       go.setAttribute("aria-busy", "true");
       go.setAttribute("aria-disabled", "true");
+      // The visitor's own choice now: its answer's idle time starts here, not at the activity before (syncEnd).
+      this.restored = 0;
       const loading = chat.load(id, () => nav.view === "chat");
       this.composer.syncSendButton();
       void loading.then(() => {
