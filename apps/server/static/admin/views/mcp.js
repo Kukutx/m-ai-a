@@ -2,7 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
+import { address, announce, api, rowMenu, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
@@ -95,7 +95,8 @@ export async function mcpServers(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // Icons on a small screen, words on a large one (rowAction); Remove keeps its word.
+                    // Icons on a small screen, words on a large one (rowAction); Remove alone under «⋯», as Delete in
+                    // Knowledge, so that it never falls on a line of its own.
                     rowAction("tools", tx("Tools"), { onclick: opener((e, signal) => mcpTools(x, signal), forms) }),
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write
@@ -108,16 +109,17 @@ export async function mcpServers(main) {
                       : null,
                     write ? rowAction("play", tx("Test"), { disabled: !x.tools.length, onclick: () => mcpTest(x) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Remove"),
-                          onclick: safely(async () => {
-                            if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
-                            await deleteItem(`/mcp-servers/${x.id}`);
-                            route();
-                          }),
-                        })
+                      ? rowMenu(tx("More actions for {0}", x.title), [
+                          {
+                            label: tx("Remove"),
+                            danger: true,
+                            run: safely(async () => {
+                              if (!(await confirmAction(ask(tx("Remove MCP server \"{0}\"?"), x.title), tx("Remove")))) return;
+                              await deleteItem(`/mcp-servers/${x.id}`);
+                              route();
+                            }),
+                          },
+                        ])
                       : null,
                   ),
                 ),
