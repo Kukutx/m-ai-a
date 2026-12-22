@@ -2056,6 +2056,7 @@
 "Choose the language of the main texts: widgets need it to show the texts in their language.": "请选择主要文字的语言：聊天组件需要据此以自己的语言显示文字。",
 "{0} is the language of the main texts, so its own texts are not used.": "{0} 是主要文字的语言，因此为它单独写的文字不会被使用。",
 "Widget “{0}” is in {1} and these texts have none in {1}: it shows them in {2}.": "聊天组件“{0}”使用 {1}，而这些文字没有 {1} 版本：它会以 {2} 显示。",
+"Texts in {0}": "{0}文本",
 "Texts in other languages": "其他语言的文字",
 "Main address:": "主要地址：",
 "Main address: none.": "主要地址：无。",

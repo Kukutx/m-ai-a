@@ -6,7 +6,7 @@
 // person whose sites changed, with something typed, is asked by the browser first); a late refusal
 // of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
 // ended asks again at the next refused request, and what was typed stays.
-import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, fromSources, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
 /** The waiting count the console reads in the background. */
@@ -104,6 +104,7 @@ async function passwordSignIn(page, email) {
 }
 
 test("an admin key moves into the cookie; the classic console runs on it, and a new key asks for the key again", async ({ page, context }) => {
+  await fromSources(page);
   // What the page still waits for when the key is handed over is cancelled before: it would come back refused.
   // The order is the page's own (fetch as the page calls it), held over the move to the new console.
   const order = [];
@@ -169,6 +170,7 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
 });
 
 test("a password sign-in moves into the cookie; a copy of its tab goes on there; the choice forwards the next sign-in", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   const email = await editorWithPassword(request, baseURL);
   await passwordSignIn(page, email);
   const token = await page.evaluate((k) => sessionStorage.getItem(k), KEY);
@@ -244,6 +246,7 @@ test("a tab on the cookie checks when looked at again: someone else's session re
 });
 
 test("the same person signed in again after their role or sites were lowered: an open tab is drawn afresh for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -287,6 +290,7 @@ test("the same person signed in again after their role or sites were lowered: an
  * sites become `next` and they sign in again; the tab is looked at again. Returns the browser's prompts and the field.
  */
 async function sitesChangedWhileTyping({ page, context, request, baseURL }, scope, next, leave) {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -351,6 +355,7 @@ async function typedSource(page, name) {
 const sourcesNamed = async (name) => (await withTestDatabase((sql) => sql`SELECT count(*)::int AS n FROM knowledge_sources WHERE name = ${name}`, preview.database))[0].n;
 
 test("a tab's own sign-in ends while someone else of the organization is in the cookie: what was typed there is not kept for them", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   const p1 = await editorWithPassword(request, baseURL);
   const p2 = await editorWithPassword(request, baseURL);
@@ -384,6 +389,7 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
 });
 
 test("the same person's save sent on their new session while the page asks who they are now still answers after Stay", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -465,6 +471,7 @@ test("a tab whose key ended and that finds someone else of the organization in t
 });
 
 test("a request sent between the ended key and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);
@@ -515,6 +522,7 @@ test("a request sent between the ended key and the session found in the cookie, 
 });
 
 test("on the cookie, Sign in again closed with Esc comes back at the next Create, and what was typed stays until it is saved", async ({ page, request }) => {
+  await fromSources(page);
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
   const mine = await freshKey(request);
   await keySignIn(page, mine.key);

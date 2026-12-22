@@ -1,5 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
-// Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
+// Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
+// the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
 import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
@@ -8,11 +9,12 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
+import { leaveToast } from "./lib/saving.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -99,7 +101,9 @@ async function route() {
       current.querySelector(".content")?.prepend(line);
       return;
     }
-    content.replaceChildren(notice(errorText(err), true));
+    // A server still busy after the console asked again by itself: the person asks when they like, as if opening the page.
+    const again = () => ((shownView = null), route());
+    content.replaceChildren(notice(errorText(err), true), serverBusy(err) ? h("button", { class: "btn", type: "button", text: tx("Try again"), onclick: again }) : "");
   }
   clearTimeout(slow);
   loading.remove();
@@ -373,6 +377,8 @@ registerShell({ route, render });
 watchVersion();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
+/** The page an address names, without its filters. */
+const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
@@ -392,6 +398,8 @@ window.addEventListener("hashchange", async (e) => {
   }
   // Another change (Back, Forward) while the question is open: that answer decides.
   if (leaving) return;
+  // Before the question: what a save made on the way out says is told on the next page.
+  if (pageOf(e.oldURL) !== pageOf(location.href)) leaveToast();
   leaving = mayLeave();
   const ok = await leaving.finally(() => (leaving = null));
   if (!ok) {
