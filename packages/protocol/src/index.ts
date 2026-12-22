@@ -940,6 +940,7 @@ export * from "./tools.js";
 export * from "./text.js";
 export * from "./platform.js";
 export * from "./support.js";
+export * from "./consoleHelp.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)
