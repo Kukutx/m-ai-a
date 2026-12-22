@@ -2774,20 +2774,22 @@ describe("a request that finds its group by itself (1.0.56)", () => {
       expect(strip(w)).toEqual([IT.requestLeftTo.replace("{team}", "Anagrafe"), TIMES.Anagrafe]);
     });
 
-    it("the same at once where the assistant passes it on without asking, before the conversation's update", async () => {
+    it("the same where the assistant passes it on without asking: never the general queue's time first", async () => {
       const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
-      const { w } = await open(answers(), {
+      const { s, w } = await open(answers(), {
         config: closed(),
         runs: [[["run.started", {}], ["message.started", { messageId: "msg_a" }], ["handoff.requested", left("team_t", "Tributi")], ["message.completed", { message: answer }], ["run.completed", { usage: null }]]],
       });
-      const seen: (string | null)[] = [];
+      const seen: string[] = [];
       const watch = new MutationObserver(() => !w.waitBar().hidden && seen.push(strip(w)[1]!));
       watch.observe(w.waitBar(), { attributes: true, childList: true, subtree: true, characterData: true });
       w.type("Voglio parlare con un operatore");
-      await until(() => !w.waitBar().hidden && w.$(".ga-handoff"));
+      await until(() => w.$(".ga-handoff"));
+      // The line waits for the conversation's update, which says when it was asked and of whom.
+      s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffTeam: "Tributi" });
+      await until(() => !w.waitBar().hidden);
       watch.disconnect();
       expect(strip(w)).toEqual([IT.requestLeftTo.replace("{team}", "Tributi"), TIMES.Tributi]);
-      // Never the general queue's time first.
       expect(seen).not.toContain(TIMES.queue);
     });
   });
