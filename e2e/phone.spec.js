@@ -13,6 +13,7 @@ import {
   LONG_ANSWER,
   leftUnder,
   lineSeen,
+  motionEnded,
   partsOf,
   questionEnds,
   scriptedAnswer,
@@ -182,6 +183,8 @@ for (const delivery of ["at once", "streamed"]) {
         const answer = page.locator(".ga-msg-assistant").last();
         await expect(answer.locator(".ga-followup")).toHaveCount(3);
         await expect.poll(() => leftUnder(page)).toBe(0);
+        // Measured and tapped with the panel still: the answer at once can come while it still slides in.
+        await motionEnded(page);
         // The answer's first words are still in view, and the whole conversation was more than the view holds.
         const [body, start] = await Promise.all([page.locator(".ga-body").boundingBox(), answer.boundingBox()]);
         expect(start.y).toBeGreaterThanOrEqual(body.y);

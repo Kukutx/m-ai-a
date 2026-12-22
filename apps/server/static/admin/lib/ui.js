@@ -986,6 +986,14 @@ const savesWith = (form, button) => {
   const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
   return !!b && (b.dataset?.saves !== undefined || b.textContent.trim() === tx("Save"));
 };
+/**
+ * Whether `form` submitted with `button` sends a message it empties at once (a reply): leaving does not wait for it, as
+ * nothing of it is left to lose. Every other submit (a save, a Create, an Add, an Invite) is waited for.
+ */
+const sendsWith = (form, button) => {
+  const b = button ?? form.querySelector?.('button[type="submit"], button:not([type])');
+  return !!b && b.textContent.trim() === tx("Send");
+};
 // A guarded form's save (its button, Enter, requestSubmit) sends it as it is now: noted before the view's handler
 // runs. One sent again while its save still runs sends nothing more (busySubmit).
 document.addEventListener(
@@ -1631,9 +1639,9 @@ const CHANGES = 'input:not([type=hidden]), select, [contenteditable="true"], [co
 /**
  * Holds off changes to a dialog's `form` while its save `run` runs: its text fields are read-only (the focus and the
  * cursor stay, and text can be selected and copied) and its other controls ignore clicks and keys. A dialog closes once
- * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form with a save
- * bar (it stays open after its save, data-stays-open), stay open to changes: what is typed while it saves stays unsaved
- * (guardUnsaved).
+ * saved, so what would be changed meanwhile would be lost without a word. A page form, and a dialog's form that stays
+ * open after its save (saveBar's `staysOpen`, data-stays-open), stay open to changes: what is typed while it saves stays
+ * unsaved (guardUnsaved).
  */
 const holding = new WeakSet();
 function holdWhileSaving(form, run) {
@@ -1664,12 +1672,15 @@ function holdWhileSaving(form, run) {
 export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
+  const isForm = typeof HTMLFormElement === "function" && form instanceof HTMLFormElement;
+  // Read before busy() relabels a «Save» button «Saving…».
+  const waits = isForm && !sendsWith(form, event.submitter);
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
-  if (typeof HTMLFormElement !== "function" || !(form instanceof HTMLFormElement)) return run;
+  if (!isForm) return run;
   // A dialog closes once its form is saved: what would be typed meanwhile is held off instead of lost.
   if (form.closest("dialog[data-modal]") && !form.hasAttribute("data-stays-open")) holdWhileSaving(form, run);
-  // The form's save while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
-  if (savesWith(form, event.submitter) && !running.has(form)) {
+  // The form's save, Create or Add while it runs (leaving waits for it); what it sent is forgotten once it ends unsaved.
+  if (waits && !running.has(form)) {
     const at = sent.get(form);
     running.set(form, run);
     const end = () => {
@@ -1887,7 +1898,21 @@ export function formActions(primary) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  return h("div", { class: "row end form-actions" }, unsaved, cancel, primary);
+  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+}
+/**
+ * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
+ * --sticky-foot-h, is the room that area keeps free when a field is scrolled into view (form.css scroll-padding-bottom),
+ * so a field reached with Tab is never left under it. Returns `bar`.
+ */
+export function keepClear(bar) {
+  if (typeof ResizeObserver !== "function") return bar;
+  new ResizeObserver(() => {
+    if (!bar.isConnected) return;
+    const area = bar.closest(".dlg-body") ?? document.documentElement;
+    area.style.setProperty("--sticky-foot-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  }).observe(bar);
+  return bar;
 }
 export const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 export const csv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);

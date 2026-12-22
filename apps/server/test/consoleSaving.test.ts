@@ -465,6 +465,100 @@ describe("forms that send, dialogs, and what a save says", () => {
     dlg.close();
   });
 
+  it("leaving a dialog whose plain «Save» (formActions) is saving waits for it: «Still saving…», then nothing asked once saved", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const name = ui.h("input", { name: "name", value: "Sportello" });
+      const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save" });
+      const sent: string[] = [];
+      let end: () => void = () => {};
+      let clean: () => boolean = () => true;
+      const form = ui.h(
+        "form",
+        {
+          onsubmit: (e: Event) =>
+            ui.busySubmit(e, async () => {
+              sent.push(name.value);
+              await new Promise<void>((resolve) => (end = resolve));
+              clean();
+            }),
+        },
+        name,
+        ui.formActions(button),
+      );
+      const dlg = ui.modal("Edit", form);
+      clean = ui.guardUnsaved(form);
+      await vi.advanceTimersByTimeAsync(0);
+      name.value = "Ufficio";
+      send(name);
+      button.click();
+      // The button reads «Saving…» now: the save is still the form's save, so leaving waits for it.
+      expect(button.textContent).toBe("Saving…");
+      const left = ui.mayLeave(dlg);
+      await vi.advanceTimersByTimeAsync(500);
+      const wait = [...document.querySelectorAll("dialog[open]")].at(-1)!;
+      expect(wait).not.toBe(dlg);
+      expect(wait.textContent).toContain("Still saving…");
+      expect(wait.textContent).not.toContain("Leave without saving your changes?");
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await left).toBe(true);
+      expect(sent).toEqual(["Ufficio"]);
+      dlg.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaving during a Create waits for it too (no duplicate made by leaving and creating again); a Send running is not waited for", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const draw = (label: string) => {
+        const name = ui.h("input", { name: "name" });
+        const button = ui.h("button", { class: "btn primary", type: "submit", text: label });
+        const runs: Array<() => void> = [];
+        const form = ui.h("form", { onsubmit: (e: Event) => ui.busySubmit(e, () => new Promise<void>((resolve) => runs.push(resolve))) }, name, ui.formActions(button));
+        return { name, button, runs, form };
+      };
+      const create = draw("Create");
+      const dlg = ui.modal("New", create.form);
+      ui.guardUnsaved(create.form);
+      await vi.advanceTimersByTimeAsync(0);
+      create.name.value = "Sportello";
+      send(create.name);
+      create.button.click();
+      let left = ui.mayLeave(dlg);
+      await vi.advanceTimersByTimeAsync(500);
+      const wait = [...document.querySelectorAll("dialog[open]")].at(-1)!;
+      expect(wait).not.toBe(dlg);
+      expect(wait.textContent).toContain("Still saving…");
+      [...wait.querySelectorAll("button")].find((b) => b.textContent === "Keep editing")!.click();
+      expect(await left).toBe(false);
+      create.runs.forEach((end) => end());
+      await vi.advanceTimersByTimeAsync(0);
+      dlg.close();
+
+      // A reply sent and emptied: leaving while it is still on its way asks nothing and waits for nothing.
+      const reply = draw("Send");
+      let clean: () => boolean = () => true;
+      reply.form.addEventListener("submit", () => ((reply.name.value = ""), send(reply.name), clean()));
+      document.body.append(reply.form);
+      clean = ui.guardUnsaved(reply.form);
+      await vi.advanceTimersByTimeAsync(0);
+      reply.name.value = "Buongiorno";
+      send(reply.name);
+      reply.button.click();
+      expect(reply.runs).toHaveLength(1);
+      left = ui.mayLeave();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await left).toBe(true);
+      expect(document.querySelector("dialog[open]")).toBeNull();
+      reply.runs.forEach((end) => end());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a dialog's form with a save bar stays open after its save, so typing goes on while it saves; the save's own words come first", async () => {
     const name = ui.h("input", { name: "name", value: "Sportello" });
     const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save answer" });
@@ -481,7 +575,7 @@ describe("forms that send, dialogs, and what a save says", () => {
       },
       name,
     );
-    bar = formLib.saveBar(form, button, { create: true });
+    bar = formLib.saveBar(form, button, { create: true, staysOpen: true });
     form.append(bar.el);
     const dlg = ui.modal("Answers", form);
     ui.guardUnsaved(form);
@@ -497,6 +591,22 @@ describe("forms that send, dialogs, and what a save says", () => {
     expect(saving.toastText()).toBe("Verified answer saved. Changes made since are not saved yet.");
     expect(form.dataset.dirty).toBeTruthy();
     dlg.close();
+
+    // A save bar alone does not keep a dialog's form open to typing: one that closes once saved still holds.
+    const other = ui.h("input", { name: "other" });
+    const closes = ui.h("form", { onsubmit: (e: Event) => ui.busySubmit(e, () => new Promise<void>((resolve) => (end = resolve))) }, other);
+    const otherBar = formLib.saveBar(closes, ui.h("button", { class: "btn primary", type: "submit", text: "Save" }), { create: true });
+    closes.append(otherBar.el);
+    const dlg2 = ui.modal("Edit", closes);
+    ui.guardUnsaved(closes);
+    await turn();
+    (closes.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    await turn();
+    expect(other.readOnly).toBe(true);
+    end();
+    await ended();
+    expect(other.readOnly).toBe(false);
+    dlg2.close();
   });
 
   it("a save that leaves a change made meanwhile says so out loud, the status line staying «Unsaved changes»", async () => {
@@ -607,5 +717,44 @@ describe("while a save runs, and in a dialog's actions", () => {
     expect(status?.textContent).toBe("Unsaved changes");
     expect(status?.getAttribute("data-state")).toBe("unsaved");
     expect([...row.children].map((c: Element) => c.textContent)).toEqual(["Unsaved changes", "Cancel", "Save"]);
+  });
+
+  it("what scrolls keeps a sticky bar's height free, so a field reached with Tab is never under it (form.css)", async () => {
+    const observed: Array<[() => void, Element]> = [];
+    const real = (globalThis as any).ResizeObserver;
+    (globalThis as any).ResizeObserver = class {
+      constructor(private run: () => void) {}
+      observe(el: Element) {
+        observed.push([this.run, el]);
+      }
+    };
+    try {
+      const button = ui.h("button", { class: "btn primary", type: "submit", text: "Save" });
+      const row = ui.formActions(button);
+      const dlg = ui.modal("Edit", ui.h("form", {}, ui.h("input", { name: "name" }), row));
+      const page = ui.h("form", {}, ui.h("input", { name: "title" }));
+      const bar = formLib.saveBar(page, ui.h("button", { class: "btn primary", type: "submit", text: "Save" }));
+      page.append(bar.el);
+      document.body.append(page);
+      expect(observed.map(([, el]) => el)).toEqual([row, bar.el]);
+      row.getBoundingClientRect = () => ({ height: 68.4 }) as DOMRect;
+      bar.el.getBoundingClientRect = () => ({ height: 73 }) as DOMRect;
+      for (const [run] of observed) run();
+      // The dialog's body keeps its row's height; the page keeps its bar's.
+      expect((dlg.querySelector(".dlg-body") as HTMLElement).style.getPropertyValue("--sticky-foot-h")).toBe("69px");
+      expect(document.documentElement.style.getPropertyValue("--sticky-foot-h")).toBe("73px");
+      // A bar that does not stick (sticky: false) leaves the page as it is.
+      formLib.saveBar(ui.h("form"), ui.h("button", { type: "submit", text: "Save" }), { sticky: false });
+      expect(observed).toHaveLength(2);
+      dlg.close();
+    } finally {
+      (globalThis as any).ResizeObserver = real;
+      document.documentElement.style.removeProperty("--sticky-foot-h");
+    }
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(import.meta.dirname, "..", "static", "admin", "form.css"), "utf8");
+    expect(css).toContain("html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}");
+    expect(css).toMatch(/:where\(\.dlg-body:has\(\.form-actions[^)]*\)\)\{scroll-padding-bottom:calc\(var\(--sticky-foot-h,4\.5rem\) \+ var\(--space-2\)\)\}/);
   });
 });
