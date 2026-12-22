@@ -95,12 +95,16 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const email = `operator-${Date.now()}-${++made}@provider.example.com`;
     await withTestDatabase((sql) => sql`UPDATE console_users SET disabled = true WHERE platform_role = 'platform_owner'`, platform.database);
     const { invitation } = await byToken(request, "POST", "/operators", { email, name: "Olga Neri", role: "platform_owner", send: false });
-    // The invitation opens in the new console: their first sign-in ends in the browser's session.
+    // The invitation opens in the new console: their first sign-in ends in the browser's session, and the provider's
+    // console asks for the authenticator app first (the server refuses the platform API until it is there).
+    allowConsoleError(page, /status of 403 .*\/v1\/platform\/me/);
     await page.goto(invitation.url.replace(/^.*#/, "/console/#"));
     await page.getByLabel("Password", { exact: true }).fill(PW);
     await page.getByLabel("Repeat the password").fill(PW);
     await page.getByRole("button", { name: "Activate the account" }).click();
-    await page.getByRole("button", { name: "Set up the authenticator app" }).click();
+    await expect(page.getByRole("heading", { name: "Set up two-step verification", level: 1 })).toBeVisible();
+    await page.getByLabel("Password", { exact: true }).fill(PW);
+    await page.getByRole("button", { name: "Continue" }).click();
     const secret = ((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "");
     await page.getByLabel("Verification code").fill(new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate());
     await page.getByRole("button", { name: "Confirm and continue" }).click();
