@@ -2,7 +2,7 @@
 // rest; every control there is big enough for a finger; nothing is wider than the screen; a long page form keeps Save at
 // the bottom of the screen. The rows of every list: rows-phone.spec.js.
 import { expect, seed, signIn, test } from "./helpers.js";
-import { goTo } from "./dialog-actions.js";
+import { goTo, openCards } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -51,8 +51,7 @@ test("a Team row on a phone: the name opens it, and every control is big enough 
 test("a long page form on a phone keeps Save at the bottom of the screen once it has a change", async ({ page }) => {
   await signIn(page);
   await goTo(page, "settings");
-  // The cards are closed at first (settings-phone.spec.js).
-  for (const head of await shown(page).locator(".card-head").all()) await head.click();
+  await openCards(page);
   const forms = shown(page).locator("form:has(.save-bar.sticky)");
   const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   const longest = forms.nth(heights.indexOf(Math.max(...heights)));

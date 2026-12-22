@@ -50,6 +50,13 @@ export async function openRow(row) {
   return row;
 }
 
+/** On a phone a card of Settings shows its title and one line: opens them all (a wider screen shows them whole). */
+export async function openCards(page) {
+  if (!(await page.evaluate(() => matchMedia("(max-width:760px)").matches))) return;
+  await shown(page).locator(".card-head").first().waitFor();
+  await shown(page).locator('.card-head[aria-expanded="false"]').evaluateAll((heads) => heads.forEach((head) => head.click()));
+}
+
 /** Presses one of a row's actions: its button, or its entry in the row's «More actions» where it is there. */
 export async function pressInRow(row, name, action) {
   const button = row.getByRole("button", { name: action, exact: true });
