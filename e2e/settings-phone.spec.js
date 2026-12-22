@@ -36,6 +36,17 @@ test("every card is its title and one line, tall enough for a finger, and the pa
   await expectAccessible(page, { include: "section.page:not(.pending)" });
 });
 
+test("the cards of Insights and Knowledge, which stand in columns on a wide screen too, are whole on a phone", async ({ page }) => {
+  for (const view of ["insights", "knowledge"]) {
+    await goTo(page, view);
+    await expect(shown(page).locator(".card:visible").nth(1), view).toBeVisible();
+    await expect(shown(page).locator(".card h2:visible").first(), view).toBeVisible();
+    // As long as a card of Settings takes to be folded: with the page.
+    await page.waitForTimeout(300);
+    await expect(shown(page).locator(".card-fold,.card-head"), view).toHaveCount(0);
+  }
+});
+
 test("a tap anywhere on a card, Enter and Space open it; several stay open; nothing moves but what is under it", async ({ page }) => {
   const sector = head(page, "set-sector");
   await expect(sector).toHaveAccessibleDescription(/organization|administration/i);
