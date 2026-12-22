@@ -6,6 +6,7 @@ import { advanced, check, field, narrow, row, saveBar, unit } from "../lib/form.
 import { tx } from "../lib/i18n.js";
 import { contrast } from "../lib/tokens.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, notice, setBrand } from "../lib/ui.js";
+import { colour as colourOf, picture, readout } from "../lib/readout.js";
 
 const TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** The server's own rule for a band colour of the frame's own: white text on it reads at 4.5:1 or more. */
@@ -77,6 +78,7 @@ function savedLine(p, x) {
 export function frameCard(view) {
   const fr = view.frame;
   const ro = !view.editable;
+  if (ro) return frameReadout(view);
   const kb = (bytes) => fmtNumber(bytes / 1024);
   // A change made by a button (Remove, Default): the form counts it as unsaved, as a typed one.
   const changed = (el) => el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -181,5 +183,33 @@ export function frameCard(view) {
     h("h2", { id: "frame-title", text: tx("Console frame") }),
     ro ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
     form,
+  );
+}
+
+/** The frame as text and pictures, where the operator of the server sets it; the empty parts left out. */
+function frameReadout(view) {
+  const fr = view.frame;
+  const saved = h("p", { class: "muted small" });
+  savedLine(saved, view);
+  return h(
+    "section",
+    { class: "card set-frame", "aria-labelledby": "frame-title" },
+    h("h2", { id: "frame-title", text: tx("Console frame") }),
+    h("p", { class: "notice small", text: tx("Set by the operator of this server.") }),
+    readout([
+      [tx("Show the frame"), fr.enabled === true ? tx("Yes") : tx("No")],
+      [tx("Background picture"), picture(fr.background)],
+      [tx("Logo in the band"), picture(fr.bandLogo, { onBand: true, alt: fr.bandLogoName })],
+      [tx("Name of the logo"), fr.bandLogoName],
+      [tx("Footer text"), fr.footerText],
+      [tx("Logo in the footer"), picture(fr.footerLogo, { onBand: true, alt: fr.footerLogoName })],
+      [tx("Name of the footer logo"), fr.footerLogoName],
+      [tx("Band colour"), colourOf(fr.bandColor)],
+      [tx("Second logo in the band"), picture(fr.bandLogo2, { onBand: true, alt: fr.bandLogo2Name })],
+      [tx("Name of the second logo"), fr.bandLogo2Name],
+      [tx("Background picture for the dark theme"), picture(fr.backgroundDark)],
+      [tx("Width of the picture"), fr.backgroundWidth ? `${fmtNumber(fr.backgroundWidth)} px` : null],
+    ]),
+    saved,
   );
 }
