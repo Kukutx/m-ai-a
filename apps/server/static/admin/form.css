@@ -13,6 +13,10 @@ dl.readout dd{margin:0;overflow-wrap:anywhere}
 :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
 :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
 
+/* An address in a hint breaks after its punctuation, any other long word at the end of its line. */
+.hint{overflow-wrap:break-word}
+.hint .addr wbr{display:inline}
+
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):
    labels, controls and hints line up across the row even when a label wraps. The fields' own bottom margin, taken

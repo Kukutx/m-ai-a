@@ -492,7 +492,7 @@ function ssoCard(sso, { passwords }) {
         }),
     },
     // The example under the box, where it wraps: on a phone the box cut the part a person has to replace.
-    field(tx("Issuer URL"), issuer, owner && !kept ? tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") : null),
+    field(tx("Issuer URL"), issuer, owner && !kept ? address(tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0")) : null),
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),

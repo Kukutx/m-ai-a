@@ -17,6 +17,8 @@ test("an operator's platform role is read, not chosen; a customer's person keeps
     const person = (id, more) => ({ id, email: `person-${id}@example.org`, name: `Person ${id}`, role: "viewer", disabled: false, sso: false, password: true, lastLoginAt: "2026-12-20T08:00:00Z", createdAt: "2026-12-01T08:00:00Z", secondFactors: [], widgetScope: null, ...more });
     await route.fulfill({ json: [...OPERATORS.map(([platformRole], i) => person(`00000000-0000-4000-8000-00000000000${i}`, { platformRole })), person("00000000-0000-4000-8000-000000000009", {})] });
   });
+  // The platform organization has no sites.
+  await page.route(/\/v1\/admin\/widgets$/, (route) => route.fulfill({ json: [] }));
   await signIn(page, { lang: "it" });
   await openPage(page, "team");
   const rows = shown(page).locator("tr[data-user]");
