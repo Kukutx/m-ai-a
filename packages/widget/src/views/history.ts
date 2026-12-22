@@ -36,18 +36,23 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
         h("small", { text: new Date(conv.updatedAt).toLocaleString(env.lang, { dateStyle: "medium", timeStyle: "short" }) }),
       );
       open.addEventListener("click", () => void chat.load(conv.id));
-      const del = h("button", { class: "ga-icon-btn", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
+      // Apart from the download beside it (a gap), and asked first: this one deletes on the server, for good.
+      const del = h("button", { class: "ga-icon-btn ga-history-del", type: "button", html: I.trash, "aria-label": t.deleteConversation, title: t.deleteConversation });
       const row = h("div", { class: "ga-history-item" }, open, del);
-      del.addEventListener("click", async () => {
+      const remove = async () => {
         try {
           await client.deleteConversation(conv.id);
           client.unkeep(conv.id);
+          // The focus to the conversation after it (else before it), else the list's first button.
+          const near = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLButtonElement>(".ga-history-open");
           row.remove();
           if (chat.conversationId === conv.id) chat.reset(false);
+          if (nav.view === "history") (near ?? list.querySelector<HTMLButtonElement>("button"))?.focus();
         } catch (err) {
           s.banner(errorText(env.t, err));
         }
-      });
+      };
+      del.addEventListener("click", () => s.ask(t.deleteConfirm, t.deleteConversation, () => void remove(), () => del.focus()));
       // Saved as a text file (1.0.55), read from the server as the chat would show it; nothing new is stored.
       const save = h("button", { class: "ga-icon-btn", type: "button", html: I.download, "aria-label": t.download, title: t.download });
       save.addEventListener("click", () => {

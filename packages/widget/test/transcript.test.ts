@@ -3,7 +3,7 @@
 // new-tab icon kept with its last word (XC-16).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localMessage } from "../src/chat/model.js";
-import { saveTranscript, storedMessages, transcriptName, transcriptText } from "../src/chat/transcript.js";
+import { downloadTranscript, saveTranscript, storedMessages, transcriptName, transcriptText } from "../src/chat/transcript.js";
 import { link } from "../src/dom.js";
 import { firstSentence } from "../src/format.js";
 import { STRINGS } from "../src/i18n/index.js";
@@ -65,6 +65,26 @@ describe("transcript", () => {
     // Markers where the screen shows them: after the punctuation of their clause.
     expect(text).toContain("Prima,[1] poi.[2]\nRisposta interrotta.");
     expect(text).toContain("Fonti:\n[1] Pagina 6 — https://www.example.com/p6\n[2] Pagina 3 — https://www.example.com/p3\n[3] Pagina 8 — https://www.example.com/p8");
+  });
+
+  it("leaves out the sources and their markers where the widget hides them, from the menu as from History", async () => {
+    const off = transcriptText({ t: IT, lang: "it", name: "Assistente", site: "www.example.com", messages, now: AT, sources: false });
+    expect(off).toContain("Scrivere a [dato oscurato] per altro.");
+    expect(off).not.toContain("Fonti");
+    expect(off).not.toContain("Orari degli uffici");
+    expect(off).not.toContain("[1]");
+    // Both downloads (the menu's and History's) go through downloadTranscript, which reads the widget's setting.
+    const made: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript"));
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const env = (sources: boolean) => ({ t: IT, lang: "it", cfg: { assistant: { name: "Assistente", disclaimer: null }, features: { sources } } }) as never;
+    downloadTranscript(env(false), messages, document.body);
+    downloadTranscript(env(true), messages, document.body);
+    const [hidden, shown] = await Promise.all(made.map((b) => b.text()));
+    expect(hidden).not.toContain("Orari degli uffici");
+    expect(hidden).not.toContain("[1]");
+    expect(shown).toContain("Fonti:\n[1] Orari degli uffici — https://www.example.com/orari");
   });
 
   it("reads a conversation of History whole, its pages going back in time", async () => {

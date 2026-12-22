@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Conversation with {name} on {site}, downloaded on {date}",
   transcriptFile: "conversation",
   clearConfirm: "Delete this conversation from this device? It cannot be opened here again.",
+  deleteConfirm: "Delete this conversation for good? It cannot be recovered.",
   cancel: "Cancel",
   attachedFile: "Attached file",
   titleReply: "New reply",

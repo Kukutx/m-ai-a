@@ -28,6 +28,7 @@ export default {
   transcriptHead: "与 {name} 的对话（{site}），下载于 {date}",
   transcriptFile: "对话记录",
   clearConfirm: "要从此设备删除这段对话吗？删除后无法在此重新打开。",
+  deleteConfirm: "要永久删除这段对话吗？删除后无法恢复。",
   cancel: "取消",
   attachedFile: "附加的文件",
   titleReply: "新回复",

@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Conversație cu {name} pe {site}, descărcată la {date}",
   transcriptFile: "conversatie",
   clearConfirm: "Ștergeți această conversație de pe acest dispozitiv? Nu va mai putea fi redeschisă aici.",
+  deleteConfirm: "Ștergeți definitiv această conversație? Nu va mai putea fi recuperată.",
   cancel: "Anulați",
   attachedFile: "Fișier atașat",
   titleReply: "Răspuns nou",

@@ -249,6 +249,43 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     }
   });
 
+  it("History's delete, apart from the download, asks first: Annulla keeps it, the focus back on its button; Elimina deletes it on the server", async () => {
+    let deleted = 0;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET")
+        return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }, { id: "conv_3", title: "Orari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return (deleted++, json(undefined, 204));
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    const del = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.deleteConversation}"]`)!;
+    expect(del.classList.contains("ga-history-del")).toBe(true);
+    del.click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.deleteConfirm} ${IT.deleteConversation} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    no!.click();
+    await tick();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.root.activeElement).toBe(del);
+    expect(w.$$(".ga-history-item")).toHaveLength(2);
+    expect(deleted).toBe(0);
+    // The notice's close is a no too.
+    del.click();
+    w.$<HTMLButtonElement>(".ga-banner > .ga-icon-btn")!.click();
+    expect(w.root.activeElement).toBe(del);
+    expect(deleted).toBe(0);
+    del.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await until(() => w.$$(".ga-history-item").length === 1);
+    expect(deleted).toBe(1);
+    expect(w.root.activeElement!.closest(".ga-history-item")!.textContent).toContain("Orari");
+  });
+
   it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
     const w = mount(undefined);
     await ask(w);
@@ -1608,7 +1645,8 @@ describe("texts in more than one language (1.0.43)", () => {
       radios(w)[0]!.click();
       const titles = () => w.$$(".ga-history-open span").map((e) => e.textContent);
       await until(() => titles().length === 2);
-      w.$$(".ga-history-item .ga-icon-btn:last-child")[1]!.click(); // the second row's Delete
+      w.$$(".ga-history-item .ga-icon-btn:last-child")[1]!.click(); // the second row's Delete, asked first
+      w.$$(".ga-banner-text button")[0]!.click();
       await until(() => titles().length === 1);
       answer();
       await tick();

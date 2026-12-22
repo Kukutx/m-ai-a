@@ -21,6 +21,8 @@ export interface TranscriptOf {
   site: string;
   /** The widget's AI notice (its disclaimer), as shown under the input; none: left out. */
   notice?: string | null | undefined;
+  /** The answers' sources and their markers, as the screen shows them: not where the widget hides them (features.sources off). */
+  sources?: boolean;
   messages: readonly ViewMessage[];
   now?: Date;
 }
@@ -47,15 +49,16 @@ const CLOSE = "\uE011";
 
 /**
  * An answer's words with its source markers numbered as on screen ("[1]", "[2]" in order of first use), and its sources
- * in that order: the cited ones with their numbers, then the others after them.
+ * in that order: the cited ones with their numbers, then the others after them. Without `cite` (the widget hides
+ * sources), neither: the markers go as they go on screen.
  */
-function answerText(t: Strings, m: ViewMessage): { text: string; sources: string[] } {
+function answerText(t: Strings, m: ViewMessage, cite: boolean): { text: string; sources: string[] } {
   const known = new Set(m.citations.map((c) => c.index));
   const md = m.role === "assistant" && !m.author ? collapseCitations(m.content) : m.content;
-  const shown = m.role === "assistant" ? citationNumbers(md, known) : new Map<number, number>();
+  const shown = m.role === "assistant" && cite ? citationNumbers(md, known) : new Map<number, number>();
   const marked = shown.size ? md.replace(/\[(\d{1,2})\](?!\()/g, (all, n: string) => (shown.has(Number(n)) ? `${OPEN}${shown.get(Number(n))}${CLOSE}` : all)) : md;
   const text = plainText(maskedData(t, marked), { urls: true }).replace(new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g"), "[$1]");
-  if (m.role !== "assistant") return { text, sources: [] };
+  if (m.role !== "assistant" || !cite) return { text, sources: [] };
   let next = shown.size;
   const numbered = m.citations
     .filter((c) => c.title || c.url)
@@ -85,7 +88,7 @@ export function transcriptText(o: TranscriptOf): string {
       if (text) out.push(`— ${text.replace(/\n+/g, " ")} —`, "");
       continue;
     }
-    const { text, sources } = answerText(t, m);
+    const { text, sources } = answerText(t, m, o.sources !== false);
     const files = (m.images ?? []).map((f) => `[${f.file ? t.attachedFile : t.attachedImage}${f.name ? `: ${f.name}` : ""}]`);
     if (!text && !files.length) continue;
     const at = new Date(m.createdAt);
@@ -127,11 +130,15 @@ export function saveTranscript(text: string, name: string, where: Node & ParentN
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Saves `messages` as a file named for the visitor's language and now: the assistant's name and AI notice, this site. */
+/**
+ * Saves `messages` as a file named for the visitor's language and now: the assistant's name and AI notice, this site,
+ * and the sources only where the widget shows them.
+ */
 export function downloadTranscript(env: Pick<Env, "t" | "lang" | "cfg">, messages: readonly ViewMessage[], where: Node & ParentNode): void {
   const now = new Date();
   const assistant = env.cfg?.assistant;
-  const text = transcriptText({ t: env.t, lang: env.lang, name: assistant?.name ?? "", notice: assistant?.disclaimer, site: location.host, messages, now });
+  const sources = env.cfg?.features.sources !== false;
+  const text = transcriptText({ t: env.t, lang: env.lang, name: assistant?.name ?? "", notice: assistant?.disclaimer, site: location.host, messages, now, sources });
   saveTranscript(text, transcriptName(env.t, now), where);
 }
 

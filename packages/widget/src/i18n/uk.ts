@@ -28,6 +28,7 @@ export default {
   transcriptHead: "Розмова з {name} на {site}, завантажено {date}",
   transcriptFile: "розмова",
   clearConfirm: "Видалити цю розмову з цього пристрою? Її не можна буде знову відкрити тут.",
+  deleteConfirm: "Видалити цю розмову назавжди? Її не можна буде відновити.",
   cancel: "Скасувати",
   attachedFile: "Доданий файл",
   titleReply: "Нова відповідь",
