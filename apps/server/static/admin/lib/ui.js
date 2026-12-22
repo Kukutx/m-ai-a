@@ -180,9 +180,55 @@ let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
  * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
- * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
+ * request was sent with, without one the id of the browser's console session it was sent on (null: none), and whether
+ * the person caused the request (personAsks).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
+
+/** Whether `el` is where a person writes. */
+const writesIn = (el) => !!el?.matches?.("textarea, [contenteditable], input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image],[type=file],[type=range],[type=color])");
+let typedAt = 0;
+document.addEventListener("input", (e) => e.isTrusted && writesIn(e.target) && (typedAt = Date.now()), true);
+/** Whether the person is writing: the focus is in a text field and, with `ms`, something was typed in that time and nothing done since. */
+export const writing = (ms = Infinity) => writesIn(document.activeElement) && Date.now() - typedAt < ms;
+/**
+ * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made, Enter (which
+ * sends what is written where the page takes it). Each lasts until the last listener has it, with what they awaited that
+ * was ready; the timer is for one that stops it on the way.
+ */
+let acts = 0;
+for (const type of ["click", "submit", "change", "keydown"])
+  document.addEventListener(
+    type,
+    (e) => {
+      if (!e.isTrusted || (type === "keydown" ? e.key !== "Enter" : type !== "submit" && writesIn(e.target))) return;
+      acts++;
+      let over = false;
+      const end = () => {
+        if (over) return;
+        over = true;
+        acts--;
+        if (type !== "keydown" || e.defaultPrevented) typedAt = 0;
+      };
+      window.addEventListener(type, end, { once: true });
+      setTimeout(end);
+    },
+    true,
+  );
+/** What the page sends by itself: how far a request was read, this computer's alerts, the news seen. */
+const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
+/**
+ * Whether the person causes a request that starts now: one made while an act of theirs is handled (it opens, sends or
+ * saves something), or one that changes something (a Save goes after its question was answered). Not what the page reads
+ * by itself, whatever is clicked or typed meanwhile, nor what it looks up while they write.
+ */
+const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
+
+/**
+ * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
+ * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ */
+const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -192,6 +238,8 @@ let confirmAgain = null;
 export const onConfirmRequired = (handler) => (confirmAgain = handler);
 
 const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+/** What a request throws once the console asks to sign in again (see onSessionEnd). */
+const signedOut = (data) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
@@ -202,6 +250,7 @@ export async function api(method, path, body, again = false) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const sentOn = key ? null : (cookieSession()?.id ?? null);
+  const asked = personAsks(method, path);
   const signal = identitySignal();
   const { res, data } = await requestAs(
     `/v1/admin${path}`,
@@ -230,28 +279,33 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 
 /**
- * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
- * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
- * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers).
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data }, data read with `read` when
+ * the answer is ok and the error's JSON when not. A session that ended, and on the browser's console session a 409
+ * session_changed, are met as api() meets them: the console asks to sign in again (`asked`: the person asked for the
+ * file) and this throws; the same person goes on with the new session, anyone else gets the page afresh (and this never
+ * answers).
  */
-export async function requestFile(path, read) {
+export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
   };
+  const answered = ({ res, data, sentOn }) => {
+    if (res && signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
+    return { res, data };
+  };
   const first = await once();
   const details = first.data?.error?.details;
-  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
-  if (sameOwner(details.session)) return once();
+  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return answered(first);
+  if (sameOwner(details.session)) return answered(await once());
   changeIdentity();
   location.reload();
   return NEVER;
@@ -259,13 +313,9 @@ export async function requestFile(path, read) {
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
-  const key = getKey();
-  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
+  const { res, data } = await requestFile(path, (r) => r.blob(), true);
   if (!res) throw unreachable();
-  if (!res.ok) {
-    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
-    throw new ApiError(res.status, data);
-  }
+  if (!res.ok) throw new ApiError(res.status, data);
   // The answer broke off while it was read.
   if (!data) throw unreachable();
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
@@ -1567,7 +1617,11 @@ export async function savedMeanwhile(method, path, body, base, texts, msg) {
 export function showError(what) {
   const id = `dlg-msg-${++dialogMessages}`;
   const deleted = what instanceof DeletedMeanwhile;
-  const body = deleted ? h("p", { class: "notice pre", text: what.message }) : what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
+  const body = deleted
+    ? h("p", { class: "notice pre", text: what.message })
+    : what instanceof Error
+      ? errorNotice(what)
+      : h("p", { class: "notice error pre", "data-session-ended": what === ERROR_TEXTS().session_ended, text: what });
   body.id = id;
   // A refusal by a rule (the last owner, an owner-only action, a clash) is not a failure: its title and a plain notice
   // say so, and the Close in the title bar is the only button. Nor is an item someone else deleted meanwhile.
