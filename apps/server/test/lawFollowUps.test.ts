@@ -314,6 +314,66 @@ describe("the queue to the database of laws, one turn per tenant", () => {
     expect(order).toEqual(["a1", "a2 stopped", "b1"]);
     expect(spacing.waiting).toBe(0);
   });
+
+  /**
+   * One tenant's visitors keep the queue busy for 3 s, another tenant's quality test asks first, then a visitor of a
+   * third tenant asks within its limit (the call's 20 s, scaled to 1 s): when it is in, the visitor's read.
+   */
+  async function visitorBehindTest(p: LawProvider, spacing: Spacing, test: LawArticleRequest, visitor: LawArticleRequest) {
+    const busy = new AbortController();
+    const queued = Array.from({ length: 30 }, () => spacing.take(busy.signal, { key: "tenant-a" }).catch(() => {}));
+    const stopTest = new AbortController();
+    const testRead = p.read(test, { today: "2026-12-21", who: { key: "tenant-x", test: true }, signal: stopTest.signal }).catch(() => null);
+    const limit = new AbortController();
+    setTimeout(() => limit.abort(new Error("time limit")), 1000);
+    const start = Date.now();
+    let tookMs = Number.POSITIVE_INFINITY;
+    const read = p.read(visitor, { today: "2026-12-21", who: { key: "tenant-b" }, signal: limit.signal }).then(
+      (r) => ((tookMs = Date.now() - start), r),
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    const out = await read;
+    busy.abort();
+    stopTest.abort();
+    await Promise.all([...queued, testRead]);
+    return { out, tookMs };
+  }
+
+  it("never makes a visitor wait for the act another tenant's quality test is asking: it asks it in its own turn", async () => {
+    vi.useFakeTimers();
+    const f = fake241();
+    const spacing = new Spacing(100, Date.now, 60_000);
+    const p = normattivaProvider({ fetch: f.fetch, spacing });
+    const { out, tookMs } = await visitorBehindTest(p, spacing, ask(`${L241}~art1`), ask(`${L241}~art3`));
+    expect(out).toMatchObject({ ok: true, article: "3" });
+    expect(tookMs).toBeLessThan(1000);
+  });
+
+  it("never makes a visitor wait for robots.txt another tenant's quality test is asking", async () => {
+    vi.useFakeTimers();
+    // A decree of the President of the Republic: the API refuses it, its page is read (robots.txt first).
+    const D445 = "urn:nir:presidente.repubblica:decreto:2000-12-28;445";
+    const search = JSON.stringify({ listaAtti: [{ denominazioneAtto: "DECRETO DEL PRESIDENTE DELLA REPUBBLICA", numeroProvvedimento: 445, annoProvvedimento: 2000, meseProvvedimento: 12, giornoProvvedimento: 28, descrizioneAtto: "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 28 dicembre 2000, n. 445" }] });
+    const f = fake241();
+    let robots = 500;
+    const fetch: NormattivaFetch = async (req) => {
+      if (req.url.endsWith("/robots.txt")) return { status: robots, body: "" };
+      if (req.url.endsWith("/ricerca/avanzata")) return { status: 200, body: search };
+      return f.fetch(req);
+    };
+    const spacing = new Spacing(100, Date.now, 60_000);
+    const p = normattivaProvider({ fetch, spacing });
+    // The act is found; robots.txt fails and is asked again 10 minutes later.
+    const warm = p.read(ask(`${D445}~art1`), { today: "2026-12-21", who: { key: "tenant-b" } });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await warm).toMatchObject({ ok: false, outcome: "unavailable" });
+    robots = 404;
+    await vi.advanceTimersByTimeAsync(10 * 60_000 + 1000);
+    const { out, tookMs } = await visitorBehindTest(p, spacing, ask(`${D445}~art2`), ask(`${D445}~art3`));
+    expect(out).toMatchObject({ ok: true, article: "3" });
+    expect(tookMs).toBeLessThan(1000);
+  });
 });
 
 describe("one call of the tool", () => {
