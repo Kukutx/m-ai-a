@@ -135,6 +135,16 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
   await expect(title(page)).toHaveText(/Assistants/);
   await expect(page.locator(".login")).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  // The way back to the new console is in the menu, beside Help, and no longer an offer in the account's menu.
+  const back = page.locator(".side").getByRole("button", { name: "New console" });
+  await expect(back).toHaveAttribute("title", "Back to the new console");
+  await page.locator("details.account summary").click();
+  await expect(page.getByRole("button", { name: "Try the new console" })).toBeHidden();
+  await page.locator("details.account summary").click();
+  await back.click();
+  await page.waitForURL(/\/console\//);
+  await page.goBack();
+  await expect(title(page)).toHaveText(/Assistants/);
   // A write that gives no way in.
   const made = await pageApi(page, "POST", "/assistants", { name: "Cookie assistant" });
   expect(made.name).toBe("Cookie assistant");
