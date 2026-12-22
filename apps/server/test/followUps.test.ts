@@ -71,7 +71,7 @@ describe("short follow-ups (unit)", () => {
       matched: { heading: "Mensa › Prenota", content: "[Prenota un appuntamento](https://comune.example/prenota)" },
       given: ["prenota", "doc_mensa"],
     });
-    const s = stub({ "e lunedì?": [booking], [`${REGISTRY} e lunedì?`]: [costs] });
+    const s = stub({ "e lunedì?": [booking], [`${REGISTRY} e lunedì?`]: [costs], [REGISTRY]: [costs] });
     const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
     expect(r.sources.filter((x) => x.documentId === "doc_mensa")).toHaveLength(1);
   });
@@ -86,7 +86,7 @@ describe("short follow-ups (unit)", () => {
       [[whole, other], [single]],
       [[single, other], [whole]],
     ]) {
-      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier! });
+      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier!, [REGISTRY]: earlier! });
       const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
       const mensa = r.sources.filter((x) => x.documentId === "doc_mensa");
       expect(mensa.map((x) => x.chunkId)).toEqual(["prenota"]);
@@ -103,7 +103,7 @@ describe("short follow-ups (unit)", () => {
       [[pair, other], [single]],
       [[single, other], [pair]],
     ]) {
-      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier! });
+      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier!, [REGISTRY]: earlier! });
       const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
       expect(r.sources.filter((x) => x.documentId === "doc_mensa").map((x) => x.chunkId).sort()).toEqual(["costi", "prenota"]);
     }
@@ -125,7 +125,7 @@ describe("short follow-ups (unit)", () => {
       [[named, other], [all]],
       [[all, other], [named]],
     ]) {
-      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier! });
+      const s = stub({ "e lunedì?": own!, [`${REGISTRY} e lunedì?`]: earlier!, [REGISTRY]: earlier! });
       const r = await turnPassages(s.find, s.findWords, { query: "e lunedì?", question: "e lunedì?", history: history(REGISTRY) });
       expect(r.sources.filter((x) => x.documentId === "doc_mensa").map((x) => x.content)).toEqual([three]);
     }
@@ -448,8 +448,16 @@ describe("short follow-ups (unit)", () => {
     };
     // Words that name no thing (a verb, a pronoun, «last»): the service's page, never the gym its own search found.
     const asked = { it: PARKING, en: "How do I get a resident parking permit?", de: "Wie beantrage ich einen Parkausweis für Anwohner?", fr: "Comment demander la carte de stationnement résident ?" };
-    for (const [question, previous] of [["Dove devo andare?", asked.it], ["Where do I go?", asked.en], ["Wo muss ich hin?", asked.de], ["Wie viel zahlt man im Jahr?", asked.de], ["Jusqu'à quand puis-je l'inscrire ?", asked.fr], ["What's the last day to apply?", asked.en]]) {
-      expect(await turn(previous!, question!, [gym], [parking]), question).toEqual(["parking"]);
+    // The site's page in the language asked: with no title naming the earlier service, its pages hold most of its words.
+    const inLanguage = (title: string, content: string) => passage("parking", content, { documentId: "doc_parking", title });
+    const pages: Record<string, SourcePassage> = {
+      it: parking,
+      en: inLanguage("Resident parking permit", "The permit costs 30 euros a year. Ask at the mobility office, 2 Example Square."),
+      de: inLanguage("Parkausweis für Anwohner", "Der Ausweis kostet 30 Euro im Jahr. Beantragen Sie ihn beim Mobilitätsamt."),
+      fr: inLanguage("Carte de stationnement résident", "La carte coûte 30 euros par an. Demandez-la au bureau de la mobilité."),
+    };
+    for (const [question, lang] of [["Dove devo andare?", "it"], ["Where do I go?", "en"], ["Wo muss ich hin?", "de"], ["Wie viel zahlt man im Jahr?", "de"], ["Jusqu'à quand puis-je l'inscrire ?", "fr"], ["What's the last day to apply?", "en"]] as const) {
+      expect(await turn(asked[lang], question, [gym], [pages[lang]!]), question).toEqual(["parking"]);
     }
     // An ordinal says which one of what it asks: the service's page.
     for (const question of ["E l'ultimo giorno?", "Qual è la prima data?"]) expect(await turn(PARKING, question, [gym], [parking]), question).toEqual(["parking"]);

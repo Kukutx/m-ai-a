@@ -287,6 +287,9 @@ export const PHRASE_OPENERS: readonly string[] = [
   "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
 ];
 
+/** Prepositions of absence: what follows states a condition on the earlier request ("¿Y sin cita previa?"), never a thing. */
+export const PRIVATIVE_PREPOSITIONS: readonly string[] = ["senza", "without", "sin", "sans", "ohne", "sem"];
+
 /** Of those, the ones that open a phrase also in a question of no language detected ("Si paga il bollo?"). */
 export const UNDETECTED_OPENERS: readonly string[] = ["il"];
 

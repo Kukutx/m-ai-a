@@ -11,6 +11,7 @@ import {
   INTERROGATIVE_DETERMINERS,
   LANGUAGE_OPENERS,
   PHRASE_OPENERS,
+  PRIVATIVE_PREPOSITIONS,
   PRONOUN_ARTICLES,
   QUESTION_WORD_KINDS,
   UNDETECTED_OPENERS,
@@ -186,6 +187,7 @@ const PRONOUN_AFTER = new Set(BEFORE_PRONOUN);
 const ANY_OPENER = new Set([...PHRASE_OPENERS, ...Object.values(LANGUAGE_OPENERS).flat()]);
 const ASKING = new Set(INTERROGATIVE_DETERMINERS);
 const UNDETECTED = new Set(UNDETECTED_OPENERS);
+const WITHOUT = new Set(PRIVATIVE_PREPOSITIONS);
 /** "And" in each language: a follow-up made of it, articles, prepositions and its subject is bare ("E il passaporto?"). */
 const AND = new Set(["e", "ed", "and", "und", "y", "et", "o", "or", "oder", "ou", "ma", "but", "aber", "pero", "mais", "mas"]);
 /** Whether a word opens a noun phrase: an article or preposition, not an object pronoun ("je la récupère"). */
@@ -213,6 +215,7 @@ function askedIn(question: string, conversation: string | null = null): Asked {
   // A word right after "che", "qué", "what" ("¿Hasta qué edad los aceptan?"): an article form after it is a pronoun.
   let afterSubject = false;
   let afterAsking = false;
+  let without = false;
   // Only "and", articles and prepositions besides its subject ("E per il passaporto?", "And passports?").
   let bare = true;
   for (const token of searchTokens(question)) {
@@ -223,6 +226,15 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     afterSubject = false;
     const askedBefore = afterAsking;
     afterAsking = ASKING.has(plain);
+    // "senza", "sin", "without": what follows is a condition on the earlier request ("¿Y sin cita previa?"), no thing.
+    if (WITHOUT.has(plain)) {
+      without = true;
+      bare = false;
+      phrase = null;
+      continue;
+    }
+    if (AND.has(plain) || QUESTION_WORD_KINDS[plain]) without = false;
+    if (without) continue;
     const asks = QUESTION_WORD_KINDS[plain];
     if (asks) {
       for (const kind of asks) kinds.add(kind);
@@ -331,12 +343,30 @@ const halfIn = (known: string[]) => (words: string[]) => {
   return n > 0 && 2 * n >= words.length;
 };
 /** Whether a page's title or section heading has at least half of `words`, one at least: it is about them. */
+const titleAbout = (t: string, words: string[]) => {
+  const own = ownSubject(askedIn(t).subject);
+  return halfIn(searchTokens(t))(words) && 2 * own.filter((w) => words.some((k) => sameWord(w, k))).length > own.length;
+};
+/**
+ * Whether a title or section heading is about `words`: whole, or by its head ("TARI - Tassa sui rifiuti"). A head of
+ * one common word ("Contributi: centri ricreativi estivi", "Refunds - Tax office") says nothing of which service: only
+ * a head written as a name ("TARI", "ZTL") counts.
+ */
 const titledBy = (words: string[]) => (x: SourcePassage) =>
-  // The head of a title such as "TARI - Tassa sui rifiuti" or "Passaporto: come si richiede" on its own.
-  [x.title, x.heading ?? ""].flatMap((t) => [t, t.split(/\s[-–—|]\s|:\s|\(/)[0]!]).some((t) => {
-    const own = ownSubject(askedIn(t).subject);
-    return halfIn(searchTokens(t))(words) && 2 * own.filter((w) => words.some((k) => sameWord(w, k))).length > own.length;
+  [x.title, x.heading ?? ""].some((t) => {
+    if (titleAbout(t, words)) return true;
+    const head = t.split(/\s[-–—|]\s|\s?:\s|\s?\(/)[0]!.trim();
+    if (head === t.trim() || !titleAbout(head, words)) return false;
+    return searchTokens(head).length > 1 || /^\p{Lu}{2,}$/u.test(head);
   });
+/**
+ * Whether a passage is about a word, not only mentions it ("vale al posto del passaporto" on the identity card's page):
+ * in its title or section heading (a verified answer's question), in its first sentence, or more than once.
+ */
+const aboutWord = (w: string, language: string | null) => (x: SourcePassage) => {
+  const named = (t: string) => searchTokens(t).filter((d) => sameWord(w, d, language)).length;
+  return named(aboutText(x)) > 0 || named(x.content.split(/(?<=[.!?])\s/)[0] ?? "") > 0 || named(x.content) > 1;
+};
 
 /**
  * Whether a verified answer's question is one a changed rewrite asks: one of its lines has more than half of its own
@@ -348,7 +378,10 @@ const askedBy =
   (asked: Asked, earlier: Asked) =>
   (x: SourcePassage): boolean => {
     // A page names its subject ("Quanto costa il passaporto?": never the identity card's page).
-    if (!x.verified) return !asked.subject.length || halfIn(searchTokens(wholeText(x)))(ownSubject(asked.subject));
+    if (!x.verified) {
+      const own = ownSubject(asked.subject);
+      return !own.length || 2 * own.filter((w) => aboutWord(w, asked.language)(x)).length >= own.length;
+    }
     const known = [...asked.subject, ...earlier.subject];
     return questionPart(x)
       .split("\n")
@@ -471,15 +504,26 @@ export async function turnPassages(
     return sources.filter((x) => ![x, ...(x.copies ?? [])].some((c) => keys.has(passageKey(c)))).length;
   };
   if (rewritten) {
-    const names = asked.subject.length ? holdsSame(asked.subject, asked.language) : ofService;
+    // Passages about the rewrite's subject, not those that only mention it.
+    const names = asked.subject.length ? askedBy(asked, earlier) : ofService;
     const more = found.filter((x) => !x.verified && holdsOwn(x) && names(x));
     const given = own.filter(askedBy(asked, earlier));
     return { sources: more.length ? merged([...given, ...more], queryTokens(also)) : as(given), also, earlierOnly: 0 };
   }
   // Of a known service, only its passages (and verified answers answersTurn let through).
   // With no title naming the earlier service ("buttare il divano" against "Ritiro ingombranti"), the earlier topic's
-  // own pages.
-  const ofIt = (x: SourcePassage) => x.verified || (service.length ? ofService(x) : topic.has(x.documentId));
+  // own pages: those holding most of its words. When no page shares a word with it (asked in another language than
+  // the pages, or in other words), the words cannot tell and the earlier search's pages stand.
+  const earlierWords = ownSubject(earlier.subject);
+  const sharesAny = (x: SourcePassage) => {
+    const have = new Set(searchTokens(wholeText(x)));
+    return earlierWords.some((w) => termMatches(w, have));
+  };
+  const earlierOwn = topicPassages.some(sharesAny) ? holdsMost(earlierWords) : () => true;
+  const topicOwn = new Set(topicPassages.filter(earlierOwn).map((x) => x.documentId));
+  // A page of its own search holding most of the earlier question's words is of the earlier topic too.
+  const ofIt = (x: SourcePassage) =>
+    x.verified || (service.length ? ofService(x) : topicOwn.has(x.documentId) || (earlierWords.length > 0 && holdsMost(earlierWords)(x)));
   // It leaves the earlier topic only when it names another: its own search finds a page of another topic about its
   // words (title or section heading) or a verified answer that asks only what it names, and no page of the earlier topic
   // is about them or names them ("Posso pagare la TARI con PagoPA?" after the identity card's price, with the waste
@@ -493,7 +537,7 @@ export async function turnPassages(
   };
   const aboutWords = (words: string[]) => (x: SourcePassage) => (x.verified ? questionLines(x).some(asksOf(words)) : titledBy(words)(x));
   const another = (words: string[]) => (x: SourcePassage) => !topic.has(x.documentId) && aboutWords(words)(x);
-  const has = (x: SourcePassage, w: string) => searchTokens(wholeText(x)).some((d) => sameWord(w, d, written.language));
+  const has = (x: SourcePassage, w: string) => aboutWord(w, written.language)(x);
   // Its own words: not those that only say what kind of body ("cittadino", "servizio") or who it is for.
   const words = rewritten ? [] : ownSubject(written.subject).filter((w) => !isGroup(w));
   if (words.length) {
@@ -509,11 +553,22 @@ export async function turnPassages(
   // «E se smarrisco la tessera elettorale?» after the identity card): nothing, with a model too.
   const things = rewritten ? [] : ownSubject(written.named).filter((w) => !isGroup(w));
   const pool = [...found, ...topicPassages, ...own].filter((x) => (x.verified ? fits(x) : ofIt(x) || aboutWords(things)(x)));
-  if (things.some((w) => !pool.some((x) => has(x, w)))) return { sources: [], also, earlierOnly: 0 };
+  if (things.some((w) => !pool.some((x) => has(x, w)))) {
+    // Unless its own search found verified answers that ask exactly that thing, of no passage of the earlier service
+    // («Come rinnovo il passaporto?» for «e i passaporti?»): those, as for a first question.
+    const lacks = things.filter((w) => ![...found, ...topicPassages].some((x) => has(x, w)));
+    const asksIt = (l: Asked) => {
+      const n = ownSubject(l.named);
+      return n.length > 0 && n.every((w) => lacks.some((k) => sameWord(w, k))) && things.every((k) => n.some((w) => sameWord(w, k)));
+    };
+    const faqs = own.filter((x) => x.verified && questionLines(x).some(asksIt));
+    return faqs.length ? { sources: as(faqs), also: null, earlierOnly: 0 } : { sources: [], also, earlierOnly: 0 };
+  }
   if (asked.subject.length) {
     // Only who it is for ("e per i pensionati?"): the earlier question for them.
     const narrows = !things.length;
-    const names = holdsSame(asked.subject, asked.language);
+    // Passages about the thing it names, not those that only mention it.
+    const names = narrows ? holdsSame(asked.subject, asked.language) : (x: SourcePassage) => 2 * things.filter((w) => has(x, w)).length > things.length;
     const first = found.filter((x) => names(x) && ofService(x) && fits(x));
     // Of its own passages, those of the service and those about what it names ("e la TARI?" after the registry, whose
     // page has a TARI desk: that desk first, then the waste tax's pages).
@@ -527,7 +582,7 @@ export async function turnPassages(
     const namesAny = (x: SourcePassage) => searchTokens(wholeText(x)).some((d) => asked.subject.some((w) => sameWord(w, d, asked.language)));
     const context = p.forModel && narrows && !given.some(namesAny)
       ? found
-          .filter((x) => !x.verified && (ofService(x) || (!service.length && topic.has(x.documentId))) && !given.some((g) => passageKey(g) === passageKey(x)))
+          .filter((x) => !x.verified && (ofService(x) || (!service.length && topicOwn.has(x.documentId))) && !given.some((g) => passageKey(g) === passageKey(x)))
           .slice(0, EARLIER_MOST)
           .map((x) => ({ ...x, context: true }))
       : [];
