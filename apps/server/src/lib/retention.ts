@@ -76,6 +76,8 @@ export async function purgeExpired(sql: Sql, defaultDays: number, opts: Retentio
   // Channels: incoming rows only stop a provider's repeated call (their text is already in the conversation), and a
   // person's thread (their address) goes once their conversations have and nothing happened within the retention period.
   await sql`DELETE FROM channel_inbound WHERE created_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
+  // An erasure's hash is kept as long as a repeat of what came before it can arrive (channels/core.ts storeIncoming).
+  await sql`DELETE FROM channel_erasures WHERE erased_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
   await sql`
     DELETE FROM channel_threads x USING tenants t
     WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0 AND x.conversation_id IS NULL

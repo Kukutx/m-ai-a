@@ -19,6 +19,7 @@ import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { downloadTranscript } from "./chat/transcript.js";
 import { Composer } from "./composer.js";
+import { presetName } from "./presets.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { TitleNote } from "./tab-title.js";
@@ -48,6 +49,7 @@ import {
   type UserTokenProvider,
   type WidgetOptions,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
@@ -58,8 +60,6 @@ import { linkList, welcome, type HomeDeps } from "./views/home.js";
 import { pausedScreen } from "./views/paused.js";
 import { signInScreen, signInText } from "./views/signin.js";
 
-/** Languages written right to left: the panel mirrors for them. */
-const RTL = new Set(["ar", "he", "fa", "ur", "yi", "ps", "ckb", "dv", "sd", "ug"]);
 /** When the panel fills the screen (phones, short or zoomed windows). Same media query as in styles.ts. */
 const FULLSCREEN = "(max-width: 640px), (max-height: 500px)";
 /** Key of the history entry added while the full-screen chat is open (Back closes the chat). */
@@ -120,6 +120,8 @@ class App {
   private autoOpen: boolean;
   /** Marker of the history entry pushed while the full-screen chat is open. */
   private historyMark: string | null = null;
+  /** The reading aids' file (access.ts), once a widget offers them: see readingAids. */
+  private aids?: Promise<void>;
   /** View changes when the banner was shown: it goes away on the next one. */
   private bannerMoves = -1;
   /** The banner of a request for a person that failed: it goes once the visitor waits (asked in another tab). */
@@ -248,13 +250,13 @@ class App {
     this.langs.put(first, data);
     const t = this.langs.now(first);
     if (t) this.lang = first;
-    this.env = { ...texts(o, t ?? en, t ? first : "en"), cfg: null, vars: null };
+    this.env = { ...texts(o, t ?? en, t ? first : "en"), cfg: null, vars: null, in: (l) => this.textsIn(l) };
     if (ctx.initial.identify) client.setTokenProvider(ctx.initial.identify);
     // Any request or stream refused because the visitor must sign in shows the sign-in screen,
     // after the view that made it has handled its own error.
     client.onSignInRequired = () => setTimeout(() => this.nav.view !== "signin" && this.showSignIn());
     this.chat = new ChatController(
-      { client, ctx, env: this.env, ready: () => this.ready().then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
+      { client, ctx, env: this.env, ready: (fresh) => (fresh ? this.freshSettings() : this.ready()).then(() => this.decision), deciding: () => (this.deciding ? this.decision : null), view: this.chatView(), locale: () => this.asked(), chosen: () => this.chosen() },
       ctx.initial.context,
     );
     // The browser's state was someone else's (see Client.own): nothing of it is shown, or still loading. A
@@ -335,6 +337,15 @@ class App {
     else if (v === "article") void this.help.article(this.help.shown, this.help.from, false);
   }
 
+  /** See Env.in. */
+  private textsIn(l?: string | null): [Strings, string] {
+    const { env } = this;
+    const t = l && l !== env.lang && ships(l) ? this.langs.now(l) : env.t;
+    // Its file once here: what shows the request's texts is drawn again in it.
+    if (!t) void this.langs.get(l!).then((x) => x && this.built && (this.keepFocus(() => this.chat.messages.forEach((m) => m.role !== "user" && this.list.update(m))), this.syncHandoff()));
+    return t ? [t, t === env.t ? env.lang : l!] : [env.t, env.lang];
+  }
+
   /** The visitor chose a language in the menu: kept (with the visitor's other data) and used. */
   private pick(lang: string) {
     this.closeMenu(true);
@@ -389,6 +400,7 @@ class App {
       window.removeEventListener("storage", this.onStorage);
       window.removeEventListener("pageshow", this.onPageShow);
       window.removeEventListener("pagehide", this.onPageHide);
+      window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
@@ -405,6 +417,8 @@ class App {
       added: (vm) => {
         this.list.add(vm);
         this.syncPausedText();
+        // A message after a request left for the team: the input's invitation to write what is needed goes (1.0.54).
+        this.composer.syncPlaceholder();
         this.syncLatest();
       },
       removed: (vm) => this.keepFocus(() => this.list.remove(vm)),
@@ -446,7 +460,7 @@ class App {
       paused: (keep) => this.pausedByServer(keep),
       // Unreadable now: as the settings last said. The view follows what they say.
       readPaused: () =>
-        Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]).then(() => {
+        this.freshSettings().then(() => {
           this.syncPaused();
           // The paused text with the focus (moved there from the input it replaced) is read as such: not again.
           return this.raw?.paused ? (this.nav.view === "paused" && this.ctx.root.activeElement?.id !== "ga-paused-text" ? this.pausedText() : "") : null;
@@ -549,6 +563,11 @@ class App {
       throw err;
     });
     return this.configPromise;
+  }
+
+  /** The settings read again now, beside those in use; not waited for longer than a notice waits, and never rejects. */
+  private freshSettings(): Promise<unknown> {
+    return Promise.race([this.ready(true).catch(() => {}), new Promise((r) => setTimeout(r, SETTINGS_WAIT_MS))]);
   }
 
   /** Reads the settings and applies them. */
@@ -1167,7 +1186,7 @@ class App {
       start: () => welcome(home),
       links: () => linkList(env),
       focusInput: () => composer.focus(),
-      answer: (vm, yes) => void this.answerOffer(vm, yes),
+      answer: (vm, yes, team) => void this.answerOffer(vm, yes, team),
     });
 
     // events
@@ -1361,13 +1380,25 @@ class App {
     const items = this.menuItems();
     if (!items.length) return;
     this.menu.hidden = false;
+    this.fitMenu();
+    // Again when the window changes size (rotated, zoomed, resized) while it is open.
+    window.addEventListener("resize", this.fitMenu);
     this.menuBtn.setAttribute("aria-expanded", "true");
     this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
   }
 
+  /** Within the panel: what does not fit under the header scrolls (the panel cuts off what overflows it). */
+  private fitMenu = () => {
+    if (this.menu.hidden) return;
+    this.menu.style.maxHeight = "";
+    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
+    this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
+  };
+
   private closeMenu(focusButton: boolean) {
     if (!this.built || this.menu.hidden) return;
+    window.removeEventListener("resize", this.fitMenu);
     this.menu.hidden = true;
     this.menuBtn.setAttribute("aria-expanded", "false");
     this.syncLatest();
@@ -1430,6 +1461,30 @@ class App {
     this.applyTheme();
     this.applyLabels();
     this.chrome();
+    this.readingAids();
+  }
+
+  /**
+   * Larger text and answers read aloud (access.ts, 1.0.55): their file is fetched beside this one once the settings offer
+   * one of them, and started again after each change of settings or language (it names its parts in the language in use).
+   */
+  private readingAids() {
+    const cfg = this.env.cfg;
+    if (!cfg) return;
+    const o = this.ctx.options;
+    // Not saved: offered with the institutional style in use (the embed's data-preset, else the saved style).
+    const institutional = presetName(o.preset ?? cfg.theme.preset) === "institutional";
+    const on = { largerText: cfg.features.largerText ?? institutional, readAloud: cfg.features.readAloud ?? institutional };
+    if (!on.largerText && !on.readAloud && !this.aids) return;
+    this.aids ??=
+      window.__mAiAAccess
+        ? Promise.resolve()
+        : new Promise<void>((done) => {
+            const s = h("script", { src: `${HOME ?? `${o.apiBase}/widget/`}${__ACCESS_FILE__}`, crossorigin: "anonymous", nonce: o.nonce });
+            s.onload = s.onerror = () => done();
+            document.head.appendChild(s);
+          });
+    void this.aids.then(() => window.__mAiAAccess?.start(this.ctx.root, this.env, this.client, on));
   }
 
   /**
@@ -1497,9 +1552,11 @@ class App {
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
-    const t = this.env.t;
     const { human } = this.chat;
     const requested = human.pending || human.mode === "human";
+    // Asked for: in the request's language (1.0.54), as the strip and the header.
+    const [t, l] = requested ? this.env.in(human.lang) : [this.env.t, this.env.lang];
+    this.handoffBtn.lang = l;
     // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
     const team = requested ? null : availability(this.env);
     const name = this.env.cfg?.handoff?.label || t.talkToHuman;
@@ -1512,6 +1569,7 @@ class App {
     } else this.handoffBtn.removeAttribute("aria-disabled");
     this.syncSubtitle();
     this.syncWait();
+    this.composer.syncPlaceholder();
   }
 
   /**
@@ -1520,7 +1578,9 @@ class App {
    */
   private syncWait() {
     const since = this.waitShown();
-    const cancel = handoffTexts(this.env)?.cancel;
+    // In the request's language (1.0.54), as its notice: the settings' cancel text says the server can cancel one.
+    const [t, l] = this.env.in(this.chat.human.lang);
+    const cancel = handoffTexts(this.env) && t.cancelRequest;
     if (since === null) {
       clearInterval(this.waitTick);
       this.waitTick = 0;
@@ -1531,14 +1591,20 @@ class App {
       return;
     }
     const minutes = Math.max(0, Math.floor((this.client.now() - since) / 60_000));
-    const t = this.env.t;
-    // Outside operator hours (1.0.49): that the visitor waits and when the team is back, not the minutes waited.
+    // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.54):
+    // the request is left for the team, nobody is waited for: one line (its notice says the team answers here once someone
+    // is there), and outside the hours when the team is back.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
-    const text = !closed && minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(this.env.lang).format(minutes)) : t.handoffWaiting;
+    const left = this.chat.human.left;
+    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
+    Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    this.waitMore.textContent = closed ?? t.handoffMeanwhile;
-    this.waitMore.hidden = this.nav.view === "paused";
+    // The settings' availability is in the interface's language.
+    const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
+    this.waitMore.textContent = more || "";
+    this.waitMore.lang = more === closed ? this.env.lang : l;
+    this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
     this.waitBar.hidden = false;
@@ -1563,17 +1629,21 @@ class App {
     }
   }
 
-  /** Since when the visitor waits (ms, the server's time), while the strip above the input says it; else null. */
+  /**
+   * Since when the visitor waits (ms, the server's time), while the strip above the input says it; else null. Not after
+   * they left a contact (1.0.54): the team gets back to them there, so the line of thanks is the one state shown.
+   */
   private waitShown(): number | null {
     const { human } = this.chat;
     const v = this.nav.view;
-    return human.pending && human.mode !== "human" && (v === "chat" || v === "paused") ? human.waitingSince : null;
+    return human.pending && human.mode !== "human" && !human.contactGiven && (v === "chat" || v === "paused") ? human.waitingSince : null;
   }
 
   private syncSubtitle() {
     const { env } = this;
     const { human } = this.chat;
-    const t = env.t;
+    // A request's status in its language (1.0.54), as the strip.
+    const [t, l] = env.in(human.lang);
     const v = this.nav.view;
     const main = v === "chat" || v === "home" || v === "signin" || v === "paused";
     // Waiting: said once, by the strip where it shows. Nothing of a conversation the open may ask about (decide), as
@@ -1583,9 +1653,13 @@ class App {
       : human.mode === "human" && human.agentName
         ? t.handoffWith.replace("{name}", human.agentName)
         : (human.pending || human.mode === "human") && this.waitShown() === null
-          ? t.handoffWaiting
+          ? human.left
+            ? // Short enough for the header on a phone with large text, in every language (1.0.54).
+              t.handoffRequested
+            : t.handoffWaiting
           : null;
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
+    this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;
     this.titleSub.hidden = !text;
@@ -2157,6 +2231,9 @@ class App {
     }
     const { human } = this.chat;
     await this.ready().catch(() => {});
+    // With operator hours (1.0.54): whether someone of the team can answer, read again now (it changes at any time), for
+    // what the card offers; not waited for longer than a notice waits.
+    if (this.raw?.handoff?.availability) await this.freshSettings();
     // Asked first (1.0.47): the card in the conversation; nothing is sent before Yes.
     if (human.confirming()) {
       if (this.nav.view !== "chat") this.renderChat();
@@ -2171,9 +2248,9 @@ class App {
   }
 
   /** Asks for a person (`offer`: the card answered Yes); a failure shows, unless the visitor waits by now. True when asked. */
-  private async ask(offer?: ViewMessage): Promise<boolean> {
+  private async ask(offer?: ViewMessage, team?: string | null): Promise<boolean> {
     try {
-      return await this.chat.human.request(offer);
+      return await this.chat.human.request(offer, team);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
@@ -2194,13 +2271,13 @@ class App {
    * The visitor's answer to an offer of a person (1.0.47). Yes asks (the assistant's offer by its id); while it is sent
    * both buttons wait; asked, the card becomes the line of the answer. No sends nothing. The focus moves on (keepFocus).
    */
-  private async answerOffer(vm: ViewMessage, yes: boolean) {
+  private async answerOffer(vm: ViewMessage, yes: boolean, team?: string | null) {
     const p = vm.proposal;
     if (!p?.open || p.busy) return;
     if (!yes) return this.chat.human.decline(vm);
     p.busy = true;
     this.list.update(vm);
-    const asked = await this.ask(vm);
+    const asked = await this.ask(vm, team);
     // Asked: the card became its line (human.ts). Not asked: an open card has its buttons again; one closed meanwhile
     // (a question sent, a person joined) stays closed and nothing was answered: the person button asks.
     p.busy = false;

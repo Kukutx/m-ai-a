@@ -1215,7 +1215,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1232,7 +1232,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1257,7 +1257,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
@@ -1767,6 +1767,21 @@ describe("an answer still being written when the conversation loads (e.g. after 
       expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT, phase: null, citations: CITATIONS });
       expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The office is open Monday to Friday.`);
       expect(s.chat.running).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checked now and then until written: it takes the language it is written in (read aloud with its voice)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, writing()], nextCursor: null });
+      await s.chat.load("conv_1");
+      expect(s.chat.messages[1]!.lang).toBeUndefined();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, { ...written, lang: "en" } as Message], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(s.chat.messages[1]).toMatchObject({ status: "complete", lang: "en" });
     } finally {
       vi.useRealTimers();
     }
@@ -2948,6 +2963,8 @@ describe("the limit on a wait for a person (1.0.47)", () => {
   it("the end at the limit while the chat is closed: one unread item, read out as the busy text", async () => {
     const s = await asked();
     s.conversation.push(cev("conversation.updated", { conversation: ended("expired") }));
+    // With the text of the notice, once the settings are read again (1.0.54: who is online then).
+    await vi.advanceTimersByTimeAsync(10);
     expect(s.view.unread).toHaveBeenCalledExactlyOnceWith(BUSY);
     // A cancel is the visitor's own doing: nothing unread.
     const c = await asked();

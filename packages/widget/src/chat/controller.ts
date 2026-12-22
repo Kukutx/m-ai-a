@@ -10,7 +10,7 @@ import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
 import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
 import { cardTexts, hoursOf, Human } from "./human.js";
-import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ViewMessage } from "./model.js";
+import { fromMessage, handoffOf, localMessage, quotesOnly, writtenBy, type Handoff, type Part, type PendingFile, type ProposalTexts, type ViewMessage } from "./model.js";
 
 /** What the conversation asks of the UI. */
 export interface ChatView {
@@ -96,11 +96,11 @@ export interface ChatDeps {
   ctx: Pick<MountContext, "emit" | "options" | "tools">;
   /**
    * The texts in force (read at use time: they change when the config arrives), and how answers are written now; the
-   * settings and the language in use, once known.
+   * settings and the language in use, once known; the texts in another language (Env.in).
    */
-  env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string };
-  /** Resolves once the widget's settings are loaded. */
-  ready(): Promise<void>;
+  env: { t: Strings; answers?: "quotes" | "model"; cfg?: PublicWidgetConfig | null; lang?: string; in?(lang?: string | null): [Strings, string] };
+  /** Resolves once the widget's settings are loaded; `fresh`: read again now (not waited for longer than a notice waits). */
+  ready(fresh?: boolean): Promise<void>;
   /** While an open decides whether to ask first about a stored conversation (1.0.50): settles once it has decided. */
   deciding?(): Promise<void> | null;
   view: ChatView;
@@ -172,6 +172,8 @@ interface Note {
   k?: string;
   /** The office's contacts follow its text (a wait that ended at its limit, 1.0.47). */
   x?: 1;
+  /** The texts of message `a`'s offer of a person, from its run (1.0.54): the stored message has none, so a reload keeps the card's language. */
+  p?: ProposalTexts;
 }
 
 /** An upload refused for a reason that is not the file's: a retry may pass (the network, a busy server). A full storage stays full for a while. */
@@ -642,6 +644,8 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // An answer being read aloud stops: the visitor has moved on (access.ts; no window where the chat runs without a page).
+    globalThis.window?.__mAiAAccess?.stop();
     // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
     // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
     const deciding = this.d.deciding?.();
@@ -1023,7 +1027,7 @@ export class ChatController {
       }
       if (m.status === "streaming") continue;
       vm.id = m.id;
-      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m) });
+      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m), lang: m.lang });
       if (m.status === "complete") this.answered(vm);
       return;
     }
@@ -1060,6 +1064,7 @@ export class ChatController {
       case "message.completed": {
         const m = e.data.message;
         Object.assign(vm, { id: m.id, content: m.content, citations: m.citations, status: m.status, phase: null, createdAt: m.createdAt, quotes: quotesOnly(m) });
+        if (m.lang) vm.lang = m.lang;
         // An offer of a person (1.0.47), also one whose event this page did not see: open while it is the conversation's
         // latest and nobody was asked for since it began (by the server's times, known now; not while the visitor waits).
         if (m.handoffProposed) vm.proposal ??= { open: true };
@@ -1148,9 +1153,11 @@ export class ChatController {
         vm.tools = vm.tools.filter((x) => x.title !== this.d.env.t.stepHandoff);
         const open = this.human.offered(vm);
         vm.proposal = { open, texts };
-        // The focus stays where the visitor types; the question is read out once, after the answer's words while they are
-        // written (answered(): one announcement, two in a row would cut each other off).
-        if (open && !replay && vm.status !== "streaming") view.announce(texts.question);
+        this.keepNote({ a: messageId, p: texts });
+        // The focus stays where the visitor types; the card's heading (its question, or that nobody can answer now) is read
+        // out once, after the answer's words while they are written (answered(): one announcement, two in a row would cut
+        // each other off).
+        if (open && !replay && vm.status !== "streaming") view.announce(cardTexts(this.d.env, texts)!.question);
         break;
       }
       case "handoff.requested": {
@@ -1318,8 +1325,8 @@ export class ChatController {
     const id = this.conversationId;
     if (!id) return;
     const { [id]: own = [], ...others } = this.notes();
-    // Kept once per event (or per message, for an assistant's handoff), also when another tab keeps it too.
-    const key = (n: Note) => (n.m ? `m${n.a}` : n.k);
+    // Kept once per event (or per message, for an assistant's handoff or offer), also when another tab keeps it too.
+    const key = (n: Note) => (n.m ? `m${n.a}` : n.p ? `p${n.a}` : n.k);
     if (key(note) && own.some((n) => key(n) === key(note))) return;
     const all = { ...others, [id]: [...own, note].slice(-NOTES_PER_CONVERSATION) };
     const ids = Object.keys(all);
@@ -1334,8 +1341,9 @@ export class ChatController {
     for (const n of own) {
       const at = n.a === null ? -1 : list.findIndex((m) => m.id === n.a);
       if (n.a !== null && at < 0) continue; // its message is not on this page of the history
-      if (n.m) {
+      if (n.m || n.p) {
         if (at >= 0 && n.h) list[at]!.handoff = n.h;
+        if (at >= 0 && n.p && list[at]!.proposal) list[at]!.proposal!.texts = n.p;
         continue;
       }
       let i = at + 1;

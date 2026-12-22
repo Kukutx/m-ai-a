@@ -12,6 +12,7 @@ import { demoOrigins, isLocalAddress, readSeedOptions, SEED_DEFAULTS } from "../
 import { migrate } from "../src/db/migrate.js";
 import { createSql } from "../src/db/pool.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
+import { previousKeyAdvice } from "../src/ops/rotateSecrets.js";
 import { GALLERY_SITES as DEMO_SITES } from "../src/templates/gallery.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -230,6 +231,16 @@ describe("package scripts", () => {
     });
     expect(reading.map(([name]) => name).sort()).toEqual(["console-access", "dev", "migrate", "rotate-secrets", "seed"]);
     for (const [name, cmd] of reading) expect(cmd, name).toContain("--env-file-if-exists=../../.env");
+  });
+});
+
+describe("rotate-secrets: how long the former key stays", () => {
+  it("says to keep SECRET_KEY_PREVIOUS until the newest channel erasure record ends, else to remove it after the sessions", () => {
+    expect(previousKeyAdvice({ count: 0, until: null })).toBe("Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.");
+    const line = previousKeyAdvice({ count: 3, until: new Date("2026-12-30T03:41:20.500Z") });
+    // Rounded up to the minute: never earlier than the record's end.
+    expect(line).toMatch(/^Keep SECRET_KEY_PREVIOUS until 2026-12-30 03:42 UTC, then remove it: 3 channel erasure records /);
+    expect(previousKeyAdvice({ count: 1, until: new Date("2026-12-30T03:41:00.000Z") })).toMatch(/until 2026-12-30 03:41 UTC, then remove it: 1 channel erasure record match/);
   });
 });
 

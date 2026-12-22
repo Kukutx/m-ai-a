@@ -1,8 +1,8 @@
-import type { HandoffContactLeft, HandoffResult, PageContext } from "@m-ai-a/protocol";
+import type { HandoffContactLeft, HandoffResult, OperatorHours, PageContext } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, getAssistant, handoffOf, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { assignmentOf, getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -11,8 +11,9 @@ import { forModel, visitorTurns } from "./visitorText.js";
 import { handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
-import { closedText, hoursStatus, recordedText } from "./hours.js";
+import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
+import { contactsOfTeam, hasTeams, heldTeam, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -40,6 +41,14 @@ export interface HandoffParams {
    * the team is always notified.
    */
   contact?: HandoffContactLeft | undefined;
+  /**
+   * The group the visitor chose on the card (1.0.55): an id (one of the organization's, else none), null for the general
+   * queue; undefined when no card with groups was shown (the person button without groups, a run handing over, an older
+   * widget). A new request (or one back in the queue) goes to it, and the choice is logged with the card's proposal.
+   */
+  teamId?: string | null | undefined;
+  /** The card the visitor answered (its message), whose proposal the choice is logged with. */
+  proposalId?: string | null | undefined;
 }
 
 type HandoffDeps = { sql: Sql; models: ModelRegistry; log: Logger; bus?: ConversationEvents | undefined };
@@ -49,6 +58,67 @@ export const handoffTaken = () => conflictBecause("a person from the team alread
 
 /** While a request is open, the team is notified again only this long after the last notification. */
 const RENOTIFY_AFTER = "10 minutes";
+
+/** The team's state now, with operator hours set (see teamNow). */
+export interface TeamNow {
+  hours: OperatorHours;
+  /** The hours' own state. */
+  scheduled: HoursState;
+  /** As visitors are told: within the hours, open only while someone who answers in the Inbox is online (withPresence). */
+  status: HoursState;
+  /** Whether a new request is passed on to the team now: not outside the hours in `contact` mode. */
+  recorded: boolean;
+}
+
+/**
+ * Whether someone from the team can answer now (1.0.49) and whether a request made now reaches the team (1.0.54): the
+ * same for the public config, the run (its prompt and offer) and the request. Null without operator hours. `widgetId` is
+ * the request's site, for the general queue and a group alike (1.0.55): only people who may answer it there count
+ * (eligible.ts); null: anyone on any site.
+ */
+export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamRow | null, widgetId: string | null = null): Promise<TeamNow | null> {
+  const general = await tenantOperatorHours(sql, tenantId);
+  // A group (1.0.55): its hours or the organization's, and its members online (a group with none who may: anyone who may).
+  if (team) {
+    const hours = hoursForTeam(team, general);
+    if (!hours) return null;
+    const p = (await presenceByTeam(sql, tenantId, widgetId)).get(team.id) ?? { members: 0, online: 0 };
+    const s = teamState(hours, p.members, p.online, p.members ? false : await operatorOnline(sql, tenantId, widgetId), now)!;
+    return { hours, scheduled: s.scheduled, status: s.status, recorded: s.scheduled.open || hours.outsideHours !== "contact" };
+  }
+  const hours = general;
+  if (!hours) return null;
+  const scheduled = hoursStatus(hours, now);
+  const status = scheduled.open ? withPresence(scheduled, await operatorOnline(sql, tenantId, widgetId)) : scheduled;
+  return { hours, scheduled, status, recorded: scheduled.open || hours.outsideHours !== "contact" };
+}
+
+/** A group the assistant does not offer (1.0.55): nothing is recorded, and the visitor is asked again. */
+export const teamNotOffered = () => conflictBecause("the group chosen is not offered now: choose again", "team_not_offered");
+
+/**
+ * The group of the request (1.0.55), read on the locked conversation. An open request: its own (a choice sent with it
+ * changes nothing). A new one, or one back in the queue: the visitor's choice on the card, also with a contact left
+ * after it (the card sends it with the form); only a group the assistant offers, one of the organization's while it
+ * asks first (the card shows groups only then): another id, or a group deleted meanwhile, is refused (teamNotOffered).
+ * Without a choice: back in the queue, its group; a contact after a request that ended at its limit (the form under that
+ * end), that request's group; else the general queue. Nothing is guessed from earlier choices.
+ */
+async function requestTeam(
+  tx: Tx,
+  p: HandoffParams,
+  conv: Pick<ConversationRow, "team_id"> & { fresh: boolean; released: boolean; expired: boolean },
+): Promise<TeamRow | null> {
+  if (!conv.fresh && !conv.released) return conv.team_id ? heldTeam(tx, p.tenantId, conv.team_id) : null;
+  if (p.teamId !== undefined) {
+    if (!p.teamId) return null;
+    const team = handoffOf(p.assistant.handoff).confirm ? await heldTeam(tx, p.tenantId, p.teamId) : null;
+    if (!team) throw teamNotOffered();
+    return team;
+  }
+  const kept = conv.released || (conv.fresh && !!p.contact && conv.expired);
+  return kept && conv.team_id ? heldTeam(tx, p.tenantId, conv.team_id) : null;
+}
 
 
 /**
@@ -63,36 +133,63 @@ const RENOTIFY_AFTER = "10 minutes";
  * Taken over by a person: nothing changes.
  *
  * A new request and one back in the queue wait `handoff.waitMinutes` (1.0.47; see handoffWaits.ts), unless recorded
- * outside the operator hours; an open one keeps its limit. Either starts a wait that every open tab is told of
- * (`conversation.updated`, through `bus`).
+ * outside the operator hours, while nobody of the team is online (1.0.54) or with a contact left; an open one keeps its
+ * limit. Either starts a wait that every open tab is told of (`conversation.updated`, through `bus`).
  *
  * Operator hours (1.0.49), when the organization set them: outside them, a new request is not recorded in `contact` mode
  * (nothing is written or sent; the visitor reads when the team is back and how to reach it), and in `message` mode it is
  * recorded without a limit on the wait and marked (`handoff_outside_at`, the webhook's `outsideHours`). The result then
- * says `recorded`, `available` and `opensAt`; without hours it is as before.
+ * says `recorded`, `available` and `opensAt`; without hours it is as before. Within them while nobody of the team is
+ * online (1.0.54), a request is recorded as in `message` mode, without a limit on the wait (it stays in the Inbox until
+ * someone answers or resolves it), is not `available`, and the visitor reads that it was passed on and that the team will
+ * answer there when someone is available, never a promise of a reply at a time. In `contact` mode outside the hours, an assistant
+ * that asks first is told so at once (`onlyOpen`): there is nothing to offer.
  */
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams & { onlyOpen?: false | undefined }): Promise<HandoffResult>;
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promise<HandoffResult | null>;
 export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promise<HandoffResult | null> {
   const { sql } = deps;
   const language = p.language ?? (await conversationLanguage(sql, p.tenantId, p.conversationId, [p.context?.locale, ...(p.locales ?? [])]));
-  const hours = await tenantOperatorHours(sql, p.tenantId);
   const now = new Date();
-  const status = hours ? hoursStatus(hours, now) : null;
-  const outside = !!status && !status.open;
+  // An assistant that asks first offering groups (1.0.55): the card is offered also while the general queue is closed,
+  // and the group chosen on it decides (some may be open; a closed one gives its contacts and the leave option).
+  const offersGroups = !!p.onlyOpen && handoffOf(p.assistant.handoff).confirm && (await hasTeams(sql, p.tenantId));
+  // What the request's destination is like now: the general queue's, or with a group (1.0.55) its hours and its people
+  // on the request's site (eligible.ts). Set on the locked row below.
+  // (Fields of one object: set in the transaction's callback, read after it.)
+  const d: { group: TeamRow | null; team: TeamNow | null; hours: OperatorHours | null; status: HoursState | null; outside: boolean; away: boolean } = {
+    group: null,
+    team: null,
+    hours: null,
+    status: null,
+    outside: false,
+    // Within the hours with nobody of the team online (1.0.54): nobody is waited for, as outside them.
+    away: false,
+  };
   // Decided on the locked row: two requests at once notify the team once.
   const state = await sql.begin(async (tx) => {
-    const [conv] = await tx<(ConversationRow & { taken: boolean; fresh: boolean; released: boolean; due: boolean | null })[]>`
+    const [conv] = await tx<(ConversationRow & { taken: boolean; fresh: boolean; released: boolean; expired: boolean; due: boolean | null })[]>`
       SELECT *, mode = 'human' AS taken,
         (handoff_at IS NULL OR handoff_resolved_at IS NOT NULL) AS fresh,
         COALESCE(handoff_released_at >= handoff_at, false) AS released,
+        COALESCE(handoff_resolved_at = handoff_expired_at, false) AS expired,
         GREATEST(handoff_notified_at, handoff_at) < now() - ${RENOTIFY_AFTER}::interval AS due
       FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId} FOR UPDATE`;
     if (!conv) return null;
     if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
-    if (p.onlyOpen && (conv.fresh || conv.released)) return "none" as const;
-    // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below).
+    d.group = await requestTeam(tx, p, conv);
+    d.team = await teamNow(tx, p.tenantId, now, d.group, conv.widget_id);
+    d.hours = d.team?.hours ?? null;
+    d.status = d.team?.scheduled ?? null;
+    d.outside = !!d.status && !d.status.open;
+    d.away = !!d.team && !d.outside && !d.team.status.open;
+    const { outside, away, hours } = d;
+    const group = d.group;
+    if (offersGroups && (conv.fresh || conv.released)) return "none" as const;
+    // Outside hours, contact mode: a new request is not recorded (an open one is only reminded, as below), and an
+    // assistant that asks first offers nothing.
     if (outside && hours!.outsideHours === "contact" && (conv.fresh || conv.released) && !p.contact) return "closed" as const;
+    if (p.onlyOpen && (conv.fresh || conv.released)) return "none" as const;
     const contact = p.contact ? tx.json(p.contact as never) : null;
     // Read after the lock (not with it: that statement sees the wait as it was before a request it waited for).
     const [wait] = await tx<{ handoff_expires_at: Date | null }[]>`SELECT ${waitExpiry(tx)} FROM conversations WHERE id = ${conv.id}`;
@@ -101,14 +198,15 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = now(), handoff_reason = ${p.reason}, handoff_resolved_at = NULL, handoff_resolved_by = NULL, handoff_released_at = NULL,
           handoff_notified_at = now(), handoff_wait_ended_at = NULL, handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END,
-          handoff_contact = ${contact}
+          handoff_contact = ${contact}, team_id = ${group?.id ?? null}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.released) {
       // Back in the queue from the hand-back time, as the inbox shows it; the visitor waits from now (handoff_asked_at).
       [row] = await tx<ConversationRow[]>`
         UPDATE conversations SET handoff_at = handoff_released_at, handoff_released_at = NULL, handoff_notified_at = now(), handoff_wait_ended_at = NULL,
-          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact)
+          handoff_asked_at = now(), handoff_outside_at = CASE WHEN ${outside}::boolean THEN now() END, handoff_contact = COALESCE(${contact}, handoff_contact),
+          team_id = ${p.teamId !== undefined ? (group?.id ?? null) : tx`COALESCE(${group?.id ?? null}, team_id)`}, handoff_transferred_at = NULL
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     } else if (conv.due || p.contact) {
@@ -118,12 +216,13 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId}
         RETURNING *`;
     }
-    // A new wait (a new request, or back in the queue): with the limit, unless recorded outside the operator hours.
+    // A new wait (a new request, or back in the queue): with the limit, unless nobody of the team can answer now or a contact
+    // is with the request (also one left before a hand-back, which the visitor is told of).
     let waiting: ConversationRow | null = null;
     let expires = wait?.handoff_expires_at ?? null;
     if (row && (conv.fresh || conv.released || p.contact)) {
-      // Outside hours, or with a contact left (the team gets back to the visitor): no limit on the wait.
-      if (row.handoff_outside_at || p.contact) {
+      // Outside hours, nobody online, or with a contact left (the team gets back to the visitor): no limit on the wait.
+      if (row.handoff_outside_at || away || row.handoff_contact) {
         expires = null;
         await endWait(tx, row.id);
       } else {
@@ -131,18 +230,37 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       }
       waiting = { ...row, handoff_expires_at: expires };
     }
+    // The visitor's choice on a card with groups (1.0.55), with the group proposed on it: logged for each new request.
+    if (row && (conv.fresh || conv.released) && p.teamId !== undefined) {
+      await logTeamEvent(tx, {
+        tenantId: p.tenantId,
+        conversationId: p.conversationId,
+        kind: "chosen",
+        team: group ? { id: group.id, name: group.name } : null,
+        proposedTeamId: p.proposalId ? await proposedOn(tx, p.tenantId, p.proposalId) : null,
+        messageId: p.proposalId ?? null,
+        actor: { id: null, name: "visitor" },
+      });
+    }
     // A row was written only when the team is to be notified.
     return { at: (row ?? conv).handoff_at, expires, notify: row ?? null, waiting, taken: false };
   });
   if (state === "none") return null;
+  const { group, team, hours, status, outside } = d;
   // A contact is never thanked for when it was not stored (a person joined meanwhile).
   if (p.contact && typeof state === "object" && state?.taken) throw handoffTaken();
   // The hours' fields, only when set (without them the result is as before 1.0.49).
   const opensAt = status?.opensAt ? status.opensAt.toISOString() : null;
+  // A request to a group (1.0.55): its own page and contacts, in place of the assistant's, with every result (also while
+  // someone of it can answer: shown when a wait for it ends at its limit); the visitor's side shows them when nobody can.
+  const own = group ? contactsOfTeam(group) : null;
+  const contacts = own ? { contacts: { phone: own.phone, email: own.email } } : {};
+  const url = own?.url ?? p.assistant.handoff.url;
   if (state === "closed") {
     return {
       ...closedText(hours!, status!, language.language, language.found, now),
-      url: p.assistant.handoff.url,
+      url,
+      ...contacts,
       requestedAt: now.toISOString(),
       expiresAt: null,
       available: false,
@@ -150,8 +268,15 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       opensAt,
     };
   }
-  const availability = status ? { available: status.open || !!state?.taken, recorded: true, opensAt: state?.taken ? null : opensAt } : {};
-  const recorded = outside && !state?.taken ? recordedText(hours!, status!, language.language, now) : null;
+  const availability = team ? { available: team.status.open || !!state?.taken, recorded: true, opensAt: state?.taken ? null : opensAt } : {};
+  // Outside the hours, when replies start; within them while nobody is online, only that someone may come online.
+  const recorded = state?.taken
+    ? null
+    : outside
+      ? recordedText(hours!, status!, language.language, now)
+      : team && !team.status.open
+        ? texts(language.language).handoffRecordedSoon
+        : null;
   // Every open tab (and a reload) shows the wait and its limit.
   if (state?.waiting && deps.bus) {
     await deps.bus
@@ -160,10 +285,11 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   }
   const result = (at: Date | null | undefined): HandoffResult => ({
     ...(recorded ? { message: recorded, lang: language.language } : handoffShown(p.assistant, language)),
-    url: p.assistant.handoff.url,
+    url,
     requestedAt: (at ?? new Date()).toISOString(),
     expiresAt: state?.expires ? state.expires.toISOString() : null,
     ...availability,
+    ...contacts,
   });
   const open = state?.notify;
   if (!open) return result(state?.at);

@@ -21,7 +21,9 @@ import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
-import { requestHandoff } from "./handoff.js";
+import { requestHandoff, teamNow } from "./handoff.js";
+import { listTeams, logTeamEvent, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
@@ -48,11 +50,24 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, type FailureCode, type Messages } from "../i18n/messages.js";
+import {
+  addressOf,
+  answerLanguage,
+  handoffForeign,
+  handoffMessage,
+  languageOf,
+  localizedDefault,
+  messages,
+  ownVersion,
+  type FailureCode,
+  type Messages,
+  textLanguage,
+} from "../i18n/messages.js";
 import { withPageNames } from "../i18n/phrases.js";
 import { chooseLanguage } from "../i18n/answerLanguages.js";
 import { answerLanguagesOf } from "../db/store.js";
 import { languageNoteGiven, noteLead, officialTextLines, runLanguage, withoutServerLines } from "./runLanguage.js";
+import { contactNamesIn } from "../i18n/versions.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -200,6 +215,23 @@ export interface EndedRun {
 function endedRunTexts(r: EndedRun) {
   const policy = answerLanguagesOf({ id: "run", answer_languages: r.answer_languages ?? null, source_language_note: false });
   return messages(chooseLanguage(policy, [r.question ?? ""], { page: r.locale, session: r.default_locale }).language, addressOf({ style: { address: r.address as never } }));
+}
+
+/**
+ * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
+ * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
+ * (no model asked, or the quoting mode's "nothing found", which cites nothing); none for quotes from the sources (`cited`),
+ * which stay in the sources' language.
+ */
+export function answerTextLanguage(
+  mode: "quotes" | "model" | null,
+  cited: boolean,
+  question: string,
+  language: string,
+  ...locales: (string | null | undefined)[]
+): string | null {
+  if (mode === "quotes") return cited ? null : language;
+  return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
 }
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
@@ -422,11 +454,12 @@ export class RunExecutor {
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
     /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
     onOpenPage: (input: Record<string, unknown>) => Promise<string>,
-    onHandoff: (reason: string) => Promise<string>,
+    onHandoff: (reason: string, team?: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
     /** The steps' titles, in the answer's language. */
     t: Pick<Messages, "searchStep" | "pageStep" | "handoffStep">,
+    groups: TeamRow[] = [],
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
     const tools = new Map<string, RunTool>();
@@ -453,11 +486,11 @@ export class RunExecutor {
     }
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
-        def: handoffToolFor(confirm),
+        def: handoffToolFor(confirm, confirm ? groups : []),
         title: t.handoffStep,
         kind: "builtin",
         confirm: false,
-        run: async (input) => ({ content: await onHandoff(String(input.reason ?? "")), isError: false }),
+        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : undefined), isError: false }),
       });
     }
     if (a.action_ids.length) {
@@ -642,22 +675,74 @@ export class RunExecutor {
       const askFirst = a.handoff.enabled && handoffOf(a.handoff).confirm!;
       const confirm =
         askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
+      // Nobody of the team can answer now (1.0.54, operator hours): the model offers no person and promises no reply,
+      // and the card says so, with the office's contacts; "closed" when a request would not reach the team either.
+      // Only people who may answer on the conversation's site count (eligible.ts), as for the alerts.
+      const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date(), null, job.widgetId) : null;
+      // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
+      // is away while one of them can.
+      const groups = confirm ? await listTeams(sql, job.tenantId) : [];
+      const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
+      const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
+      const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
-      const propose = async (reason: string | null): Promise<void> => {
+      const propose = async (reason: string | null, modelTeam?: string): Promise<void> => {
         if (offer.proposal || !assistantMsg) return;
         offer.proposal = { reason };
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
-        // The card's texts in the visitor's language (a language the server has texts for).
+        // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
+        // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
+        // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
         const card = messages(spoken.language, address).handoffCard;
-        await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
+        const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
+        // The group the visitor's words point to (1.0.55): the model's choice when it names one, else a clear match of
+        // their words with the groups' names and sentences; none when unsure. Logged, so right proposals can be counted.
+        const named = modelTeam ? groups.find((g) => g.name.trim().toLowerCase() === modelTeam.trim().toLowerCase()) : undefined;
+        const proposedId = groups.length ? (named?.id ?? proposeTeam(groups, [visitor.question, reason ?? "", ...visitor.history.filter((t) => t.role === "user").slice(-3).map((t) => t.content)])) : null;
+        const proposed = proposedId ? groups.find((g) => g.id === proposedId) : undefined;
+        if (proposed) {
+          await logTeamEvent(sql, {
+            tenantId: job.tenantId,
+            conversationId: job.conversationId,
+            kind: "proposed",
+            team: { id: proposed.id, name: proposed.name },
+            messageId: assistantMsg.id,
+            actor: { id: null, name: named ? "assistant" : "words" },
+          });
+        }
+        await send("handoff.proposed", {
+          messageId: assistantMsg.id,
+          question: card.question,
+          line: card.line,
+          yes: card.yes,
+          no: card.no,
+          lang: spoken.language,
+          ...(team && away
+            ? {
+                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()),
+                away: card.away,
+                leave: card.leave,
+                stay: card.stay,
+                leaveNote: card.leaveNote,
+                contacts: contactNamesIn(a, w?.default_locale, spoken.language),
+              }
+            : {}),
+          ...(groups.length
+            ? {
+                teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })),
+                ...(proposed ? { proposedTeamId: proposed.id } : {}),
+                teamTexts: messages(spoken.language, address).teamCard,
+              }
+            : {}),
+        });
       };
       /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
       let allowed: Promise<boolean> | undefined;
       const newRequestAllowed = () =>
         (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
-      const onHandoff = async (reason: string): Promise<string> => {
+      const onHandoff = async (reason: string, modelTeam?: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
@@ -670,8 +755,8 @@ export class RunExecutor {
           (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
           (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
-          await propose(reason || null);
-          return proposalResult(answerIn);
+          await propose(reason || null, modelTeam);
+          return proposalResult(answerIn, !!away);
         }
         if (!handedOff) {
           handedOff = true;
@@ -776,7 +861,7 @@ export class RunExecutor {
       const turn =
         a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
-              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
+              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log, forModel: models.hasLanguageModel(a.model_alias) }),
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
@@ -815,7 +900,7 @@ export class RunExecutor {
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t, groups);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
@@ -929,6 +1014,7 @@ export class RunExecutor {
             }
           : undefined,
         handoffConfirm: confirm,
+        ...(away ? { handoffAway: away } : {}),
         memory: memory !== undefined,
         style: styleOf(a),
         playbooks,
@@ -1147,13 +1233,15 @@ export class RunExecutor {
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
-      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
+      // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
+      const lang = spokenIn.languages && answerMode === "model" ? language : answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
+      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
+      answered = true;
+      const answer = toMessage(finished);
       await send("message.completed", { message: answer, answerMode });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.

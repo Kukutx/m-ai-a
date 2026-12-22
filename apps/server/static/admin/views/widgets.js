@@ -1392,7 +1392,19 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
     contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
+    // Larger text and answers read aloud (1.0.55): until saved, they follow the style (on with Institutional).
+    largerText: h("input", { type: "checkbox", checked: w?.features.largerText ?? w?.theme.preset === "institutional" }),
+    readAloud: h("input", { type: "checkbox", checked: w?.features.readAloud ?? w?.theme.preset === "institutional" }),
   };
+  // Not saved yet and not changed here: they follow the style chosen in this window, and a save leaves them unsaved, so
+  // on the site they keep following the style it shows (its data-preset, else this one).
+  const aidChanged = { largerText: false, readAloud: false };
+  for (const k of ["largerText", "readAloud"]) {
+    if (w?.features[k] !== undefined) continue;
+    f[k].addEventListener("change", () => (aidChanged[k] = true));
+    f.preset.addEventListener("change", () => aidChanged[k] || (f[k].checked = f.preset.value === "institutional"));
+  }
+  const aidValue = (k) => (w?.features[k] !== undefined || aidChanged[k] ? f[k].checked : undefined);
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
   f.assistantId.value = w?.assistantId ?? assistantsList[0]?.id;
@@ -1504,7 +1516,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1650,6 +1662,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
+            largerText: aidValue("largerText"),
+            readAloud: aidValue("readAloud"),
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1923,6 +1937,17 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           tick(f.history, tx("Conversation history")),
           tick(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the chat."), tx("Help lists the knowledge as articles visitors can browse, search and read.")),
           narrow(field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
+        ),
+        group(
+          tx("Reading aids"),
+          tx("On to begin with for the Institutional style."),
+          tick(f.largerText, tx("Larger text (A+)"), tx("Visitors choose the text size in the chat's menu."), tx("Normal, large or extra large, kept on their device for their next visits.")),
+          tick(
+            f.readAloud,
+            tx("Read answers aloud"),
+            tx("A speaker button under each answer reads it with a voice of the visitor's device."),
+            tx("The text is not sent anywhere. Where the device has no voice for the chat's language, the button does not show."),
+          ),
         ),
         advanced(
           group(
