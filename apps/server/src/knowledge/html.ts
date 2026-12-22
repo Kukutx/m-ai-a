@@ -1651,7 +1651,7 @@ class CardOutline {
     const level = this.cards.some((c) => original > c.level) ? Math.min(original + 1, 6) : original;
     const parent = heading.parentNode;
     const section = this.open.find((s) => s.level === level);
-    const card = section && section.parent !== parent ? cardOf(section, heading, this.held) : null;
+    const card = section && section.parent !== parent ? cardOf(section, heading, this.held, original, level) : null;
     // A card: inside a later element of the section heading's own element. Not below level 6 (none is written).
     const written = card ? Math.min(level + 1, 6) : level;
     if (card && !this.cards.some((c) => c.el === card)) this.cards.push({ el: card, level });
@@ -1671,9 +1671,11 @@ class CardOutline {
 
 /**
  * The child of the section heading's element that holds the heading, when the heading is that section's card: no text
- * between the section heading and it, other than the section's cards before it.
+ * between the section heading and it, other than the section's cards before it, and the heading opens it (at most a
+ * label before it inside it, as `kickerAfterHeading` moves, or the cards before it). Not a card at level 5 or 6 when it
+ * holds deeper headings: there is no level below for them, and written at the card's they would close it.
  */
-function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>): Node | null {
+function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>, original: number, level: number): Node | null {
   let el: Node = heading;
   while (el.parentNode && el.parentNode !== section.parent) el = el.parentNode;
   if (el.parentNode !== section.parent) return null;
@@ -1681,7 +1683,21 @@ function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading:
   const from = siblings.indexOf(section.heading);
   const to = siblings.indexOf(el);
   if (from < 0 || to <= from) return null;
-  return siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text)) ? el : null;
+  if (!siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text))) return null;
+  if (!cards.has(el) && !opens(el, heading)) return null;
+  if (level >= 5 && el.nodeType === NodeType.ELEMENT_NODE && selectInside(el as HTMLElement, "h1,h2,h3,h4,h5,h6").some((h) => Number(h.tagName.slice(1)) > original)) return null;
+  return el;
+}
+
+/** Whether the heading opens the element that holds it: before it inside it, no text or only a label. */
+function opens(el: Node, heading: Node): boolean {
+  const before: string[] = [];
+  for (let n = heading; n !== el && n.parentNode; n = n.parentNode) {
+    const kin = n.parentNode.childNodes;
+    for (const k of kin.slice(0, kin.indexOf(n)).reverse()) before.unshift(plain(k.text));
+  }
+  const text = plain(before.join(" "));
+  return !text || kickerLabel(text) !== null;
 }
 
 /**

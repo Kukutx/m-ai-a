@@ -148,21 +148,29 @@ const inTurn = <T>(a: T[], b: T[]): T[] => Array.from({ length: Math.max(a.lengt
 
 const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.content.slice(0, 200)}`;
 
+/** Whether `a` gives `b`, another passage of its page: `a` is the page whole, or two passages of it that `b` is or has. */
+const gives = (a: SourcePassage, b: SourcePassage) => {
+  if (a.given?.includes(a.documentId)) return true;
+  const ids = b.given ?? (b.chunkId ? [b.chunkId] : []);
+  return !!a.given && !b.given?.includes(b.documentId) && ids.length > 0 && ids.every((id) => a.given!.includes(id));
+};
+
 /**
  * Passages in order, each once: not one given already or set aside as a copy of one, nor another page's copy of a
  * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
- * PASSAGES, numbered again. A short page given whole or by two passages (`matched`) once: a passage of it that its
- * text holds already is left out, and it takes the place of the passages of it taken before that it holds.
+ * PASSAGES, numbered again. A short page given whole or by two passages (`given`, what a search gives of it) once: a
+ * passage of it given already that way is left out, and the page whole, or two passages of it, take the place of the
+ * passages of it taken before that they give (whole before two passages, two passages before one of them).
  */
 function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
   const taken = new Set<string>();
   const perDoc = new Map<string, number>();
   const out: SourcePassage[] = [];
   for (const x of list) {
-    if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) continue;
     const page = out.filter((o) => o.documentId === x.documentId);
-    if (page.some((o) => o.matched && o.content.includes(x.content.trim()))) continue;
-    const held = x.matched ? page.filter((o) => x.content.includes(o.content.trim())) : [];
+    if (page.some((o) => gives(o, x))) continue;
+    const held = page.filter((o) => gives(x, o));
+    if (!held.length && (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c))))) continue;
     if (held.length) {
       out.splice(out.indexOf(held[0]!), 1, x);
       for (const o of held.slice(1)) out.splice(out.indexOf(o), 1);
