@@ -949,9 +949,15 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
   .hours-schedule .choices{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
   .hours-schedule textarea{max-width:48rem}
 }
+/* The office's e-mail form within its card on a phone with larger text: its one column no wider than the card (a form's
+   auto column takes its widest word), and the buttons' words wrap rather than pass the edge. */
+#handoff-mail>form{grid-template-columns:minmax(0,1fr)}
+#handoff-mail .btn{white-space:normal;max-width:100%;text-align:start}
+/* A choice's radio keeps its size beside a long text, as .check's (the general label.choice rule lets it shrink). */
+:is(.hours-form,.hours-schedule) label.choice>input{flex:none}
 /* A schedule inside a group of its own (a group's hours, in its dialog): the week has no frame inside that frame, its
    name a heading over its days; on a phone the frame's border and padding are the room a range needs for one line. */
-fieldset.box .hours-schedule>fieldset.box{border:0;border-radius:0;padding:0}
+fieldset.box .hours-schedule>fieldset.box{border:0;border-radius:0;padding:0;margin-inline:0}
 fieldset.box .hours-schedule>fieldset.box>legend{padding:0;margin-bottom:2px}
 /* A button of the schedule («Copy Monday's hours to Tuesday–Friday») wraps where its line is too short, as GOV.UK's and
    Material's do, instead of running past the card on a phone. */
