@@ -468,7 +468,7 @@ function paragraph(text: string, opts: RenderOptions, action: boolean): HTMLPara
  * their text (`urls`: "text (address)"), no code, emphasis or heading marks.
  */
 export function plainText(md: string, { urls = false }: { urls?: boolean } = {}): string {
-  return md
+  return tabbed(md)
     .replace(/\s?\[(\d{1,2})\](?!\()/g, "")
     .replace(/!?\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g, (_, text: string, url: string) =>
       urls && safeUrl(url) && text.trim() !== url ? `${text.trim() ? `${text} ` : ""}(${url.replace(/^mailto:/, "")})` : text,
@@ -486,6 +486,34 @@ export function plainText(md: string, { urls = false }: { urls?: boolean } = {})
     .replace(/(^|[^\w*])[*_](?=[^\s*_])([^*_\n]*?[^\s*_])[*_](?![\w*])/g, "$1$2")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** A table's rows as lines of cells apart by tabs, as a spreadsheet or a document takes a table; no line of dashes (1.0.55). */
+function tabbed(md: string): string {
+  const lines = md.split("\n");
+  const out: string[] = [];
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (isFence(l)) fenced = !fenced;
+    if (fenced || !l.includes("|") || !isTableSep(lines[i + 1] ?? "")) {
+      out.push(l);
+      continue;
+    }
+    out.push(splitRow(l).join("\t"));
+    for (i += 2; i < lines.length && lines[i]!.includes("|") && lines[i]!.trim(); i++) out.push(splitRow(lines[i]!).join("\t"));
+    i--;
+  }
+  return out.join("\n");
+}
+
+/** Code spans, link addresses and bare addresses: where "[1]" is no citation marker (1.0.55). */
+const NOT_MARKERS = /`[^`\n]+`|\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)|https?:\/\/[^\s<>()]*/g;
+
+/** `f` applied to `text` with the parts `re` finds set aside meanwhile (kept as they are). Linear. */
+function aside(text: string, re: RegExp, f: (s: string) => string): string {
+  const kept: string[] = [];
+  return f(text.replace(/[\uE000\uE001]/g, "").replace(re, (m) => `\uE000${kept.push(m) - 1}\uE001`)).replace(CODE_MARK, (_, n: string) => kept[Number(n)] ?? "");
 }
 
 /** A citation marker, not a link's text, with the spaces before it. */
@@ -511,9 +539,11 @@ export function collapseCitations(md: string): string {
     .map((lines) => {
       const text = lines.join("\n");
       if (lines.some(isFence) || !text.includes("[")) return text;
-      const lastAt = new Map<string, number>();
-      for (const m of text.matchAll(MARKER)) lastAt.set(m[1]!, m.index);
-      return text.replace(MARKER, (all: string, n: string, at: number) => (lastAt.get(n) === at ? all.trimStart() : "")).replace(AFTER_STOP, "$2$1");
+      return aside(text, NOT_MARKERS, (rest) => {
+        const lastAt = new Map<string, number>();
+        for (const m of rest.matchAll(MARKER)) lastAt.set(m[1]!, m.index);
+        return rest.replace(MARKER, (all: string, n: string, at: number) => (lastAt.get(n) === at ? all.trimStart() : "")).replace(AFTER_STOP, "$2$1");
+      });
     })
     .join("\n");
 }
@@ -525,7 +555,14 @@ export function collapseCitations(md: string): string {
  */
 export function citationNumbers(md: string, known?: Set<number>): Map<number, number> {
   const out = new Map<number, number>();
-  for (const m of md.matchAll(/\[(\d{1,2})\](?!\()/g)) {
+  // Not in code (a block, a span) nor in an address: numbers there are no sources (also while an answer streams).
+  let fenced = false;
+  const prose = md
+    .split("\n")
+    .filter((l) => (isFence(l) ? ((fenced = !fenced), false) : !fenced))
+    .join("\n")
+    .replace(NOT_MARKERS, "");
+  for (const m of prose.matchAll(/\[(\d{1,2})\](?!\()/g)) {
     const n = Number(m[1]);
     if (!out.has(n) && (!known || known.has(n))) out.set(n, out.size + 1);
   }

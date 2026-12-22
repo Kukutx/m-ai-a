@@ -213,6 +213,8 @@ describe("every route, as a console session in the cookie", () => {
     const page = await app.request("/admin/");
     expect(page.headers.get("content-type")).toMatch(/^text\/html/);
     expect(page.headers.get("content-security-policy")).toMatch(/^default-src 'self'; script-src 'self';/);
+    // Its images only from itself: no other site is told when an operator opens one of its pages.
+    expect(page.headers.get("content-security-policy")).toContain("img-src 'self' data: blob:;");
     const demo = await app.request("/demo");
     expect(demo.headers.get("content-security-policy")).toBe(DEMO_CSP);
     const api = await app.request("/openapi.json");
