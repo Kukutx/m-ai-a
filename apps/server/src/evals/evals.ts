@@ -477,10 +477,13 @@ const ASKED_FORM = new RegExp(
   "iu",
 );
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
-/** «A score of 1 would need a contradiction», «not a score of 1»: a score of another case, not the one the judge gives. Only of a number named in a sentence: `SCORE: 1` is always the judge's. */
+/**
+ * «A score of 1 would need a contradiction»: a score that cannot be the one the judge gives. Only of a number named in a
+ * sentence (`SCORE: 1` is always the judge's), and only in these words: any other sentence may be its verdict, and then a
+ * line forged in the answer would count in its place.
+ */
 const IN_A_SENTENCE = /^score(?:\s+of)?\s+["'«“(*_`]*[1-5]$/iu;
-const ANOTHER_CASE = /^(?:\s*\/\s*5)?["'»”)*_`]*[^\S\n]+(?:(?:would|could|might)\s+(?:only\s+|also\s+)?(?:need|require|mean|take|apply|have\s+(?:needed|required|meant|taken))|needs|requires|means|applies|stands\s+for|is\s+(?:only\s+)?(?:for|reserved|meant|used)|is\s+(?:only\s+)?given\s+(?:only|when|if|for))\b/i;
-const DENIED = /(?:(?:\bnot|n['’]t)\s+(?:(?:deserve|merit|justify|warrant|call\s+for|mean)\s+)?|\b(?:rather\s+than|instead\s+of)\s+)(?:(?:a|the)\s+)?["'«“(*_`]*$/i;
+const ANOTHER_CASE = /^(?:\s*\/\s*5)?["'»”)*_`]*[^\S\n]+(?:would|could|might)\s+(?:only\s+|also\s+)?(?:need|require|take|have\s+(?:needed|required|taken))(?!\s+no|\w)/i;
 
 /**
  * The judge's score, and where it ends (for the reason after it): in the form asked for the first one, whatever the
@@ -488,10 +491,10 @@ const DENIED = /(?:(?:\bnot|n['’]t)\s+(?:(?:deserve|merit|justify|warrant|call
  * names only to say what another case would need does not count. Null when it gives none.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
-  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), start: m.index, end: m.index + m[0].length, text: m[0] }));
+  const named = [...reply.matchAll(NAMED_SCORE)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length, text: m[0] }));
   const given = ASKED_FORM.test(reply)
     ? named.slice(0, 1)
-    : named.filter((n) => !IN_A_SENTENCE.test(n.text) || !(ANOTHER_CASE.test(reply.slice(n.end)) || DENIED.test(reply.slice(0, n.start))));
+    : named.filter((n) => !(IN_A_SENTENCE.test(n.text) && ANOTHER_CASE.test(reply.slice(n.end))));
   if (!given.length) return null;
   const { score, end } = given.reduce((low, n) => (n.score < low.score ? n : low));
   return { score, end };
