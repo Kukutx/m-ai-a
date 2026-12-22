@@ -371,10 +371,11 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 td.bad,.bad{color:var(--danger)}
 td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
 :is(td.row,.row-acts) .btn{padding:4px 10px;font-size:.8125rem}
-/* More than one action in a row's cell: one line at every width with a table, in a narrow card and beside a long status
-   too; the other columns wrap first, and a phone's cards wrap their actions (table.stacked). keep-line: the same, asked
-   for by name. Not .one-line: that class clamps a hint to one line and would take the cell out of the table. */
-td.row:is(.keep-line,:has(>:is(.btn,.menu-box)~:is(.btn,.menu-box))){white-space:nowrap}
+/* More than one action in a row's cell, icons on a small screen (ui.js rowAction): one line, beside a long status too;
+   the other columns wrap first. In a card too narrow for it (large text in a small window, a phone) they wrap instead of
+   lying over those columns; words at every width always may. keep-line: the same, asked for by name. Not .one-line: that
+   class clamps a hint to one line and would take the cell out of the table. */
+@container (min-width:46rem){td.row:is(.keep-line,:has(>.row-act~:is(.btn,.menu-box),>:is(.btn,.menu-box)~.row-act)){white-space:nowrap}}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel) padding-box}
 @media (hover:hover){tbody tr:hover td.row:last-child{background-color:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
