@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { ChannelConnection, ChannelConnectionInput, ChannelField } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
-import type { Sql } from "../db/pool.js";
+import { liftStatementLimit, type Sql } from "../db/pool.js";
 import type { WidgetRow } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
@@ -213,7 +213,10 @@ export async function saveConnection(
   // another person's address here (a Telegram id with the same digits), so their threads go (their conversations stay,
   // in the Inbox): someone who writes on the new provider starts a thread of their own and never gets an earlier
   // person's conversations or copy.
-  if (before && before.provider !== input.provider) await sql`DELETE FROM channel_threads WHERE tenant_id = ${widget.tenant_id} AND widget_id = ${widget.id}`;
+  if (before && before.provider !== input.provider) {
+    await liftStatementLimit(sql);
+    await sql`DELETE FROM channel_threads WHERE tenant_id = ${widget.tenant_id} AND widget_id = ${widget.id}`;
+  }
   return { row: row!, before };
 }
 

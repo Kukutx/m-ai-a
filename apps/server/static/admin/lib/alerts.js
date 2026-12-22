@@ -145,18 +145,21 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 
 /**
  * Shows an alert on this computer: through the worker when registered, with the tag the worker's push uses, so the
- * same request shows once whichever comes first (a second one of the same kind within 20 s is left out); else as a
- * notification of this page. A click opens the request. Never with what anyone wrote: `title` and `body` are fixed
- * words and a site's name.
+ * same request shows once whichever comes first (the same `event` still on screen is left out, as the worker does; so
+ * are several messages in a row within 20 s); else as a notification of this page. A click opens the request. Never with
+ * what anyone wrote: `title` and `body` are fixed words and a site's name.
  */
-export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request" } = {}) {
+export async function showAlert(title, { body = "", conversationId = "", view = "waiting", kind = "request", event = "" } = {}) {
   const tag = conversationId ? `m-ai-a-${conversationId}` : "m-ai-a-test";
   const hash = conversationId ? `#/inbox?tab=${view === "mine" ? "mine" : "waiting"}&c=${encodeURIComponent(conversationId)}` : "#/inbox";
   try {
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
-      const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
-      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), who: ownerId() } });
+      const who = ownerId();
+      const same = ({ data: d }) => event && d?.event === event && d.who === who;
+      const recent = ({ data: d }) => (kind === "message" || !event || !d?.event) && d?.kind === kind && Date.now() - (d.at ?? 0) < 20_000;
+      const shown = (await reg.getNotifications({ tag })).some((n) => same(n) || recent(n));
+      if (!shown) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), event, who } });
       return true;
     }
   } catch {}
@@ -257,8 +260,9 @@ export async function testAlert() {
 }
 
 /**
- * What this tab answers to a click on a notification for `who` (none: a push, for whoever this browser's subscription
- * carries): "mine" when that person is signed in here, "out" when nobody is, "other" when someone else is.
+ * What this tab answers when the worker asks whether an alert for `who` is its person's (none: a push of a server before
+ * 1.0.56, for whoever this browser's subscription carries): "mine" when that person is signed in here, "out" when nobody
+ * is, "other" when someone else is.
  */
 function whose(who) {
   if (!me) return "out";
