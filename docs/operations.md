@@ -870,9 +870,10 @@ A confirmation holds for what the item judged when it was given (its `covers` in
 fingerprint): the notice's text, the assistant and alias for quotes only, the safeguard settings and the
 template's, and for the manual items what the table says. When that changes, the item is open again and shows
 the earlier confirmation as outdated (`confirmation.outdated: true`), to be confirmed again; an item for later
-keeps its confirmation instead, and says that settings have changed since. Only an open item
-can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the person
-read: each open item that can be confirmed carries its `fingerprint`, sent back with the confirmation; when the
+keeps its confirmation instead, says that settings have changed since, and *Update the confirmation…* gives it again
+as it is now (who, when and the note are replaced). Only an open item, or one for later whose confirmation is
+outdated, can be confirmed: otherwise the API answers `409` with `reason: "not_open"`. A confirmation covers what the
+person read: each item that can be confirmed now carries its `fingerprint`, sent back with the confirmation; when the
 item changed meanwhile (another tab or admin saved another text), nothing is recorded, the API answers `409` with
 `reason: "changed"` and the console shows the item again as it is now. A confirmation stored by someone else after
 the item was read is kept, never replaced (`409`: `not_open` when it covers the same, else `changed`); one sent
@@ -881,11 +882,11 @@ confirmations and withdrawals and is sent back with both: once another one was r
 (also one confirmed and withdrawn again, which looks the same), nothing is recorded (`409 changed`), so a
 confirmation read before a withdrawal does not bring it back and a withdrawal removes only the confirmation it
 showed. A withdrawn confirmation keeps its row for the revision only, without who, the note or what it covered. Confirmations given before 1.0.43 have no fingerprint and
-count as outdated once.
+count as outdated once, except on an item for later: there they stay, with no change claimed (`outdated: false`).
 
 The data-protection officer's review (`privacy_review`) covers the settings that change how visitors' personal
 data is processed (`PRIVACY_REVIEW_COVERS` in `checks.ts`). A change to any of these marks its confirmation as
-outdated: by default the item stays confirmed and says so, with `READINESS_PRIVACY_REVIEW=block` it opens again:
+outdated: by default the item stays confirmed, says so and can be confirmed again in place, with `READINESS_PRIVACY_REVIEW=block` it opens again:
 
 - the assistant the widget uses;
 - the websites the widget may run on (`allowedOrigins`): another site is another place visitors' data comes

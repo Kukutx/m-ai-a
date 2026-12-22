@@ -87,6 +87,7 @@ fieldset.fm-group .fm-field{font-weight:400}
 
 /* A line that must be seen in a form: the warning colour, or a hint's for a plain fact (data processed outside the EU); its «?» after the text (above). */
 .fm-note{margin:0;font-size:.8125rem;line-height:1.5}
+.fm-note.muted{font-size:var(--text-xs)}
 .fm-note-line{margin:0}
 .fm-note>.help-text{margin:6px 0 0}
 

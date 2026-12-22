@@ -916,10 +916,13 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   // A confirmation counts while the item is open for what it covered (or fewer recipients); once that changed it is outdated.
   const stored = current ? (confirmations.get(def.id) ?? null) : null;
   const same = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
-  // An item for later is asked once: its confirmation holds, and says when what it covered has changed since.
+  // An item for later is asked once: its confirmation holds, says when what it covered has changed since, and can then
+  // be given again in place. One from before 1.0.43 does not say what it covered: no change is claimed for it, while an
+  // ordinary item is open again once.
   const later = def.later?.() === true;
-  const holds = same || (later && !!stored);
-  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !same } : null;
+  const holds = !!stored && (same || later);
+  const outdated = !!stored && !same && (!later || stored.fingerprint !== null);
+  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated } : null;
   const item: ReadinessItem = {
     id: def.id,
     severity: r.severity ?? def.severityNow?.() ?? def.severity,
@@ -933,7 +936,7 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
     // A channel widget is set up under Channels, not Widgets.
     fix: { page: def.page === "widgets" && ctx.widget.kind === "channel" ? "channels" : def.page, id: r.fixId !== undefined ? r.fixId : (def.fixId?.(ctx) ?? null) },
     confirmation,
-    fingerprint: holds ? null : current,
+    fingerprint: holds && !outdated ? null : current,
     revision: revisions.get(def.id) ?? 0,
   };
   return { item, fingerprint: current, recipients: current && def.recipients ? [...def.recipients.of(ctx)].sort() : null };

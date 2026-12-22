@@ -173,13 +173,42 @@ describe("readiness list", () => {
     expect(todo!.querySelector('[data-check="retention"]')).toBeTruthy();
     expect(later!.querySelector('[data-check="privacy_review"]')).toBeTruthy();
     view.unmount();
-    // Confirmed, then a setting changed: said, not asked again.
-    show(<ReadinessList readiness={readiness([items[0]!, { severity: "advice", later: true, state: "confirmed", confirmation: outdated, fingerprint: null }])} />);
+    // Confirmed, then a setting changed: said, not asked again; the person's note stands on its own line.
+    show(<ReadinessList readiness={readiness([items[0]!, { severity: "advice", later: true, state: "confirmed", confirmation: outdated }])} />);
     const done = await screen.findByRole("group", { name: "When you sign the contract" });
     expect(within(done).getByText("Confirmed")).toBeTruthy();
-    expect(done.textContent).toContain("Some of the chat's settings have changed since. Opinion 12");
+    expect(within(done).getByText(/^Confirmed by Ada on .+\. Some of the chat's settings have changed since\.$/)).toBeTruthy();
+    expect(within(done).getByText("Note: Opinion 12")).toBeTruthy();
     expect(within(done).queryByRole("button", { name: "Confirm…" })).toBeNull();
     expect(done.textContent).not.toContain("confirm it again");
+  });
+
+  it("updates in place a confirmation whose settings have changed since, from its own note", async () => {
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation, revision: 3 }])} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Update the confirmation…" }));
+    const note = (await screen.findByLabelText("Note (optional)")) as HTMLTextAreaElement;
+    expect(note.value).toBe("Opinion 12");
+    expect(within(screen.getByRole("dialog")).getByText("Note here who reviewed the privacy notice and how this chat processes visitors' data.")).toBeTruthy();
+    fireEvent.change(note, { target: { value: "Opinion 14" } });
+    api.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.mock.calls[0]).toEqual(["/v1/admin/widgets/w1/readiness/confirm", { method: "POST", body: { check: "privacy_review", note: "Opinion 14", fingerprint: "fp-1", revision: 3 } }]);
+  });
+
+  it("asks who reviewed it only while it is open, and claims no change it does not know of", async () => {
+    const asked = "Note here who reviewed the privacy notice and how this chat processes visitors' data.";
+    const view = show(<ReadinessList readiness={readiness([{ severity: "advice", later: true }])} />);
+    expect(await screen.findByText(asked)).toBeTruthy();
+    view.unmount();
+    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: null, scope: "widget", outdated: false } as ReadinessItem["confirmation"];
+    show(<ReadinessList readiness={readiness([{ severity: "advice", later: true, state: "confirmed", confirmation, fingerprint: null }])} />);
+    expect(await screen.findByText(/^Confirmed by Ada on [^.]+\.$/)).toBeTruthy();
+    expect(screen.queryByText(asked)).toBeNull();
+    expect(screen.queryByText(/^Note:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update the confirmation…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
   });
 
   it("has no group when nothing is for later", async () => {

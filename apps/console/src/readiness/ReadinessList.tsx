@@ -84,7 +84,8 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
         {later.length ? (
           <div role="group" aria-labelledby={laterId} className="mt-1 flex flex-col gap-y-1 sm:col-span-2 sm:grid sm:grid-cols-subgrid">
             <p id={laterId} className="sm:col-span-2">
-              <strong className="font-semibold text-heading">{t("When you sign the contract")}</strong>
+              {/* One step smaller than a widget's name: in the overview's dialog the group stands between two of them. */}
+              <strong className="text-sm font-semibold text-heading">{t("When you sign the contract")}</strong>
             </p>
             <p className="text-sm text-muted-foreground sm:col-span-2">{t("For the contract's documents: the chat works without it.")}</p>
             <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-card sm:col-span-2 sm:grid sm:grid-cols-subgrid">
@@ -112,6 +113,8 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const [failed, setFailed] = React.useState<unknown>(null);
   const [moved, setMoved] = React.useState(false);
   const page = item.fix?.page;
+  // What to note is said while it is asked, here and in the dialog, not under a confirmation.
+  const found = item.id === "privacy_review" && item.state === "confirmed" ? "" : describeItem({ t, plural, lang }, installation, item);
 
   const withdraw = async () => {
     setWithdrawing(true);
@@ -142,16 +145,25 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
           {/* Kept on one line: the dot never ends a line on its own. */}
           {item.manual ? <span className="text-sm whitespace-nowrap text-muted-foreground"> · {t("decided by a person")}</span> : null}
         </p>
-        <p className="text-sm" dir="auto">
-          {describeItem({ t, plural, lang }, installation, item)}
-        </p>
+        {/* A long web address or name in these lines wraps: on a phone it was cut at the card's edge. */}
+        {found ? (
+          <p className="text-sm wrap-anywhere" dir="auto">
+            {found}
+          </p>
+        ) : null}
         {c && item.state === "confirmed" ? (
-          <p className="text-sm text-muted-foreground" dir="auto">
-            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
+          <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null)}
+          </p>
+        ) : null}
+        {/* The person's own words, apart from the console's. */}
+        {c?.note && item.state === "confirmed" ? (
+          <p className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+            {t("Note: {0}", c.note)}
           </p>
         ) : null}
         {c?.outdated && item.state === "todo" ? (
-          <p className="text-sm text-attention" dir="auto">
+          <p className="text-sm wrap-anywhere text-attention" dir="auto">
             {t("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", dateTime(lang, c.at))}
           </p>
         ) : null}
@@ -172,6 +184,12 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
           {canWrite && item.state === "todo" && (item.manual || item.confirmable) ? (
             <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
               {item.manual ? t("Confirm…") : t("Confirm as intended…")}
+            </Button>
+          ) : null}
+          {/* Confirmed, and what it covered has changed since (one for later stays confirmed): given again in place, with its note. */}
+          {canWrite && c?.outdated && item.state === "confirmed" && item.fingerprint ? (
+            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+              {t("Update the confirmation…")}
             </Button>
           ) : null}
           {canWrite && c && item.state === "confirmed" ? (

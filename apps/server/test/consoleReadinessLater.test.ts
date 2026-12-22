@@ -2,7 +2,7 @@
 /**
  * The classic console's readiness list (static/admin/lib/readiness.js), on happy-dom, in English: an item for later
  * (ReadinessItem.later, 1.0.56) is listed under its own words after the things to do, and once confirmed it is never
- * asked again, also when a setting it covers has changed since.
+ * asked again: when a setting it covers has changed since, it says so and can be updated in place.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -37,13 +37,25 @@ describe("classic console: readiness items for later", () => {
     expect(p.textContent).not.toContain("Advice to consider");
   });
 
-  it("says that settings changed after a confirmation, without asking for another", () => {
-    const confirmation = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true };
-    const later = panel([retention, review({ later: true, state: "confirmed", confirmation })]).querySelector('[data-check="privacy_review"]')!;
+  const confirmed = (over: Record<string, unknown> = {}, confirmation: Record<string, unknown> = {}) =>
+    panel([retention, review({ later: true, state: "confirmed", confirmation: { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: false, ...confirmation }, ...over })]).querySelector('[data-check="privacy_review"]')!;
+  const lines = (el: Element) => [...el.querySelectorAll(".rd-body > p")].map((x) => x.textContent);
+
+  it("says that settings changed after a confirmation, which can then be updated in place", () => {
+    const later = confirmed({ fingerprint: "fp-2" }, { outdated: true });
     expect(later.querySelector(".badge")!.textContent).toBe("Confirmed");
-    expect(later.textContent).toContain("Some of the chat's settings have changed since. Opinion 12");
+    // The console's sentence and the person's note, each on its own line.
+    expect(lines(later)).toEqual([expect.stringMatching(/^Confirmed by Ada on .+\. Some of the chat's settings have changed since\.$/), "Note: Opinion 12"]);
     expect(later.textContent).not.toContain("confirm it again");
+    expect(buttons(later)).toEqual(["Update the confirmation…", "Withdraw"]);
+  });
+
+  it("asks who reviewed it only while it is open, and claims no change it does not know of", () => {
+    expect(lines(panel([review({ later: true })]).querySelector('[data-check="privacy_review"]')!)).toEqual(["Note here who reviewed the privacy notice and how this chat processes visitors' data."]);
+    const later = confirmed();
+    expect(lines(later)).toEqual([expect.stringMatching(/^Confirmed by Ada on [^.]+\.$/), "Note: Opinion 12"]);
     expect(buttons(later)).toEqual(["Withdraw"]);
+    expect(lines(confirmed({}, { note: null }))).toHaveLength(1);
   });
 
   it("keeps it among the things to do where the installation makes it blocking", () => {

@@ -622,7 +622,7 @@ export function confirmProblem(checkId: string): "unknown_check" | "not_confirma
 const keyOf = (def: CheckDef, widgetId: string) => (def.scope === "tenant" ? "" : widgetId);
 
 /**
- * Record that a person confirmed the open item, with the fingerprint and recipients of what it covers now
+ * Record that a person confirmed the item (open, or for later and outdated), with the fingerprint and recipients of what it covers now
  * (readinessItem), if the item's revision is still the one they were shown (ReadinessItem.revision). Null when
  * nothing was recorded: the widget was deleted, or a confirmation or withdrawal was recorded since (it is kept).
  */

@@ -291,7 +291,7 @@ describe("readiness checks", () => {
     expect(confirmProblem("nope")).toBe("unknown_check");
   });
 
-  it("the DPO's review is for later: last, not counted, and confirmed once whatever changes after it (1.0.56)", () => {
+  it("the DPO's review is for later: last, not counted, and confirmed once whatever changes after it, or again in place (1.0.56)", () => {
     const open = evaluate(ready({ retentionDays: null }), new Map());
     expect(open.at(-1)).toMatchObject({ id: "privacy_review", state: "todo", severity: "advice", later: true, manual: true });
     // After what is done, too: nothing else is for later.
@@ -300,13 +300,19 @@ describe("readiness checks", () => {
     const c = { by: "DPO office", at: "2026-12-04T10:00:00.000Z", note: "opinion 12/2026", scope: "widget" as const, fingerprint: fingerprint(checkById("privacy_review")!, ready(), null) };
     const confirmed = new Map([["privacy_review", c]]);
     const w = ready().widget;
-    // Files to a person, voice, another site: a switch never asks for it again; what was confirmed says it has changed.
+    // Files to a person, voice, another site: a switch never asks for it again; what was confirmed says it has changed,
+    // and carries what a confirmation given now would cover, so that it can be updated in place.
     for (const x of [{ features: { ...w.features, attachmentsToPerson: true } }, { features: { ...w.features, voice: true } }, { allowedOrigins: [ORIGIN, "https://www.altro-ente.example"] }]) {
-      const now = evaluate(ready({ widget: { ...w, ...x } }), confirmed);
-      expect(now.at(-1), JSON.stringify(x)).toMatchObject({ id: "privacy_review", state: "confirmed", later: true, fingerprint: null, confirmation: { by: "DPO office", note: "opinion 12/2026", outdated: true } });
+      const ctx = ready({ widget: { ...w, ...x } });
+      const now = evaluate(ctx, confirmed);
+      const covers = fingerprint(checkById("privacy_review")!, ctx, null);
+      expect(now.at(-1), JSON.stringify(x)).toMatchObject({ id: "privacy_review", state: "confirmed", later: true, fingerprint: covers, confirmation: { by: "DPO office", note: "opinion 12/2026", outdated: true } });
       expect(now.filter((i) => i.state === "todo"), JSON.stringify(x)).toEqual([]);
     }
-    expect(item(ready(), "privacy_review", confirmed)).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
+    expect(item(ready(), "privacy_review", confirmed)).toMatchObject({ state: "confirmed", fingerprint: null, confirmation: { outdated: false } });
+    // One from before fingerprints does not say what it covered: no change is claimed, and there is nothing to update.
+    const legacy = new Map([["privacy_review", { ...c, fingerprint: null }]]);
+    expect(item(ready(), "privacy_review", legacy)).toMatchObject({ state: "confirmed", later: true, fingerprint: null, confirmation: { by: "DPO office", outdated: false } });
     // An installation that wants it before going live: an ordinary item, first while open, and open again on a change.
     setPrivacyReviewMode("block");
     try {
@@ -314,6 +320,7 @@ describe("readiness checks", () => {
       expect(first).toMatchObject({ id: "privacy_review", state: "todo", severity: "blocking" });
       expect(first).not.toHaveProperty("later");
       expect(item(ready({ widget: { ...w, features: { ...w.features, voice: true } } }), "privacy_review", confirmed)).toMatchObject({ state: "todo", severity: "blocking", confirmation: { outdated: true } });
+      expect(item(ready(), "privacy_review", legacy)).toMatchObject({ state: "todo", severity: "blocking", confirmation: { outdated: true } });
     } finally {
       setPrivacyReviewMode("advice");
     }
@@ -567,6 +574,32 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     r = await admin("GET", `/widgets/${w.id}/readiness`);
     expect(itemOf(r, "privacy_review")).toMatchObject({ state: "confirmed", later: true, confirmation: { note: "Parere DPO del 10/12", outdated: true } });
     expect(r.open).toEqual({ blocking: 0, advice: advice(r).length });
+
+    // Confirmed again in place, as it is now: who, when and the note are replaced. The same guards as for an open item:
+    // what was read (fingerprint) and which confirmation was there (revision).
+    const read = itemOf(r, "privacy_review")!;
+    const send = (body: Record<string, unknown>) => call(adminKey, "POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: read.fingerprint, revision: read.revision, ...body });
+    const refused = async (body: Record<string, unknown>) => {
+      const x = await send(body);
+      return [x.status, x.body.error.details];
+    };
+    expect(await refused({ fingerprint: "what another tab showed" })).toEqual([409, { reason: "changed", state: "confirmed" }]);
+    expect(await refused({ revision: read.revision - 1 })).toEqual([409, { reason: "changed", state: "confirmed" }]);
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toEqual(read);
+    expect((await call(viewer, "POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: read.fingerprint, revision: read.revision })).status).toBe(403);
+    const again = await send({ note: "Parere DPO del 20/12" });
+    expect([again.status, again.body]).toEqual([200, expect.objectContaining({ by: "test", note: "Parere DPO del 20/12", outdated: false })]);
+    const updated = itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")!;
+    expect(updated).toMatchObject({ state: "confirmed", fingerprint: null, revision: read.revision + 1, confirmation: { note: "Parere DPO del 20/12", outdated: false } });
+    expect(Date.parse(updated.confirmation!.at)).toBeGreaterThan(Date.parse(read.confirmation!.at));
+    // Up to date: nothing to confirm, also for the person who read it before (someone else updated it meanwhile).
+    expect(await refused({ note: "troppo tardi" })).toEqual([409, { reason: "not_open", state: "confirmed" }]);
+    expect(await refused({ revision: updated.revision })).toEqual([409, { reason: "not_open", state: "confirmed" }]);
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toEqual(updated);
+
+    // One stored before 1.0.43, without what it covered: kept, and no change is claimed for it.
+    await sql`UPDATE readiness_confirmations SET fingerprint = NULL WHERE widget_id = ${w.id} AND check_id = 'privacy_review'`;
+    expect(itemOf(await admin("GET", `/widgets/${w.id}/readiness`), "privacy_review")).toMatchObject({ state: "confirmed", fingerprint: null, confirmation: { note: "Parere DPO del 20/12", outdated: false } });
 
     // Deleting the widget forgets its confirmations.
     await admin("DELETE", `/widgets/${w.id}`, undefined, 204);

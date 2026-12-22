@@ -687,7 +687,7 @@ function modelForm(x, names, markings, first, taken = []) {
     f.trusted,
     tx("Approved for confidential data"),
     tx("Lets this outside service answer for Private too."),
-    tx("The questions to assistants on Private, and the passages from their knowledge, then go to this service too. The change is recorded in the audit log."),
+    tx("If ticked, this service may also receive the conversations of assistants on Private (questions, attachments, page address) and the passages from their knowledge. The change is recorded in the audit log."),
   );
   const syncPrivate = () => {
     const out = outside();

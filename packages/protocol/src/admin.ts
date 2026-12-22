@@ -5295,7 +5295,8 @@ export const ReadinessConfirmation = z.object({
   /**
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
-   * again; one for later (`later`) stays confirmed. Absent before 1.0.43.
+   * again; one for later (`later`) stays confirmed and can be confirmed again as it is now. A confirmation from before
+   * 1.0.43 does not say what it covered: true, except for one for later (1.0.56). Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5326,8 +5327,9 @@ export const ReadinessItem = z.object({
   /** The confirmation that holds (state `confirmed`), or one that no longer does (`outdated: true`, state `todo`); null otherwise. */
   confirmation: ReadinessConfirmation.nullable(),
   /**
-   * What a confirmation given now would cover, for an item a person can confirm now (open, manual or
-   * confirmable); null otherwise. Send it back with the confirmation: it then covers what was shown.
+   * What a confirmation given now would cover, for an item a person can confirm now (manual or confirmable, and open; one
+   * for later also while its confirmation is `outdated`, 1.0.56); null otherwise. Send it back with the confirmation: it
+   * then covers what was shown.
    */
   fingerprint: z.string().nullable(),
   /**

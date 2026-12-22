@@ -492,6 +492,10 @@ export function readinessPanel(r, refresh) {
     if (canWrite && item.state === "todo" && (item.manual || item.confirmable)) {
       actions.push(h("button", { class: "btn", type: "button", text: item.manual ? tx("Confirm…") : tx("Confirm as intended…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
     }
+    // Confirmed, and what it covered has changed since (one for later stays confirmed): given again in place, with its note.
+    if (canWrite && c?.outdated && item.state === "confirmed" && item.fingerprint) {
+      actions.push(h("button", { class: "btn", type: "button", text: tx("Update the confirmation…"), onclick: safely(async () => (await confirmDialog(r.widgetId, item)) && refresh()) }));
+    }
     if (canWrite && c && item.state === "confirmed") {
       const withdraw = async () => {
         try {
@@ -508,6 +512,8 @@ export function readinessPanel(r, refresh) {
       };
       actions.push(h("button", { class: "btn", type: "button", text: tx("Withdraw"), onclick: safely(withdraw) }));
     }
+    // What to note is said while it is asked, here and in the dialog, not under a confirmation.
+    const found = item.id === "privacy_review" && item.state === "confirmed" ? "" : describe(item);
     return h(
       "li",
       { class: `rd-item rd-${item.state === "todo" ? (item.later ? "later" : item.severity) : item.state}`, "data-check": item.id },
@@ -518,10 +524,12 @@ export function readinessPanel(r, refresh) {
         h("strong", { text: titles[item.id] ?? item.id }),
         // Kept on one line: the dot never ends a line on its own.
         item.manual ? h("span", { class: "muted small rd-who", text: `· ${tx("decided by a person")}` }) : null,
-        h("p", { class: "small", dir: "auto", text: describe(item) }),
+        found ? h("p", { class: "small", dir: "auto", text: found }) : null,
         c && item.state === "confirmed"
-          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null, c.note) })
+          ? h("p", { class: "small muted", dir: "auto", text: sentences(tx("Confirmed by {0} on {1}.", c.by ?? "—", fmtDate(c.at)), c.outdated ? tx("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? tx("Applies to every widget.") : null) })
           : null,
+        // The person's own words, apart from the console's.
+        c?.note && item.state === "confirmed" ? h("p", { class: "small muted", dir: "auto", text: tx("Note: {0}", c.note) }) : null,
         // What it confirmed has changed since: open again until confirmed again.
         c?.outdated && item.state === "todo"
           ? h("p", { class: "small rd-outdated", dir: "auto", text: tx("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", fmtDate(c.at)) })
