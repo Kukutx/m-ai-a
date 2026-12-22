@@ -25,7 +25,7 @@ Dall'alto verso il basso trovi:
    - **Domande senza risposta**: domande per cui non sono stati trovati contenuti (per una breve domanda di seguito come «e il passaporto?», nulla oltre all'argomento della domanda precedente, e la risposta non ne cita nulla), o per cui l'assistente ha cercato di nuovo nei contenuti senza poterne citare nessuno (ha risposto di non saperlo). Un saluto o un ringraziamento conta quando la ricerca non trova nulla per esso o, senza la riscrittura della query, subito dopo una domanda trova solo l'argomento di quella domanda («perfetto»);
    - **Valutazioni positive**: la quota di valutazioni favorevoli.
 3. **Conversazioni al giorno**: passando sopra una barra vedi le conversazioni risolte e quelle passate a un operatore in quel giorno.
-4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Canali**.
+4. **Da controllare**: visitatori in attesa di un operatore, domande senza risposta, risposte valutate non utili, risposte non riuscite, richieste all'operatore di cui nessuno verrebbe avvisato con la console chiusa (lo vedono **Proprietario** e **Amministratore**), fonti non aggiornate, server MCP non raggiungibili, modelli di IA vicini o oltre la data di fine, widget sospesi e canali spenti, widget o canali con punti da completare prima della pubblicazione. Ogni riga porta alla pagina in cui intervenire: un canale si apre in **Canali**.
 5. **Stato e previsioni**: vedi sotto.
 6. **Consumi e prestazioni** (chiuso per impostazione predefinita): token, tempi di risposta ed elenco dei tipi di modello. Interessa soprattutto l'assistenza tecnica.
 
@@ -537,7 +537,7 @@ Fai clic sul titolo. Vedi chi ha scritto ogni messaggio (**Persona anonima** o *
 
 1. l'assistente proponga l'inoltro (**Assistenti → Modifica → Inoltro a un operatore**), con un messaggio che chiarisca i tempi di risposta, un'**Attesa massima** che il tuo ufficio riesca a rispettare e un **Link di contatto**, un **Telefono dell'ufficio** o un'**E-mail dell'ufficio** per quando nessuno è disponibile (il visitatore li riceve se nessuno risponde in tempo);
 2. chi risponde abbia il ruolo **Operatore** (oppure **Proprietario** o **Amministratore**): **Redattore** e **Analista** vedono le richieste ma non possono rispondere;
-3. negli orari di servizio qualcuno tenga aperta la pagina, oppure che l'ufficio riceva un'e-mail quando qualcuno attende e nessuno che può rispondere è collegato e disponibile ([E-mail all'ufficio](#e-mail-allufficio)); l'assistenza tecnica può anche collegare un helpdesk tramite webhook. Ogni persona che risponde può attivare le **notifiche su questo computer** (la campanella accanto al titolo dell'elenco, oppure **Il mio account**): una notifica quando arriva una richiesta sui suoi canali, anche a console chiusa finché resta connessa lì, e un suono mentre la console è aperta; valgono solo per quel computer;
+3. negli orari di servizio qualcuno tenga aperta la pagina, oppure che l'ufficio riceva un'e-mail quando qualcuno attende e nessuno che può rispondere è collegato e disponibile ([E-mail all'ufficio](#e-mail-allufficio)); l'assistenza tecnica può anche collegare un helpdesk tramite webhook. Ogni persona che risponde può attivare le **notifiche su questo computer** (la campanella accanto al titolo dell'elenco, oppure **Il mio account**): una notifica quando arriva una richiesta sui suoi canali, anche a console chiusa finché resta connessa lì, e un suono mentre la console è aperta; valgono solo per quel computer. In **Utenti e accesso** vedi chi ha gli avvisi attivi;
 4. sia impostato il **Nome del team mostrato alle persone**, se la tua organizzazione preferisce un nome di ufficio ai nomi delle persone.
 
 Una richiesta che si conclude senza un operatore esce da **In attesa** e compare in **Risolte**, con l'indicazione **Nessuno ha risposto in tempo** (è trascorsa l'**Attesa massima**) o **Annullata dalla persona** e con il tempo di attesa. Nella chat di un sito una risposta arriva comunque alla persona finché ha la chat aperta, e il campo di risposta lo ricorda; su un canale di messaggistica la risposta parte su quel canale, come indica la riga sopra il campo di risposta.
@@ -659,6 +659,15 @@ Si accede in due modi: con il **single sign-on**, tramite il sistema di autentic
 4. Con il single sign-on, la persona sceglie **Accedi con single sign-on** con la stessa e-mail.
 
 La persona risulta «invitato» fino al primo accesso, poi «attivo». La colonna **Accesso** indica come accede ciascuno, **Verifica in due passaggi** quale ha (o entro quando deve attivarla).
+
+Per chi può rispondere alle richieste e ha già fatto almeno un accesso, sotto lo stato leggi se riceve gli avvisi con la console chiusa:
+
+- **attivi**: almeno un suo computer riceve le notifiche.
+- **non attivi**: nessun suo computer le riceve. Non le ha mai attivate, il suo browser le mostra solo con la console aperta in una scheda, quelle inviate non sono mai arrivate, oppure il suo accesso alla console su quel computer è finito: tornano da sole quando accede di nuovo lì.
+
+Ognuno attiva le notifiche dal proprio computer (vedi [Richieste all'operatore](#richieste-alloperatore)): non puoi farlo tu per lui.
+
+**Da controllare**, nella **Panoramica**, indica **Con la console chiusa nessuno riceve avvisi di nuove richieste** quando una richiesta fatta in quel momento non arriverebbe a nessuno. Non lo indica se c'è un altro modo di saperlo: l'[e-mail all'ufficio](#e-mail-allufficio) (se il server di posta funziona), il promemoria via e-mail che qualcuno ha attivato per sé o un helpdesk collegato tramite webhook. Non lo indica nemmeno fuori dall'orario degli operatori o quando l'inoltro a un operatore è disattivato.
 
 Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: quando un Amministratore ne invita uno, la console avvisa che il link lo invia un Proprietario.
 
