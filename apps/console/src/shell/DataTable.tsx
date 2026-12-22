@@ -198,7 +198,7 @@ export function DataTable<T>({
                     <TableRow part="rest">
                       <TableCell colSpan={beside.length}>
                         {/* Its own words never widen the columns above it (contain); every row has the same places. */}
-                        <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
+                        <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(--spacing(56),100%),1fr))] gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (
                             <div key={f.head} className="flex min-w-0 gap-1.5">
                               <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
