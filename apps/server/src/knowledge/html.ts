@@ -674,8 +674,9 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     return 0;
   }
   if (tag === "li") out.push("\n- ");
-  // A table that lists things (a catalogue of services, offices, documents) states how many rows it has and how they
-  // group: "how many are there?" is answered from this line, not from the few rows a search returns.
+  // A table that lists things (a catalogue of services, offices, documents) states how many rows this page lists and
+  // how they group: "how many are there?" is answered from this line as what the page lists, not from the few rows a
+  // search returns.
   const total = tag === "table" && ctx.totals ? tableTotal(el, ctx.lang, ctx.stated) : null;
   if (total) out.push(`\n\n${total}\n\n`);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
@@ -820,7 +821,7 @@ function inBodyRow(el: HTMLElement): boolean {
 }
 
 /** Words of a filter's choice of everything ("Tutti", "All"): no filter. */
-const ALL_CHOICE = /^[\p{P}\s]*(?:tutt[ieoa]|qualsiasi|qualunque|seleziona|scegli|all|any|everything|(?:show|view|see)\s+all|select|choose|alle|jede|tous|toutes|n'importe|tod[oa]s|cualquier[a]?|qualquer|toate|oricare|vse|katero|të gjitha|çdo|всі|усі|будь|全部|所有|すべて|الكل)(?![\p{L}])|^[\p{P}\s]*$/iu;
+const ALL_CHOICE = /^[\p{P}\s]*(?:tutt[ieoa]|qualsiasi|qualunque|seleziona|scegli|all|any|everything|(?:show|view|see)\s+all|select|choose|alle|jede|tous|toutes|n'importe|beliebig|tod[oa]s|cualquier[a]?|qualquer|toate|oricare|vse|katero|të gjitha|çdo|всі|усі|будь|全部|所有|すべて|الكل)(?![\p{L}])|^[\p{P}\s]*$/iu;
 /** Whether an element is a filter with a value chosen: a select's other option, a checked box, a search box with words. */
 function filtered(el: HTMLElement, tag: string, attr: (name: string) => string): boolean {
   if (tag !== "select" && tag !== "input") return false;
@@ -1111,19 +1112,50 @@ function numberLike(v: string): boolean {
   return /^[\d\s.,:;/\-–—+%()°'’]*$/u.test(bare) || /^\d{1,2}\s+\p{L}+\.?\s+\d{2,4}$/u.test(v);
 }
 
+/** Classes that hide an element until a script shows it. */
+const HIDING_CLASS = /^(?:d-none|hidden|is-hidden|u-hidden|visually-hidden|sr-only|screen-reader-text|invisible|hide|collapse)$/i;
+
+/** Whether a row is hidden by its style or a class (a collapsed row shown is not). */
+function hiddenRow(tr: HTMLElement): boolean {
+  if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(tr.getAttribute("style") ?? "")) return true;
+  const classes = (tr.getAttribute("class") ?? "").split(/\s+/);
+  return classes.some((c) => HIDING_CLASS.test(c) && !(c.toLowerCase() === "collapse" && classes.includes("show")));
+}
+
+/** Whether two columns link, in every row, to two pages of one folder: each row lists several items. */
+function itemsInRow(data: HTMLElement[], cells: (tr: HTMLElement) => HTMLElement[], own: (el: HTMLElement) => boolean): boolean {
+  const folder = (cell: HTMLElement) => {
+    const a = cell.querySelectorAll("a[href]").find((x) => own(x) && !/^\s*(#|mailto:|tel:|javascript:)/i.test(x.getAttribute("href")!));
+    if (!a) return null;
+    try {
+      const u = new URL(a.getAttribute("href")!.trim(), "https://page.invalid/");
+      return { folder: u.origin + u.pathname.slice(0, u.pathname.lastIndexOf("/") + 1), page: u.origin + u.pathname.replace(/\/+$/, "") };
+    } catch {
+      return null;
+    }
+  };
+  const byRow = data.map((tr) => cells(tr).map(folder));
+  const width = byRow[0]?.length ?? 0;
+  for (let a = 0; a < width; a++)
+    for (let b = a + 1; b < width; b++) if (byRow.every((r) => { const x = r[a], y = r[b]; return !!x && !!y && x.folder === y.folder && x.page !== y.page; })) return true;
+  return false;
+}
+
 /** The days of the week, whole or short (an opening-hours table has them as rows or columns). */
 const WEEKDAY =
   /^(?:lun(?:edì|edi)?|mar(?:tedì|tedi)?|mer(?:coledì|coledi)?|gio(?:vedì|vedi)?|ven(?:erdì|erdi)?|sab(?:ato)?|dom(?:enica)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo|segunda|ter[çc]a|quarta|quinta|sexta|luni|mar[țt]i|miercuri|joi|vineri|s[âa]mb[ăa]t[ăa]|duminic[ăa]|ponedeljek|torek|sreda|[čc]etrtek|petek|sobota|nedelja|e h[ëe]n[ëe]|e mart[ëe]|e m[ëe]rkur[ëe]|e enjte|e premte|e shtun[ëe]|e diel|понеділок|вівторок|середа|четвер|п['’]ятниця|субота|неділя)(?![\p{L}])|^(?:星期|周|週)[一二三四五六日天]|^[月火水木金土日]曜|^(?:ال)?(?:اثنين|ثلاثاء|أربعاء|خميس|جمعة|سبت|أحد)/iu;
 
 /**
- * "Totale: 129 voci (Nome, Categoria, Stato). Per categoria: Autorizzazioni (14), Ambiente (9). Per stato: Servizio
- * attivo (129)." for a table that is clearly a list of items; null for any other, and whenever its shape leaves the
+ * "In questa pagina sono elencate 129 voci (Nome, Categoria, Stato). Per categoria: Autorizzazioni (14), Ambiente (9).
+ * Per stato: Servizio attivo (129)." for a table that is clearly a list of items; null for any other, and whenever its shape leaves the
  * count in doubt. A list here: one row of column names (a head with one row, or a first row of header cells), then at
  * least TABLE_TOTAL_MIN rows of as many cells, no cell spanning rows or columns (section rows, merged cells, a grouped
  * head), no total row, no days of the week (opening hours), not a page's worth of rows (PAGE_SIZES), no count the page
  * states otherwise (`stated`: "Mostrati 11 di 57"), no row headed otherwise or empty where its column is filled (a
  * section, an item to come), and every row linking to a page of its own. Rows without text are left out; the rows of a
- * table inside it are its own; a foot's rows are not counted. A column groups the rows when every row has a value, its
+ * table inside it are its own; a foot's rows are not counted. No row hidden by a style or a class (shown later by a
+ * script: a visitor sees fewer), no second column linking into the rows' folder in every row (several items a row).
+ * A column groups the rows when every row has a value, its
  * values repeat and none is a number, an amount, a date or a time, so the groups add up to the total.
  */
 export function tableTotal(table: HTMLElement, lang: string | undefined, stated: number[] = []): string | null {
@@ -1150,6 +1182,11 @@ export function tableTotal(table: HTMLElement, lang: string | undefined, stated:
   if (data.length < TABLE_TOTAL_MIN || PAGE_SIZES.has(data.length) || data.some((tr) => cells(tr).length !== width)) return null;
   // The page states another count: the table is a part of the list ("Mostrati 11 di 57").
   if (stated.some((n) => n !== data.length)) return null;
+  // Rows hidden by a style or a class (a script's pages or filter): a visitor sees fewer than the rows.
+  if (data.some(hiddenRow)) return null;
+  // Several items a row: another column links, in every row, to another page of the same folder ("Uffici A-L" |
+  // "Uffici M-Z"). A column linking elsewhere (an office, a PDF) or to the row's own page ("Scheda") is the item's.
+  if (itemsInRow(data, cells, own)) return null;
   // A row headed otherwise than the first (a section's heading, "Altri servizi") is no item.
   const kind = (tr: HTMLElement) => cells(tr)[0]!.tagName.toLowerCase();
   if (data.some((tr) => headerRow(tr) || kind(tr) !== kind(data[0]!))) return null;

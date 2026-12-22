@@ -498,6 +498,29 @@ describe("a total only when nothing on the page can make it wrong", () => {
       expect(at(...G.R6_docs_table_attachments!)).toBeNull();
     });
 
+    it("states none for several items a row or rows hidden by a style or a class", () => {
+      const P: Record<string, [string, string]> = {
+        P1_two_items_per_row: [page(`<table><thead><tr><th>Uffici A-L</th><th>Uffici M-Z</th></tr></thead><tbody>${Array.from({ length: 11 }, (_, k) => `<tr><td><a href="/uffici/a${k}">Ufficio A${k}</a></td><td><a href="/uffici/m${k}">Ufficio M${k}</a></td></tr>`).join("")}</tbody></table>`), "https://comune.example.it/uffici"],
+        P2_three_per_row: [page(`<table><thead><tr><th>Comune</th><th>Comune</th><th>Comune</th></tr></thead><tbody>${Array.from({ length: 11 }, (_, k) => `<tr><td><a href="/comuni/a${k}">A${k}</a></td><td><a href="/comuni/b${k}">B${k}</a></td><td><a href="/comuni/c${k}">C${k}</a></td></tr>`).join("")}</tbody></table>`), "https://ente.example.it/comuni"],
+        P3_rows_display_none: [page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr style="display:none"><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B],
+        P4_rows_d_none: [page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr class="d-none"><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B],
+        // 14 rows, not a usual page size, so only the hidden rows can refuse it.
+        rowsVisibilityHidden: [page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr style="color: red; visibility: hidden"><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B],
+        rowsCollapsed: [page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr class="collapse"><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B],
+      };
+      for (const [name, [html, url]] of Object.entries(P)) expect(at(html, url), name).toBeNull();
+    });
+
+    it("keeps it for one item a row and rows shown", () => {
+      // The item and a PDF, the item and its office, the item's page twice ("Scheda"), a collapsed row shown, the hidden attribute (left out).
+      expect(at(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, '<td>$1 <a href="/sites/default/files/m.pdf">PDF</a></td>')), B)).toBe(11);
+      expect(at(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, (_, c: string) => `<td><a href="/uffici/${c.toLowerCase()}">${c}</a></td>`)), B)).toBe(11);
+      expect(at(page(table(1, 11, cats3, "<th>Nome</th><th>Categoria</th><th>Scheda</th>").replace(/<a href="(\/servizi\/x\/s\d+)">([^<]+)<\/a><\/td><td>([^<]+)<\/td>/g, '<a href="$1">$2</a></td><td>$3</td><td><a href="$1">Vedi</a></td>')), B)).toBe(11);
+      expect(at(page(T11.replace(/<tr><td>/g, '<tr class="collapse show"><td>')), B)).toBe(11);
+      expect(at(page(T11.replace("</tbody>", `${[12, 13, 14].map((i) => `<tr hidden><td><a href="/servizi/x/s${i}">Servizio ${i}</a></td><td>Tributi</td></tr>`).join("")}</tbody>`)), B)).toBe(11);
+      expect(at(page(sel("jahr", "<option>2025</option><option selected>Beliebig</option>") + T11, "de"), B)).toBe(11);
+    });
+
     it("reads «all» in more words, and no prompt, order or language as a filter", () => {
       for (const name of ["G8a_de_alle_second", "G8b_fr_toutes_second", "G8c_es_cualquiera_second", "G8d_uk_usi_second", "G8e_it_dashes_tutti_second", "G8f_en_show_all_second", "G9_search_placeholder", "G11_text_value_as_placeholder", "G28_sort_select"])
         expect(at(...G[name]!), name).toBe(11);
