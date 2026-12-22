@@ -113,6 +113,14 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     await t.sql`UPDATE operator_reminders SET since = now() - interval '1 hour' WHERE user_id = ${u.id}`;
     return u;
   };
+  /** A group (1.0.55) with these members, and these requests put in it. */
+  const group = async (members: string[], requests: string[] = []) => {
+    const id = `team_${newId("t")}`;
+    await t.sql`INSERT INTO teams (id, tenant_id, name) VALUES (${id}, ${t.tenantId}, ${id})`;
+    for (const m of members) await t.sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${t.tenantId}, ${id}, ${m})`;
+    await t.sql`UPDATE conversations SET team_id = ${id} WHERE id = ANY(${requests})`;
+    return id;
+  };
 
   it("is off until the person turns it on, and then reminds once, without the visitor's words", async () => {
     const u = await t.user("agent");
@@ -302,11 +310,9 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       SELECT ${u.id}, id, tenant_id, now() FROM conversations WHERE id = ANY(${opened})`;
     await manyWaiting(200, 90);
     await manyWaiting(200, 30, siteB);
-    const member = await t.user("agent");
-    const team = `team_${Date.now()}`;
-    await t.sql`INSERT INTO teams (id, tenant_id, name) VALUES (${team}, ${t.tenantId}, ${team})`;
-    await t.sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${t.tenantId}, ${team}, ${member.id})`;
-    await t.sql`UPDATE conversations SET team_id = ${team} WHERE id = ANY(${await manyWaiting(200, 30)})`;
+    await group([(await t.user("agent")).id], await manyWaiting(200, 30));
+    // Of another group: those requests are not theirs to be reminded of.
+    await group([u.id]);
     const other = await otherOrg();
     const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
     const closed = days[(new Date().getUTCDay() + 3) % 7]!;
@@ -317,6 +323,24 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(await round()).toBe(1);
     expect(t.mail.sent.map((m) => m.to)).toEqual([u.email]);
     expect(t.mail.sent[0]!.text).toContain(reminderLink(t.s.cfg.PUBLIC_BASE_URL, fresh));
+  });
+
+  it("a group's request: only to its members, or to everyone who may answer when none of them may", async () => {
+    const member = await remindedPerson();
+    const outsider = await remindedPerson();
+    await group([member.id], [await waiting(10)]);
+    await group([outsider.id]);
+    expect(await round()).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([member.email]);
+    expect(t.mail.to(outsider.email)).toHaveLength(0);
+
+    // Its only member may no longer answer: the alert goes to everyone who may, and so does the reminder.
+    t.mail.sent = [];
+    const gone = await t.user("agent");
+    await t.sql`UPDATE console_users SET disabled = true WHERE id = ${gone.id}`;
+    await group([gone.id], [await waiting(10)]);
+    expect(await round()).toBe(2);
+    expect(t.mail.sent.map((m) => m.to).sort()).toEqual([member.email, outsider.email].sort());
   });
 
   it("only of requests that began to wait after the person turned it on, whoever else has it on", async () => {

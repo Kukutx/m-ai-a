@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a built image as an installation does, with only the settings it requires, on the database image the compose
 # files pin (CI's docker job). The new console is in the image, whole: with CONSOLE_PREVIEW=platform /console/ answers
-# its page and every file the page and its scripts name; with the preview off it answers 404. Prints what the console adds.
+# its page and every file the page and its scripts name; with the preview off it answers 404. The classic console at
+# /admin/ is the one the build packs, with every file it names. Prints what the new console adds.
 #
 #   scripts/check-image.sh <image>
 #
@@ -96,6 +97,17 @@ done
 echo "ok: CONSOLE_PREVIEW=platform: /console/ and its $(wc -w <<<"$seen") files answer 200"
 
 start
-expect 200 /admin/ "preview off"
 expect 404 /console/ "preview off"
-echo "ok: preview off: /admin/ answers 200, /console/ 404"
+expect 200 /admin/ "preview off"
+# The classic console's built files (name.hash.type) in the answer. A server that misses one gives the source files
+# instead, about 80 requests for a first visit, and its page names none.
+built() { grep -oE '[A-Za-z0-9_-]+\.[0-9a-f]{10}\.(js|css|json)' "$body" | sort -u || true; }
+files=$(built)
+grep -qE '^console\.[0-9a-f]{10}\.js$' <<<"$files" || fail "/admin/ names no console.<hash>.js: the image is without the console's bundle (dist/admin/)"
+translations=""
+for file in $files; do
+  expect 200 "/admin/$file" "the classic console"
+  case "$file" in *.js) translations=$(built) ;; esac
+done
+for file in $translations; do expect 200 "/admin/$file" "the classic console's translations"; done
+echo "ok: preview off: /admin/ and its $(wc -w <<<"$files $translations") files answer 200, /console/ 404"

@@ -1,7 +1,7 @@
 // What can be done with a row of a list (1.0.56, lib/ui.js rowAction): a word on a large screen, an icon on a small laptop
 // (on a phone: row-actions-phone.spec.js), always with the word as its name; what deletes keeps its word. The row looks
 // the same whether it is pointed at or not.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const shown = (page) => page.locator(PAGE);
@@ -185,6 +185,7 @@ test("every list of every page, with long names and questions: a row's actions s
   const cdp = await page.context().newCDPSession(page);
   const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
   await withLongRows(page, async (filled) => {
+    await fromSources(page);
     await signIn(page);
     const pages = await page.evaluate(async () => Object.keys((await import("/admin/lib/pages.js")).VIEWS));
     expect(pages.length).toBeGreaterThan(15);
@@ -209,7 +210,8 @@ test("every list of every page, with long names and questions: a row's actions s
         for (const [width, height] of [[1366, 768], [1093, 614], [768, 1024]]) {
           await page.setViewportSize({ width, height });
           const { asIs, free } = await beyondCard(page);
-          if (asIs > Math.max(1, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
+          // Up to 4 px lie in the padding of the column before the actions, over no text.
+          if (asIs > Math.max(4, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
         }
       }
       await textSize(16);
@@ -227,6 +229,7 @@ for (const [width, small] of [
 ])
   test(`an action with a shorter word is named by its whole text at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 790 });
+    await fromSources(page);
     await signIn(page);
     await openPage(page, "assistants");
     await page.evaluate(async (sel) => {
@@ -278,6 +281,7 @@ test("My account: a passkey's actions are as tall as each other, with words and 
     const passkeys = ["Laptop", "Phone"].map((name) => ({ id: name.toLowerCase(), name, createdAt: at, lastUsedAt: null }));
     await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true, secondFactors: ["passkey"], recoveryCodesLeft: 8, passkeys } });
   });
+  await fromSources(page);
   const id = await signInAs(page, "agent");
   try {
     await page.evaluate(() => (location.hash = "#/account"));
@@ -315,6 +319,7 @@ test("My account: a passkey's actions are as tall as each other, with words and 
 
 test("in a long dialog on a large screen, an action's word passes under the dialog's foot with its button", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
+  await fromSources(page);
   await signIn(page);
   await openPage(page, "webhooks");
   await shown(page).getByRole("button", { name: "New webhook" }).first().click();
