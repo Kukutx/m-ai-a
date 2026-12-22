@@ -142,6 +142,20 @@ for (const scheme of ["light", "dark"]) {
   });
 }
 
+// A real phone: a touch screen, where the console's buttons are 44 px and the bar only 2 px taller.
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  test("at 390 px, light: the menu button's focus ring stays whole on the band", async ({ page, request }, testInfo) => {
+    await setFrame(request, ON);
+    await page.emulateMedia({ colorScheme: "light" });
+    await signIn(page);
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "a touch screen's layout").toBe(true);
+    const bar = page.locator(".mobilebar");
+    await expect(bar).toBeVisible();
+    await barStates(page, bar, bar.locator("button.btn").first(), testInfo, "classico-390-tocco-light");
+  });
+});
+
 test("Settings → Console frame: turned on with a picture and a logo, then off again", async ({ page, request }) => {
   allowConsoleError(page, /status of 400 .*\/settings\/console-frame/);
   await setFrame(request, OFF);

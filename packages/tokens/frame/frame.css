@@ -232,9 +232,11 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
   html[data-console-frame="classic"] .mobilebar :is(.btn, button):hover {
     background: color-mix(in srgb, currentColor 16%, transparent);
   }
+  /* The ring inside the button: on a touch screen the bar is 2 px taller than its 44 px buttons, so a ring outside
+     would fall off the bar at the top and bottom. */
   html[data-console-frame="classic"] .mobilebar :focus-visible {
     outline: 2px solid var(--cf-band-fg);
-    outline-offset: 2px;
+    outline-offset: -4px;
     box-shadow: none;
   }
   html[data-console-frame="classic"] .mobilebar .cf-bar-logo {

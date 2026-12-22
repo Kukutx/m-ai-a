@@ -59,6 +59,17 @@ export async function barStates(page, bar, button, testInfo, name) {
   const barColour = rgba(focused.bar);
   expect(focused.outlineStyle, "a ring, not none").not.toBe("none");
   expect(focused.outlineWidth).toBeGreaterThanOrEqual(2);
+  // The whole ring on the bar: none of it above or below (on a touch screen the bar is barely taller than its buttons).
+  const fits = await button.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const out = Math.max(0, parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth));
+    const b = el.getBoundingClientRect();
+    const bar = el.closest(".mobilebar, .cf-phone-bar").getBoundingClientRect();
+    return { top: b.top - out - bar.top, bottom: bar.bottom - (b.bottom + out), barTop: bar.top };
+  });
+  expect(fits.barTop, `${name}: the bar at the top of the window`).toBeGreaterThanOrEqual(0);
+  expect(fits.top, `${name}: the ring below the bar's top edge`).toBeGreaterThanOrEqual(-0.5);
+  expect(fits.bottom, `${name}: the ring above the bar's bottom edge`).toBeGreaterThanOrEqual(-0.5);
   const ring = contrast(over(rgba(focused.outline), barColour), barColour);
   await bar.screenshot({ path: testInfo.outputPath(`${name}-focus.png`) });
 
