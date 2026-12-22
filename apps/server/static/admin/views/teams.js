@@ -85,15 +85,45 @@ function topicList(t) {
 const stayedText = (t) => (t.requests.sent ? tx("Stayed here: {0} of {1}", fmtNumber(t.requests.stayed), fmtNumber(t.requests.sent)) : tx("No requests"));
 
 /**
+ * Saves a setting changed at once, one request at a time: what is chosen while one is being saved follows it, so the last
+ * choice holds however late an answer comes. `done` runs once nothing is left to save, or it failed: the page then shows
+ * what the server has. True for the change that saved, false for one that was left to it.
+ */
+function lastWins(save, done) {
+  let wanted;
+  let running = false;
+  return async (value) => {
+    wanted = value;
+    if (running) return false;
+    running = true;
+    try {
+      let sent;
+      do await save((sent = wanted));
+      while (sent !== wanted);
+      return true;
+    } finally {
+      running = false;
+      done();
+    }
+  };
+}
+
+/**
  * The requests that stayed in the group they first went to: `counts`, one line per group in the list's order, and `period`,
- * the days they are counted over (the numbers change in place).
+ * the days they are counted over (the numbers change in place; only the period asked for last counts).
  */
 function requestCounts(list) {
+  let asked = 0;
   const counts = list.teams.map((t) => h("div", { class: "muted small tm-count", text: stayedText(t) }));
   const periods = [7, 30, 90].map((days) => {
     const button = h("button", { class: "btn", type: "button", text: tx("{0} days", days), "aria-pressed": String(days === list.days) });
     button.onclick = safely(async () => {
-      const now = new Map((await api("GET", `/teams?days=${days}`)).teams.map((t) => [t.id, t]));
+      const mine = ++asked;
+      const read = await api("GET", `/teams?days=${days}`).catch((err) => {
+        if (mine === asked) throw err;
+      });
+      if (mine !== asked) return;
+      const now = new Map(read.teams.map((t) => [t.id, t]));
       list.teams.forEach((t, i) => now.has(t.id) && (counts[i].textContent = stayedText(now.get(t.id))));
       for (const b of periods) b.setAttribute("aria-pressed", String(b === button));
       announce(tx("{0} days", days));
@@ -107,17 +137,14 @@ function requestCounts(list) {
 
 /** Who chooses a request's group: the person who writes, or its topics. Saved at once. */
 function choiceBox(list, W, write) {
+  const save = lastWins(
+    async (choice) => (list.choice = (await api("PUT", "/team-settings", { choice })).choice),
+    // Not saved: the choice in force stays marked.
+    () => box.querySelectorAll("input").forEach((r) => (r.checked = r.value === list.choice)),
+  );
   const choose = (value, text, hint, more) => {
     const input = h("input", { type: "radio", name: "choice", value, checked: list.choice === value, disabled: !write });
-    input.addEventListener("change", safely(async () => {
-      try {
-        list.choice = (await api("PUT", "/team-settings", { choice: value })).choice;
-        toast(tx("Saved."));
-      } finally {
-        // Not saved: the choice in force stays marked.
-        for (const r of box.querySelectorAll("input")) r.checked = r.value === list.choice;
-      }
-    }));
+    input.addEventListener("change", safely(async () => (await save(value)) && toast(tx("Saved."))));
     return check(input, text, hint, more);
   };
   const box = h(
@@ -237,13 +264,21 @@ export async function teams(main) {
   const open = (t) => {
     const dlg = modal(t ? W.edit : W.add, teamForm(t, list, () => (dlg.close(), route())), { wide: true });
   };
+  // One move at a time, until the page shows it: a second one worked out from the order before would undo it.
+  let moving = false;
   const move = (t, by) => async () => {
     const ids = list.teams.map((x) => x.id);
     const at = ids.indexOf(t.id);
-    if (!ids[at + by]) return;
+    if (moving || !ids[at + by]) return;
     ids.splice(at, 1);
     ids.splice(at + by, 0, t.id);
-    await api("PUT", "/team-order", { ids });
+    moving = true;
+    try {
+      await api("PUT", "/team-order", { ids });
+    } catch (err) {
+      moving = false;
+      throw err;
+    }
     announce(by < 0 ? tx("“{0}” moved up.", t.name) : tx("“{0}” moved down.", t.name));
     route();
   };
@@ -292,8 +327,12 @@ export async function teams(main) {
     );
   // The word: «Offices» or «Groups».
   const label = h("select", { name: "label", disabled: !write }, h("option", { value: "groups", text: tx("Groups"), selected: list.label === "groups" }), h("option", { value: "offices", text: tx("Offices"), selected: list.label === "offices" }));
+  const saveLabel = lastWins(
+    async (word) => (list.label = (await api("PUT", "/team-settings", { label: word })).label),
+    () => (label.value = list.label),
+  );
   label.addEventListener("change", safely(async () => {
-    await api("PUT", "/team-settings", { label: label.value });
+    if (!(await saveLabel(label.value))) return;
     announce(tx("Saved."));
     route();
   }));

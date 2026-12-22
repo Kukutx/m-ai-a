@@ -73,6 +73,97 @@ test("the offices page: who chooses is saved at once, topics one per line, a lon
   await expect(page.getByRole("radio", { name: /^Automatico, per argomento/ })).toBeChecked();
 });
 
+test("slow answers on the offices page: the last choice, the last period, the last word and each move hold, and the page shows what the server has", async ({ page, request }) => {
+  const call = api(request);
+  const { tributi, anagrafe } = await offices(call);
+  const scuola = await call("POST", "/teams", { name: "Scuola", topics: ["mensa"], memberIds: [] });
+  await call("PUT", "/team-settings", { choice: "visitor" });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+
+  /** The first request to `url` is held (its answer, or with `before` itself) until the next one has been answered, or a second has passed. */
+  const slowFirst = async (url, { before = false, answer = (res) => ({ response: res }) } = {}) => {
+    let seen = 0;
+    let settled = 0;
+    let next;
+    const second = new Promise((resolve) => (next = resolve));
+    await page.route(url, async (route) => {
+      if (route.request().method() === "OPTIONS") return route.continue();
+      const n = ++seen;
+      const held = () => (n === 1 ? Promise.race([second, new Promise((r) => setTimeout(r, 1000))]) : null);
+      if (before) await held();
+      const res = await route.fetch();
+      if (!before) await held();
+      await route.fulfill(await answer(res, route));
+      if (n > 1) setTimeout(next, 100);
+      settled++;
+    });
+    return { seen: () => seen, settled: () => settled, off: () => page.unroute(url) };
+  };
+  const chosen = (name) => page.getByRole("radio", { name });
+
+  // Automatic and at once the person who writes: the last one holds.
+  let slow = await slowFirst("**/v1/admin/team-settings");
+  await chosen(/^Automatico/).check();
+  await expect.poll(slow.seen).toBe(1);
+  await chosen(/^Chi scrive/).check();
+  await expect.poll(slow.settled).toBe(2);
+  await expect(chosen(/^Chi scrive/)).toBeChecked();
+  await page.waitForTimeout(300);
+  await expect(chosen(/^Chi scrive/)).toBeChecked();
+  expect((await call("GET", "/teams")).choice).toBe("visitor");
+  await slow.off();
+
+  // 7 days and at once 90: the numbers and the button of the 90; a period that cannot be read changes neither.
+  const counted = async (res, route) => {
+    const days = Number(new URL(route.request().url()).searchParams.get("days"));
+    const list = await res.json();
+    return { response: res, json: { ...list, teams: list.teams.map((t) => ({ ...t, requests: { sent: days, stayed: 1 } })) } };
+  };
+  slow = await slowFirst(/\/v1\/admin\/teams\?days=/, { answer: counted });
+  const period = (days) => page.getByRole("group", { name: "Periodo" }).getByRole("button", { name: `${days} giorni` });
+  await period(7).click();
+  await expect.poll(slow.seen).toBe(1);
+  await period(90).click();
+  await expect.poll(slow.settled).toBe(2);
+  await page.waitForTimeout(300);
+  const row = page.locator(`[data-row="${tributi.id}"]`);
+  await expect(row).toContainText("Rimaste qui: 1 su 90");
+  await expect(period(90)).toHaveAttribute("aria-pressed", "true");
+  await expect(period(7)).toHaveAttribute("aria-pressed", "false");
+  await slow.off();
+  allowConsoleError(page, /status of 503 .*\/v1\/admin\/teams/);
+  await page.route(/\/v1\/admin\/teams\?days=/, (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "later", requestId: "r" } } }));
+  await period(7).click();
+  await expect(page.getByRole("dialog").or(page.getByRole("alert")).first()).toBeVisible();
+  await expect(row).toContainText("Rimaste qui: 1 su 90");
+  await expect(period(90)).toHaveAttribute("aria-pressed", "true");
+  await page.unroute(/\/v1\/admin\/teams\?days=/);
+  await page.reload();
+
+  // Two moves in a row: the second waits for the page to show the first, never undoes it.
+  slow = await slowFirst("**/v1/admin/team-order");
+  await page.getByRole("button", { name: "Sposta su: Scuola" }).click();
+  await expect.poll(slow.seen).toBe(1);
+  await page.getByRole("button", { name: "Sposta su: Anagrafe" }).click();
+  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  await page.waitForTimeout(300);
+  await expect(page.locator(".tm-item").nth(1)).toHaveAttribute("data-row", scuola.id);
+  expect((await call("GET", "/teams")).teams.map((t) => t.id)).toEqual([tributi.id, scuola.id, anagrafe.id]);
+  await slow.off();
+
+  // The word, changed twice: the last one, also when the first request reaches the server after it.
+  slow = await slowFirst("**/v1/admin/team-settings", { before: true });
+  const word = page.getByRole("combobox", { name: "Chiamali" });
+  await word.selectOption("groups");
+  await expect.poll(slow.seen).toBe(1);
+  await word.selectOption("offices");
+  await expect.poll(slow.settled).toBe(2);
+  await page.waitForTimeout(300);
+  await expect(word).toHaveValue("offices");
+  expect((await call("GET", "/teams")).label).toBe("offices");
+});
+
 test("a request goes to the office it concerns; the visitor reads which and changes it until someone takes it", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
   const call = api(request);

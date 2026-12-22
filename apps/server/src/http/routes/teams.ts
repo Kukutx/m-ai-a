@@ -163,8 +163,8 @@ export function teamRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "put", path: "/v1/admin/team-settings", tag: A, summary: "The word for groups, and who chooses one",
       description:
         "1.0.55. `label`: `groups` (the default) or `offices`, as the console names them; the public-services setup sets `offices`. " +
-        "1.0.56: `choice`: `visitor` (the default), on the card that lists the groups, or `auto`: a request goes to the group whose topics or sentence " +
-        "clearly fit it, and the visitor, who reads which one, may change it; when none fits clearly they are asked. A field left out is unchanged.",
+        "1.0.56: `choice`: `visitor` (the default), on the card that lists the groups, or `auto`: a request goes to the group one of whose topics the visitor " +
+        "names, or that they ask for by name; they read which one and may change it. When none fits clearly they are asked. A field left out is unchanged.",
       auth: "admin", body: TeamSettingsInput, response: { status: 200, schema: TeamList },
     },
     async (c, { body }) => {
