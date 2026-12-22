@@ -382,6 +382,8 @@
 "A question in another language gets an answer in the page's language when it is one of them, otherwise in the main language, with a note that says so.": "用其他语言提出的问题，如果页面语言在所选语言中，就用页面语言回答，否则用主要语言回答，并附上说明。",
 "Always in {0}, the widget's main language. Also in:": "始终使用组件的主要语言{0}。另外还可使用：",
 "Also in": "另外还可使用",
+"Up to {0} languages, the main one included.": "最多 {0} 种语言，包括主要语言。",
+"The widget's main language could not be read: reload the page to choose only some languages.": "无法读取组件的主要语言：请重新加载页面后再选择部分语言。",
 "Under answers in another language, name the language of the official text": "当回答与引用内容语言不同时，在回答下方注明官方原文的语言",
 "For example «Official text in Italian: [1]», when the cited pages are in another language than the answer.": "例如「[1]的官方原文为意大利语。」，当引用的页面与回答使用不同语言时显示。",
 "Usual for each language": "按语言惯例",

@@ -382,6 +382,8 @@
 "A question in another language gets an answer in the page's language when it is one of them, otherwise in the main language, with a note that says so.": "A una domanda in un'altra lingua si risponde nella lingua della pagina, se è tra queste, altrimenti nella lingua principale, con una nota che lo dice.",
 "Always in {0}, the widget's main language. Also in:": "Sempre in {0}, la lingua principale del widget. Anche in:",
 "Also in": "Anche in",
+"Up to {0} languages, the main one included.": "Fino a {0} lingue, compresa quella principale.",
+"The widget's main language could not be read: reload the page to choose only some languages.": "Non è stato possibile leggere la lingua principale del widget: ricarica la pagina per scegliere solo alcune lingue.",
 "Under answers in another language, name the language of the official text": "Sotto le risposte in un'altra lingua, indica la lingua del testo ufficiale",
 "For example «Official text in Italian: [1]», when the cited pages are in another language than the answer.": "Per esempio «Testo ufficiale in italiano: [1]», quando le pagine citate sono in una lingua diversa da quella della risposta.",
 "Usual for each language": "Usuale per ogni lingua",

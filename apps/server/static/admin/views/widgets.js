@@ -12,6 +12,7 @@ import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
+import { answerLanguagesField, baseLanguage } from "../lib/answerLanguages.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -1514,6 +1515,9 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
+  // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
+  // language field, or the installation's for "Browser language"); none is guessed when the installation's is unknown.
+  const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => baseLanguage(f.locale.value || installationLanguage()));
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
   const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
@@ -1528,6 +1532,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // The visitor texts of the start screen and header in the widget's language, then a tab per other language.
   const texts = widgetTexts(f, w, assistantsList, [
     narrow(field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
+    answerLanguages.el,
     field(tx("Subtitle (optional)"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
     field(tx("Second message after the greeting (optional)"), f.intro, tx("Short, e.g. what the assistant can help with.")),
     // The built-in headings are the placeholders; when they show is said once for both.
@@ -1550,7 +1555,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   look.previewIn({ code: previewCode, text: (key) => texts.bar.versions().get(previewCode())?.value()[key] });
   texts.bar.el.addEventListener("input", () => look.refresh());
-  f.locale.addEventListener("change", () => look.refresh());
+  f.locale.addEventListener("change", () => {
+    look.refresh();
+    answerLanguages.refresh();
+  });
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
@@ -1642,6 +1650,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
+          answerLanguages: answerLanguages.value(),
           texts: versionTexts(texts.bar.versions()),
           dailyTokenBudget: f.budget.value ? Number(f.budget.value) : null,
           access: f.access.value,
