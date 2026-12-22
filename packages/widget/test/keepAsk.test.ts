@@ -850,6 +850,42 @@ describe("the question at the first close whether to keep the conversation (keep
       });
     });
 
+    it("asked from this page in vain while the card asks: No ends nothing, the conversation stays", async () => {
+      configExtra = { handoff: { enabled: true, url: null, label: null } };
+      handoffFails = true;
+      const sent = server(ASK);
+      const w = mount();
+      await ask(w);
+      await closeAsks(w);
+      w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+      await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+      await new Promise((r) => setTimeout(r, 50));
+      no(w).click();
+      await closed(w);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(sent.filter((r) => r.path === "/v1/sessions/end")).toEqual([]);
+      expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    });
+
+    it("New conversation, then a request from this page still on its way: No leaves the conversation on screen, where it comes", async () => {
+      configExtra = { handoff: { enabled: true, url: null, label: null } };
+      let answer!: () => void;
+      handoffGate = new Promise<void>((r) => (answer = r));
+      const sent = server(ASK);
+      const w = mount();
+      await ask(w);
+      menuItem(w, IT.newChat).click();
+      await until(() => card(w));
+      w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+      await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+      no(w).click();
+      expect(card(w)).toBeNull();
+      answer();
+      await until(() => !w.$(".ga-wait")!.hidden);
+      expect(w.$(".ga-msg-assistant")).not.toBeNull();
+      expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    });
+
     it("left from this page while the card asks: the card stays and says so, and Yes keeps the conversation", async () => {
       configExtra = { handoff: { enabled: true, url: null, label: null } };
       const sent = server(ASK);

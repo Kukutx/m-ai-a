@@ -207,3 +207,19 @@ export function recordedText(h: OperatorHours, s: HoursState, language: string |
   const when = whenText(language, s.opensAt, now, h.timeZone);
   return team ? inTeamName(m.handoffTo.back.replace("{when}", when), team) : m.handoffRecorded.replace("{when}", when);
 }
+
+/**
+ * What a visitor reads when a person moved their request to a group nobody of which can answer now (1.0.56): where it
+ * went (`team`, its name; none: the team) and, by the hours `h` that hold for it, when someone is back; without an opening
+ * ahead (within the hours with nobody online), only that the answer comes when someone is there.
+ */
+export function movedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date, address?: AddressForm, team?: string): string {
+  const m = messages(language, address).channel;
+  const text = s.opensAt
+    ? (team ? m.movedBack : m.movedQueueBack).replace("{when}", whenText(language, s.opensAt, now, h.timeZone))
+    : team
+      ? m.movedSoon
+      : m.movedQueueSoon;
+  // The name last, as it is: one with "{when}" or "$&" in it stays so.
+  return team ? text.replace("{team}", () => team) : text;
+}

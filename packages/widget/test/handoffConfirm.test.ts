@@ -3175,6 +3175,37 @@ describe("groups to write to (1.0.55)", () => {
     expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
   });
 
+  it("moved to a closed group, waiting or taken: the server's line, in its language, with when they are back, in place of the widget's (1.0.56)", async () => {
+    const away = (at: number, message: string) => ({
+      mode: "assistant" as const,
+      agentName: null,
+      handoffRequestedAt: iso(-60_000),
+      handoffWaitingSince: iso(at),
+      handoffExpiresAt: null,
+      handoffTeam: "Anagrafe",
+      handoffTransfer: { at: iso(at), team: "Anagrafe", available: false, opensAt: iso(3_600_000), url: null, contacts: { phone: "+39 06 3333 4444", email: null }, message, lang: "en" },
+    });
+    const line = "Your request has been passed to: Anagrafe. Nobody there is available right now: they are back tomorrow at 9:00 and will answer you here.";
+    const s = server({ config: withForm(), conversation: conv({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null }), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    // A person had it.
+    s.update(away(-1000, line));
+    await until(() => w.$(".ga-contact-form"));
+    const box = w.$$(".ga-handoff").at(-1)!;
+    expect(box.firstElementChild!.textContent).toBe(line);
+    expect(box.firstElementChild!.getAttribute("lang")).toBe("en");
+    expect(box.querySelector(".ga-contacts")!.textContent).toContain("+39 06 3333 4444");
+    expect(w.root.textContent).not.toContain(IT.handoffMoved.replace("{team}", "Anagrafe"));
+    // The line above the input names the same group.
+    expect(w.$(".ga-wait-text")!.textContent).toContain("Anagrafe");
+    // Moved again while it waits.
+    const next = line.replace("tomorrow", "on Monday");
+    s.update(away(-500, next));
+    await until(() => w.$$(".ga-handoff").at(-1)!.firstElementChild!.textContent === next);
+  });
+
   it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {
     const STORED = { "m-ai-a:wgt_1:conversation": "conv_1" };
     const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };

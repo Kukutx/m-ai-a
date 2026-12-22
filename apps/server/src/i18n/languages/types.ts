@@ -217,6 +217,15 @@ export interface ChannelMessages {
    */
   moved: string;
   movedQueue: string;
+  /**
+   * Moved while nobody can answer there now (1.0.56), for the widget too (`message` of the move's event): `movedBack`
+   * outside the hours, `{when}` someone is back (as handoffRecorded); `movedSoon` within them; `movedQueueBack` and
+   * `movedQueueSoon` for the general queue.
+   */
+  movedBack: string;
+  movedSoon: string;
+  movedQueueBack: string;
+  movedQueueSoon: string;
   cancelled: string;
   /** The person chose to go on with the assistant (the card's «no»). */
   offerNo: string;
