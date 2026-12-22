@@ -97,6 +97,10 @@ export function moveWithPage(menu: HTMLElement): () => void {
     },
     { signal }
   )
+  // The person moves the page on themselves: it goes where they take it.
+  const letGo = () => void (reached = null)
+  for (const type of ["wheel", "touchstart", "pointerdown"]) window.addEventListener(type, letGo, { passive: true, signal })
+  window.addEventListener("keydown", ({ key }) => key === "Tab" || key === "Shift" || letGo(), { signal })
   window.addEventListener("resize", measure, { signal })
   const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
   sizes?.observe(menu)

@@ -121,8 +121,8 @@ async function sidesShown(page, blank, control, undo, { ring = false, scroll = t
   );
 }
 
-/** A ring drawn inside a side menu's entry, 32 px tall, has its round corners inside too: about 26 px of each short side. */
-const WHOLE = 0.7;
+/** A ring drawn inside a side menu's entry, 26 px tall, has its round corners inside too: 18 px of each short side. */
+const WHOLE = 0.65;
 
 /** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
 const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur(), { ring: true });
