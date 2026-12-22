@@ -46,7 +46,7 @@ test("groups are saved one term per line, a removed group asks before leaving, a
   await expect(group(page, 1)).toBeFocused();
   await expect(group(page, 2)).toHaveCount(0);
   await page.locator('.nav [data-view="overview"]').click();
-  await expect(page.locator("dialog[open]", { hasText: "Leave without saving your changes?" })).toBeVisible();
+  await expect(page.locator("dialog[open]", { hasText: "Save your changes before leaving?" })).toBeVisible();
 });
 
 test("a save after someone else's asks first and keeps what was typed", async ({ page, request }) => {

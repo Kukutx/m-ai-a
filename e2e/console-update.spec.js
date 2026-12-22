@@ -5,7 +5,7 @@
 import { expect, openPage, signIn, test } from "./helpers.js";
 
 const TEXT = "An updated version of the console is available.";
-const ASK = "Leave without saving your changes?";
+const ASK = "Save your changes before leaving?";
 
 test("an upgraded server: a calm line offers Reload, never reloads by itself, and asks first about unsaved changes", async ({ page }) => {
   // Time runs as usual, and can jump ahead.
@@ -66,7 +66,7 @@ test("an upgraded server: a calm line offers Reload, never reloads by itself, an
   await line.getByRole("button", { name: "Reload" }).click();
   const ask = page.locator("dialog[open]", { hasText: ASK });
   await expect(ask).toBeVisible();
-  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
   await expect(clientId).toHaveValue(`${was}x`);
   await expect(line).toBeVisible();
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
