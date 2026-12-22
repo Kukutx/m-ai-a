@@ -286,6 +286,36 @@ describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
     expect(w.root.activeElement!.closest(".ga-history-item")!.textContent).toContain("Orari");
   });
 
+  it("History's delete gives the focus to the conversation after it, or the one before when the last goes", async () => {
+    const ids = ["conv_2", "conv_3", "conv_4", "conv_5"];
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET") return json({ items: ids.map((id) => ({ id, title: `Titolo ${id}`, createdAt: OLD, updatedAt: OLD })), nextCursor: null });
+      if (method === "DELETE" && ids.some((id) => path === `/v1/conversations/${id}`)) return json(undefined, 204);
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$$(".ga-history-item").length === 4);
+    const title = (row: Element | null | undefined) => row?.querySelector(".ga-history-open span")?.textContent;
+    const remove = async (id: string) => {
+      const row = w.$$(".ga-history-item").find((r) => title(r) === `Titolo ${id}`)!;
+      row.querySelector<HTMLButtonElement>(".ga-history-del")!.click();
+      (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+      await until(() => !row.isConnected);
+    };
+    const focused = () => {
+      const el = w.root.activeElement as HTMLElement | null;
+      return el?.classList.contains("ga-history-open") ? title(el.closest(".ga-history-item")) : el?.className;
+    };
+    // One in the middle: the next one.
+    await remove("conv_3");
+    expect(focused()).toBe("Titolo conv_4");
+    // The last one: the one before it.
+    await remove("conv_5");
+    expect(focused()).toBe("Titolo conv_4");
+  });
+
   it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
     const w = mount(undefined);
     await ask(w);
