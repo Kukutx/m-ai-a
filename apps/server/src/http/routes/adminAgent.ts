@@ -157,7 +157,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "An HTTP endpoint the assistant may call as a tool. Requests are signed with the widget identity secret " +
         "(`GA-Signature: t=<unix>,v1=<hex HMAC-SHA256 of \"<t>.<METHOD>.<url>.<GA-User-Id>.<body>\">`). Attach it to an assistant via actionIds. " +
         "The scheme, host and port of `url` cannot be `{placeholders}` (the model would choose where it calls): 400 with `details[].reason: \"placeholder_in_host\"` (1.0.45); the path and query may hold them. " +
-        "Without `confirm`, an action that writes (POST, PUT, PATCH, DELETE) asks the visitor before each call and a GET does not (1.0.55).",
+        "Without `confirm`, an action that writes (POST, PUT, PATCH, DELETE) asks the visitor before each call and a GET does not (1.0.56).",
       auth: "admin", body: ActionInput, response: { status: 201, schema: Action },
     },
     async (c, { body }) => {

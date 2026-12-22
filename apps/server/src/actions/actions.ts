@@ -138,11 +138,13 @@ export async function updateAction(sql: Tx, key: Buffer, tenantId: string, id: s
     if (p.url !== undefined && p.headers === undefined && c.headers && secretMoves(c.url, p.url)) throw secretOriginChanged("headers", "headers", c.url);
     const headers = p.headers !== undefined ? (Object.keys(p.headers).length ? encrypt(key, JSON.stringify(p.headers)) : null) : c.headers;
     const headerNames = p.headers !== undefined ? Object.keys(p.headers) : c.header_names;
+    // Without `confirm` the stored setting stays, except where a read becomes a write: "do not ask" was said of a read.
+    const confirm = p.confirm ?? (c.confirm || (!writes(c.method) && writes(p.method ?? c.method)));
     const rows = await tx<ActionRow[]>`
       UPDATE actions SET
         name = ${p.name ?? c.name}, title = ${p.title ?? c.title}, description = ${p.description ?? c.description},
         parameters = ${tx.json((p.parameters ?? c.parameters) as never)}, method = ${p.method ?? c.method}, url = ${p.url ?? c.url},
-        headers = ${headers}, header_names = ${headerNames}, confirm = ${p.confirm ?? c.confirm},
+        headers = ${headers}, header_names = ${headerNames}, confirm = ${confirm},
         require_user = ${p.requireUser ?? c.require_user}, timeout_ms = ${p.timeoutMs ?? c.timeout_ms},
         enabled = ${p.enabled ?? c.enabled}, revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}

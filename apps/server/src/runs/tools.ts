@@ -24,6 +24,11 @@ export interface RunTool {
   kind: "builtin" | "action" | "client" | "mcp";
   /** Ask the visitor before running. */
   confirm: boolean;
+  /**
+   * It only reads, so a call that failed may be made again: an action with GET, or an MCP tool its server marks read-only
+   * that a person let run without asking. Its failure is never an unknown outcome.
+   */
+  reads?: boolean;
   /** Where it comes from and at which revision, for an action or an MCP server: saved again, it is another version. */
   source?: string;
   /**
@@ -302,6 +307,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
     title: a.title,
     kind: "action",
     confirm: a.confirm,
+    reads: !writes(a.method),
     source: `action/${a.id}@${revision}`,
     ...(sql
       ? {

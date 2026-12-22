@@ -45,6 +45,16 @@ export function mayHaveArrived(err: unknown): boolean {
   return true;
 }
 
+/**
+ * What the widget answers for a page tool whose end it does not know (packages/widget/src/chat/controller.ts): the page
+ * was closed or reloaded while the tool ran, or the tool was still running at the widget's own limit. Read by their
+ * text, so that a widget already on a site counts too.
+ */
+const PAGE_DOES_NOT_KNOW = new Set(["The page that asked for this tool was closed or reloaded: whether the tool ran is unknown.", "timed out"]);
+
+/** Whether a page tool's answer says that nobody knows whether it was done, rather than that it failed. */
+export const pageDoesNotKnow = (output: unknown): boolean => typeof output === "string" && PAGE_DOES_NOT_KNOW.has(output);
+
 /** For the model: a call whose outcome is unknown (decision rule: never repeated by itself; the user is told and where to check). */
 export function unknownOutcome(detail: string): string {
   return (

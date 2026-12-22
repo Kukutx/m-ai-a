@@ -165,6 +165,7 @@ export function toTrace(r: RunRow, events: EventRow[], model?: TraceModel | null
         if (t) {
           t.durationMs = Math.max(0, at(e.created_at) - t.startedMs);
           t.isError = e.data.isError === true;
+          if (e.data.outcome === "unknown") t.outcome = "unknown";
         }
         break;
       }

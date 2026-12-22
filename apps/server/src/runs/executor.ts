@@ -50,7 +50,7 @@ import {
   type RunTool,
 } from "./tools.js";
 import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
-import { NOT_REPEATED, unknownOutcome, type ToolOutcome } from "./outcome.js";
+import { NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import {
@@ -1608,13 +1608,19 @@ export class RunExecutor {
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
-        await send("tool.completed", { callId, name: call.name, isError: true });
         // The page had the request: it may have acted without answering.
-        if (kind === "client") return { content: unknownOutcome("the page did not respond; the visitor may have left"), isError: true, outcome: "unknown" };
+        const unknown = kind === "client";
+        await send("tool.completed", { callId, name: call.name, isError: true, ...(unknown ? { outcome: "unknown" as const } : {}) });
+        if (unknown) return { content: unknownOutcome("the page did not respond; the visitor may have left"), isError: true, outcome: "unknown" };
         return { content: "The user did not confirm the action in time; it was not performed.", isError: true, outcome: "not_done" };
       }
       if (kind === "client") {
         const isError = answer.isError === true;
+        // Closed or still running when the widget answered: the tool may have done its work.
+        if (isError && pageDoesNotKnow(answer.output)) {
+          await send("tool.completed", { callId, name: call.name, isError, outcome: "unknown" });
+          return { content: unknownOutcome(answer.output === "timed out" ? "the tool was still running after a minute" : "the page was closed or reloaded meanwhile"), isError, outcome: "unknown" };
+        }
         await send("tool.completed", { callId, name: call.name, isError });
         // The page runs in the visitor's browser: what it returns (a form they filled in, say) is masked like their messages.
         return { content: forModel(job.assistant, stringifyOutput(answer.output)) || (isError ? "error" : "(no content)"), isError, outcome: isError ? "not_done" : "done" };
@@ -1634,8 +1640,8 @@ export class RunExecutor {
     } else {
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }
-    // Journaled before it is sent: an answer cut short during the call keeps it, as unknown.
-    if (acts) await effects.journal(call.name);
+    // Journaled before it is sent: an answer cut short during the call keeps it, as unknown (a read did nothing).
+    if (acts && !tool.reads) await effects.journal(call.name);
     let out: { content: string; isError: boolean; unknown?: true };
     try {
       out = await withSpan(
@@ -1652,7 +1658,7 @@ export class RunExecutor {
       out = { content: `Tool failed: ${(err as Error).message}`, isError: true };
     }
     metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: out.isError ? "error" : "ok" });
-    await send("tool.completed", { callId, name: call.name, isError: out.isError });
+    await send("tool.completed", { callId, name: call.name, isError: out.isError, ...(out.unknown ? { outcome: "unknown" as const } : {}) });
     if (!acts) return { content: out.content, isError: out.isError };
     return { content: out.content, isError: out.isError, outcome: out.unknown ? "unknown" : out.isError ? "not_done" : "done" };
   }

@@ -1056,7 +1056,16 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("tool.completed"),
-    data: z.object({ callId: Id, name: z.string(), isError: z.boolean() }),
+    data: z.object({
+      callId: Id,
+      name: z.string(),
+      isError: z.boolean(),
+      /**
+       * The step may have been done, but no clear answer came back (1.0.56): a time-out, a dropped connection, a server
+       * error, a page closed meanwhile. `isError` is true too, for a client that does not read this. Absent otherwise.
+       */
+      outcome: z.literal("unknown").optional(),
+    }),
   }),
   /** Suggested follow-up questions for a completed answer. */
   z.object({

@@ -252,13 +252,17 @@ export function mcpRunTools(
     }
     // Only tools approved as listed now: a tool the server adds or changes is off until a person approves it.
     for (const t of approvedInUse(row)) {
+      // The server's read-only hint is not trusted: the approval's own setting decides.
+      const confirm = row.confirm && t.confirm;
+      // The hint counts only where a person, shown it, let the tool run without asking: a failed read may be made again.
+      const reads = !confirm && t.annotations?.readOnlyHint === true;
       out.push({
         def: { name: modelToolName(row.name, t.name), description: `${t.description}\n(From ${row.title}.)`.trim(), parameters: t.inputSchema },
         // What visitors see on each call: the tool's title, else (none, or only spaces) the server's label and its name.
         title: t.title?.trim() ? t.title : `${row.title}: ${t.name.replace(/[_-]+/g, " ")}`,
         kind: "mcp",
-        // The server's read-only hint is not trusted: the approval's own setting decides.
-        confirm: row.confirm && t.confirm,
+        confirm,
+        reads,
         source: `mcp/${row.id}@${row.revision ?? 0}`,
         ...(assistantId ? { stillCurrent: () => mcpToolStillCurrent(d.sql, row, t, assistantId) } : {}),
         run: async (input, signal) => {
@@ -267,7 +271,7 @@ export function mcpRunTools(
             r = await clientFor(d, row).callTool(t.name, input, signal);
           } catch (err) {
             // Stopped by the run: it ends here (the call stays unknown in the answer's journal).
-            if (err instanceof McpOutcomeUnknown && !signal.aborted) return { content: unknownOutcome(err.message), isError: true, unknown: true };
+            if (err instanceof McpOutcomeUnknown && !signal.aborted && !reads) return { content: unknownOutcome(err.message), isError: true, unknown: true };
             throw err;
           }
           return { content: toolResultText(r) || (r.isError ? "error" : "(no content)"), isError: Boolean(r.isError) };
