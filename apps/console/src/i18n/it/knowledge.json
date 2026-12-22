@@ -355,6 +355,7 @@
   "No pagination": "Nessuna",
   "e.g. {0}": "ad es. {0}",
   "For items without their own address, e.g. {0}": "Per gli elementi senza un indirizzo proprio, ad es. {0}",
+  "See the answer": "Vedi la risposta",
   "This answer was deleted meanwhile.": "Nel frattempo questa risposta è stata eliminata.",
   "Every page the file lists is read, up to Max pages. A sitemap index is read through the sitemap files it lists.": "Si legge ogni pagina elencata nel file, fino al numero massimo di pagine. Un indice di sitemap si legge attraverso i file sitemap che elenca.",
   "An address that answers a GET request with JSON.": "Un indirizzo che risponde a una richiesta GET con un JSON.",

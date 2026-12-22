@@ -27,7 +27,8 @@
   «Correggi questa risposta» now save what the answer is for, as the classic console does: a gap goes to «Risolte» and
   a reply reads «Corretta il 22/12/2026, 10:30» even when the question was rewritten, which the window asks for. The
   assistants the question was asked in (or the one that gave the reply) are ticked, and the window says what happens
-  when one is left out. Everyone who reads a conversation or Insights sees that a reply was corrected.
+  when one is left out. Everyone who reads a conversation or Insights sees that a reply was corrected, and **Vedi la
+  risposta** opens the answer.
 - **The new console (preview): a verified answer is never replaced unseen.** When the question already had one, the
   window opened on the assistant's reply, or empty, and saving put that text in its place. It now opens on the answer
   that is there, and asks, its text in view, before it replaces one it did not show; one that someone else changed

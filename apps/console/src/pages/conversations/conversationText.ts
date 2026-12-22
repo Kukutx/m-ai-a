@@ -101,6 +101,9 @@ export const handedOver = (m: Message, trace: RunTrace | undefined): boolean =>
 /** The assistant offered the visitor a person (the card with Yes and No, 1.0.47): not an answer. */
 export const offeredPerson = (m: Message): boolean => m.role === "assistant" && !m.author && Boolean(m.handoffProposed);
 
+/** The visitor's question a message answers: their message nearest before it, in readable words; "" when there is none. */
+export const questionBefore = (t: I18n["t"], messages: readonly Message[], i: number): string => maskedText(t, messages.slice(0, i).findLast((x) => x.role === "user")?.content ?? "");
+
 /**
  * What "Correct this answer" starts from on the message at `i`, as the classic console's correctButton
  * (views/answers.js), for Conversations and the Inbox; null where a message has no such button. Only an assistant's own
@@ -113,8 +116,7 @@ export const offeredPerson = (m: Message): boolean => m.role === "assistant" && 
 export function correction(t: I18n["t"], messages: readonly Message[], i: number, trace: RunTrace | undefined): { question: string; answer: string } | null {
   const m = messages[i];
   if (!m || m.role !== "assistant" || m.author || !m.runId || m.status !== "complete" || handedOver(m, trace) || offeredPerson(m)) return null;
-  const asked = messages.slice(0, i).findLast((x) => x.role === "user")?.content ?? "";
-  return { question: maskedText(t, asked), answer: m.citations.length ? withoutCitations(m.content) : "" };
+  return { question: questionBefore(t, messages, i), answer: m.citations.length ? withoutCitations(m.content) : "" };
 }
 
 /** The extensions each stored type may keep (attachments/names.ts); the first is the one a name gets otherwise. */

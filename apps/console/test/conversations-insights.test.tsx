@@ -87,6 +87,8 @@ let thread: Record<string, unknown>;
 /** What the server answers to a verified answer's save, and what each save sent. */
 let saves: Record<string, unknown>;
 let sent: Record<string, unknown>[];
+/** The verified answers of the one answers source. */
+let answers: Record<string, unknown>[];
 const conversation = (over: Record<string, unknown>) => ({ id: "c1", assistantId: "a1", widgetId: "w1", subjectId: "anon:7f3a", subjectKind: "anonymous", title: "Orari dello sportello?", messageCount: 2, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...over });
 beforeEach(() => {
   quoted = {};
@@ -94,6 +96,7 @@ beforeEach(() => {
   thread = { items: [] };
   saves = {};
   sent = [];
+  answers = [];
   can.mockReset().mockImplementation(() => true);
   api.mockReset();
   download.mockReset().mockResolvedValue(undefined);
@@ -105,7 +108,7 @@ beforeEach(() => {
     if (path.startsWith("/v1/admin/conversations")) return Promise.resolve({ items: listed, nextCursor: null });
     if (path === "/v1/admin/sources") return Promise.resolve([{ id: "s1", name: "Risposte verificate", type: "answers" }]);
     if (path === "/v1/admin/sources/s1/answers") {
-      if (opts.method !== "PUT") return Promise.resolve([]);
+      if (opts.method !== "PUT") return Promise.resolve(answers);
       sent.push(opts.body!);
       return Promise.resolve(saves);
     }
@@ -222,6 +225,7 @@ describe("Conversations: a corrected reply", () => {
     dialog = await open();
     expect(dialog.getByText(/^Corretta il 21\/12\/2026/)).toBeTruthy();
     expect(dialog.queryByRole("button", { name: /^Correggi/ })).toBeNull();
+    expect(dialog.getByRole("button", { name: "Vedi la risposta: Orari?" })).toBeTruthy();
   });
 
   it("is saved for that reply, whose assistant reads the answer: the button then says it was corrected", async () => {
@@ -357,6 +361,32 @@ describe("Insights: the lists", () => {
     can.mockImplementation((perm) => perm !== "knowledge:write");
     show(<InsightsPage />, "/console/insights");
     expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+  });
+
+  it("opens the answer from «Vedi la risposta»; one deleted meanwhile is said where the link was", async () => {
+    quoted = { downvoted: [rated({ corrected: saved })] };
+    answers = [{ id: "v1", sourceId: "s1", question: "Orari?", answer: "Dalle 9 alle 12.", revision: 1, documentId: "d1", updatedAt: at }];
+    show(<InsightsPage />, "/console/insights");
+    const link = async () => screen.findByRole("button", { name: "Vedi la risposta: Orari?" });
+    await act(async () => void fireEvent.click(await link()));
+    const dialog = await screen.findByRole("dialog", { name: "Risposte verificate" });
+    expect(await within(dialog).findByDisplayValue("Dalle 9 alle 12.")).toBeTruthy();
+    cleanup();
+    answers = [];
+    show(<InsightsPage />, "/console/insights");
+    await act(async () => void fireEvent.click(await link()));
+    const words = "Nel frattempo questa risposta è stata eliminata.";
+    expect(await within(await screen.findByRole("dialog", { name: "Risposte verificate" })).findByText(words)).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Chiudi" })[0]!));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: /^Vedi la risposta/ })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(words)));
+    cleanup();
+    // A role that cannot read the knowledge: the mark alone.
+    can.mockImplementation((perm) => perm !== "config:read");
+    show(<InsightsPage />, "/console/insights");
+    expect(await screen.findByText(/^Corretta il 20\/12\/2026/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Vedi la risposta/ })).toBeNull();
   });
 
   it("saves a gap's answer for that gap and the assistants it was asked in; where one will not read it, it says only that it is saved", async () => {

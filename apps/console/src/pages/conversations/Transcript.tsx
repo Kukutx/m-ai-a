@@ -5,7 +5,7 @@
  * card surface, the assistant on the left on its tinted well with its label and Details above the text, a person of
  * the team on the right on the buttons' colour, each with its time under the text. An assistant's reply that can be
  * corrected has "Correct this answer" beside Details (correction), which opens the verified-answer dialog over it; one
- * corrected since says when, to everyone who reads the conversation. An open request for a person links to the Inbox.
+ * corrected since says when, to everyone who reads the conversation, and links to that answer. An open request for a person links to the Inbox.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -24,10 +24,10 @@ import { ErrorNotice } from "../../shell/ErrorNotice";
 import { fromText, type Sources } from "../../sites";
 import { actionName, dateTime, maskedText } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
-import { WrittenMark } from "../knowledge/answers/WrittenMark";
+import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { answerState, correction, handedOver, inboxTab, offeredPerson, visitorKind, waitState } from "./conversationText";
+import { answerState, correction, handedOver, inboxTab, offeredPerson, questionBefore, visitorKind, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -103,6 +103,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
                   conversationId={c.id}
                   onDetails={setDetails}
                   corrected={corrected.get(m.id)}
+                  question={questionBefore(t, messages.data.items, i)}
                   correct={fix && { question: fix.question, saved: saved.get(m.id), open: () => setCorrecting({ id: m.id, ...fix }) }}
                 />
               );
@@ -150,6 +151,7 @@ function MessageItem({
   conversationId,
   onDetails,
   corrected,
+  question,
   correct,
 }: {
   message: Message;
@@ -158,6 +160,8 @@ function MessageItem({
   onDetails: (tr: RunTrace) => void;
   /** The verified answer saved for this reply before (the server's word). */
   corrected: AnswerWritten | undefined;
+  /** The visitor's question the reply answers, which names its link. */
+  question: string;
   correct: Correct | null;
 }) {
   const { t, lang } = useI18n();
@@ -166,6 +170,7 @@ function MessageItem({
   // A message's state; on a visitor's message, its question's run's when that ended without an answer.
   const state = m.status !== "complete" ? m.status : m.role === "user" && trace ? trace.status : null;
   const savedWords = correct?.saved?.inUse ? t("Corrected on {0}", dateTime(lang, correct.saved.written.at)) : t("Saved as a verified answer");
+  const written = correct?.saved?.written ?? corrected;
   const who = m.role === "user" ? t("Visitor") : m.author ? m.author.name : t("Assistant");
   const marks = (
     <>
@@ -189,6 +194,7 @@ function MessageItem({
           {t("Correct this answer")}
         </Button>
       ) : null}
+      {written ? <SeeAnswer key="see" written={written} question={question} size="xs" /> : null}
     </>
   );
   return (
