@@ -851,6 +851,8 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   /* A long address in a card breaks after its punctuation, else anywhere, never past the card's edge (1.0.55). */
   table.stacked .addr wbr{display:inline}
   table.stacked .addr{overflow-wrap:anywhere}
+  /* So does a code name (a tool's, an action's, a model's) in a card; in a table it stays whole (td code above). */
+  table.stacked td code{overflow-wrap:anywhere}
   /* So does a long badge (a key's scope at a large text size): it wraps inside the card. */
   table.stacked td .badge{white-space:normal;max-width:100%}
 }
@@ -1149,6 +1151,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    the status instead of a column of its own, so the list does not scroll sideways. */
 .ks-when{display:none}
 @media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
+/* Actions in a card narrower than a laptop's: a long code name wraps instead of passing under the row's pinned buttons. */
+@container (max-width:50rem){table.act-list td code{overflow-wrap:anywhere}}
 td.row .btn.row-more{padding:4px 6px}
 /* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
 td.row .btn.row-more>.icon{margin-block:-1px}

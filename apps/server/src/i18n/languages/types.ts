@@ -174,6 +174,10 @@ export interface ChannelMessages {
     /** Whole messages that ask for a copy of the person's conversations, and for their erasure (compared as stopWords). */
     exportWords: string[];
     eraseWords: string[];
+    /** The language's no, to that question: a message that is one of these, or begins with it, erases nothing (1.0.56). */
+    noWords: string[];
+    /** Its wordings that name the deletion: they say no wherever they stand in the message (1.0.56). */
+    dontErase: string[];
     /** Before the copy: `{count}` messages of this chat from the last `{days}` days. */
     exportHeader: string;
     exportNone: string;
