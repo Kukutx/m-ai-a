@@ -50,7 +50,8 @@ expect() {
   echo "ok: $3: $2 answers $1"
 }
 
-# Size: the console apart from the rest of /app, so that anything else it brought along would show.
+# Sizes: the image as this Docker counts it (compressed with the containerd image store, else unpacked), and the console
+# apart from the rest of /app, so that anything else it brought along would show.
 echo "$image: $(($(docker image inspect -f '{{.Size}}' "$image") / 1000000)) MB"
 docker run --rm --entrypoint sh "$image" -c '
   total() { awk -v what="$1" "{ bytes += \$1 } END { printf \"  %s: %d files, %d bytes\n\", what, NR, bytes }"; }
