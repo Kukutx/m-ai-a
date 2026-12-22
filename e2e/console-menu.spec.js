@@ -136,7 +136,7 @@ for (const frame of [true, false]) {
     await longPage(page, CLASSIC);
     await expectCardWhole(page, CLASSIC, { label: "1526x780" });
     // In the frame the blank above the first entry stays out, and all of it is in sight; else the menu moves with the page.
-    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, frame], [1093, 614, false]]) {
       const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, CLASSIC, { fits, atTop: height > 1000, label });
