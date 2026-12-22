@@ -3047,7 +3047,7 @@ describe("groups to write to (1.0.55)", () => {
     expect(box.firstElementChild!.textContent).toBe(line);
     expect(box.firstElementChild!.getAttribute("lang")).toBe("en");
     expect(box.querySelector(".ga-contacts")!.textContent).toContain("+39 06 3333 4444");
-    expect(w.host.shadowRoot!.textContent).not.toContain(IT.handoffMoved.replace("{team}", "Anagrafe"));
+    expect(w.root.textContent).not.toContain(IT.handoffMoved.replace("{team}", "Anagrafe"));
     // Moved again while it waits.
     const next = line.replace("tomorrow", "on Monday");
     s.update(away(-500, next));
