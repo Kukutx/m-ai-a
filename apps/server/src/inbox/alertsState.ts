@@ -82,5 +82,5 @@ export async function nobodyAlerted(deps: Deps & { mailer: Mailer; cfg: Pick<Con
   // One whose signing secret cannot be read sends nothing.
   if (hooks.some((w) => !isUnreadable(deps.key, w.secret))) return false;
   const byMail = (await readHandoffMail(sql, tenantId, deps.mailer.configured)).addresses.length > 0 || (await wouldRemind(deps, tenantId, users));
-  return !(byMail && (await mailWorks(deps.mailer)));
+  return !(byMail && mailWorks(deps.mailer));
 }

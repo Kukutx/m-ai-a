@@ -4,7 +4,7 @@
  * heard by nobody. Each organization by itself, and nobody else is told.
  */
 import { createECDH, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, endSession, redeemLoginCode } from "../src/auth/console.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
@@ -141,7 +141,10 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await officeMail("office@acme.example");
     expect(await nobody(owner.token)).toBe(false);
     expect(await nobodyWith(new TestMailer(false), owner.token)).toBe(true);
-    expect(await nobodyWith(deadMail(), owner.token)).toBe(true);
+    // Nothing known of it yet: the page does not wait for the mail server, and the next one knows.
+    const dead = deadMail();
+    expect(await nobodyWith(dead, owner.token)).toBe(false);
+    await vi.waitFor(async () => expect(await nobodyWith(dead, owner.token)).toBe(true), 10_000);
     // The addresses taken away: the e-mail is off.
     await officeMail();
     expect(await nobody(owner.token)).toBe(true);
@@ -201,7 +204,10 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     expect(await nobody(owner.token)).toBe(true);
     await remind(agent.id);
     expect(await nobody(owner.token)).toBe(false);
-    expect(await nobodyWith(deadMail(), owner.token)).toBe(true);
+    // The last e-mail did not leave: the mail server does not answer.
+    const dead = deadMail();
+    await expect(dead.send({ to: "someone@acme.example", subject: "s", text: "t" })).rejects.toThrow();
+    expect(await nobodyWith(dead, owner.token)).toBe(true);
     // Their address was just refused.
     await t.sql`UPDATE operator_reminders SET refused_at = now(), refusals = 1 WHERE user_id = ${agent.id}`;
     expect(await nobody(owner.token)).toBe(true);
