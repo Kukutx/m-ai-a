@@ -45,7 +45,8 @@ test("every list shows a row as its head only, tall enough for a finger, and no 
       }, heads);
       for (const r of rows) {
         if (r.height !== null) closed++;
-        if (r.name === "no head" || (r.height !== null && r.height < 44) || r.also.length || r.wide > 0) wrong.push({ view, ...r });
+        // The head is drawn 6 px into the card's edge, for the finger and the ring of the focus.
+        if (r.name === "no head" || (r.height !== null && r.height < 44) || r.also.length || r.wide > 6) wrong.push({ view, ...r });
       }
     }
     expect(wrong).toEqual([]);
