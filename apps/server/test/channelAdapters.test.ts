@@ -483,7 +483,14 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         await admin("POST", `/widgets/${id}/resume`, undefined, 200);
         const first = t.hooks.get("555000111")!.secret;
         const raw = (n: number) => JSON.stringify(text(4242, `hello ${n}`));
-        const call = (n: number) => req("POST", `/v1/channels/${id}/webhook`, { raw: raw(n), headers: { "x-telegram-bot-api-secret-token": t.hooks.get("555000111")!.secret } });
+        // Over once its answer reached Telegram: the token changes after it, and a send with a token revoked meanwhile
+        // fails and leaves its error in place of the one looked for.
+        const call = async (n: number) => {
+          const before = t.calls("sendMessage");
+          const res = await req("POST", `/v1/channels/${id}/webhook`, { raw: raw(n), headers: { "x-telegram-bot-api-secret-token": t.hooks.get("555000111")!.secret } });
+          if (res.status === 200) await waitFor(() => t.calls("sendMessage") > before, 10_000, "the answer to the bot's call");
+          return res;
+        };
         expect((await call(1)).status).toBe(200);
         // The form saved again unchanged: nothing is registered, and the bot keeps its address.
         expect((await save({})).register).toBeNull();

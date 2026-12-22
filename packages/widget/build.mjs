@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
-import { TARGETS, newerApis, unsupportedApis } from "./compat.mjs";
+import { TARGETS, newerApis, shippedProblems, shippedScripts, unsupportedApis } from "./compat.mjs";
 
 const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -206,17 +206,18 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
 );
 
 // ASCII only: a CDN may serve the chunks without a charset on a page in another encoding (write \u escapes in regexes).
-for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], [accessFile, accessChunk], ["markdown.js", markdown], ["look.js", look]]) {
-  const at = out.outputFiles[0].text.search(/[\u0080-￿]/);
+for (const [name, code] of shippedScripts("dist")) {
+  const at = code.search(/[\u0080-￿]/);
   if (at >= 0) {
-    console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(out.outputFiles[0].text.slice(at - 30, at + 10))}`);
+    console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(code.slice(at - 30, at + 10))}`);
     process.exit(1);
   }
 }
 
 // Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there. The
 // check is tried on samples first, so a check that finds nothing cannot pass unseen: one of each kind it finds, none
-// in a string, a field of ours or a use checked for first, and syntax newer than ES2020.
+// in a string, a field of ours or a use checked for first, and syntax newer than ES2020. Every script of dist/ is read,
+// whatever wrote it.
 const sampled = newerApis(
   'a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1; /(?i:a)/; ' +
     'globalThis.AbortSignal.timeout(1); new TextDecoderStream(); typeof structuredClone == "function" && structuredClone(c);',
@@ -230,17 +231,10 @@ if (unsupportedApis("new TextDecoderStream(); new BroadcastChannel('a'); navigat
   console.error("widget: eslint-plugin-compat (compat.mjs) does not find the Web APIs of its samples");
   process.exit(1);
 }
-for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
-  const found = newerApis(out.outputFiles[0].text);
-  if (found.length) {
-    console.error(`widget: ${name} uses ${[...new Set(found.map((f) => `${f.name} (${f.since})`))].join(", ")}: older than that throws (src/compat.ts)`);
-    process.exit(1);
-  }
-  const lacking = unsupportedApis(out.outputFiles[0].text);
-  if (lacking.length) {
-    console.error(`widget: ${name}: ${[...new Set(lacking.map((f) => f.name))].join("; ")} (eslint-plugin-compat; check for it first and list it in compat.mjs's CHECKED)`);
-    process.exit(1);
-  }
+const problems = shippedProblems("dist");
+if (problems.length) {
+  for (const p of problems) console.error(`widget: ${p}`);
+  process.exit(1);
 }
 
 const kb = (b) => `${(b.length / 1024).toFixed(1)} KB`;
