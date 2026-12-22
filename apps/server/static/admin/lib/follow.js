@@ -1,6 +1,26 @@
 // Following a stream of the admin API (Server-Sent Events) for whoever is signed in: the inbox's open conversation.
-import { authHeaders } from "./ui.js";
+import { authHeaders, signedInHere } from "./ui.js";
 import { identitySignal } from "./session.js";
+
+/** How often a stream whose sign-in ended looks whether this tab is signed in again (nothing is asked of the server). */
+const SIGNED_IN_CHECK_MS = 1000;
+const credential = () => JSON.stringify(authHeaders());
+/** Resolves once this tab is signed in again after the credential `refused`, or when `signal` aborts. */
+const signedInAgain = (refused, signal) =>
+  new Promise((resolve) => {
+    let out = false;
+    const done = () => {
+      clearInterval(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const look = () => {
+      if (!signedInHere()) out = true;
+      else if (out || credential() !== refused) done();
+    };
+    const timer = setInterval(look, SIGNED_IN_CHECK_MS);
+    signal.addEventListener("abort", done, { once: true });
+  });
 
 /** Waits after a failed or refused opening: 1 s, 2 s, 4 s … up to 30 s, a little apart for each tab. */
 const backoff = (failures) => Math.min(30_000, 1000 * 2 ** Math.min(failures, 5)) * (0.8 + Math.random() * 0.4);
@@ -38,8 +58,9 @@ function parseFrame(text) {
  * Follows `/v1/admin<path>`: `onOpen()` each time the stream opens (what came before it is read then), `onEvent(event)`
  * for each event once (by its own `id`), as the server sends them (in order, but for one written earlier and seen
  * later). After a drop or the server's close it opens again from the last position read (Last-Event-ID), at once after
- * a close and after a growing wait after a failure. It stops for good on stop(), on signing out or in as someone else,
- * and on 401, 403 or 404 (not this person's, or a server without the stream). `live()`: open now.
+ * a close and after a growing wait after a failure. When the sign-in ended (401) it asks nothing more until the same
+ * person signed in again («Sign in again»), then goes on. It stops for good on stop(), on signing out or in as someone
+ * else, and on 403 or 404 (not this person's, or a server without the stream). `live()`: open now.
  */
 export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {}) {
   const stopper = new AbortController();
@@ -87,6 +108,7 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
   (async () => {
     while (!stopper.signal.aborted) {
       let res;
+      const sentWith = credential();
       try {
         res = await fetch(`/v1/admin${path}`, {
           headers: { ...authHeaders(), accept: "text/event-stream", ...(last !== null ? { "last-event-id": last } : {}) },
@@ -97,7 +119,12 @@ export function followEvents(path, { onOpen = () => {}, onEvent = () => {} } = {
         res = null;
       }
       if (stopper.signal.aborted) break;
-      if (res && [401, 403, 404].includes(res.status)) break;
+      if (res && [403, 404].includes(res.status)) break;
+      if (res?.status === 401) {
+        await signedInAgain(sentWith, stopper.signal);
+        failures = 0;
+        continue;
+      }
       // Closed by the server after a while (its minute): opened again at once. Closed at once, or dropped: after a wait.
       let closedByServer = false;
       if (res?.ok && res.body) {

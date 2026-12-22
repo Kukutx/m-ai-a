@@ -1,5 +1,5 @@
 // Who is signed in, what they may open, and the sign-in page (password, single sign-on or admin key).
-import { alertsSignedOut } from "./alerts.js";
+import { alertsSignedOut, resumeAlerts } from "./alerts.js";
 import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
@@ -302,6 +302,10 @@ onConfirmRequired(({ method, path, body, methods }) => {
 // When the server refuses the key of a signed-in session (it expired or was revoked), the page and
 // any open form stay as they are and a dialog asks to sign in again (the password, or a key): after that, Save works.
 let asking = false;
+// «Sign in again» closed without signing in: what the page asks by itself (a refresh, a check) is refused without asking
+// again, until the person does something.
+let setAside = false;
+for (const type of ["pointerdown", "keydown", "click", "submit"]) document.addEventListener(type, (e) => e.key !== "Escape" && (setAside = false), true);
 // How the browser's console session that ended was signed in: a tab that found it never signed in itself.
 let endedWay = null;
 function ended(key, sentOn = cookieSession()?.id ?? null) {
@@ -317,9 +321,9 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
       endedWay = cookieSession().method;
       useSession(null);
     }
-    // With neither a key nor that session (after "Sign in again" was closed, say), a refused request asks again; while
-    // the dialog is open, a late answer changes nothing.
-    if (!asking) signInAgain();
+    // With neither a key nor that session (after "Sign in again" was closed, say), a refused request of the person's asks
+    // again, one of the page's own does not; while the dialog is open, a late answer changes nothing.
+    if (!asking && !setAside) signInAgain();
     return true;
   }
   endedWay = null;
@@ -378,6 +382,8 @@ async function resumed(before, dlg, quiet = false) {
   me = next;
   setBrand(next.brand, "console");
   dlg?.close();
+  // The alerts on this computer ended with the sign-in before: registered with this one, when they are on.
+  void resumeAlerts();
   // The messages that asked to sign in again are answered now: they go, and so do error dialogs that only said that.
   for (const el of document.querySelectorAll("[data-session-ended]")) {
     const shown = el.closest("dialog.shown-error");
@@ -424,6 +430,9 @@ function signInAgain() {
   };
   const dlg = modal(tx("Sign in again"), body);
   dlg.classList.add("narrow", "sign-in-again");
-  dlg.addEventListener("close", () => (asking = false));
+  dlg.addEventListener("close", () => {
+    asking = false;
+    setAside = !signedInHere();
+  });
   start();
 }

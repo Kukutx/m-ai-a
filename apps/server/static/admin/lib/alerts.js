@@ -156,7 +156,7 @@ export async function showAlert(title, { body = "", conversationId = "", view = 
     const reg = workerSupported() ? await navigator.serviceWorker.getRegistration(SCOPE) : null;
     if (reg?.active) {
       const same = (await reg.getNotifications({ tag })).some((n) => n.data?.kind === kind && Date.now() - (n.data?.at ?? 0) < 20_000);
-      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now() } });
+      if (!same) await reg.showNotification(title, { body, tag, renotify: true, data: { conversationId, view, kind, at: Date.now(), who: ownerId() } });
       return true;
     }
   } catch {}
@@ -256,10 +256,29 @@ export async function testAlert() {
   return (await showAlert(tx("Test notification"), { body: tx("Alerts reach this computer.") })) ? { ok: true, via: "page" } : { ok: false, reason: "failed" };
 }
 
-// A click on a notification shown by the worker, with a console tab open: that tab goes to the request. The browser
-// replaced or ended this computer's subscription (the worker says so): registered again at once.
+/**
+ * What this tab answers to a click on a notification for `who` (none: a push, for whoever this browser's subscription
+ * carries): "mine" when that person is signed in here, "out" when nobody is, "other" when someone else is.
+ */
+function whose(who) {
+  if (!me) return "out";
+  let owner = who;
+  try {
+    owner ||= localStorage.getItem(OWNER);
+  } catch {}
+  if (owner && owner !== ownerId()) return "other";
+  return signedInHere() ? "mine" : "out";
+}
+
+// A click on a notification shown by the worker, with a console tab open: the worker asks each tab whose it is, and the
+// one it picks goes to the request. The browser replaced or ended this computer's subscription (the worker says so):
+// registered again at once.
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "m-ai-a-whose") {
+      e.ports[0]?.postMessage({ tab: whose(e.data.who) });
+      return;
+    }
     if (e.data?.type === "m-ai-a-push-changed") {
       checkedAt = 0;
       if (alertsOn() && signedInHere()) void connectPush();

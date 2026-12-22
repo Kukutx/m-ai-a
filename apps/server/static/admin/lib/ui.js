@@ -184,6 +184,12 @@ let sessionEnded = () => false;
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
 
+/**
+ * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
+ * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ */
+const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
+
 let confirmAgain = null;
 /**
  * On the browser's console session, a call that gives a way in is refused until the person confirms it (403
@@ -230,7 +236,7 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (signInRefused(res, data) && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -263,7 +269,7 @@ export async function downloadFile(path, fallbackName) {
   const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
   if (!res) throw unreachable();
   if (!res.ok) {
-    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+    if (signInRefused(res, data) && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
     throw new ApiError(res.status, data);
   }
   // The answer broke off while it was read.
