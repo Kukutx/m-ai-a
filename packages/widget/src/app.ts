@@ -1713,8 +1713,11 @@ class App {
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
     // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
     // name (drawn by styles/panel.ts); what is read out is its meaning (aiDesc), with the tag as without it.
-    if (main && env.cfg?.theme.aiNotice === "off") this.titleText.dataset.ai = env.t.aiTag;
-    else delete this.titleText.dataset.ai;
+    const name = this.titleText;
+    if (main && env.cfg?.theme.aiNotice === "off") name.dataset.ai = env.t.aiTag;
+    else delete name.dataset.ai;
+    // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
+    name.classList.toggle("ga-long", name.textContent!.length > 24);
     this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;

@@ -6399,6 +6399,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     await until(() => w.$(".ga-ask"));
     // Home, then the conversation.
     expect(w.$(".ga-title h2")!.textContent).toBe("Assistente del Comune");
+    expect(w.$(".ga-title h2")!.className).toBe("");
     expect(headerTag(w)).toEqual(TAG);
     w.$<HTMLButtonElement>(".ga-ask")!.click();
     await until(() => !w.$(".ga-footer")!.hidden);
@@ -6431,11 +6432,14 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
       expect(headerTag(w), JSON.stringify(theme)).toEqual(TAG);
+      expect(w.$(".ga-title h2")!.className).toBe("ga-long");
       w.handle.destroy();
     }
-    // Nor does a rule of the widget's own styles: one draws it, before the name, so that a long name is cut at its end only.
+    // Nor does a rule of the widget's own styles: one draws it, before the name, so that a long name is cut at its end only;
+    // the other makes a long name a step smaller, with a third line, so that it stays as whole as without the tag.
     const rules = STYLES.split("}").filter((r) => /data-ai|#ga-ai|h2::/.test(r.split("{")[0]!));
-    expect(rules).toHaveLength(1);
+    expect(rules).toHaveLength(2);
+    expect(rules[1]!.trim()).toBe("h2[data-ai].ga-long{font-size:calc(var(--ga-fs-title)*.875)!important;-webkit-line-clamp:3");
     expect(rules[0]).toContain('h2[data-ai]::before{content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;');
     expect(rules[0]!.slice(rules[0]!.indexOf("h2[data-ai]"))).not.toMatch(/display:none|visibility|opacity|overflow/);
   });
