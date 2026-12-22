@@ -236,7 +236,7 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     if (allLists.some((l) => l.content && tabsHere(l.items, baseUrl))) totals = false;
     // The rest of the list as links anywhere in the content (a sidebar, a menu of the content, another section):
     // two links or more under the folder the table's rows link to.
-    if (listed.some((t) => { const under = rowsFolder(t, baseUrl); return !!under && allLists.some((l) => !l.around.includes(t) && l.items.filter(({ a }) => (pathOf(a, baseUrl) ?? "").startsWith(under)).length >= 2); })) totals = false;
+    if (listed.some((t) => { const rows = rowLinks(t, baseUrl); return allLists.some((l) => !l.around.includes(t) && l.items.filter(({ a }) => { const p = pathOf(a, baseUrl); return p !== null && !rows.paths.has(p) && rows.folders.has(folderOf(p)); }).length >= 2); })) totals = false;
   }
   const out = new Written();
   walk(main, out, { ...ctx, lang, totals, stated });
@@ -820,12 +820,14 @@ function inBodyRow(el: HTMLElement): boolean {
 }
 
 /** Words of a filter's choice of everything ("Tutti", "All"): no filter. */
-const ALL_CHOICE = /^(?:tutt[ieoa]|qualsiasi|qualunque|seleziona|scegli|all|any|select|choose|alle|jede|tous|toutes|n'importe|tod[oa]s|cualquier|qualquer|toate|oricare|vse|katero|të gjitha|çdo|всі|будь|全部|所有|すべて|الكل)(?![\p{L}])|^[-–—\s]*$/iu;
+const ALL_CHOICE = /^[\p{P}\s]*(?:tutt[ieoa]|qualsiasi|qualunque|seleziona|scegli|all|any|everything|(?:show|view|see)\s+all|select|choose|alle|jede|tous|toutes|n'importe|tod[oa]s|cualquier[a]?|qualquer|toate|oricare|vse|katero|të gjitha|çdo|всі|усі|будь|全部|所有|すべて|الكل)(?![\p{L}])|^[\p{P}\s]*$/iu;
 /** Whether an element is a filter with a value chosen: a select's other option, a checked box, a search box with words. */
 function filtered(el: HTMLElement, tag: string, attr: (name: string) => string): boolean {
   if (tag !== "select" && tag !== "input") return false;
   if (el.hasAttribute("disabled") || el.closest("header, footer, nav, dialog, [role=dialog], [role=banner], [role=contentinfo], [role=navigation]") || /cookie|consens/i.test(el.closest("form")?.getAttribute("id") ?? "")) return false;
   if (tag === "select") {
+    // An order or a language is no filter of the list.
+    if (/^(?:ordin\p{L}*|sort\p{L}*|order\p{L}*|lang\p{L}*|lingua|idioma|sprache|langue)$/iu.test(attr("name"))) return false;
     const options = el.querySelectorAll("option");
     const chosen = options.find((o) => o.hasAttribute("selected"));
     return !!chosen && chosen !== options[0] && !ALL_CHOICE.test(plain(chosen.text));
@@ -835,7 +837,10 @@ function filtered(el: HTMLElement, tag: string, attr: (name: string) => string):
     const label = plain(el.closest("label")?.text ?? (attr("id") ? el.closest("form")?.querySelector(`label[for="${attr("id")}"]`)?.text ?? "" : ""));
     return !ALL_CHOICE.test(label || attr("value"));
   }
-  return (type === "search" || ((type === "" || type === "text") && /^(q|s|query|search|cerca|ricerca|keys?|testo|parol\p{L}*|keywords?|text)$/iu.test(attr("name")))) && attr("value").trim() !== "";
+  // Words searched, not a prompt left as its value ("Cerca...").
+  const value = attr("value").trim();
+  const words = value !== "" && value !== attr("placeholder").trim() && !/^(?:cerca|ricerca|search|suche|recherche|buscar|pesquisar|caut[ăa]|i[šs]či|k[ëe]rko|пошук)\b/iu.test(value);
+  return (type === "search" || ((type === "" || type === "text") && /^(q|s|query|search|cerca|ricerca|keys?|testo|parol\p{L}*|keywords?|text)$/iu.test(attr("name")))) && words;
 }
 
 /** Small numbers one after another as an element's plain words ("1 2 3", "<span>1</span><span>2</span>"). */
@@ -957,21 +962,25 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   return true;
 }
 
-/** The words of a table's total line, by language (English for any other). `rows` empty: the count closes the line's first words. */
-export const TOTAL_WORDS: Record<string, { total: string; rows: string; by: string }> = {
-  it: { total: "Totale", rows: "voci", by: "Per" },
-  en: { total: "Total", rows: "items", by: "By" },
-  de: { total: "Gesamt", rows: "Einträge", by: "" },
-  fr: { total: "Total", rows: "éléments", by: "Par" },
-  es: { total: "Total", rows: "elementos", by: "Por" },
-  pt: { total: "Total", rows: "itens", by: "Por" },
-  ro: { total: "Număr de elemente", rows: "", by: "După" },
-  sl: { total: "Število postavk", rows: "", by: "" },
-  sq: { total: "Numri i zërave", rows: "", by: "" },
-  uk: { total: "Кількість позицій", rows: "", by: "" },
-  ar: { total: "عدد العناصر", rows: "", by: "" },
-  ja: { total: "合計", rows: "件", by: "" },
-  zh: { total: "合计", rows: "项", by: "按" },
+/**
+ * The words of a table's count line, by language (English for any other): what this page lists ({n} its rows), never
+ * how many there are in all (another page, a filter or a year may list more). Where a noun's case or plural would
+ * follow the number, the count closes the words.
+ */
+export const TOTAL_WORDS: Record<string, { line: string; by: string }> = {
+  it: { line: "In questa pagina sono elencate {n} voci", by: "Per" },
+  en: { line: "This page lists {n} items", by: "By" },
+  de: { line: "Auf dieser Seite aufgeführte Einträge: {n}", by: "" },
+  fr: { line: "Cette page liste {n} éléments", by: "Par" },
+  es: { line: "Esta página enumera {n} elementos", by: "Por" },
+  pt: { line: "Esta página lista {n} itens", by: "Por" },
+  ro: { line: "Elemente listate pe această pagină: {n}", by: "După" },
+  sl: { line: "Število postavk na tej strani: {n}", by: "" },
+  sq: { line: "Numri i zërave në këtë faqe: {n}", by: "" },
+  uk: { line: "Кількість позицій на цій сторінці: {n}", by: "" },
+  ar: { line: "عدد العناصر في هذه الصفحة: {n}", by: "" },
+  ja: { line: "このページの件数: {n}件", by: "" },
+  zh: { line: "本页列出{n}项", by: "按" },
 };
 
 /** A first cell that makes a row a total or subtotal, not an item ("Totale", "Gesamt", "合计"…). */
@@ -1038,18 +1047,21 @@ function tabsHere(items: { a: HTMLElement; li: HTMLElement }[], baseUrl: string)
   return items.some(({ a, li }) => pathOf(a, baseUrl) === here && marked(a, li)) && items.some(({ a }) => { const p = pathOf(a, baseUrl); return p !== null && p !== here; });
 }
 
-/** The folder a table's rows link to ("/servizi/x/"), one level at least; null for none or the site's root. */
-function rowsFolder(table: HTMLElement, baseUrl: string): string | null {
-  const folders = table
-    .querySelectorAll("a[href]")
-    .filter((a) => a.closest("table") === table)
-    .map((a) => pathOf(a, baseUrl))
-    .filter((p): p is string => p !== null)
-    .map((p) => p.slice(0, p.lastIndexOf("/") + 1));
-  if (folders.length < 2) return null;
-  let common = folders[0]!;
-  for (const f of folders) while (!f.startsWith(common)) common = common.slice(0, common.slice(0, -1).lastIndexOf("/") + 1);
-  return common.length > 1 ? common : null;
+/** A path's folder ("/servizi/x/" for "/servizi/x/s1"). */
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1);
+}
+
+/** The pages a table's rows link to and their folders ("/servizi/x/"), the site's root left out. */
+function rowLinks(table: HTMLElement, baseUrl: string): { paths: Set<string>; folders: Set<string> } {
+  const paths = new Set(
+    table
+      .querySelectorAll("a[href]")
+      .filter((a) => a.closest("table") === table)
+      .map((a) => pathOf(a, baseUrl))
+      .filter((p): p is string => p !== null),
+  );
+  return { paths, folders: new Set([...paths].map(folderOf).filter((f) => f.length > 1)) };
 }
 
 /** The elements around one, innermost first. */
@@ -1159,8 +1171,7 @@ export function tableTotal(table: HTMLElement, lang: string | undefined, stated:
   const links = data.map((tr) => tr.querySelectorAll("a[href]").find((a) => own(a) && !/^\s*(#|mailto:|tel:|javascript:)/i.test(a.getAttribute("href")!))?.getAttribute("href")?.trim()).filter((h): h is string => !!h);
   if (links.length !== data.length || new Set(links).size !== links.length) return null;
   const w = TOTAL_WORDS[(lang ?? "").toLowerCase().split(/[-_]/)[0]!] ?? TOTAL_WORDS.en!;
-  const count = w.rows ? `${data.length}${w.rows.length > 1 ? " " : ""}${w.rows}` : String(data.length);
-  const parts = [`${w.total}: ${count} (${shown.join(", ")}).`];
+  const parts = [`${w.line.replace("{n}", String(data.length))} (${shown.join(", ")}).`];
   for (let col = 0; col < names.length; col++) {
     if (!names[col]) continue;
     const column = values.map((v) => v[col] ?? "");
