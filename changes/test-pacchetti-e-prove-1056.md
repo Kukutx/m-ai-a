@@ -1,0 +1,21 @@
+### Changed
+
+- **Every script the widget ships is checked for the oldest supported browsers.** The build read a list of its files
+  that left out the one with larger text and answers read aloud; it now reads every script in `packages/widget/dist`,
+  and CI does the same as a step of its own (`pnpm --filter @m-ai-a/widget check:bundles`). A regular expression put
+  together from pieces is read too, so a lookbehind in one of them no longer passes unseen.
+
+### Fixes
+
+- **The nightly backup of a single server follows a database on a newer PostgreSQL.** With `DATABASE_URL` on
+  PostgreSQL 17 or later, `backup.sh` failed every night: the bundled image's `pg_dump` (16) does not dump a newer
+  server. It now pulls `postgres:<that version>-alpine` once and dumps with it; `BACKUP_CLIENT_IMAGE` in `.env` names
+  another image. Servers already installed get the new script by running `install.sh` again.
+- **A backup that fails for a parameter in `DATABASE_URL` names it.** `ssl=true`, which only the server's own driver
+  reads, stopped every backup with a message about versions; the last line of the log now says which parameter to
+  change (`sslmode=require` in its place).
+- **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads on
+  its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token before
+  the answer already on its way had gone out.
+
+## Per i clienti
