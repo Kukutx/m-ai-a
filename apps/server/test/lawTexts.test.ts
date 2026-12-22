@@ -934,6 +934,33 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     kept(`${P} il rifiuto e il differimento dell'accesso sono ammessi [7].`, [OWN_OFFICE, ART25]);
     kept(`${P}, se l'interessato insiste, il rifiuto dell'accesso è ammesso [7].`, [OWN_OFFICE, ART25]);
     kept(`${P} il rifiuto dell'accesso deve essere motivato [7].`, [OWN_OFFICE, ART25]);
+    // A line clause that names its own subject after the word keeps it: «È consentito il differimento» says nothing of
+    // the refusal of the clause before.
+    const deferral = law(9, "legge:241:1990", "27", ["1"], "1. Il rifiuto dell'accesso deve essere motivato. È consentito il differimento nei casi previsti dall'articolo 24.");
+    gone(`${P} il rifiuto è consentito [9].`, [OWN_OFFICE, deferral]);
+    gone(`${P} è consentito il rifiuto [9].`, [OWN_OFFICE, deferral]);
+    kept(`${P} il differimento è consentito [9].`, [OWN_OFFICE, deferral]);
+    const copies = law(9, "legge:241:1990", "27", ["1"], "1. Il rilascio di copie deve essere richiesto per iscritto. È vietato l'accesso agli atti riservati di cui all'articolo 24.");
+    gone("Nei casi dell'art. 24 della legge 241/1990 il rilascio di copie è vietato [9].", [OWN_OFFICE, copies]);
+    // Each claim with its own subject, in order; the subject of a relative clause's verb is no subject; a passive
+    // modal by the same verb only.
+    for (const text of [
+      `${P} il rifiuto è ammesso e il ricorso è consentito [7].`,
+      `${P} il rifiuto è ammesso; il ricorso è consentito [7].`,
+      `${P} chi riceve il rifiuto è ammesso al ricorso [7].`,
+      `${P} chi subisce il differimento è ammesso al ricorso [7].`,
+      `${P} il ricorso durante il differimento è ammesso [7].`,
+      `${P} il rifiuto può essere differito [7].`,
+      `${P} il rifiuto può essere limitato [7].`,
+    ])
+      gone(text, [OWN_OFFICE, ART25]);
+    kept(`${P} il differimento è ammesso e la limitazione è consentita [7].`, [OWN_OFFICE, ART25]);
+    kept(`${P} il rifiuto, che è ammesso, deve essere motivato [7].`, [OWN_OFFICE, ART25]);
+    kept("Nei casi di cui all'art. 24 della legge 241/1990 il rifiuto dell'accesso è ammesso [7].", [OWN_OFFICE, ART25]);
+    // «va presentata» is a duty.
+    const written = law(9, "legge:241:1990", "27", ["1"], "1. Nei casi previsti dall'articolo 24 la domanda va presentata per iscritto.");
+    gone(`${P} la domanda può essere presentata oralmente [9].`, [OWN_OFFICE, written]);
+    kept(`${P} la domanda deve essere presentata per iscritto [9].`, [OWN_OFFICE, written]);
     // «non» turns a duty into what is optional and back.
     const notOptional = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 non è facoltativa.");
     const notRequired = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 non è obbligatoria.");

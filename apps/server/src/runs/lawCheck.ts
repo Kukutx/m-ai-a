@@ -171,7 +171,7 @@ const governedStem = (words: string[], from: number): string | null => {
 };
 /** Articles that start a noun phrase; after a preposition one starts a complement («del rifiuto», «per il Comune»). */
 const ARTICLES = new Set(["il", "lo", "la", "i", "gli", "le", "l", "un", "uno", "una"]);
-const PREPOSITIONS = new Set(["di", "a", "ad", "da", "in", "con", "su", "per", "tra", "fra", "secondo", "dopo", "prima", "oltre", "entro", "verso", "contro", "senza", "presso", "fino", "tramite", "mediante", "nonostante"]);
+const PREPOSITIONS = new Set(["di", "a", "ad", "da", "in", "con", "su", "per", "tra", "fra", "secondo", "dopo", "prima", "oltre", "entro", "verso", "contro", "senza", "presso", "fino", "tramite", "mediante", "nonostante", "durante", "circa", "riguardo", "malgrado", "sotto", "sopra"]);
 /** A complement after a noun («dell'accesso», «ai documenti», «di accesso»). */
 const COMPLEMENT = /^(?:di|d|(?:de|a|da|ne|su)(?:l|llo|lla|i|gli|lle|ll))$/;
 /** A verb right before an article: the noun phrase after it is its object («chi ha ricevuto il rifiuto»), no subject. */
@@ -220,6 +220,9 @@ function subjectAt(ws: string[], k: number): string[] {
     s = h - 1;
   }
   if (s > 0 && VERB_BEFORE.test(ws[s - 1]!)) return [];
+  // Inside a relative clause («chi riceve il rifiuto è ammesso»): its object, no subject; «di cui all'art.» names one.
+  for (let j = s - 1; j >= 0 && !SUBJECT_STOP.test(ws[j]!); j--)
+    if (/^(?:chi|quale|quali)$/.test(ws[j]!) || (ws[j] === "cui" && !(ws[j - 1] === "di" && /^(?:a|al|all|allo|alla|ai|agli|alle)$/.test(ws[j + 1] ?? "")))) return [];
   return heads.every((h) => h) ? (heads as string[]) : [];
 }
 /** What follows such a word, as stems: a verb («è obbligatorio presentare») or noun phrases joined («è vietato il rifiuto», «sono consentiti il rifiuto e l'accesso»). */
@@ -259,7 +262,9 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
   const ws = qualifierWords(t);
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i]!;
-    let cls = deonticOf(w);
+    // «va presentata», «vanno motivati»: a duty, as «deve essere presentata».
+    const goes = /^(?:va|vanno|andrà|andra|andranno)$/.test(w) && /^\p{L}+(?:at|it|ut)[oaie]$/u.test(ws[i + 1] ?? "");
+    let cls = goes ? "must" : deonticOf(w);
     let at = i;
     if (w === "non") {
       let j = i + 1;
@@ -276,10 +281,10 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
     }
     if (cls) {
       words.add(cls);
-      const modal = MODALS.test(ws[at]!);
+      const modal = goes || MODALS.test(ws[at]!);
       let g = at + 1;
       while (g < ws.length && /^(?:non|anche|sempre|solo|comunque)$/.test(ws[g]!)) g++;
-      const passive = modal && /^(?:essere|venire)$/.test(ws[g] ?? "");
+      const passive = goes || (modal && /^(?:essere|venire)$/.test(ws[g] ?? ""));
       const subject = subjectAt(ws, at);
       deontic.push({ cls, verb: modal ? governedStem(ws, at + 1) : null, passive, subject, heads: modal ? (passive ? subject : []) : [...subject, ...objectAt(ws, at)] });
       continue;
@@ -314,19 +319,25 @@ const qualifiedAs = (unit: Turns, line: string) => {
   let subject: string[] = [];
   const clauses = clausesOf(line).map((c) => {
     const t = turnsIn(c);
-    const ds = t.deontic.map((x) => (x.subject.length || (x.verb && !x.passive) ? x : { ...x, subject, heads: x.verb ? subject : [...subject, ...x.heads] }));
+    // «… e debbono essere motivati» has the subject of the clause before; «È consentito il differimento» its own.
+    const ds = t.deontic.map((x) => (x.subject.length || x.heads.length || (x.verb && !x.passive) ? x : { ...x, subject, heads: subject }));
     subject = ds.find((x) => x.subject.length)?.subject ?? subject;
     return { turns: t.words, deontic: ds, stems: new Set(contentStems(c)) };
   });
-  return unit.deontic.every((d, n) => {
-    const mine = unit.clauses.find((c) => turnsIn(c).deontic.some((x) => x.cls === d.cls)) ?? unit.clauses[n] ?? "";
-    const m = turnsIn(mine).deontic.find((x) => x.cls === d.cls && !!x.verb === !!d.verb) ?? d;
+  // Each word of the sentence with its own clause's subject, in order («il rifiuto è ammesso e il ricorso è consentito»).
+  const mine = unit.clauses.flatMap((c) => turnsIn(c).deontic);
+  if (mine.length !== unit.deontic.length) return false;
+  return mine.every((m) => {
     // «… e deve essere motivato»: a passive verb with no subject of its own is the verb.
-    if (d.verb && (!d.passive || !m.subject.length)) return clauses.some((c) => c.turns.has(d.cls) && c.stems.has(d.verb!));
+    if (m.verb && (!m.passive || !m.subject.length)) return clauses.some((c) => c.turns.has(m.cls) && c.stems.has(m.verb!));
     if (!m.heads.length) return false;
     return clauses.some((c) => {
-      if (!c.turns.has(d.cls) || (d.verb && !c.stems.has(d.verb))) return false;
-      const theirs = c.deontic.filter((x) => x.cls === d.cls).flatMap((x) => (d.verb ? (x.verb && !x.passive ? [] : x.subject) : x.verb ? [x.verb] : x.heads));
+      if (!c.turns.has(m.cls)) return false;
+      // A passive modal by a passive modal of the line with the same verb («deve essere motivato», «debbono essere
+      // motivati»), never by the line's nouns («può essere differito» on «il differimento … sono ammessi»).
+      const theirs = c.deontic
+        .filter((x) => x.cls === m.cls && (!m.verb || (x.passive && x.verb === m.verb)))
+        .flatMap((x) => (m.verb ? x.subject : x.verb ? [x.verb] : x.heads));
       return m.heads.every((h) => theirs.includes(h));
     });
   });
