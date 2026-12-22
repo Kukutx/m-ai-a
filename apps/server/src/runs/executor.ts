@@ -7,6 +7,7 @@ import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, of
 import { eventsInRange, retrieve, type SearchModels } from "../knowledge/retrieve.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
+import { previousKeys } from "../lib/crypto.js";
 import { readSecret } from "../lib/storedSecrets.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
@@ -49,7 +50,7 @@ import {
   argumentLabels,
   type RunTool,
 } from "./tools.js";
-import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
+import { argsMac, bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import { callsForOthers, HELD, NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
@@ -88,7 +89,10 @@ export interface RunJob {
   tenantId: string;
   widgetId: string;
   conversationId: string;
+  /** The question as the model gets it. */
   userMessage: MessageRow;
+  /** Files sent without words: `userMessage` holds the words the model gets instead (Messages.filesOnly), the stored one none. */
+  filesOnly?: boolean | undefined;
   assistant: AssistantRow;
   access: string[];
   subject: RunSubject;
@@ -246,8 +250,13 @@ interface ToolLogEntry {
   outcome?: ToolOutcome;
   /** The step as the visitor saw it, for calls that act elsewhere and do not only read. */
   title?: string;
-  /** Beside `title`: its arguments, as a digest (callKey), to know the same call in a later answer. */
+  /** Beside `title`: its arguments, as a keyed digest (argsMac), to know the same call in a later answer. */
   args?: string;
+  /**
+   * Beside `args`: a model has finished an answer that knew of this call, this one or one to the same question sent again,
+   * so the person was told. Missing in answers older versions saved: read as not told (callsBefore).
+   */
+  told?: true;
   /** While such a call is under way (left when the run ended first): it holds the conversation (ask.ts), and its step has no end yet. */
   callId?: string;
   /** On the last entry: the server's line on the steps (stepsLine), as it stands at the end of the answer's text. */
@@ -257,46 +266,83 @@ interface ToolLogEntry {
 /** Elsewhere: an action, an MCP tool, a page tool. */
 const actsElsewhere = (tool: RunTool): boolean => tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client";
 
-/** A call as the server tells repeats apart: the tool and its exact arguments. */
-const callKey = (call: ToolCall): string => keyOf(call.name, digestOf(call.input));
-const keyOf = (name: string, args: string): string => `${name}\n${args}`;
+/** A call as the server tells repeats apart: the tool and its exact arguments (argsMac). */
+const callKey = (name: string, args: string): string => `${name}\n${args}`;
 
-/** Writing calls of the answers before, to a question sent again: by call (callKey), and the names of their tools. */
-interface HeldCalls {
-  outcomes: Map<string, "done" | "unknown">;
-  tools: Set<string>;
+/** A question as the server tells «the same one sent again»: what was stored of it, its words and its files (fileMarks). */
+export interface AskedQuestion {
+  content: string;
+  files?: string | undefined;
+}
+const sameQuestion = (a: AskedQuestion, b: AskedQuestion): boolean => a.content.trim() === b.content.trim() && (a.files ?? "") === (b.files ?? "");
+
+/** What earlier answers did, or may have done, elsewhere, as far as it limits this one's calls. */
+export interface CallsBefore {
+  /** Calls (callKey) not made by themselves, with their outcome: the same question sent again, and nobody told the person yet. */
+  held: Map<string, "done" | "unknown">;
+  /** Calls whose outcome is still unknown, made again only once the person allows it on the card, where one can be shown. */
+  asked: Set<string>;
+  /** Tools the answers to this same question called: with other arguments they ask first too, or are `held` where nobody can be asked. */
+  tools: Map<string, { held: boolean; unknown: boolean }>;
+  /** The answers whose calls the person was not told of yet: told once a model finishes this answer. */
+  untold: string[];
 }
 
 /**
- * The calls not to make again by themselves when the same question is sent again right after (the widget's «Try again»
- * sends the same words as a new question): those whose outcome is unknown, and those done while no model has finished an
- * answer to it, so that nobody told the person. In other words the question is a new one: the person has said so.
+ * What limits the calls of the answer to `question`. The same question sent again (the widget's «Try again» sends the same
+ * words and files as a new question) is not the person's word for a second time: until a model has finished an answer
+ * that knew of them, calls done or perhaps done are held. In other words, or after such an answer, the person has said
+ * so: a call done is made again as its tool is set, one whose outcome is still unknown only through the card.
  * `rows`: the conversation before the question, newest first.
  */
-export function callsToHold(question: string, rows: readonly { role: string; content: string; status: string; tool_calls: ToolLogEntry[] | null }[]): HeldCalls {
-  const held: HeldCalls = { outcomes: new Map(), tools: new Set() };
+export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuestion & { id: string; role: string; tool_calls: readonly ToolLogEntry[] | null })[]): CallsBefore {
+  const before: CallsBefore = { held: new Map(), asked: new Set(), tools: new Map(), untold: [] };
+  /** Still among the answers to this same question, however often it was sent. */
+  let same = true;
+  const seen = new Set<string>();
   let answers: typeof rows[number][] = [];
-  let finished = false;
   for (const r of rows) {
     if (r.role !== "user") {
       answers.push(r);
       continue;
     }
-    if (r.content.trim() !== question.trim()) break;
-    for (const { status, tool_calls } of answers) {
-      const calls = tool_calls ?? [];
-      if (status === "complete" && !calls.at(-1)?.line) finished = true;
-      for (const c of calls) {
-        if (!c.args || !(c.outcome === "unknown" || (c.outcome === "done" && !finished))) continue;
-        held.tools.add(c.name);
-        const key = keyOf(c.name, c.args);
-        if (!held.outcomes.has(key)) held.outcomes.set(key, c.outcome);
+    same &&= sameQuestion(question, r);
+    for (const { id, tool_calls } of answers) {
+      for (const c of [...(tool_calls ?? [])].reverse()) {
+        if (!c.args || (c.outcome !== "done" && c.outcome !== "unknown")) continue;
+        if (same && !c.told && !before.untold.includes(id)) before.untold.push(id);
+        // The newest outcome of a call counts.
+        const key = callKey(c.name, c.args);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (same && !c.told) before.held.set(key, c.outcome);
+        else if (c.outcome === "unknown") before.asked.add(key);
+        if (!same || (c.told && c.outcome === "done")) continue;
+        const tool = before.tools.get(c.name);
+        before.tools.set(c.name, { held: !c.told || !!tool?.held, unknown: c.outcome === "unknown" || !!tool?.unknown });
       }
     }
     answers = [];
   }
-  return held;
+  return before;
 }
+
+/** The files of messages, by their content (the same file sent again is a new upload), for sameQuestion. */
+async function fileMarks(sql: Sql, tenantId: string, messageIds: string[]): Promise<Map<string, string>> {
+  const rows = await sql<{ message_id: string; mark: string }[]>`
+    SELECT message_id, string_agg(d, ' ' ORDER BY d) AS mark
+    FROM (SELECT message_id, encode(sha256(data), 'hex') AS d FROM attachments WHERE tenant_id = ${tenantId} AND message_id = ANY(${messageIds})) f
+    GROUP BY message_id`;
+  return new Map(rows.map((r) => [r.message_id, r.mark]));
+}
+
+type Tx = Sql | import("postgres").TransactionSql<{}>;
+
+/** Marks the calls of these answers as told to the person (ToolLogEntry.told). */
+const markTold = (sql: Tx, tenantId: string, messageIds: string[]) => sql`
+  UPDATE messages SET tool_calls = (
+    SELECT jsonb_agg(CASE WHEN c ? 'args' THEN c || '{"told": true}'::jsonb ELSE c END ORDER BY n) FROM jsonb_array_elements(tool_calls) WITH ORDINALITY AS x(c, n))
+  WHERE tenant_id = ${tenantId} AND id = ANY(${messageIds}) AND jsonb_array_length(tool_calls) > 0`;
 
 const outcomesOf = (calls: readonly ToolLogEntry[]): string => {
   const names = (o: ToolOutcome) => [...new Set(calls.filter((c) => c.outcome === o).map((c) => c.name))].join(", ");
@@ -776,8 +822,8 @@ export class RunExecutor {
       const law = lawSourcesOf(a);
       const lawOn = law.enabled && models.hasLanguageModel(a.model_alias);
       // Citations only for law texts: a follow-up reads again the articles the previous answer cited.
-      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"]; status: string; tool_calls: ToolLogEntry[] | null }[]>`
-        SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
+      const historyRows = await sql<{ id: string; role: "user" | "assistant"; content: string; files?: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"]; status: string; tool_calls: ToolLogEntry[] | null }[]>`
+        SELECT id, role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
           author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations,
           status, tool_calls
         FROM messages
@@ -788,7 +834,15 @@ export class RunExecutor {
             OR (role = 'assistant' AND status IN ('failed', 'cancelled', 'streaming')
               AND (tool_calls @> '[{"outcome": "done"}]'::jsonb OR tool_calls @> '[{"outcome": "unknown"}]'::jsonb)))
         ORDER BY created_at DESC, id DESC LIMIT 40`;
-      const held = callsToHold(job.userMessage.content, historyRows);
+      const question: AskedQuestion & { id: string } = { id: job.userMessage.id, content: job.filesOnly ? "" : job.userMessage.content };
+      // Files count by what is in them, read only where something depends on it: an answer before acted elsewhere.
+      if (historyRows.some((r) => r.tool_calls?.some((c) => c.args))) {
+        const withFiles: (typeof question)[] = historyRows.filter((r) => r.role === "user" && r.attachments?.length && r.content.trim() === question.content.trim());
+        if (job.userMessage.attachments?.length) withFiles.push(question);
+        const marks = withFiles.length ? await fileMarks(sql, job.tenantId, withFiles.map((r) => r.id)) : null;
+        for (const r of withFiles) r.files = marks!.get(r.id) ?? r.id;
+      }
+      const before = callsBefore(question, historyRows);
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
       // What the models see of what people wrote (the visitor, the team): masked when the assistant masks personal data.
@@ -1351,15 +1405,15 @@ export class RunExecutor {
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
         for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, held, journal });
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, before, mayBeDone: t.stepMaybeDone, journal });
           const tool = tools.get(call.name);
           const title = tool && actsElsewhere(tool) && !tool.reads ? tool.title : undefined;
-          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome, ...(title ? { title, args: digestOf(call.input) } : {}) } : {}) });
+          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome, ...(title ? { title, args: this.argsMac(job, call) } : {}) } : {}) });
           underWay.call = null;
           if (r.outcome) await journal();
           // Stopped, or out of time, while it ran: an action ends then with an outcome of its own, and the answer ends here.
           signal.throwIfAborted();
-          if (r.outcome === "unknown") unknownCalls.add(callKey(call));
+          if (r.outcome === "unknown") unknownCalls.add(callKey(call.name, this.argsMac(job, call)));
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
         transcript.push({ role: "tool", results });
@@ -1413,7 +1467,8 @@ export class RunExecutor {
       }
       // Ended by something else than a model that knew the steps (quotes, a refusal, a blocked term, no words), or with
       // part of its words withheld: the server says what was done, and what may have been.
-      const steps = builtin || refused || guardrail || withheld || !concluded ? stepsLine(t, toolLog) : "";
+      const told = !(builtin || refused || guardrail || withheld || !concluded);
+      const steps = told ? "" : stepsLine(t, toolLog);
       if (steps) {
         text = withSteps(text, steps);
         toolLog.at(-1)!.line = steps;
@@ -1449,7 +1504,15 @@ export class RunExecutor {
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
       // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
       const lang = spokenIn.languages && answerMode === "model" ? language : answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      const finish = (db: Tx) => finishMessage(db, job.tenantId, assistantMsg!.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // With the answer that tells the person of them, never before it: the calls it made, and those of the answers before.
+      const nowTold = told ? [...before.untold, ...(toolLog.some((c) => c.args) ? [assistantMsg.id] : [])] : [];
+      const finished = nowTold.length
+        ? await sql.begin(async (tx) => {
+            await markTold(tx, job.tenantId, nowTold);
+            return finish(tx);
+          })
+        : await finish(sql);
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
       answered = true;
       const answer = toMessage(finished);
@@ -1658,6 +1721,11 @@ export class RunExecutor {
     else this.log.info(line, "run ended");
   }
 
+  /** A call's arguments as they are kept with the answer. */
+  private argsMac(job: RunJob, call: ToolCall): string {
+    return argsMac(this.opts.secretsKey, job.conversationId, call.input);
+  }
+
   /** Validate, confirm or delegate, run, and report one tool call. */
   private async runTool(
     job: RunJob,
@@ -1669,8 +1737,11 @@ export class RunExecutor {
     placeholders: boolean,
     /** The tool-call ids given so far in this run. */
     callIds: Set<string>,
-    /** Calls whose outcome is unknown so far, those of the answer before (callsToHold), and the answer's journal (written as a call that acts elsewhere starts). */
-    effects: { unknownCalls: Set<string>; held: HeldCalls; journal: (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => Promise<void> },
+    /**
+     * Calls whose outcome is unknown so far, what the answers before did (callsBefore), the card's sentence on a request
+     * that may have been done already, and the answer's journal (written as a call that acts elsewhere starts).
+     */
+    effects: { unknownCalls: Set<string>; before: CallsBefore; mayBeDone: string; journal: (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => Promise<void> },
   ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
@@ -1684,27 +1755,33 @@ export class RunExecutor {
     }
     /** It acts elsewhere: an action, an MCP tool, a page tool. Its outcome is journaled, and an unknown one is not sent again. */
     const acts = actsElsewhere(tool);
-    if (acts && effects.unknownCalls.has(callKey(call))) {
+    const args = acts ? this.argsMac(job, call) : "";
+    // Kept with a former SECRET_KEY too: an answer cut short by the restart that changed it.
+    const keys = acts ? [args, ...previousKeys(this.opts.secretsKey).map((k) => argsMac(k, job.conversationId, call.input))].map((x) => callKey(call.name, x)) : [];
+    if (acts && effects.unknownCalls.has(keys[0]!)) {
       metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
       return { content: NOT_REPEATED, isError: true, outcome: "not_done" };
     }
     // The same question again, not the person's word for it: the outcome stays the one of the answer before. What a page
-    // tool did is on the person's page, and what it gave back is needed again.
-    const before = acts ? effects.held.outcomes.get(callKey(call)) : undefined;
-    if (before === "unknown" || (before === "done" && tool.kind !== "client")) {
+    // tool did is on the person's page, and what it gave back is needed again (one that must not run twice asks in its handler).
+    const outcome = keys.map((k) => effects.before.held.get(k)).find((x) => x);
+    if (outcome === "unknown" || (outcome === "done" && tool.kind !== "client")) {
       metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
-      return { content: HELD[before], isError: before === "unknown", outcome: before };
+      return { content: HELD[outcome], isError: outcome === "unknown", outcome };
     }
     // The same tool with other details may be the same thing in other words (a note the model writes anew), or another
     // thing asked for with it: the person says which, also where the tool does not ask.
-    const again = (tool.kind === "action" || tool.kind === "mcp") && !tool.reads && effects.held.tools.has(call.name);
-    if (again && job.textOnly) {
+    const used = (tool.kind === "action" || tool.kind === "mcp") && !tool.reads ? effects.before.tools.get(call.name) : undefined;
+    if (used?.held && job.textOnly) {
       metrics.tools.inc({ tool: tool.kind, status: "error" });
       return { content: HELD.other, isError: true, outcome: "not_done" };
     }
-    const asks = tool.confirm || again;
+    // Asked for again, but the one before may have been done: the person allows it knowing that. Where no card can be
+    // shown (a channel) their words are the answer.
+    const mayBeDone = acts && !tool.reads && (keys.some((k) => effects.before.asked.has(k)) || !!used?.unknown);
+    const asks = tool.confirm || (!job.textOnly && (!!used || mayBeDone));
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
-    const callId = runCallId(call.id, callIds);
+    let callId = runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
@@ -1722,8 +1799,9 @@ export class RunExecutor {
         outcome: "not_done",
       };
     }
-    if (tool.kind === "client" || asks) {
-      const kind = tool.kind === "client" ? "client" : "confirmation";
+    // A page tool that asks first runs in the page once it is allowed, as a call of its own (clients know each by its id).
+    const questions = [...(asks ? (["confirmation"] as const) : []), ...(tool.kind === "client" ? (["client"] as const) : [])];
+    for (const kind of questions) {
       const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
       // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
@@ -1744,7 +1822,7 @@ export class RunExecutor {
       // A confirmation names the arguments as the tool's schema titles them, for the visitor's card.
       const labels = kind === "confirmation" ? argumentLabels(tool.def, call.input) : undefined;
       // A page tool runs as soon as the page has the question: journaled first, as unknown until the page answers.
-      if (kind === "client") await effects.journal({ callId, name: call.name, title: tool.title, args: digestOf(call.input) });
+      if (kind === "client") await effects.journal({ callId, name: call.name, title: tool.title, args });
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1752,6 +1830,7 @@ export class RunExecutor {
         kind,
         input: call.input,
         ...(labels ? { labels } : {}),
+        ...(kind === "confirmation" && mayBeDone ? { note: effects.mayBeDone } : {}),
         timeoutMs: this.inputTimeoutMs,
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);
@@ -1785,11 +1864,14 @@ export class RunExecutor {
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
-    } else {
-      await send("tool.started", { callId, name: call.name, title: tool.title });
+      if (tool.kind === "client") {
+        await send("tool.completed", { callId, name: call.name, isError: false });
+        callId = runCallId(call.id, callIds);
+      }
     }
+    if (!questions.length) await send("tool.started", { callId, name: call.name, title: tool.title });
     // Journaled before it is sent: an answer cut short during the call keeps it, as unknown (a read did nothing).
-    if (acts && !tool.reads) await effects.journal({ callId, name: call.name, title: tool.title, args: digestOf(call.input) });
+    if (acts && !tool.reads) await effects.journal({ callId, name: call.name, title: tool.title, args });
     let out: { content: string; isError: boolean; unknown?: true };
     try {
       out = await withSpan(

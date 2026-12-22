@@ -209,7 +209,9 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       widgetId: widget.id,
       conversationId: conv.id,
       // Files sent without words: the message stays empty (the visitor wrote nothing), the model is asked about them.
-      userMessage: created.userMessage.content ? created.userMessage : { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly },
+      ...(created.userMessage.content
+        ? { userMessage: created.userMessage }
+        : { userMessage: { ...created.userMessage, content: messages(p.locale ?? widget.default_locale).filesOnly }, filesOnly: true }),
       assistant,
       access: p.access,
       subject: p.subject,

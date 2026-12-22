@@ -29,7 +29,7 @@ export const NOT_REPEATED =
   "Not sent again: the same request, with the same details, was sent earlier in this answer and its outcome is unknown. " +
   "Tell the user that it is not known whether it was done, and that they can check it before asking for it again.";
 
-/** For the model: a call the answer before made, when the same question is sent again (callsToHold, executor.ts). */
+/** For the model: a call the answer before made, when the same question is sent again (callsBefore, executor.ts). */
 export const HELD = {
   unknown:
     "Not sent again: the same request, with the same details, was sent in the answer before this one and its outcome is unknown. " +

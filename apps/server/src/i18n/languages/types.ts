@@ -17,11 +17,13 @@ export interface Messages {
   paused: string;
   /**
    * Under an answer that no model finished after it acted elsewhere (1.0.56): the steps done, and those that may have
-   * been, by title in {steps}; then how to have one done again: the same words sent again do not (callsToHold).
+   * been, by title in {steps}; then how to have one done again: the same words sent again do not (callsBefore).
    */
   stepsDone: string;
   stepsUnknown: string;
   stepsAgain: string;
+  /** On the card that asks before a request sent before whose outcome is unknown (1.0.56; `note` of tool.input_required). */
+  stepMaybeDone: string;
   /**
    * The question the model gets for files sent without words (1.0.50): the visitor's message stays empty, showing the
    * files alone, and the answer comes in the visitor's language.

@@ -890,6 +890,24 @@ describe("focus", () => {
     const [allow, deny] = w.$$(".ga-confirm .ga-btn") as HTMLButtonElement[];
     return { w, allow: allow!, deny: deny! };
   }
+  it("shows what the server says before the visitor decides, plain text, and reads it out with the card; nothing without it (1.0.56)", async () => {
+    const note = "A request like this was already sent, and it may have been done. <b>Check</b>.";
+    for (const sent of [note, undefined]) {
+      const { w, s } = streaming();
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => s.push);
+      s.push!("message.started", { messageId: "msg_a" });
+      s.push!("tool.input_required", { callId: "c1", name: "refund", title: "Rimborso", kind: "confirmation", input: { order: "A-1" }, ...(sent ? { note: sent } : {}), timeoutMs: 60000 });
+      await until(() => w.$(".ga-confirm"));
+      expect([...w.$$(".ga-confirm > p")].map((p) => p.textContent)).toEqual([STRINGS.it.approvalNeeded, ...(sent ? [sent] : [])]);
+      expect(w.$(".ga-confirm > p + b")!.nextElementSibling!.textContent).toBe(sent ?? "orderA-1");
+      const said = `${STRINGS.it.approvalNeeded} Rimborso${sent ? ` ${sent}` : ""}`;
+      await until(() => [...w.$$("[aria-live]")].some((x) => x.textContent === said));
+      w.handle.destroy();
+    }
+  });
   const decided = (w: ReturnType<typeof mount>) => w.sent.filter((r) => r.path === "/v1/runs/run_1/tool-results").map((r) => r.body);
 
   /** The confirmation card's rows for these arguments, for a visitor in the widget's language or `locale`. */

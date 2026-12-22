@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 
@@ -33,6 +33,15 @@ export function canonicalJson(v: unknown): string {
 /** sha256 of a value as canonical JSON, hex. */
 export function digestOf(v: unknown): string {
   return createHash("sha256").update(canonicalJson(v)).digest("hex");
+}
+
+/**
+ * A call's arguments as an answer keeps them, to know the same call again: not in the clear, and keyed with the
+ * installation's secret and the conversation, so that a short value (a phone number, a tax code) cannot be found by
+ * trying them all, nor the same one be seen in two conversations.
+ */
+export function argsMac(key: Buffer, conversationId: string, input: unknown): string {
+  return createHmac("sha256", key).update(`call-arguments\n${conversationId}\n${canonicalJson(input)}`).digest("hex");
 }
 
 export function bindingOf(name: string, input: Record<string, unknown>, version: string): CallBinding {

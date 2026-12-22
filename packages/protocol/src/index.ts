@@ -1061,6 +1061,11 @@ export const RunEvent = z.discriminatedUnion("type", [
        * (1.0.55); only arguments with a title. The widget shows the others by their name.
        */
       labels: z.record(z.string(), z.string()).optional(),
+      /**
+       * A confirmation's sentence for the visitor to read before deciding, in the chat's language, plain text (1.0.56):
+       * the same request was sent before and may already have been done. Show it with the title.
+       */
+      note: z.string().optional(),
       timeoutMs: z.number().int(),
     }),
   }),

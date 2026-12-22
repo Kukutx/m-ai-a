@@ -2,7 +2,7 @@
  * A call that acts elsewhere (an action, an MCP tool, a page tool) ends done, not done, or unknown. Unknown: the
  * request may have reached the other side but no clear answer came back. The model is told so, the server does not
  * send it again in the answer, and the answer's journal (its message's tool calls) keeps what was done or may have
- * been, also when the answer is cut short. Against local HTTP endpoints; the runs against Postgres (TEST_DATABASE_URL).
+ * been, also when the answer is cut short; the same question sent again does not repeat it. Against local HTTP endpoints; the runs against Postgres (TEST_DATABASE_URL).
  */
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -26,8 +26,10 @@ import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { startAnswer } from "../src/runs/ask.js";
 import { interruptedNote, stepsLine, withoutStepsLine, writesNote } from "../src/runs/executor.js";
+import { argsMac, digestOf } from "../src/runs/inputs.js";
 import { HELD, NOT_REPEATED, pageDoesNotKnow } from "../src/runs/outcome.js";
 import { createServices } from "../src/services.js";
+import { DEFAULT_LAW_SOURCES } from "@m-ai-a/protocol";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -156,6 +158,16 @@ describe("what may have reached the other side", () => {
     expect(withoutStepsLine(`I found nothing.\n\n${line}`, [{ name: "book", isError: false }])).toBe(`I found nothing.\n\n${line}`);
     expect(writesNote(calls)).toBe("[Calls of this answer to other systems. Already done: book.]");
     expect(writesNote([{ name: "lookup", isError: false, outcome: "done" }, { name: "book", isError: true, outcome: "not_done", title: "Booking" }])).toBe("");
+  });
+
+  it("knows the same arguments again, whatever the order of their names, only in the same conversation and with the installation's secret", () => {
+    const [key, other] = [Buffer.alloc(32, 1), Buffer.alloc(32, 2)];
+    const mac = argsMac(key, "cnv_1", { phone: "000 1234567", when: { day: 1, hour: 9 } });
+    expect(mac).toMatch(/^[0-9a-f]{64}$/);
+    expect(argsMac(key, "cnv_1", { when: { hour: 9, day: 1 }, phone: "000 1234567" })).toBe(mac);
+    for (const changed of [argsMac(other, "cnv_1", { phone: "000 1234567", when: { day: 1, hour: 9 } }), argsMac(key, "cnv_2", { phone: "000 1234567", when: { day: 1, hour: 9 } }), argsMac(key, "cnv_1", { phone: "000 1234568", when: { day: 1, hour: 9 } })]) {
+      expect(changed).not.toBe(mac);
+    }
   });
 });
 
@@ -334,6 +346,9 @@ describe("an MCP tool call's outcome", () => {
   });
 });
 
+/** What a model does once in place of its words: it fails, or writes a term its answers may not hold. */
+type Instead = "down" | "forbidden" | null;
+
 /** Scripted by the question; each step's calls are in one batch. A question starting "fail after" fails the model on its second step. */
 class ScriptedModel implements ChatModel {
   readonly id = "scripted";
@@ -341,6 +356,9 @@ class ScriptedModel implements ChatModel {
   readonly model = "scripted";
   /** Runs once, while the model writes its first step: before the call it asks for. */
   before: (() => Promise<void>) | null = null;
+  /** Once, before it calls anything (`start`), or after its first calls (`end`). */
+  start: Instead = null;
+  end: Instead = null;
   /** Counts the details a model writes anew each time. */
   noted = 0;
   available() {
@@ -353,6 +371,17 @@ class ScriptedModel implements ChatModel {
     const before = this.before;
     this.before = null;
     await before?.();
+    // Not in the helper calls, which have no tools.
+    if (req.tools?.length) {
+      const instead = step ? this.end : this.start;
+      if (step) this.end = null;
+      else this.start = null;
+      if (instead === "down") throw new Error("model down");
+      if (instead) {
+        yield { type: "text", text: "All of it is forbidden." };
+        return;
+      }
+    }
     let n = 0;
     const call = (name: string, orderId = "A-1") => ({ type: "tool_call" as const, call: { id: `call_${step}_${n++}`, name, input: { orderId } } });
     const page = req.tools?.find((t) => t.name === "open_form");
@@ -363,7 +392,11 @@ class ScriptedModel implements ChatModel {
     else if (q.startsWith("desk reads") && step < 2) yield call(modelToolName("desk", "read"));
     else if (q.startsWith("desk asks") && step === 0) yield call(modelToolName("desk", "read_asking"));
     else if (q.startsWith("desk hangs") && step === 0) yield call(modelToolName("desk", "hang"));
-    else if (q.startsWith("just book") && step === 0) yield call("book");
+    else if (q.startsWith("one form") && step === 0 && page) yield call("open_form");
+    // Files alone: the words the server gives the model for them (filesOnly).
+    else if ((q.startsWith("just book") || q.includes("without a question")) && step === 0) yield call("book");
+    else if (q.startsWith("just refund") && step === 0) yield call("refund");
+    else if (q.startsWith("refund noting") && step === 0) yield call("refund", `N-${++this.noted}`);
     else if (q.startsWith("ask to book") && step === 0) yield call("book_asking");
     else if (q.startsWith("ask to refund") && step === 0) yield call("refund_asking");
     else if (q.startsWith("book, then") && step === 0) yield call("book");
@@ -374,6 +407,7 @@ class ScriptedModel implements ChatModel {
       yield { type: "text", text: "It went as" };
       yield { type: "refusal" };
     } else if (q.startsWith("book, then refuse")) yield { type: "refusal" };
+    else if (q.startsWith("book, then a law")) yield { type: "text", text: "It went as you asked. Secondo l'art. 10-bis della legge 241/1990 hai 30 giorni per rispondere." };
     else if (q.startsWith("book, then nothing")) yield { type: "text", text: "" };
     else if (q.startsWith("fail noting") && step === 0) yield call("book", `N-${++this.noted}`);
     else if (q.startsWith("fail noting") && this.noted === 1) throw new Error("model down");
@@ -408,6 +442,14 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   let other: Services;
   let otherApp: ReturnType<typeof createApp>;
   const model = new ScriptedModel();
+  const env = {
+    SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
+    DATABASE_URL: DB,
+    LOG_LEVEL: "silent",
+    SERVE_WIDGET: "false",
+    SERVE_CONSOLE: "false",
+    OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
+  };
   let server: Server;
   let base: string;
   const hits: string[] = [];
@@ -417,6 +459,9 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   /** A widget whose assistant quotes its sources when its model fails, and one with a term its answers may not hold. */
   let chainWidget: string;
   let termWidget: string;
+  /** One whose assistant reads law texts, so that its answers are checked for laws they did not read; one that takes files. */
+  let lawWidget: string;
+  let filesWidget: string;
   let askingId: string;
   let desk: Server;
   const deskCalls: string[] = [];
@@ -446,10 +491,10 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
   };
   const ask = async (v: { token: string; conv: string }, question: string, more: Record<string, unknown> = {}) =>
     (await json(req("POST", `/v1/conversations/${v.conv}/runs`, { token: v.token, body: { content: question, ...more } }), 202)).run.id as string;
-  const waitEvent = async (runId: string, type: string, timeoutMs = 10_000) => {
-    const deadline = Date.now() + timeoutMs;
+  const waitEvent = async (runId: string, type: string, nth = 0) => {
+    const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-      const rows = await sql<{ data: Record<string, any> }[]>`SELECT data FROM run_events WHERE run_id = ${runId} AND type = ${type} ORDER BY seq LIMIT 1`;
+      const rows = await sql<{ data: Record<string, any> }[]>`SELECT data FROM run_events WHERE run_id = ${runId} AND type = ${type} ORDER BY seq OFFSET ${nth} LIMIT 1`;
       if (rows[0]) return rows[0].data;
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -468,19 +513,26 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     expect(trace.tools.map((x: { name: string; isError: boolean; outcome?: string }) => ({ name: x.name, isError: x.isError, ...(x.outcome !== undefined ? { outcome: x.outcome } : {}) }))).toEqual(told);
     return told;
   };
-  type Entry = { name: string; isError: boolean; outcome?: string; title?: string; args?: string; callId?: string; line?: string };
+  type Entry = { name: string; isError: boolean; outcome?: string; title?: string; args?: string; told?: true; callId?: string; line?: string };
   const answer = async (runId: string) => {
     const id = (await waitEvent(runId, "message.started")).messageId as string;
     return (await sql<{ content: string; status: string; tool_calls: Entry[] }[]>`SELECT content, status, tool_calls FROM messages WHERE id = ${id}`)[0]!;
   };
   const journal = async (runId: string) =>
     (await answer(runId)).tool_calls.map(({ name, isError, outcome }) => ({ name, isError, ...(outcome !== undefined ? { outcome } : {}) }));
-  /** Approves, or declines, the action the run asks about. */
+  /** Approves, or declines, the action the run asks about; gives what the card was sent. */
+  const decide = async (v: { token: string }, runId: string, approved: boolean) => {
+    const asked = await waitEvent(runId, "tool.input_required");
+    expect(asked.kind).toBe("confirmation");
+    await json(req("POST", `/v1/runs/${runId}/tool-results`, { token: v.token, body: { callId: asked.callId, approved } }), 204);
+    return asked;
+  };
   const answerCard = async (v: { token: string }, runId: string, approved: boolean) => {
-    const { callId } = await waitEvent(runId, "tool.input_required");
-    await json(req("POST", `/v1/runs/${runId}/tool-results`, { token: v.token, body: { callId, approved } }), 204);
+    await decide(v, runId, approved);
     return completed(runId);
   };
+  /** The sentence on the card of a request sent before that may have been done. */
+  const MAYBE = messages("en").stepMaybeDone;
   const cards = (runId: string) => sql`SELECT 1 FROM run_events WHERE run_id = ${runId} AND type = 'tool.input_required'`.then((r) => r.length);
   /** Waits for the site to have the request for `path`. */
   const reached = async (path: string) => {
@@ -503,14 +555,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({
-      SECRET_KEY: "test-secret-key-0123456789abcdefghijkl",
-      DATABASE_URL: DB,
-      LOG_LEVEL: "silent",
-      SERVE_WIDGET: "false",
-      SERVE_CONSOLE: "false",
-      OUTBOUND_ALLOW_PRIVATE_NETWORKS: "true",
-    });
+    const cfg = loadConfig(env);
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], chain: ["extractive"] } });
     models.register(model, ["scripted", "chain"]);
     // The page has 1.5 s to answer for a page tool.
@@ -568,6 +613,9 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     widgetId = await widget(a.id);
     chainWidget = await widget((await json(admin("POST", "/assistants", { name: "Chain", modelAlias: "chain", actionIds: ids }), 201)).id);
     termWidget = await widget((await json(admin("POST", "/assistants", { name: "Term", modelAlias: "scripted", actionIds: ids, guardrails: { blockedTerms: ["forbidden"] } }), 201)).id);
+    lawWidget = await widget((await json(admin("POST", "/assistants", { name: "Law", modelAlias: "scripted", actionIds: ids, lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }), 201)).id);
+    filesWidget = await widget(a.id);
+    await json(admin("PATCH", `/widgets/${filesWidget}`, { features: { attachments: true } }), 200);
   });
 
   afterAll(async () => {
@@ -789,12 +837,19 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect(await completed(await ask(await visitor(), "book, then nothing"))).toBe(BOOKED);
     });
 
+    it("says it when part of the model's words is taken out: that part may have said what was done", async () => {
+      const text = await completed(await ask(await visitor(lawWidget), "book, then a law"));
+      expect(text).toContain("It went as you asked.");
+      expect(text).not.toContain("30 giorni");
+      expect(text.endsWith(`\n\n${BOOKED}`)).toBe(true);
+    });
+
     it("adds nothing to an answer the model finished; the next question's model still reads its journal", async () => {
       const { webhook } = await json(admin("POST", "/webhooks", { url: `${base}/hooks`, events: ["message.completed"] }), 201);
       const v = await visitor();
       const runId = await ask(v, "just book");
       expect(await completed(runId)).toBe('Done: {"ok":"/ok/A-1"}');
-      expect((await answer(runId)).tool_calls).toEqual([{ name: "book", title: "book", args: expect.stringMatching(/^[0-9a-f]{64}$/), isError: false, outcome: "done" }]);
+      expect((await answer(runId)).tool_calls).toEqual([{ name: "book", title: "book", args: expect.stringMatching(/^[0-9a-f]{64}$/), told: true, isError: false, outcome: "done" }]);
       // The export and webhooks say what became of the call, not what the server keeps for itself.
       let sent: { payload: { body: string } } | undefined;
       for (const end = Date.now() + 5000; !sent && Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
@@ -806,10 +861,23 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect(exported.find((c) => c.id === v.conv).messages.at(-1).tools).toEqual([{ name: "book", isError: false, outcome: "done" }]);
       expect(await completed(await ask(v, "what happened?"))).toBe('Seen: Done: {"ok":"/ok/A-1"}\n\n[Calls of this answer to other systems. Already done: book.]');
     });
+
+    it("keeps a call's arguments as a digest nobody can compute from the values, gone with the conversation", async () => {
+      const kept: string[] = [];
+      for (const v of [await visitor(), await visitor()]) {
+        const runId = await ask(v, "just book");
+        await completed(runId);
+        kept.push((await answer(runId)).tool_calls[0]!.args!);
+        await json(req("DELETE", `/v1/conversations/${v.conv}`, { token: v.token }), 204);
+        expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${v.conv}`).toHaveLength(0);
+      }
+      expect(kept[0]).not.toBe(kept[1]);
+      expect(kept).not.toContain(digestOf({ orderId: "A-1" }));
+    });
   });
 
   describe("the same question sent again (the widget's «Try again»)", () => {
-    it("does not make again a call done or perhaps done by an answer cut short, however often; asked in other words, it does", async () => {
+    it("does not make again a call done or perhaps done by an answer cut short, however often; asked in other words, it does, on the card where the outcome is unknown", async () => {
       const v = await visitor();
       hits.length = 0;
       await waitEvent(await ask(v, "fail after acting"), "run.failed");
@@ -832,30 +900,87 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await waitEvent(await ask(await visitor(), "fail after acting"), "run.failed");
       expect(hits).toEqual(["/ok/A-1", "/fail/A-1", "/fail/A-1"]);
       hits.length = 0;
-      await waitEvent(await ask(v, "yes, fail after acting"), "run.failed");
+      const other = await ask(v, "yes, fail after acting");
+      expect(await decide(v, other, true)).toMatchObject({ name: "refund", note: MAYBE });
+      await waitEvent(other, "run.failed");
+      expect(await cards(other)).toBe(1);
       expect(hits).toEqual(["/ok/A-1", "/fail/A-1", "/fail/A-1"]);
     });
 
-    it("holds an action that asks too: no question is put to the visitor until they ask for it in other words", async () => {
+    it("does not either after a press no model answered: quotes in its place, or a blocked term", async () => {
+      for (const [widget, question, instead, reads] of [[chainWidget, "fail after acting", "down", ["/fail/A-1"]], [termWidget, "book, then a term", "forbidden", []]] as const) {
+        hits.length = 0;
+        const v = await visitor(widget);
+        await completed(await ask(v, question));
+        expect(hits, question).toContain("/ok/A-1");
+        hits.length = 0;
+        model.start = instead;
+        const second = await ask(v, question);
+        await completed(second);
+        expect(hits, question).toEqual([]);
+        expect((await answer(second)).tool_calls, question).toEqual([]);
+        // The model is back.
+        const third = await ask(v, question);
+        await completed(third);
+        expect(hits, question).toEqual(reads);
+        expect((await journal(third))[0], question).toEqual({ name: "book", isError: false, outcome: "done" });
+      }
+    });
+
+    it("holds an action that asks too: no question is put to the visitor until a model has told them", async () => {
       hits.length = 0;
       const v = await visitor();
-      expect(await answerCard(v, await ask(v, "ask to refund"), true)).toContain("Outcome unknown");
+      model.end = "down";
+      const first = await ask(v, "ask to refund");
+      expect(await decide(v, first, true)).not.toHaveProperty("note");
+      await waitEvent(first, "run.failed");
+      expect((await answer(first)).tool_calls[0]).not.toHaveProperty("told");
       const again = await ask(v, "ask to refund");
       expect(await completed(again)).toBe(`Done: ${HELD.unknown}`);
       expect(await cards(again)).toBe(0);
       expect(hits).toEqual(["/fail/A-1"]);
-      expect(await answerCard(v, await ask(v, "yes, ask to refund"), true)).toContain("Outcome unknown");
+      // Told by that answer, for the one before it too.
+      expect((await answer(first)).tool_calls[0]).toMatchObject({ told: true });
+      const once = await ask(v, "ask to refund");
+      expect(await decide(v, once, true)).toMatchObject({ name: "refund_asking", note: MAYBE });
+      expect(await completed(once)).toContain("Outcome unknown");
       expect(hits).toEqual(["/fail/A-1", "/fail/A-1"]);
     });
 
     it("holds a tool of an MCP server the same way", async () => {
       deskCalls.length = 0;
       const v = await visitor();
-      await completed(await ask(v, "desk books it"));
+      model.end = "down";
+      await waitEvent(await ask(v, "desk books it"), "run.failed");
       expect(await completed(await ask(v, "desk books it"))).toContain(HELD.unknown);
       expect(deskCalls).toEqual(["book"]);
-      await completed(await ask(v, "yes, desk books it"));
+      const told = await ask(v, "desk books it");
+      expect(await decide(v, told, true)).toMatchObject({ note: MAYBE });
+      await completed(told);
       expect(deskCalls).toEqual(["book", "book"]);
+    });
+
+    it("once told of an outcome nobody knows, asks on the card before the same call, whatever the words and the action's setting, until it is known", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      expect(await completed(await ask(v, "just refund"))).toContain("Outcome unknown");
+      expect(hits).toEqual(["/fail/A-1"]);
+      for (const words of ["just refund", "yes, just refund", "just refund"]) {
+        const declined = await ask(v, words);
+        expect(await decide(v, declined, false), words).toMatchObject({ name: "refund", note: MAYBE });
+        expect(await completed(declined), words).toContain("The user declined this action.");
+      }
+      expect(hits).toEqual(["/fail/A-1"]);
+      const allowed = await ask(v, "just refund");
+      await decide(v, allowed, true);
+      await completed(allowed);
+      expect(hits).toEqual(["/fail/A-1", "/fail/A-1"]);
+      // Known now: as the action is set.
+      await sql`UPDATE messages SET tool_calls = jsonb_set(tool_calls, '{0,outcome}', '"done"') WHERE id = ${(await waitEvent(allowed, "message.started")).messageId}`;
+      const known = await ask(v, "just refund");
+      await completed(known);
+      expect(await cards(known)).toBe(0);
+      expect(hits).toHaveLength(3);
     });
 
     it("asks the visitor before the same tool with other details, also where the action does not ask", async () => {
@@ -865,30 +990,70 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
         const v = await visitor();
         await waitEvent(await ask(v, "fail noting"), "run.failed");
         expect(hits).toEqual(["/ok/N-1"]);
-        const text = await answerCard(v, await ask(v, "fail noting"), approved);
-        expect(text).toContain(approved ? '{"ok":"/ok/N-2"}' : "The user declined this action.");
+        const again = await ask(v, "fail noting");
+        // The one before is known to be done.
+        expect(await decide(v, again, approved)).not.toHaveProperty("note");
+        expect(await completed(again)).toContain(approved ? '{"ok":"/ok/N-2"}' : "The user declined this action.");
         expect(hits).toEqual(approved ? ["/ok/N-1", "/ok/N-2"] : ["/ok/N-1"]);
       }
+      // Its outcome unknown, and the visitor told: the card says so for the new details too.
+      model.noted = 0;
+      const v = await visitor();
+      await completed(await ask(v, "refund noting"));
+      expect(await decide(v, await ask(v, "refund noting"), false)).toMatchObject({ input: { orderId: "N-2" }, note: MAYBE });
     });
+
+    /** Asks as a channel does (channels/core.ts): nobody can be asked on a card there. */
+    const askAsText = async (v: { conv: string }, content: string) => {
+      const [conv] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE id = ${v.conv}`;
+      const widget = (await getWidget(sql, conv!.tenant_id, widgetId))!;
+      const subject = { id: conv!.subject_id, kind: "anonymous" as const, name: null, email: null };
+      const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: `${widgetId}:text`, address: "text" }, textOnly: true });
+      if (!("run" in r)) throw new Error("not a new run");
+      return completed(r.run.id);
+    };
 
     it("does not perform the same tool with other details where nobody can be asked, until it is asked for in other words", async () => {
       hits.length = 0;
       model.noted = 0;
       const v = await visitor();
       await waitEvent(await ask(v, "fail noting"), "run.failed");
-      const [conv] = await sql<ConversationRow[]>`SELECT * FROM conversations WHERE id = ${v.conv}`;
-      const widget = (await getWidget(sql, conv!.tenant_id, widgetId))!;
-      // As a channel asks (channels/core.ts).
-      const askAsText = async (content: string) => {
-        const subject = { id: conv!.subject_id, kind: "anonymous" as const, name: null, email: null };
-        const r = await startAnswer(s, { widget, conv: conv!, content, subject, access: ["public"], locale: "en", limits: { subject: `${widgetId}:text`, address: "text" }, textOnly: true });
-        if (!("run" in r)) throw new Error("not a new run");
-        return completed(r.run.id);
-      };
-      expect(await askAsText("fail noting")).toContain(HELD.other);
+      expect(await askAsText(v, "fail noting")).toContain(HELD.other);
       expect(hits).toEqual(["/ok/N-1"]);
-      expect(await askAsText("yes, fail noting")).toContain('{"ok":"/ok/N-3"}');
+      expect(await askAsText(v, "yes, fail noting")).toContain('{"ok":"/ok/N-3"}');
       expect(hits).toEqual(["/ok/N-1", "/ok/N-3"]);
+    });
+
+    it("where nobody can be asked, makes again a call whose outcome is unknown once a model has told the person: their words answer it", async () => {
+      hits.length = 0;
+      model.noted = 0;
+      const v = await visitor();
+      model.end = "down";
+      await waitEvent(await ask(v, "just refund"), "run.failed");
+      expect(await askAsText(v, "just refund")).toContain(HELD.unknown);
+      expect(hits).toEqual(["/fail/A-1"]);
+      expect(await askAsText(v, "just refund")).toContain("Outcome unknown: the request was sent");
+      expect(hits).toEqual(["/fail/A-1", "/fail/A-1"]);
+      // With other details too.
+      await askAsText(v, "refund noting");
+      expect(await askAsText(v, "refund noting")).toContain("Outcome unknown: the request was sent");
+      expect(hits.slice(2)).toEqual(["/fail/N-1", "/fail/N-2"]);
+    });
+
+    it("knows the calls of an answer cut short by the restart that changed SECRET_KEY", async () => {
+      hits.length = 0;
+      const v = await visitor();
+      model.end = "down";
+      await waitEvent(await ask(v, "just book"), "run.failed");
+      const cfg = loadConfig({ ...env, SECRET_KEY: "another-secret-key-0123456789abcdefghijkl", SECRET_KEY_PREVIOUS: env.SECRET_KEY });
+      const later = createServices(cfg, { sql, log: createLogger("silent"), models: s.models, inputTimeoutMs: 1500 });
+      try {
+        const { run } = await json(req("POST", `/v1/conversations/${v.conv}/runs`, { token: v.token, body: { content: "just book" }, through: createApp(later) }), 202);
+        expect(await completed(run.id)).toContain(HELD.done);
+        expect(hits).toEqual(["/ok/A-1"]);
+      } finally {
+        await later.executor.shutdown(5000);
+      }
     });
 
     it("makes again what an answer the model finished did: the visitor read it, and asks once more", async () => {
@@ -899,6 +1064,46 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await completed(again);
       expect(await cards(again)).toBe(0);
       expect(hits).toEqual(["/ok/A-1", "/ok/A-1"]);
+    });
+
+    it("knows files sent without words by what is in them: the same file is the same question, another file is not", async () => {
+      const upload = async (v: { token: string; conv: string }, text: string) => {
+        const res = await app.request(`/v1/conversations/${v.conv}/attachments?name=request.txt`, { method: "POST", headers: { authorization: `Bearer ${v.token}`, origin: ORIGIN, "content-type": "text/plain" }, body: text });
+        return (await json(res, 201)).id as string;
+      };
+      for (const [words, second, booked] of [["", "Form A", 1], ["", "Form B", 2], ["just book", "Form A", 1], ["just book", "Form B", 2], ["just book", null, 2]] as const) {
+        hits.length = 0;
+        const v = await visitor(filesWidget);
+        model.end = "down";
+        await waitEvent(await ask(v, words, { attachmentIds: [await upload(v, "Form A")] }), "run.failed");
+        expect(hits).toEqual(["/ok/A-1"]);
+        const text = await completed(await ask(v, words, second === null ? {} : { attachmentIds: [await upload(v, second)] }));
+        expect(hits.length, `${words} ${second}`).toBe(booked);
+        expect(text.includes(HELD.done), `${words} ${second}`).toBe(booked === 1);
+      }
+    });
+
+    it("runs a page tool again that was done: its result is on the page only. One whose outcome is unknown, once the visitor allows it", async () => {
+      const clientTools = [{ name: "open_form", description: "Opens the form", parameters: { type: "object", properties: { orderId: { type: "string" } } } }];
+      const page = async (v: { token: string }, runId: string, nth: number, output: string, isError = false) => {
+        const asked = await waitEvent(runId, "tool.input_required", nth);
+        expect(asked).toMatchObject({ kind: "client", name: "open_form" });
+        await json(req("POST", `/v1/runs/${runId}/tool-results`, { token: v.token, body: { callId: asked.callId, output, isError } }), 204);
+      };
+      const v = await visitor();
+      model.end = "down";
+      const first = await ask(v, "one form", { clientTools });
+      await page(v, first, 0, "opened");
+      await waitEvent(first, "run.failed");
+      const again = await ask(v, "one form", { clientTools });
+      await page(v, again, 0, "timed out", true);
+      expect(await completed(again)).toContain("Outcome unknown");
+      const allowed = await ask(v, "one form", { clientTools });
+      expect(await decide(v, allowed, true)).toMatchObject({ name: "open_form", note: MAYBE });
+      await page(v, allowed, 1, "opened");
+      expect(await completed(allowed)).toBe("Done: opened");
+      expect(await steps(allowed)).toEqual([{ name: "open_form", isError: false }, { name: "open_form", isError: false }]);
+      expect(await journal(allowed)).toEqual([{ name: "open_form", isError: false, outcome: "done" }]);
     });
   });
 
