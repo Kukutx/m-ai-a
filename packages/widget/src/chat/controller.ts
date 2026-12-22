@@ -634,6 +634,8 @@ export class ChatController {
   /** Asks a question (or, while a person handles the conversation, sends them a message). `retried`: the failed answer asked again. */
   async send(text: string, retried: ViewMessage | false = false, files: PendingFile[] = []): Promise<void> {
     if (this.answering || this.sendWaiting || this.d.view.pausedOnScreen()) return;
+    // An answer being read aloud stops: the visitor has moved on (access.ts; no window where the chat runs without a page).
+    globalThis.window?.__mAiAAccess?.stop();
     // Asked while the open decides whether to ask first (1.0.50): it waits, so nothing goes to a conversation the
     // visitor is asked about; asked, the question starts a new one, as a question instead of an answer does.
     const deciding = this.d.deciding?.();
@@ -1014,7 +1016,7 @@ export class ChatController {
       }
       if (m.status === "streaming") continue;
       vm.id = m.id;
-      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m) });
+      Object.assign(vm, { content: m.content, citations: m.citations, status: m.status, phase: null, suggestions: m.suggestions ?? [], quotes: quotesOnly(m), lang: m.lang });
       if (m.status === "complete") this.answered(vm);
       return;
     }
@@ -1051,6 +1053,7 @@ export class ChatController {
       case "message.completed": {
         const m = e.data.message;
         Object.assign(vm, { id: m.id, content: m.content, citations: m.citations, status: m.status, phase: null, createdAt: m.createdAt, quotes: quotesOnly(m) });
+        if (m.lang) vm.lang = m.lang;
         // An offer of a person (1.0.47), also one whose event this page did not see: open while it is the conversation's
         // latest and nobody was asked for since it began (by the server's times, known now; not while the visitor waits).
         if (m.handoffProposed) vm.proposal ??= { open: true };

@@ -643,7 +643,9 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
     let widgetId: string;
     let verifyToken: string;
     const APP_SECRET = "meta-app-secret";
-    const sends = () => graphApi.calls.filter((c) => c.method === "POST");
+    // Texts sent; "typing…" (status read with a typing indicator) is counted apart.
+    const sends = () => graphApi.calls.filter((c) => c.method === "POST" && c.body?.typing_indicator === undefined);
+    const typings = () => graphApi.calls.filter((c) => c.method === "POST" && c.body?.typing_indicator !== undefined);
     const signed = (body: unknown, secret = APP_SECRET) => {
       const raw = JSON.stringify(body);
       return req("POST", `/v1/channels/${widgetId}/webhook`, { raw, headers: { "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}` } });
@@ -686,6 +688,9 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       expect(send!.headers.authorization).toBe("Bearer EAAG-test-access-token");
       expect(send!.body).toMatchObject({ messaging_product: "whatsapp", recipient_type: "individual", to: "16505550001", type: "text", text: { preview_url: false } });
       expect((send!.body!.text as { body: string }).body).toContain("Answer to: Hello, *is it open*?");
+      // "typing…" was shown against the person's message (which WhatsApp then shows as read).
+      const [typed] = await waitFor(() => typings().length >= 1 && typings());
+      expect(typed!.body).toEqual({ messaging_product: "whatsapp", status: "read", message_id: `wamid.test${wamid}`, typing_indicator: { type: "text" } });
     });
 
     it("keeps a reply refused for the closed window (131047) until the person writes again", async () => {

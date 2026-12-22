@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OutputMarking, Region, isServerImagePath } from "@m-ai-a/protocol";
 import { LANGUAGES, type Language } from "./i18n/languages/index.js";
-import { readModelsFile } from "./models/registry.js";
+import { bedrockRuleProblems, defaultModelsFile, readModelsFile } from "./models/registry.js";
 import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
 
 const bool = z
@@ -70,7 +70,8 @@ const EnvSchema = z.object({
   /**
    * Former SECRET_KEY values, separated by whitespace, while rotating: stored
    * secrets they encrypted still decrypt and session tokens they signed stay
-   * valid. Run `rotate-secrets`, then remove them.
+   * valid. Run `rotate-secrets`, then remove them when it says: once sessions
+   * have expired, or up to 8 days later where channel erasures are kept.
    */
   SECRET_KEY_PREVIOUS: z
     .string()
@@ -539,6 +540,11 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
     const batch = set.EMBEDDINGS_BASE_URL ? embeddingsBatchWarning(cfg.EMBEDDINGS_BATCH_SIZE, "EMBEDDINGS_BATCH_SIZE") : null;
     if (batch) warnings.push(batch);
     if (set.RERANK_API_KEY && !set.RERANK_BASE_URL) warnings.push("RERANK_API_KEY is set without RERANK_BASE_URL and is ignored");
+    // AWS Bedrock's address rules, as for a model connected in the console: the reason, never the key. The variables
+    // have no address for Claude: AWS Bedrock is connected in the console or in a models file.
+    for (const p of bedrockRuleProblems(defaultModelsFile(cfg))) {
+      errors.push(`the model ${p.at.replace(/^deployments\[\d+\] \((.*)\)$/, "$1")} from environment variables: ${p.text}. Connect AWS Bedrock in the console or in a models file (MODELS_CONFIG)`);
+    }
   }
 
   if (!cfg.WEB_PUSH_PUBLIC_KEY !== !cfg.WEB_PUSH_PRIVATE_KEY) errors.push("Set WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together, or neither (a pair is then made and kept in the database)");

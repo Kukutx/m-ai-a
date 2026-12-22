@@ -648,7 +648,13 @@ schedule. No downtime, no lost sessions:
    ask the people who sign in with a password to make new ones in **My
    account** (**Make new recovery codes**) before you remove it.
 4. After the longest session lifetime (`SESSION_TTL_SECONDS`, 12 hours by
-   default), remove `SECRET_KEY_PREVIOUS` and redeploy.
+   default), remove `SECRET_KEY_PREVIOUS` and redeploy. Where messaging
+   channels are in use, keep it until the date `rotateSecrets` prints instead
+   (8 days after the newest channel erasure kept at that moment): a channel
+   person's erasure is remembered for 8 days as a keyed hash that only the key
+   that wrote it matches, and once that key is removed, a message from before
+   the erasure that the provider delivers again can bring the person back as a
+   new thread.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with
