@@ -9,11 +9,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@m-ai-
 
 /**
  * On a touch screen the button's hit area (the kit's `touch-target`, 2 px round it) reaches --target-touch, centred on
- * the button; its look stays the same. That area reaches up to 8 px (10 at 125 %) past a small icon's edge, more than
- * a row's gap-2 leaves beside the button before it, whose own area reaches 2 px: 4 px more room before the icon there
- * (5 at 125 %), so a finger near one never gets the other (e2e touch check).
+ * the button; its look stays the same. That area reaches 6 px past a 32 px icon's edge and 8 px past a 28 px one (more
+ * at a larger text), while the button before it reaches 2 px and rows leave gap-1 or gap-2 between them: 6 px more room
+ * before the icon on a touch screen, so the two areas stay at least 2 px apart and a finger near one never gets the
+ * other (e2e touch check).
  */
-export const TOUCH_ICON = "pointer-coarse:ms-1 pointer-coarse:after:inset-[calc((100%_-_var(--target-touch))/2)]";
+export const TOUCH_ICON = "pointer-coarse:ms-1.5 pointer-coarse:after:inset-[calc((100%_-_var(--target-touch))/2)]";
 
 /**
  * A row's Delete, which keeps its word at every size: the outline button in the danger colour (GitHub's danger button),
