@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { filterField } from "../lib/filters.js";
 import { check, field, row, saveBar } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { saveFile } from "./evals.js";
@@ -71,7 +72,7 @@ export async function answersDialog(s, { answerId = null } = {}) {
   const drafted = () => (editing ? f.question.value !== editing.question || f.answer.value !== editing.answer : !!(f.question.value.trim() || f.answer.value.trim()));
   /** Another answer may take the editor's place: nothing unsaved in it, or only once the changes may go. */
   const mayLeave = async () => !drafted() || (await confirmAction(tx("Leave without saving your changes?"), tx("Leave without saving")));
-  const filter = h("input", { type: "search", placeholder: tx("Filter"), "aria-label": tx("Filter"), oninput: () => draw() });
+  const filter = h("input", { type: "search", placeholder: tx("Filter"), oninput: () => draw() });
   const tbody = h("tbody");
   const count = h("span", { class: "small muted" });
   const draw = () => {
@@ -278,8 +279,8 @@ export async function answersDialog(s, { answerId = null } = {}) {
     ),
     h(
       "div",
-      { class: "row toolbar", style: "margin-bottom:8px" },
-      filter,
+      { class: "row toolbar filters", style: "margin-bottom:8px" },
+      filterField(tx("Filter"), filter, { short: true }),
       count,
       h("span", { style: "flex:1" }),
       write ? fileInput : null,

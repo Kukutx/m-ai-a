@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------ audit log
 import { allowed } from "../lib/auth.js";
 import { actionLabel, knownAction, RESOURCES } from "../lib/auditLabels.js";
+import { filterField } from "../lib/filters.js";
 import { tx } from "../lib/i18n.js";
 import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
@@ -50,7 +51,7 @@ export async function auditLog(main) {
   );
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
-  const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
   const card = h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
@@ -102,7 +103,7 @@ export async function auditLog(main) {
     return h(
       "tr",
       {},
-      h("td", { class: "small", text: fmtDate(e.at) }),
+      h("td", { class: "small", "data-label": tx("When"), text: fmtDate(e.at) }),
       h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
       // The name when it is known, else what kind of thing it is: the ID is in Details.
       h("td", { class: "small", "data-label": tx("What") }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
@@ -166,11 +167,10 @@ export async function auditLog(main) {
     helpLine(tx("Every change and export. Entries cannot be changed."), tx("Changes made here or through the admin API, and every export of conversations. To keep a copy elsewhere, add a webhook for the event “A change is recorded in the audit log”."), "muted"),
     h(
       "div",
-      { class: "row", style: "margin-bottom:12px;flex-wrap:wrap" },
+      { class: "row filters", style: "margin-bottom:12px" },
       h("label", { class: "check" }, tx("What was changed"), kind),
-      h("label", { class: "check" }, tx("From"), from),
-      h("label", { class: "check" }, tx("To"), to),
-      filter,
+      h("div", { class: "filter-days" }, h("label", { class: "check" }, tx("From"), from), h("label", { class: "check" }, tx("To"), to)),
+      filterField(tx("Name or ID of what was changed"), filter),
     ),
     status,
     card,

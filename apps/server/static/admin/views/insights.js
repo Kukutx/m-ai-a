@@ -42,7 +42,7 @@ export async function insights(main) {
   main.append(...present(
     h(
       "div",
-      { class: "row", style: "margin-bottom:12px" },
+      { class: "row filters", style: "margin-bottom:12px" },
       ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => go({ days: d }) })),
       ...sourceSelects(src, f, go, { channels: true }),
     ),

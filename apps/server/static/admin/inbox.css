@@ -72,7 +72,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-search{width:100%}
 .ib-filters{display:flex;flex-wrap:wrap;gap:8px}
 .ib-filters[hidden]{display:none}
-.ib-filters>select{flex:1 1 140px;min-width:0}
+.ib-filters select{flex:1 1 140px;min-width:0}
 .ib-filters>form{flex-basis:100%}
 .ib-filters>form input{flex:1;min-width:0}
 .ib-listhead>.notice{margin:0;font-size:.78125rem}

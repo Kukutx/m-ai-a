@@ -75,14 +75,16 @@ stays formal and plain.
 | `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
 | `note(text, more?)` | A line in the warning colour, with an optional «?» (rule 6). |
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
-| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). `saved()` after a save that worked. |
+| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). A refusal takes a third of the window at most, then it scrolls. On a phone the bar is one row, the state and the button; `extra` (a restore, a remove) stands above it, at the form's end. `saved()` after a save that worked. |
 
-Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
+Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change; and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
 
 In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
 its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
 in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
-list shows the same actions in the same places. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
+list shows the same actions in the same places. More than one action in a `td.row` is one line at every width with a
+table (admin.css), the other columns wrapping first. A row outside a table marks the group of its actions `row-acts`: they
+look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
 two or three columns that end together on a wide screen; Settings uses it. On a phone the same call makes each card its
 title and one line on how it stands, opened by a tap on the title (`lib/foldCards.js`): a card needs an `h2` as its
 first child, and says something wrong or waiting with the usual notices.

@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask } from "../lib/ui.js";
+import { filterField } from "../lib/filters.js";
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
@@ -1455,8 +1456,8 @@ async function documentsDialog(s) {
   // As listed on the page (it may be older than the documents); and whether the server has more.
   let total = s.documentCount ?? 0;
   let more = false;
-  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), "aria-label": tx("Filter by title"), style: "max-width:320px" });
-  const filterRow = h("div", { class: "row", style: "margin-bottom:8px" }, filter);
+  const filter = h("input", { type: "search", placeholder: tx("Filter by title"), style: "max-width:320px" });
+  const filterRow = h("div", { class: "row filters", style: "margin-bottom:8px" }, filterField(tx("Filter by title"), filter, { short: true }));
   const count = h("p", { class: "small muted", "aria-live": "polite" });
   const rows = h("tbody");
   const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
