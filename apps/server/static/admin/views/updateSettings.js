@@ -37,6 +37,14 @@ export function updatesCard(view) {
     class: "notice warn small",
     text: tx("The server's update script has not asked yet, so nothing is updated: whoever manages the server sets it up (run install.sh again once, or as the guide of this installation says)."),
   });
+  // Said once it is turned on: until then the paragraph above says how to turn the check on.
+  const checkWarning = h("p", {
+    class: "notice warn small",
+    text: tx("The nightly update needs the check for newer versions: whoever manages the server turns it on with UPDATE_CHECK=true in its settings (.env)."),
+  });
+  const showCheckWarning = () => (checkWarning.hidden = view.checking || !enabled.checked);
+  enabled.addEventListener("change", showCheckWarning);
+  showCheckWarning();
   const last = h("p", { class: "muted small" });
   const show = (n) => {
     hostWarning.hidden = !(n.enabled && !hostAsks(n));
@@ -67,7 +75,7 @@ export function updatesCard(view) {
       tx("When a newer version is out, the server updates itself within the hours below, after a backup of the database."),
       tx("If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail."),
     ),
-    view.checking ? null : h("p", { class: "notice warn small", text: tx("The nightly update needs the check for newer versions: whoever manages the server turns it on with UPDATE_CHECK=true in its settings (.env).") }),
+    checkWarning,
     row(field(tx("Window start"), from), field(tx("Window end"), to)),
     narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,

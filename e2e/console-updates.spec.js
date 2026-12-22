@@ -1,7 +1,7 @@
 // Updates of the installation (1.0.55): the Overview tells owners and admins that a newer version is published, with
 // what changes and the command that updates this installation; other roles see nothing. The server's answer is given
 // here (the test server asks no public releases: UPDATE_CHECK=false).
-import { expect, expectAccessible, signInAs, test } from "./helpers.js";
+import { expect, expectAccessible, openPage, signInAs, test } from "./helpers.js";
 
 const NEXT = {
   version: "1.0.55",
@@ -46,6 +46,8 @@ test("without a command the card says who updates the server, and the real serve
   await expect(card).toContainText("Chi gestisce il server lo aggiorna come indica la guida di questa installazione.");
   await expect(card.locator("pre")).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Che cosa cambia" })).toHaveCount(0);
+  // No notes could be read: read them first, where the release has them.
+  await expect(card).toContainText("Prima di aggiornare, leggi le note della versione 1.0.56.");
   await page.unroute("**/v1/admin/settings/updates");
   const real = await page.evaluate(async () => {
     const r = await fetch("/v1/admin/settings/updates", { headers: { authorization: `Bearer ${sessionStorage.getItem("m-ai-a-admin-key")}` } });
@@ -83,4 +85,38 @@ test.describe("on a phone with large text", () => {
     const copy = card.getByRole("button", { name: "Copia" });
     expect((await copy.boundingBox()).height).toBeGreaterThanOrEqual(44);
   });
+});
+
+test("Settings, Updates: the nightly update is off, says what it needs, and keeps the window and time zone saved", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInAs(page, "admin", { lang: "it" });
+  await openPage(page, "settings");
+  const card = page.locator("section.set-updates");
+  await expect(card.locator("h2")).toHaveText("Aggiornamenti");
+  // The test server does not look for newer versions: the card says how to turn it on.
+  await expect(card).toContainText("Questo server non cerca versioni nuove.");
+  await expect(card).toContainText("UPDATE_CHECK=true");
+  const night = card.getByRole("checkbox", { name: "Aggiorna automaticamente di notte" });
+  await expect(night).not.toBeChecked();
+  const needsCheck = card.locator(".notice.warn", { hasText: "L'aggiornamento notturno ha bisogno del controllo" });
+  await expect(needsCheck).toBeHidden();
+  await night.check();
+  await expect(needsCheck).toBeVisible();
+  await card.locator("select[name=nightFrom]").selectOption("01:00");
+  await card.locator("select[name=nightTo]").selectOption("04:30");
+  await card.locator("select[name=nightTimeZone]").selectOption("Europe/Rome");
+  await expectAccessible(page, { include: "section.set-updates" });
+  await card.getByRole("button", { name: "Salva" }).click();
+  await expect(card).toContainText("Salvato.");
+  // No update script has asked this test server: nothing would be updated, and the card says so.
+  await expect(card).toContainText("Lo script di aggiornamento del server non ha ancora chiesto nulla");
+  await page.reload();
+  await expect(card.getByRole("checkbox", { name: "Aggiorna automaticamente di notte" })).toBeChecked();
+  await expect(card.locator("select[name=nightFrom]")).toHaveValue("01:00");
+  await expect(card.locator("select[name=nightTo]")).toHaveValue("04:30");
+  await expect(card.locator("select[name=nightTimeZone]")).toHaveValue("Europe/Rome");
+  // Back off: the setting is the installation's, shared by the other specs.
+  await card.getByRole("checkbox", { name: "Aggiorna automaticamente di notte" }).uncheck();
+  await card.getByRole("button", { name: "Salva" }).click();
+  await expect(card).toContainText("Salvato.");
 });
