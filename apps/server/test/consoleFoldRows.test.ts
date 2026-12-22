@@ -119,7 +119,7 @@ it("does not say again in what a row opens what its head says: the cell goes, or
       td("Last run", "never"),
       actions(button("Edit")),
     ),
-    tr(td("Name", ui.h("strong", { text: "Two" })), td("Channel", line("Telegram"), line("@office")), td("Tools", "runs ", badge("warn", "without asking")), td("Status", badge("warn", "waits"), line("Checked today")), td("Steps", ui.fmtDate(PAST)), td("Last run", "never"), actions(button("Edit"))),
+    tr(td("Name", ui.h("strong", { text: "Two" })), td("Channel", line("Telegram"), line("@office")), td("Tools", "runs ", badge("warn", "without asking")), td("Status", badge("ok", "ready"), line("Checked today")), td("Steps", ui.fmtDate(PAST)), td("Last run", "never"), actions(button("Edit"))),
     tr(td("Name", ui.h("strong", { text: "Three" })), td("Channel", "—"), td("Tools", line("book")), td("Status", ui.h("div", { class: "bad" }, "It did not answer.", ui.h("details", {}, ui.h("summary", { text: "Technical details" }), "Error 502"))), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
   );
   const [one, two, three] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
@@ -132,7 +132,8 @@ it("does not say again in what a row opens what its head says: the cell goes, or
   expect(said(one!)).toBe("One on runs without asking Telegram · 3 steps Not delivered: 2");
   // The mark of a tool stays with its tool.
   expect(opens(one!)).toEqual(["look_upruns without askingbook", "connectedChecked yesterday", "never", "Edit"]);
-  expect(said(two!)).toBe(`Two waits Telegram · ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(said(two!)).toBe(`Two ready without asking Telegram · ${ui.fmtDate(PAST).split(",")[0]}`);
+  // So does one in a sentence.
   expect(opens(two!)).toEqual(["@office", "runs without asking", "Checked today", ui.fmtDate(PAST), "never", "Edit"]);
   // What is wrong stays where its technical details are.
   expect(said(three!)).toBe("Three It did not answer.");
