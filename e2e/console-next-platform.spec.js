@@ -507,7 +507,7 @@ test.describe("a file of the provider console that does not come", () => {
   test.use({ locale: "it-IT" });
   // A busy server answered so on some of the console's files.
   const busy = (route) => route.fulfill({ status: 508, body: "" });
-  const FAILED = "Questa pagina non è stata caricata";
+  const FAILED = "Non è stato possibile caricare questa pagina";
   const LOADED = /status of 508|Failed to fetch dynamically imported module|a file of the console could not be loaded/;
 
   for (const [what, file] of [["the frame's", /\/console\/assets\/PlatformLayout[-.][\w-]*\.js/], ["a page's", /\/console\/assets\/CustomersPage[-.][\w-]*\.js/]]) {
