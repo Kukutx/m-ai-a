@@ -406,6 +406,8 @@ describe("theme resolution", () => {
     expect(themeCss(state({ preset: "institutional", radius: 0 }))).not.toContain("--ga-radius:0px");
   });
 
+  // Its own limit: every preset with 221 accents, light and dark, is seconds of work, more than 5 on a machine shared with
+  // the other suites.
   it("focus halo stands out from the ring it surrounds: any accent, light and dark, before and after the chat loads", () => {
     const styles = [...STYLES.matchAll(HOST_BLOCKS)].map((m) => m[0]).join("");
     const hex = (n: number) => n.toString(16).padStart(2, "0");
@@ -425,7 +427,7 @@ describe("theme resolution", () => {
           // 3:1 is the floor for a focus indicator; the halo is picked like text, so it reaches 4.5:1.
           for (const [ring, halo] of pairs) expect(contrast(toHex(ring)!, toHex(halo)!), `${preset} ${accent} ${dark ? "dark" : "light"}`).toBeGreaterThanOrEqual(4.5);
         }
-  });
+  }, 30_000);
 });
 
 describe("stylesheets without inline <style> (CSP)", () => {
