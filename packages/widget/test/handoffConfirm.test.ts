@@ -2652,6 +2652,105 @@ describe("nobody from the team can answer now (1.0.54)", () => {
   });
 });
 
+describe("a request that finds its group by itself (1.0.56)", () => {
+  const WORDS = { pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
+  const TEAMS = [
+    { id: "team_a", name: "Anagrafe", open: true },
+    { id: "team_t", name: "Tributi", open: true },
+  ];
+  const CHANGE = "Cambiare destinatario";
+  const KEEP = "Lasciare così";
+  const cfg = () => config({ teams: TEAMS, auto: true }, { handoff: { ...HO, teams: WORDS } });
+  const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Quanto costa la TARI?", citations: [], status: "complete", feedback: null, createdAt: OLD };
+  const labels = (w: Tab) => w.$$(".ga-propose button").map((b) => b.textContent);
+  /** The card to change the group, of a request now with `now`. */
+  const change = (now: string) => ({ label: CHANGE, question: CHANGE, line: `Se ne occupa: ${now}.`, yes: HO.yes, no: KEEP, lang: "it", teams: TEAMS.filter((t) => t.name !== now), teamTexts: WORDS });
+  const requested = (id: string, name: string, message: string) => json({ message, url: null, requestedAt: iso(-1000), expiresAt: iso(179_000), team: { id, name }, change: change(name) });
+  /** The server's answers in order, one per request for a person. */
+  const answers = (...list: (() => Response)[]): Route => (path, method) => (path === "/v1/conversations/conv_1/handoff" && method === "POST" ? list.shift()!() : undefined);
+  const asked = (card: Json) => () => json({ error: { code: "conflict", message: "ask first", details: { reason: "handoff_ask", card: { ...HO, lang: "it", ...card } } } }, 409);
+  /** A tab in the conversation with the question about the TARI. */
+  const open = async (route: Route) => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const s = server({ config: cfg(), messages: [question], route });
+    const w = tab();
+    await until(() => w.$(".ga-msg-user") && w.person()?.hidden === false);
+    return { s, w };
+  };
+
+  it("the person button asks the server: its card names the group, Yes sends the request, one tap changes the group", async () => {
+    const { s, w } = await open(
+      answers(
+        asked({ line: `${HO.line} Se ne occupa: Tributi.`, team: { id: "team_t", name: "Tributi" } }),
+        () => requested("team_t", "Tributi", "Se ne occupa: Tributi. Un operatore ti risponderà qui."),
+        () => requested("team_a", "Anagrafe", "La richiesta è stata passata a: Anagrafe."),
+      ),
+    );
+    w.person()!.click();
+    await until(() => w.card());
+    expect(s.handoffs().map((r) => r.body)).toEqual([{ ask: true }]);
+    // No list to choose from: the group is named.
+    expect(w.card()!.textContent).toContain("Se ne occupa: Tributi.");
+    expect(labels(w)).toEqual([HO.yes, HO.no]);
+    expect(w.$(".ga-handoff")).toBeNull();
+    w.button(HO.yes)!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs()[1]!.body).toEqual({});
+    expect(w.$(".ga-handoff")!.textContent).toContain("Se ne occupa: Tributi.");
+
+    const button = w.$<HTMLButtonElement>(".ga-handoff > button")!;
+    expect(button.textContent).toBe(CHANGE);
+    button.click();
+    await until(() => w.card());
+    // The other groups, the general queue and leaving it so; the one it is with is not among them.
+    expect(labels(w)).toEqual(["Anagrafe", WORDS.any, KEEP]);
+    w.button("Anagrafe")!.click();
+    await until(() => w.$$(".ga-handoff").length === 2);
+    expect(s.handoffs()[2]!.body).toEqual({ teamId: "team_a" });
+    expect(w.$$(".ga-handoff")[1]!.textContent).toContain("La richiesta è stata passata a: Anagrafe.");
+    expect(w.card()).toBeNull();
+  });
+
+  it("leaving the group as it is sends nothing and adds no line", async () => {
+    const { s, w } = await open(answers(() => requested("team_t", "Tributi", "Se ne occupa: Tributi. Un operatore ti risponderà qui.")));
+    w.person()!.click();
+    await until(() => w.$(".ga-handoff > button"));
+    const lines = w.notices();
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button(KEEP));
+    w.button(KEEP)!.click();
+    await until(() => !w.card());
+    expect(w.notices()).toEqual(lines);
+    expect(s.handoffs()).toHaveLength(1);
+    // Again: the same card.
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button("Anagrafe"));
+  });
+
+  it("no group fits clearly: the server's card lists them, none marked, and the choice is sent", async () => {
+    const { s, w } = await open(answers(asked({ teams: TEAMS, teamTexts: WORDS }), () => json({ message: "Un operatore ti risponderà qui.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000) })));
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
+    w.button("Tributi")!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs().map((r) => r.body)).toEqual([{ ask: true }, { teamId: "team_t" }]);
+    // The visitor's own choice: no button to change it.
+    expect(w.$(".ga-handoff button")).toBeNull();
+  });
+
+  it("with nothing written yet there is nothing to go by: the card with the groups at once, no request to the server", async () => {
+    const s = server({ config: cfg() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(s.handoffs()).toEqual([]);
+  });
+});
+
 describe("groups to write to (1.0.55)", () => {
   const WORDS = { pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
   const TEAMS = [
