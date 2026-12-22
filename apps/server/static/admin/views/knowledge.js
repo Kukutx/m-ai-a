@@ -1,8 +1,11 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, showHint, helpLine, formActions, ask } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
+import { advanced, field, narrow, row, setHint } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { sentences } from "../lib/readiness.js";
+import { installation, questionLanguages } from "../lib/languages.js";
 import { answersDialog } from "./answers.js";
 import { outboundProblem } from "./webhooks.js";
 
@@ -16,6 +19,47 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
+  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
+  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
+  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
+  // of buttons four high.
+  const rowActions = (s) => {
+    const sync = !isPushed(s) && canEdit();
+    const syncing = s.status === "queued" || s.status === "running";
+    const editable = canEdit() && !(readsWithHeaders(s) && !canEditApi());
+    const runSync = safely(async () => {
+      await api("POST", `/sources/${s.id}/sync`);
+      route();
+    });
+    const remove = safely(async () => {
+      if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
+      await deleteItem(`/sources/${s.id}`);
+      route();
+    });
+    // Each action once, for a button (an event) or a menu item (its «⋯»).
+    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
+    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
+    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
+    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
+    // Delete behind «⋯», asking first, as on Widgets and Conversations.
+    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
+    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
+    // A menu item runs with its «⋯» as the button it was asked from.
+    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
+    const menu = (items, cls) => {
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
+      box?.classList.add(cls);
+      return box;
+    };
+    const first = editIt ?? main;
+    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
+    return [
+      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
+      del ? menu([del], "row-wide") : null,
+      // One box, so the two stay on one line in a narrow column.
+      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
+    ];
+  };
   const badge = (src) => {
     const s = src.status;
     // Synced, but it kept what it did not reach: amber, as Overview says (the line under it says why and what to do).
@@ -44,58 +88,24 @@ export async function knowledge(main) {
                     "td",
                     { "data-label": tx("Source") },
                     h("strong", { dir: "auto", text: s.name }),
-                    h("div", { class: "muted small" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
+                    rowDetails(s.name),
+                    h("div", { class: "muted small", "data-detail": "" }, s.url ? address(`${SOURCE_TYPES[s.type] ?? s.type}: ${s.url}`) : (SOURCE_TYPES[s.type] ?? s.type)),
                     s.syncIntervalHours ? h("div", { class: "muted small", text: plural(s.syncIntervalHours, tx("Re-syncs every hour"), tx("Re-syncs every {0} hours", s.syncIntervalHours)) }) : null,
                     readsWithHeaders(s) && !canEditApi() ? h("div", { class: "muted small", text: tx("Only the Owner and Admin roles can change it.") }) : null,
                     (s.config ?? s.feed)?.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                   ),
-                  h("td", { "data-label": tx("Access") }, s.access.map((a) => h("span", { class: "badge", text: accessLabel(a) }))),
+                  h("td", { "data-label": tx("Access"), "data-detail": "" }, s.access.map((a) => h("span", { class: "badge as-is", text: accessLabel(a) }))),
                   h("td", { "data-label": tx("Status") }, badge(s), s.lastError ? h("div", { class: "small muted" }, technicalDetails(s.lastError)) : null, syncNotes(s), shorterList(s)),
                   h(
                     "td",
-                    { "data-label": tx("Documents") },
+                    { "data-label": tx("Documents"), "data-detail": "" },
                     fmtNumber(s.documentCount),
                     // A feed's items are suggested questions, not documents.
                     s.type === "suggestions" ? h("div", { class: "muted small", text: tx("suggested questions") }) : null,
                   ),
-                  h("td", { class: "small", "data-label": tx("Last update"), text: fmtDate(s.lastIngestedAt) }),
-                  h(
-                    "td",
-                    { class: "row" },
-                    s.type === "answers"
-                      ? h("button", { class: "btn", type: "button", onclick: () => answersDialog(s), text: tx("Answers") })
-                      : s.type === "suggestions"
-                        ? null
-                        : h("button", { class: "btn", type: "button", onclick: () => documentsDialog(s), text: tx("Documents") }),
-                    s.type === "manual" && canEdit() ? h("button", { class: "btn", type: "button", onclick: () => uploadDialog(s), text: tx("Upload files") }) : null,
-                    !canEdit() || (readsWithHeaders(s) && !canEditApi()) ? null : h("button", { class: "btn", type: "button", onclick: edit(s), text: tx("Edit") }),
-                    !isPushed(s) && canEdit()
-                      ? h("button", {
-                          class: "btn",
-                          type: "button",
-                          text: tx("Sync"),
-                          disabled: s.status === "queued" || s.status === "running",
-                          onclick: safely(async () => {
-                            await api("POST", `/sources/${s.id}/sync`);
-                            route();
-                          }),
-                        })
-                      : null,
-                    // Delete behind «⋯», asking first, as on Widgets and Conversations: the row's frequent actions keep one line.
-                    canEdit()
-                      ? rowMenu(tx("More actions for {0}", s.name), [
-                          {
-                            label: tx("Delete"),
-                            danger: true,
-                            run: safely(async () => {
-                              if (!(await confirmAction(ask(tx("Delete \"{0}\" and all its documents?"), s.name), tx("Delete")))) return;
-                              await deleteItem(`/sources/${s.id}`);
-                              route();
-                            }),
-                          },
-                        ])
-                      : null,
-                  ),
+                  h("td", { class: "small", "data-label": tx("Last update"), "data-detail": "", text: fmtDate(s.lastIngestedAt) }),
+                  // One line of actions (admin.css td.row.keep-line, as Widgets and Assistants), the other columns wrapping first.
+                  h("td", { class: "row keep-line" }, rowActions(s)),
                 ),
               ),
             ),
@@ -103,8 +113,14 @@ export async function knowledge(main) {
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
     list.length ? await searchTester() : null,
+    // The organization's, with or without sources: a change typed before the last source is removed stays on screen.
+    await glossaryCard(),
   ));
-  if (list.some((s) => s.status === "queued" || s.status === "running")) refreshLater(() => route(), 3000);
+  if (list.some((s) => s.status === "queued" || s.status === "running")) {
+    // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
+    const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
+    refreshLater(again, 3000);
+  }
 }
 
 /**
@@ -404,7 +420,10 @@ function acceptShorterList(s) {
   cancel.focus();
 }
 
-/** Question topics: the latest analysis, and a button to run one for the selected period. */
+/**
+ * Question topics: the latest analysis of the selected period, and a button to run one. Without one of that period, the
+ * latest of another period, with a line that says which period it covers.
+ */
 export async function topicsCard(days) {
   const card = h("div", { class: "card", style: "margin-bottom:16px" });
   const draw = async () => {
@@ -421,11 +440,17 @@ export async function topicsCard(days) {
         await draw();
       }),
     });
-    const done = items.find((r) => r.status === "completed");
+    // The newest analysis of the period chosen; without one, the newest of another period, said to be so.
+    const completed = items.filter((r) => r.status === "completed");
+    const done = completed.find((r) => r.days === days) ?? completed[0];
     card.replaceChildren(
       // Starting an analysis needs knowledge:write; others see only that one is running.
       h("div", { class: "top" }, h("h2", { text: tx("Topics") }), allowed("knowledge:write") ? start : running ? h("span", { class: "muted small", text: tx("Analyzing…") }) : null),
       helpLine(tx("Questions grouped by topic, the hardest first."), tx("Each group shows how it went, with the article to write or fix.")),
+      // replaceChildren() would write a null as the text "null": nothing is spread instead.
+      ...(done && done.days !== days
+        ? [h("p", { class: "small notice", text: plural(done.days, tx("This analysis covers 1 day, not the period chosen."), tx("This analysis covers {0} days, not the period chosen.", fmtNumber(done.days))) })]
+        : []),
       done ? topicsTable(done) : h("p", { class: "muted", text: running ? tx("The first analysis is running…") : tx("No analysis yet.") }),
       ...(latest?.status === "failed" ? [h("div", { class: "notice error" }, tx("The last analysis failed."), technicalDetails(latest.error))] : []),
     );
@@ -475,7 +500,9 @@ function topicsTable(r) {
                   t.name ? h("strong", { dir: "auto", text: t.name }) : h("strong", { class: "muted", text: tx("Group {0}", i + 1) }),
                   // Left out for roles that cannot read conversations.
                   t.examples.length ? h("div", { class: "small muted", dir: "auto", text: t.examples.slice(0, 3).map((e) => `“${e}”`).join(" · ") }) : null,
-                  t.relatedDocuments.length ? h("div", { class: "small", text: tx("Closest docs: {0}", t.relatedDocuments.map((d) => d.title).join(", ")) }) : null,
+                  t.relatedDocuments.length ? h("div", { class: "small", "data-detail": "", text: tx("Closest docs: {0}", t.relatedDocuments.map((d) => d.title).join(", ")) }) : null,
+                  // A phone shows the topic, its counts and the article's title; its outline and the closest documents once opened.
+                  t.relatedDocuments.length || t.suggestion?.outline.length ? rowDetails(t.name ?? tx("Group {0}", i + 1)) : null,
                 ),
                 h("td", { "data-label": tx("Questions"), text: fmtNumber(t.questions) }),
                 h(
@@ -492,7 +519,7 @@ function topicsTable(r) {
                         "div",
                         { dir: "auto" },
                         h("strong", { text: `${t.suggestion.action === "update" ? tx("Update") : tx("Write")}: ${t.suggestion.title}` }),
-                        t.suggestion.outline.length ? h("ul", { class: "small" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
+                        t.suggestion.outline.length ? h("ul", { class: "small", "data-detail": "" }, ...t.suggestion.outline.map((o) => h("li", { text: o }))) : null,
                       )
                     : h("span", { class: "muted small", text: "—" }),
                 ),
@@ -508,9 +535,11 @@ function topicsTable(r) {
 async function searchTester() {
   const assistants = await api("GET", "/assistants").catch(() => []);
   if (!assistants.length) return null;
-  const pick = h("select", { "aria-label": tx("Assistant") }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
-  const q = h("input", { type: "search", placeholder: tx("A question visitors ask"), "aria-label": tx("Query"), style: "flex:1;min-width:220px" });
-  const groups = h("input", { placeholder: tx("Groups (optional)"), "aria-label": tx("Access groups"), style: "min-width:220px" });
+  // Each control with its label above it (GOV.UK: a placeholder is no label; it goes when one types), the optional one
+  // said in its label; the question's example stays as its placeholder.
+  const pick = h("select", { name: "assistant" }, ...assistants.map((a) => h("option", { value: a.id, text: a.name })));
+  const q = h("input", { type: "search", name: "q", required: true, placeholder: tx("e.g. What are the opening hours?") });
+  const groups = h("input", { name: "access", placeholder: "staff" });
   const out = h("div", { style: "margin-top:12px", "aria-live": "polite" });
   const run = (e) =>
     busySubmit(e, async () => {
@@ -535,6 +564,8 @@ async function searchTester() {
                     "li",
                     { dir: "auto" },
                     /^https?:\/\//i.test(x.url ?? "") ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", text: x.title }) : h("strong", { text: x.title }),
+                    // Not in what the question's own words find: added by the search glossary (below), as answers get it.
+                    x.glossary ? h("div", { class: "small muted", text: tx("Found through the search glossary") }) : null,
                     h("div", { class: "small muted", text: x.snippet }),
                   ),
                 ),
@@ -550,9 +581,179 @@ async function searchTester() {
     { class: "card", style: "margin-top:16px" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
-    h("form", { class: "row ks-form", onsubmit: run }, pick, q, groups, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
+    h(
+      "form",
+      { class: "ks-form", onsubmit: run },
+      row(field(tx("Assistant"), pick), field(tx("Question"), q)),
+      narrow(field(tx("Access groups (optional)"), groups, tx("Search as a visitor of these groups, separated by commas. Empty: a visitor of none."))),
+      h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Search") })),
+    ),
     out,
   );
+}
+
+/** Search glossary limits, as the server's (MAX_GLOSSARY_GROUPS, MAX_GLOSSARY_TERMS, MAX_GLOSSARY_TERM, MAX_GLOSSARY_TERM_WORDS). */
+const GLOSSARY = { groups: 200, terms: 10, term: 80, words: 8, alternatives: 32 };
+/** Terms the server keeps once: the same in another case (NFKC, lower case); spellings with and without accents both stay. */
+const sameTerm = (t) => t.normalize("NFKC").toLowerCase();
+/** The server's refusals of a glossary, in the console's words (`n`: the row). */
+const GLOSSARY_REFUSED = {
+  glossary_term_empty: (n) => tx("Group {0}: each word or phrase needs a letter or a digit.", n),
+  glossary_term_words: (n) => tx("Group {0}: a phrase can have at most {1} words.", n, GLOSSARY.words),
+  glossary_group_short: (n) => tx("Group {0}: write two to {1} different words or phrases, one per line.", n, GLOSSARY.terms),
+  glossary_group_unsearchable: (n) => tx("Group {0}: add a word the search looks for: common words and single letters alone are not searched in pages.", n),
+  glossary_language_unknown: (n) => tx("Group {0}: choose a language from the list.", n),
+};
+/**
+ * Whether the glossary on screen has unsaved changes or is being saved: the page waits to redraw itself meanwhile. A
+ * redraw that runs anyway (Sync, one already under way) keeps the card as it is (data-keep, admin.js keepUnsaved).
+ */
+const glossaryHeld = () => {
+  const form = document.querySelector('section.page:not(.pending) [data-keep="search-glossary"] form');
+  return !!(form?.dataset.dirty || form?.dataset.saving);
+};
+
+/**
+ * The organization's search glossary (1.0.55): one group of words or phrases that mean the same per row, one per line,
+ * for the search of every assistant. Read-only roles see it; those who write the knowledge change it. A save names the
+ * revision it started from: when someone saved meanwhile, the person is asked first, with their rows kept.
+ */
+async function glossaryCard() {
+  const [saved] = await Promise.all([api("GET", "/search-glossary"), installation()]);
+  const edit = canEdit();
+  if (!edit && !saved.groups.length) return null;
+  const base = { revision: saved.revision };
+  const languages = questionLanguages();
+  const rows = h("div", { class: "stack", style: "gap:8px" });
+  const numbered = () =>
+    [...rows.children].forEach((row, i) => {
+      row.querySelector("textarea").setAttribute("aria-label", tx("Group {0}: words or phrases that mean the same, one per line", i + 1));
+      row.querySelector("select").setAttribute("aria-label", tx("Group {0}: questions in", i + 1));
+      row.querySelector("button")?.setAttribute("aria-label", tx("Remove group {0}", i + 1));
+    });
+  const addRow = (g = { terms: [], language: null }) => {
+    const terms = h("textarea", { rows: Math.max(2, Math.min(g.terms.length, 5)), placeholder: tx("e.g. waste collection\nrefuse collection"), style: "flex:1;min-width:220px", readonly: !edit, "data-optional-unmarked": "a group left empty is left out when saving" });
+    terms.value = g.terms.join("\n");
+    const known = languages.some(([code]) => code === g.language);
+    const language = h(
+      "select",
+      { disabled: !edit },
+      h("option", { value: "", text: tx("Every language") }),
+      ...languages.map(([code, name]) => h("option", { value: code, text: name, selected: g.language === code })),
+      g.language && !known ? h("option", { value: g.language, text: g.language, selected: true }) : null,
+    );
+    const row = h(
+      "div",
+      { class: "row glossary-row", style: "align-items:flex-start" },
+      terms,
+      language,
+      edit
+        ? h("button", {
+            class: "btn",
+            type: "button",
+            text: tx("Remove"),
+            onclick: () => {
+              const next = row.nextElementSibling ?? row.previousElementSibling;
+              row.remove();
+              numbered();
+              // A removed row is a change to save, like typing (see guardUnsaved).
+              rows.dispatchEvent(new Event("change", { bubbles: true }));
+              (next?.querySelector("textarea") ?? addButton)?.focus();
+            },
+          })
+        : null,
+    );
+    rows.append(row);
+    numbered();
+    return terms;
+  };
+  const draw = (groups) => {
+    rows.replaceChildren();
+    for (const g of groups) addRow(g);
+    if (!groups.length && edit) addRow();
+  };
+  draw(saved.groups);
+  const msg = h("div", { "aria-live": "polite" });
+  /** The rows as groups, or the first mistake in the console's words. */
+  const read = () => {
+    const groups = [];
+    for (const [i, row] of [...rows.children].entries()) {
+      const input = row.querySelector("textarea");
+      const terms = input.value.split("\n").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (!terms.length) continue;
+      const long = terms.find((t) => t.length > GLOSSARY.term);
+      if (long) return { error: tx("Group {0}: “{1}” is longer than {2} characters.", i + 1, long, GLOSSARY.term), input };
+      if (terms.some((t) => !/[\p{L}\p{N}]/u.test(t))) return { error: GLOSSARY_REFUSED.glossary_term_empty(i + 1), input };
+      if (terms.some((t) => (t.match(/[\p{L}\p{N}]+/gu) ?? []).length > GLOSSARY.words)) return { error: GLOSSARY_REFUSED.glossary_term_words(i + 1), input };
+      const distinct = new Set(terms.map(sameTerm)).size;
+      if (distinct < 2 || distinct > GLOSSARY.terms) return { error: GLOSSARY_REFUSED.glossary_group_short(i + 1), input };
+      groups.push({ terms, language: row.querySelector("select").value || null });
+    }
+    if (groups.length > GLOSSARY.groups) return { error: tx("At most {0} groups.", GLOSSARY.groups) };
+    return { groups };
+  };
+  const addButton = edit ? h("button", { class: "btn", type: "button", text: tx("Add group"), onclick: () => addRow().focus() }) : null;
+  const controls = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" }, rows, edit ? h("div", { class: "row", style: "margin-top:8px" }, addButton, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null);
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          const r = read();
+          if (r.error) {
+            msg.replaceChildren(notice(r.error, true));
+            r.input?.focus();
+            return;
+          }
+          // Nothing changes while the save runs: what it sends is what the rows show.
+          form.dataset.saving = "1";
+          controls.disabled = true;
+          try {
+            const now = await savedMeanwhile(
+              "PUT",
+              "/search-glossary",
+              { groups: r.groups },
+              base,
+              {
+                ask: tx("Someone saved the search glossary since this page showed it. Save yours anyway? It replaces theirs."),
+                notSaved: tx("Not saved: your rows are still here. To see the other changes, copy yours and open Knowledge again."),
+              },
+              msg,
+            );
+            if (now) {
+              draw(now.groups);
+              card.dataset.revision = String(base.revision);
+              done();
+              // A term in groups with more other terms than one search looks for: some are left out, the same each time.
+              const crowded = (now.crowded ?? []).map((c) =>
+                notice(tx("“{0}” brings {1} other terms across its groups, and a question with it searches only {2} of them. Remove some, or move them to groups without it.", c.term, c.alternatives, GLOSSARY.alternatives)),
+              );
+              msg.replaceChildren(notice(tx("Saved. The next question uses it.")), ...crowded);
+            }
+          } catch (err) {
+            const refused = GLOSSARY_REFUSED[err?.details?.reason];
+            msg.replaceChildren(refused && Number.isInteger(err.details.group) ? notice(refused(err.details.group + 1), true) : errorNotice(err, form));
+          } finally {
+            controls.disabled = false;
+            delete form.dataset.saving;
+          }
+        }),
+    },
+    controls,
+    msg,
+  );
+  const done = guardUnsaved(form);
+  const card = h(
+    "div",
+    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
+    h("h2", { text: tx("Search glossary") }),
+    helpLine(
+      tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
+      tx("A question with one of them also finds the pages that use another, for every assistant. Whole words, in any case; write them as your pages spell them (the search also tries them without accents). A phrase matches its words in that order. Common words and single letters alone (such as IT) are recognised in questions but not searched in pages. Check the result with Test search above."),
+    ),
+    form,
+  );
+  return card;
 }
 
 /** Sources filled from the console or the API, never crawled. */
@@ -564,6 +765,19 @@ const canEditApi = () => allowed("config:write");
 /** Sources the server reads with stored request headers: API sources and feeds of suggested questions (same roles). */
 const readsWithHeaders = (s) => s.type === "api" || s.type === "suggestions";
 const SOURCE_STATUS = { idle: tx("ready"), queued: tx("queued"), running: tx("updating"), succeeded: tx("up to date"), failed: tx("update failed") };
+/**
+ * The types by name alone, for the list to pick one from: short enough not to be cut on a phone (GOV.UK's select
+ * guidance); the type's hint under the list says what it is.
+ */
+const TYPE_NAMES = () => ({
+  website: tx("Website"),
+  sitemap: tx("Sitemap or llms.txt"),
+  url: tx("Single page"),
+  api: tx("API (JSON)"),
+  suggestions: tx("Suggested questions"),
+  manual: tx("Uploaded documents"),
+  answers: tx("Verified answers"),
+});
 const SOURCE_TYPES = {
   website: tx("Website (follow links)"),
   sitemap: tx("Sitemap or llms.txt"),
@@ -574,73 +788,136 @@ const SOURCE_TYPES = {
   answers: tx("Verified answers"),
 };
 const DESCRIPTION_HINT = () => tx("In a few words: it helps search pick the right source.");
+/** A new source's name and address as examples, by type: what any organization would add. */
+const SOURCE_NAME_EXAMPLES = () => ({
+  website: tx("Main website"),
+  sitemap: tx("Main website"),
+  url: tx("Contacts page"),
+  api: tx("News"),
+  suggestions: tx("Most searched pages"),
+  manual: tx("Internal guides"),
+  answers: tx("Frequently asked questions"),
+});
+const SOURCE_URL_EXAMPLES = {
+  website: "https://www.example.com",
+  sitemap: "https://www.example.com/sitemap.xml",
+  url: "https://www.example.com/contacts",
+  api: "https://www.example.com/api/news",
+  suggestions: "https://www.example.com/api/popular-searches",
+};
+/**
+ * The controls of parts that do not apply to the chosen type are off: the browser skips them when it checks the form
+ * (a malformed address left in a hidden field does not block the save), and their values stay for when the type
+ * comes back.
+ */
+const applies = (on, ...parts) => {
+  for (const part of parts) for (const c of part.querySelectorAll("input, select, textarea")) c.disabled = !on;
+};
 /** What a source holds, in the admin's words (empty = none). */
 const descriptionInput = (value) =>
   h("textarea", { name: "description", value: value ?? "", rows: 2, maxlength: 500, dir: "auto", placeholder: tx("e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses") });
 
 function sourceForm(done) {
   const f = {
-    name: h("input", { name: "name", required: true, maxlength: 200, placeholder: tx("Help center") }),
+    name: h("input", { name: "name", required: true, maxlength: 200 }),
     description: descriptionInput(null),
-    type: h("select", { name: "type" }, Object.entries(SOURCE_TYPES).map(([value, text]) => h("option", { value, text, disabled: readsWithHeaders({ type: value }) && !canEditApi() }))),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: "https://example.com/help/" }),
-    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200" }),
+    // A type this role cannot add says why in its own line of the list; «?» by the label says more.
+    type: h(
+      "select",
+      { name: "type" },
+      Object.entries(TYPE_NAMES()).map(([value, text]) => {
+        const barred = readsWithHeaders({ type: value }) && !canEditApi();
+        return h("option", { value, text: barred ? tx("{0} (Owner and Admin only)", text) : text, disabled: barred });
+      }),
+    ),
+    url: h("input", { name: "url", type: "url", maxlength: 2048 }),
+    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: "200", required: true }),
     // New sites refresh daily, as the manual recommends; Sync now stays available.
     sync: syncSelect(24),
   };
   const msg = h("div");
-  const urlField = field(tx("URL"), f.url, tx("The site's start page, or a sitemap."), tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
-  const pagesField = field(tx("Max pages"), f.maxPages);
-  const syncField = field(tx("Keep in sync"), f.sync);
-  const typeHint = h("p", { class: "muted small" });
-  // Why the API type is unavailable, read with the type list.
-  const apiNote = canEditApi()
-    ? null
-    : h(
-        "p",
-        { id: "source-api-note", class: "muted small", style: "margin:0" },
-        sentences(
+  // The type first, across the form: it decides what the rest asks for, and its hint says what it is.
+  // Why the API types are unavailable to this role: behind its «?», by the list where they show disabled.
+  const typeField = field(
+    tx("Type"),
+    f.type,
+    null,
+    canEditApi()
+      ? null
+      : sentences(
           tx("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them."),
           tx("The same holds for feeds of suggested questions, whose items every visitor sees."),
         ),
-      );
-  if (apiNote) f.type.setAttribute("aria-describedby", apiNote.id);
+  );
+  const urlHint = tx("The site's start page, or a sitemap.");
+  const urlField = field(tx("URL"), f.url, urlHint, tx("Links are followed on the same site and under the same folder, respecting robots.txt. Sitemap: a sitemap.xml or llms.txt file."));
+  const pagesField = field(tx("Max pages"), f.maxPages);
+  const syncField = field(tx("Keep in sync"), f.sync);
+  // How many pages or items and how often: filled in, and folded. For every type in the same place, the first row of
+  // the form's one «Advanced settings», at its end; an API's or a feed's own folded settings follow them there.
+  const sizing = row(pagesField, syncField);
   const apiBox = apiSettings(null, () => f.url.value.trim());
   const feedBox = feedSettings(null, () => f.url.value.trim());
+  const more = advanced(sizing, apiBox.more, feedBox.more);
   const access = accessChooser(["public"], tx("Who can read it"));
   const accessField = access.el;
-  const descriptionField = field(tx("Description"), f.description, DESCRIPTION_HINT());
+  const descriptionField = field(tx("Description (optional)"), f.description, DESCRIPTION_HINT());
+  // What each type is, under the list (its name there is short).
   const PUSHED_HINTS = {
+    website: tx("Reads the site's pages by following its links from the start page."),
+    sitemap: tx("Reads the pages a sitemap.xml or an llms.txt file lists."),
+    url: tx("Reads one page."),
     manual: tx("Upload files or push documents through the API after adding the source."),
     answers: tx("Questions with the answer your team checked. Assistants follow them over other sources."),
     api: tx("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
     suggestions: tx("The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them."),
   };
+  // A feed's sizing (at most 100 items, read daily at the latest) is kept apart from the other types': going through a
+  // feed and back leaves a site's pages and sync as they were typed.
+  const sizingDrafts = {};
+  let sizingKind = null;
   // Crawl settings only for crawled sources.
   const showType = () => {
     const pushed = isPushed({ type: f.type.value });
     const isApi = f.type.value === "api";
     const isFeed = f.type.value === "suggestions";
-    for (const el of [urlField, pagesField, syncField]) el.hidden = pushed;
+    urlField.hidden = pushed;
     // A feed's items are public suggestions: no access tags, and no description for search.
     accessField.hidden = isFeed;
     descriptionField.hidden = isFeed;
+    applies(!pushed, urlField, sizing);
+    applies(!isFeed, accessField, descriptionField);
     f.url.required = !pushed;
-    f.url.placeholder = isApi ? "https://example.com/api/v1/news" : isFeed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
+    // Examples that fit any organization, by type: a name and an address of what it reads.
+    f.name.placeholder = tx("e.g. {0}", SOURCE_NAME_EXAMPLES()[f.type.value] ?? SOURCE_NAME_EXAMPLES().website);
+    f.url.placeholder = tx("e.g. {0}", SOURCE_URL_EXAMPLES[f.type.value] ?? SOURCE_URL_EXAMPLES.website);
     // The start page and how a site is crawled: only for crawled sites.
-    showHint(urlField, !isApi && !isFeed);
-    pagesField.firstChild.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
+    const site = !isApi && !isFeed;
+    setHint(urlField, site ? urlHint : null);
+    const help = urlField.querySelector(".hint-more");
+    help.hidden = !site;
+    if (!site) {
+      help.setAttribute("aria-expanded", "false");
+      urlField.fmParts.help.hidden = true;
+    }
+    pagesField.fmParts.name.textContent = isApi || isFeed ? tx("Max items") : tx("Max pages");
     // At most 100 items of a feed are read: the top of the list.
     f.maxPages.max = isFeed ? 100 : 5000;
-    if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
+    const kind = isFeed ? "feed" : "other";
+    const draft = sizingKind && kind !== sizingKind ? sizingDrafts[kind] : null;
+    if (sizingKind && kind !== sizingKind) sizingDrafts[sizingKind] = { pages: f.maxPages.value, sync: f.sync.value };
+    sizingKind = kind;
+    if (draft) f.maxPages.value = draft.pages;
+    else if (isFeed && Number(f.maxPages.value) > 100) f.maxPages.value = "100";
     // A feed read weekly would lose its items between reads: daily instead.
-    const sync = isFeed && Number(f.sync.value) > FEED_MAX_SYNC_HOURS ? 24 : Number(f.sync.value);
+    const wanted = Number(draft ? draft.sync : f.sync.value);
+    const sync = isFeed && wanted > FEED_MAX_SYNC_HOURS ? 24 : wanted;
     f.sync.replaceChildren(...syncOptions(sync, isFeed));
     f.sync.value = String(sync);
     apiBox.show(isApi);
     feedBox.show(isFeed);
-    typeHint.textContent = PUSHED_HINTS[f.type.value] ?? "";
-    typeHint.hidden = !pushed && !isApi && !isFeed;
+    more.hidden = pushed;
+    setHint(typeField, PUSHED_HINTS[f.type.value] ?? null);
   };
   f.type.addEventListener("change", showType);
   showType();
@@ -654,12 +931,14 @@ function sourceForm(done) {
           try {
             const created = await api("POST", "/sources", {
               name: f.name.value.trim(),
-              description: f.description.value.trim() || null,
+              // A feed has no description (the field is hidden and off): one typed for another type stays in the form.
+              description: f.type.value === "suggestions" ? null : f.description.value.trim() || null,
               type: f.type.value,
               url: pushed ? null : f.url.value.trim(),
               // A feed's items are for everyone (the chooser is hidden).
               access: f.type.value === "suggestions" ? ["public"] : access.tags(),
-              maxPages: Number(f.maxPages.value),
+              // No page limit for documents added by hand or by the API (the field is hidden and off): the server's own.
+              ...(pushed ? {} : { maxPages: Number(f.maxPages.value) }),
               syncIntervalHours: pushed ? null : Number(f.sync.value) || null,
               ...(f.type.value === "api" ? { config: apiBox.value() } : {}),
               ...(f.type.value === "suggestions" ? { feed: feedBox.value() } : {}),
@@ -673,15 +952,16 @@ function sourceForm(done) {
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Name"), f.name), field(tx("Type"), f.type)),
-    apiNote,
-    typeHint,
-    descriptionField,
+    typeField,
+    field(tx("Name"), f.name),
     urlField,
+    descriptionField,
+    accessField,
     apiBox.el,
     feedBox.el,
-    h("div", { class: "two" }, accessField, pagesField),
-    syncField,
+    more,
+    apiBox.test,
+    feedBox.test,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
@@ -708,8 +988,9 @@ function sourceEdit(s) {
   const f = {
     name: h("input", { name: "name", value: s.name, required: true, maxlength: 200 }),
     description: descriptionInput(s.description),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "" }),
-    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages) }),
+    // A site's or an API's address and size are needed (the field shows only for those).
+    url: h("input", { name: "url", type: "url", maxlength: 2048, value: s.url ?? "", required: true }),
+    maxPages: h("input", { name: "maxPages", type: "number", min: 1, max: 5000, step: 1, value: String(s.maxPages), required: true }),
     sync: syncSelect(s.syncIntervalHours, s.type === "suggestions"),
   };
   // A feed's items are public suggestions: no access to choose.
@@ -720,6 +1001,7 @@ function sourceEdit(s) {
   const crawled = !isPushed(s);
   const apiBox = s.type === "api" ? apiSettings(s, () => f.url.value.trim()) : s.type === "suggestions" ? feedSettings(s, () => f.url.value.trim()) : null;
   apiBox?.show(true);
+  const sizing = crawled ? row(field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null;
   const form = h(
     "form",
     {
@@ -727,24 +1009,29 @@ function sourceEdit(s) {
         busySubmit(e, async () => {
           msg.replaceChildren();
           try {
-            const body = { name: f.name.value.trim(), description: f.description.value.trim() || null, access: access ? access.tags() : s.access };
+            // A feed shows no description: one it holds is left as it is, not sent back from a field nobody sees.
+            const body = { name: f.name.value.trim(), ...(s.type === "suggestions" ? {} : { description: f.description.value.trim() || null }), access: access ? access.tags() : s.access };
             if (crawled) Object.assign(body, { url: f.url.value.trim(), maxPages: Number(f.maxPages.value), syncIntervalHours: Number(f.sync.value) || null });
             if (apiBox) body[s.type === "suggestions" ? "feed" : "config"] = apiBox.value();
             if (!(await savedMeanwhile("PATCH", `/sources/${s.id}`, body, rev, { ask: tx("Someone else saved this source meanwhile. Replace their version with yours? To see their changes, close this window and open the source again."), notSaved: tx("Not saved. To see their changes, close this window and open the source again.") }, msg))) return;
             dlg.close();
             route();
+            toast(tx("Source “{0}” saved at {1}.", body.name, clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
     field(tx("Name"), f.name),
-    // A feed's items are public suggestions: no description for search, no access tags.
-    s.type === "suggestions" ? null : field(tx("Description"), f.description, DESCRIPTION_HINT()),
     crawled ? field(tx("URL"), f.url) : null,
-    apiBox?.el,
+    // A feed's items are public suggestions: no description for search, no access tags.
+    s.type === "suggestions" ? null : field(tx("Description (optional)"), f.description, DESCRIPTION_HINT()),
     access ? h("div", {}, access.el, h("p", { class: "muted small", style: "margin:4px 0 0", text: tx("A change applies to every stored document at once.") })) : null,
-    crawled ? h("div", { class: "two" }, field(apiBox ? tx("Max items") : tx("Max pages"), f.maxPages), field(tx("Keep in sync"), f.sync)) : null,
+    apiBox?.el,
+    // How many pages or items and how often: the first row of «Advanced settings», for every type (as when adding);
+    // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
+    crawled ? advanced(sizing, apiBox?.more) : null,
+    apiBox?.test,
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
@@ -787,6 +1074,15 @@ function apiReadProblem(code, status, seconds) {
 }
 
 /**
+ * The hint of stored request headers: they cannot be read back, so it says which are set (the example stays the
+ * placeholder), or that they must be entered again.
+ */
+function headersHint(c, fresh) {
+  if (c.headersUnreadable) return h("span", { class: "bad", text: tx("Headers not readable: enter them again.") });
+  return c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : fresh;
+}
+
+/**
  * Settings of an API source: headers (write-only), where the items are, field mapping, body format,
  * templates and pagination, with a test that shows the first documents without saving.
  */
@@ -800,41 +1096,46 @@ function apiSettings(s, currentUrl) {
     return el;
   };
   const f = {
-    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
-    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: tx("empty = the response is the list") }),
-    title: h("input", { name: "config.fields.title", class: "mono", value: fields.title ?? "", placeholder: "title" }),
-    body: h("input", { name: "config.fields.body", class: "mono", value: Array.isArray(fields.body) ? fields.body.join(", ") : (fields.body ?? ""), placeholder: "body, summary" }),
-    id: h("input", { name: "config.fields.id", class: "mono", value: fields.id ?? "", placeholder: "id" }),
-    url: h("input", { name: "config.fields.url", class: "mono", value: fields.url ?? "", placeholder: "link" }),
-    published: h("input", { name: "config.fields.published", class: "mono", value: fields.published ?? "", placeholder: "date" }),
-    modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: "updated_at" }),
-    eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: "start_date" }),
-    eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: "end_date" }),
-    eventsUrl: h("input", { name: "config.eventsUrl", type: "url", value: c.eventsUrl ?? "", placeholder: "https://www.example.com/events" }),
+    headers: h("textarea", { name: "config.headers", class: "mono", rows: 2, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
+    itemsPath: h("input", { name: "config.itemsPath", class: "mono", value: c.itemsPath ?? "", placeholder: tx("e.g. {0}", "data.items") }),
+    title: h("input", { name: "config.fields.title", class: "mono", value: fields.title ?? "", placeholder: tx("e.g. {0}", "title") }),
+    body: h("input", { name: "config.fields.body", class: "mono", value: Array.isArray(fields.body) ? fields.body.join(", ") : (fields.body ?? ""), placeholder: tx("e.g. {0}", "body, summary") }),
+    id: h("input", { name: "config.fields.id", class: "mono", value: fields.id ?? "", placeholder: tx("e.g. {0}", "id") }),
+    url: h("input", { name: "config.fields.url", class: "mono", value: fields.url ?? "", placeholder: tx("e.g. {0}", "link") }),
+    published: h("input", { name: "config.fields.published", class: "mono", value: fields.published ?? "", placeholder: tx("e.g. {0}", "date") }),
+    modified: h("input", { name: "config.fields.modified", class: "mono", value: fields.modified ?? "", placeholder: tx("e.g. {0}", "updated_at") }),
+    eventDate: h("input", { name: "config.fields.eventDate", class: "mono", value: fields.eventDate ?? "", placeholder: tx("e.g. {0}", "start_date") }),
+    eventEnd: h("input", { name: "config.fields.eventEnd", class: "mono", value: fields.eventEnd ?? "", placeholder: tx("e.g. {0}", "end_date") }),
+    eventsUrl: h("input", { name: "config.eventsUrl", type: "url", value: c.eventsUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/events") }),
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
-    template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: "# {{title}}\n\n{{body}}" }),
-    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: "https://example.com/news/{{id}}" }),
+    template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: tx("e.g. {0}", "# {{title}}\n\n{{body}}") }),
+    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news/{{id}}") }),
     pagination: select(PAGINATION, p.type, "config.pagination.type"),
-    param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "" }),
-    sizeParam: h("input", { name: "config.pagination.sizeParam", class: "mono", value: p.sizeParam ?? "", placeholder: "per_page" }),
+    // Empty: the server sends the parameter by the name its placeholder shows.
+    param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "", "data-placeholder": "default" }),
+    sizeParam: h("input", { name: "config.pagination.sizeParam", class: "mono", value: p.sizeParam ?? "", placeholder: tx("e.g. {0}", "per_page") }),
     size: h("input", { name: "config.pagination.size", type: "number", min: 1, max: 1000, step: 1, value: p.size ?? "" }),
-    cursorPath: h("input", { name: "config.pagination.cursorPath", class: "mono", value: p.cursorPath ?? "", placeholder: "meta.next_cursor" }),
-    nextPath: h("input", { name: "config.pagination.nextPath", class: "mono", value: p.nextPath ?? "", placeholder: "links.next" }),
+    cursorPath: h("input", { name: "config.pagination.cursorPath", class: "mono", value: p.cursorPath ?? "", placeholder: tx("e.g. {0}", "meta.next_cursor") }),
+    nextPath: h("input", { name: "config.pagination.nextPath", class: "mono", value: p.nextPath ?? "", placeholder: tx("e.g. {0}", "links.next") }),
   };
   const paramField = field(tx("Query parameter"), f.param);
-  const sizeFields = h("div", { class: "two" }, field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
-  const cursorField = field(tx("Cursor in the response"), f.cursorPath, tx("Dotted path of the next cursor, e.g. meta.next_cursor."));
-  const nextField = field(tx("Next page URL in the response"), f.nextPath, tx("Dotted path of the next page's address, e.g. links.next."));
+  const sizeFields = row(field(tx("Page size parameter (optional)"), f.sizeParam), field(tx("Page size (optional)"), f.size, tx("A shorter page is the last one.")));
+  const cursorField = field(tx("Cursor in the response"), f.cursorPath, tx("Dotted path of the next cursor."));
+  const nextField = field(tx("Next page URL in the response"), f.nextPath, tx("Dotted path of the next page's address."));
+  // Off while the form is for another type of source (show below); an edit form is always for an API.
+  let active = true;
   const showPagination = () => {
     const t = f.pagination.value;
     paramField.hidden = !["page", "offset", "cursor"].includes(t);
     f.param.placeholder = { page: "page", offset: "offset", cursor: "cursor" }[t] ?? "";
     sizeFields.hidden = !["page", "offset", "cursor"].includes(t);
     cursorField.hidden = t !== "cursor";
-    f.cursorPath.required = t === "cursor";
+    f.cursorPath.required = active && t === "cursor";
     nextField.hidden = t !== "nextUrl";
-    f.nextPath.required = t === "nextUrl";
+    f.nextPath.required = active && t === "nextUrl";
+    // The fields of another kind of pagination are off too: a page size left from it does not block the save.
+    for (const part of [paramField, sizeFields, cursorField, nextField]) applies(active && !part.hidden, part);
   };
   f.pagination.addEventListener("change", showPagination);
   showPagination();
@@ -866,7 +1167,7 @@ function apiSettings(s, currentUrl) {
   const testBtn = h("button", {
     class: "btn",
     type: "button",
-    text: tx("Test"),
+    text: tx("Test the API"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         out.replaceChildren(h("p", { class: "muted", text: tx("Reading the API…") }));
@@ -895,23 +1196,14 @@ function apiSettings(s, currentUrl) {
       }),
   });
 
-  const el = h(
-    "fieldset",
-    { class: "box" },
-    h("legend", { text: tx("API settings") }),
-    h("p", { class: "muted small", style: "margin:0", text: tx("Only GET requests are supported. Put the authentication (API key, bearer token) in the headers.") }),
-    field(
-      tx("Headers (JSON, stored encrypted)"),
-      f.headers,
-      c.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an API key or bearer token. Never shown again after saving."),
-    ),
-    field(tx("Items path"), f.itemsPath, tx("Where the list is in the response, as a dotted path (e.g. data.items). Leave empty when the response is the list itself.")),
-    h("div", { class: "two" }, field(tx("Title field (required)"), f.title), field(tx("Content fields (required)"), f.body, tx("One or more, comma-separated, joined in this order."))),
-    h("div", { class: "two" }, field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
-    h("div", { class: "two" }, field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
-    h(
-      "div",
-      { class: "two" },
+  // Dates, events, templates and pages: filled in where the product knows them, and folded in the form's «Advanced
+  // settings», after how many items and how often (sourceForm).
+  const more = h(
+    "div",
+    { class: "ks-more", style: "display:contents" },
+    row(field(tx("ID field (optional)"), f.id, tx("A stable key of each item. Without it, title and date identify the item.")), field(tx("URL field (optional)"), f.url)),
+    row(field(tx("Publication date field (optional)"), f.published), field(tx("Last update field (optional)"), f.modified)),
+    row(
       field(
         tx("Event date field (optional)"),
         f.eventDate,
@@ -925,26 +1217,42 @@ function apiSettings(s, currentUrl) {
       f.dateOrder,
       tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
     ),
-    h("div", { class: "two" }, field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address, e.g. https://example.com/news/{{id}}."))),
+    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
     field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
     field(tx("Pagination"), f.pagination),
     paramField,
     sizeFields,
     cursorField,
     nextField,
-    h("div", { class: "row" }, testBtn),
-    out,
+  );
+  // The test after everything it reads (the folded settings too), before the form's buttons.
+  const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
+  const el = h(
+    "fieldset",
+    { class: "box" },
+    h("legend", { text: tx("API settings") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("Only GET requests are supported. Put the authentication (API key, bearer token) in the headers.") }),
+    field(tx("Headers (optional)"), f.headers, headersHint(c, tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."))),
+    field(tx("Items path (optional)"), f.itemsPath, tx("Empty: the response is the list itself.")),
+    row(field(tx("Title field"), f.title), field(tx("Content fields"), f.body, tx("One or more, comma-separated, joined in this order."))),
   );
   return {
     el,
     value,
-    /** Shown (and its required fields enforced) only for API sources. */
+    /** Its folded settings, for the form's «Advanced settings» after how many items and how often. */
+    more,
+    /** Its test, for the form to put after «Advanced settings». */
+    test,
+    /** Shown (and its fields checked) only for API sources. */
     show(on) {
       el.hidden = !on;
+      more.hidden = !on;
+      test.hidden = !on;
+      applies(on, el, more);
       f.title.required = on;
       f.body.required = on;
-      f.cursorPath.required = on && f.pagination.value === "cursor";
-      f.nextPath.required = on && f.pagination.value === "nextUrl";
+      active = on;
+      showPagination();
     },
   };
 }
@@ -967,10 +1275,10 @@ function feedSettings(s, currentUrl) {
   const c = s?.feed ?? {};
   const fields = c.fields ?? {};
   const next = c.pagination?.type === "nextUrl" ? (c.pagination.nextPath ?? "") : s ? "" : "next";
-  const input = (name, value, placeholder) => h("input", { name, class: "mono", value: value ?? "", placeholder });
+  const input = (name, value, placeholder) => h("input", { name, class: "mono", value: value ?? "", placeholder: placeholder ? tx("e.g. {0}", placeholder) : "" });
   const f = {
-    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: c.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", c.headerNames.join(", ")) : '{ "X-Content-Feed-Key": "…" }' }),
-    itemsPath: input("feed.itemsPath", c.itemsPath ?? "items", tx("empty = the response is the list")),
+    headers: h("textarea", { name: "feed.headers", class: "mono", rows: 2, value: "", placeholder: tx("e.g. {0}", '{ "X-Content-Feed-Key": "…" }') }),
+    itemsPath: input("feed.itemsPath", c.itemsPath ?? "items", "items"),
     text: input("feed.fields.text", fields.text ?? "title", "title"),
     language: input("feed.fields.language", fields.language ?? "lang", "lang"),
     rank: input("feed.fields.rank", fields.rank ?? "data.rank", "data.rank"),
@@ -994,7 +1302,7 @@ function feedSettings(s, currentUrl) {
   const testBtn = h("button", {
     class: "btn",
     type: "button",
-    text: tx("Test"),
+    text: tx("Test the feed"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
         out.replaceChildren(h("p", { class: "muted", text: tx("Reading the feed…") }));
@@ -1031,29 +1339,36 @@ function feedSettings(s, currentUrl) {
         }
       }),
   });
+  // Filled in for a content_feed feed: folded in the form's «Advanced settings», after how many items and how often.
+  const more = h(
+    "div",
+    { class: "ks-more", style: "display:contents" },
+    row(field(tx("Language field (optional)"), f.language), field(tx("Language of items without one (optional)"), f.fallback, tx("Empty: the installation's language."))),
+    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response (optional)"), f.nextPath, tx("Empty: one request."))),
+  );
+  const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
   const el = h(
     "fieldset",
     { class: "box" },
     h("legend", { text: tx("Feed settings") }),
     h("p", { class: "muted small", style: "margin:0", text: tx("At most 100 items are read, by rank. An item shows only while the assistant's sources answer it. A feed that fails or answers an empty list keeps its last items for 7 days.") }),
-    field(
-      tx("Headers (JSON, stored encrypted)"),
-      f.headers,
-      c.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : tx("For example an access key. Never shown again after saving."),
-    ),
-    h("div", { class: "two" }, field(tx("Items path"), f.itemsPath), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
-    h("div", { class: "two" }, field(tx("Language field"), f.language), field(tx("Language of items without one"), f.fallback, tx("Empty: the installation's language."))),
-    h("div", { class: "two" }, field(tx("Rank field"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
-    h("div", { class: "two" }, field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response"), f.nextPath, tx("Empty: one request."))),
-    h("div", { class: "row" }, testBtn),
-    out,
+    field(tx("Headers (optional)"), f.headers, headersHint(c, tx("JSON, stored encrypted: for example an access key. Never shown again after saving."))),
+    row(field(tx("Items path (optional)"), f.itemsPath, tx("Empty: the response is the list itself.")), field(tx("Text field"), f.text, tx("The phrase visitors see."))),
   );
   return {
     el,
     value,
-    /** Shown (and its required field enforced) only for feeds. */
+    /** Its folded settings, for the form's «Advanced settings» after how many items and how often. */
+    more,
+    /** Its test, for the form to put after «Advanced settings». */
+    test,
+    /** Shown (and its fields checked) only for feeds. */
     show(on) {
       el.hidden = !on;
+      more.hidden = !on;
+      test.hidden = !on;
+      applies(on, el, more);
       f.text.required = on;
     },
   };
@@ -1124,8 +1439,8 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
     out,
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());
@@ -1145,7 +1460,7 @@ async function documentsDialog(s) {
   const filterRow = h("div", { class: "row", style: "margin-bottom:8px" }, filter);
   const count = h("p", { class: "small muted", "aria-live": "polite" });
   const rows = h("tbody");
-  const table = h("table", {}, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
+  const table = h("table", { class: "stacked" }, headRow(tx("Title"), tx("Passages"), tx("Updated"), canEdit() ? "" : []), rows);
   const empty = h("p", { class: "muted", text: tx("No documents.") });
   const moreBtn = h("button", { class: "btn", type: "button", text: tx("Show more") });
   const draw = () => {
@@ -1168,8 +1483,8 @@ async function documentsDialog(s) {
       "tr",
       {},
       h("td", { dir: "auto" }, d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", text: d.title }) : d.title),
-      h("td", { text: fmtNumber(d.chunkCount) }),
-      h("td", { class: "small", text: fmtDate(d.updatedAt) }),
+      h("td", { "data-label": tx("Passages"), text: fmtNumber(d.chunkCount) }),
+      h("td", { class: "small", "data-label": tx("Updated"), text: fmtDate(d.updatedAt) }),
       canEdit()
         ? h(
             "td",
@@ -1207,8 +1522,8 @@ async function documentsDialog(s) {
 
   const f = {
     title: h("input", { name: "title", required: true, maxlength: 200 }),
-    url: h("input", { name: "url", type: "url", maxlength: 2048, placeholder: tx("optional") }),
-    content: h("textarea", { name: "content", required: true, rows: 8, placeholder: tx("Markdown or plain text") }),
+    url: h("input", { name: "url", type: "url", maxlength: 2048 }),
+    content: h("textarea", { name: "content", required: true, rows: 8 }),
   };
   const msg = h("div");
   // Only manual sources accept pushed documents: crawled and API sources are kept in sync by the server.
@@ -1224,17 +1539,17 @@ async function documentsDialog(s) {
                 try {
                   await api("PUT", `/sources/${s.id}/documents`, { title: f.title.value.trim(), url: f.url.value.trim() || null, content: f.content.value });
                   saved();
-                  msg.replaceChildren(notice(tx("Saved.")));
+                  toast(tx("Saved at {0}", clock()));
                   await load(true);
                 } catch (err) {
                   msg.replaceChildren(errorNotice(err, pushForm));
                 }
               }),
           },
-          h("div", { class: "two" }, field(tx("Title"), f.title), field(tx("URL"), f.url)),
-          field(tx("Content"), f.content),
+          row(field(tx("Title"), f.title), field(tx("Page address (optional)"), f.url)),
+          field(tx("Content"), f.content, tx("Markdown or plain text.")),
           msg,
-          h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
+          h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Save document") })),
         );
   const saved = pushForm ? guardUnsaved(pushForm) : () => {};
   try {

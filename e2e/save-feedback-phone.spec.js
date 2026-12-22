@@ -1,0 +1,80 @@
+// On a phone 390 px wide with the text at 125 % (1.0.55): a Team or Knowledge row shows its name, its status and its
+// actions, the rest after «Details»; every control there is big enough for a finger; nothing is wider than the screen;
+// a long page form keeps Save at the bottom of the screen.
+import { expect, seed, signIn, test } from "./helpers.js";
+import { goTo } from "./dialog-actions.js";
+
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+const shown = (page) => page.locator("section.page:not(.pending)");
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+});
+
+/** How far the page is wider than the screen. */
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+/** The visible buttons of `row` lower than a finger needs (44 px), by name. */
+const small = (row) =>
+  row.locator("button:visible").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.getAttribute("aria-label") ?? el.textContent));
+
+test("a Team row on a phone: name, status and actions; the rest after «Details»; big enough for a finger", async ({ page }) => {
+  const email = `phone-row-${Date.now()}@example.com`;
+  const user = await (await page.request.post("/v1/admin/users", { headers: headers(), data: { email, name: "Phone row e2e", role: "viewer" } })).json();
+  try {
+    await signIn(page);
+    await goTo(page, "team");
+    const person = shown(page).getByRole("row").filter({ hasText: email });
+    const details = person.getByRole("button", { name: "Details of Phone row e2e" });
+    const signInCell = person.locator('td[data-label="Last sign-in"]');
+    await expect(details).toBeVisible();
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(signInCell).toBeHidden();
+    // Its main action and «⋯» stay on the row.
+    await expect(person.getByRole("button", { name: /^(Send set-password link|Copy link)$/ })).toBeVisible();
+    await expect(person.getByRole("button", { name: "More actions for Phone row e2e" })).toBeVisible();
+    expect(await small(person)).toEqual([]);
+    await details.click();
+    await expect(details).toHaveAttribute("aria-expanded", "true");
+    await expect(signInCell).toBeVisible();
+    await details.click();
+    await expect(signInCell).toBeHidden();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await page.request.delete(`/v1/admin/users/${user.id}`, { headers: headers() });
+  }
+});
+
+test("a Knowledge source row on a phone: the rest after «Details», nothing wider than the screen", async ({ page }) => {
+  const name = `Phone source ${Date.now()}`;
+  const source = await (await page.request.post("/v1/admin/sources", { headers: headers(), data: { name, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json();
+  try {
+    await signIn(page);
+    await goTo(page, "knowledge");
+    const row = shown(page).getByRole("row").filter({ hasText: name });
+    const details = row.getByRole("button", { name: `Details of ${name}` });
+    const access = row.locator('td[data-label="Access"]');
+    await expect(details).toBeVisible();
+    await expect(access).toBeHidden();
+    expect(await small(row)).toEqual([]);
+    await details.click();
+    await expect(access).toBeVisible();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await page.request.delete(`/v1/admin/sources/${source.id}`, { headers: headers() });
+  }
+});
+
+test("a long page form on a phone keeps Save at the bottom of the screen", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "settings");
+  const forms = shown(page).locator("form:has(.save-bar.sticky)");
+  const heights = await forms.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+  const longest = forms.nth(heights.indexOf(Math.max(...heights)));
+  expect(Math.max(...heights)).toBeGreaterThan(844);
+  await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  const save = longest.locator('.save-bar.sticky button[type="submit"]');
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});

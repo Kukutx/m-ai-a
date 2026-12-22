@@ -54,21 +54,27 @@ export function cjkPairs(run: string): string[] {
   return out;
 }
 
-/** Words and CJK runs of a text, in order, lowercased (NFKC). */
-function* pieces(text: string): Generator<{ cjk: boolean; text: string }> {
-  for (const match of text.normalize("NFKC").toLowerCase().matchAll(WORD)) {
+/**
+ * A word in lower case, as the stored pages were indexed: questions, glossary terms and pages must read a word the same
+ * way (a capital dotted İ lowercases to i and a combining dot, which ends the word there, in all three alike).
+ */
+const lower = (word: string): string => word.toLowerCase();
+
+/** Words and CJK runs of a text, in order, lowercased (NFKC); `cased`: the same as written. */
+function* pieces(text: string): Generator<{ cjk: boolean; text: string; cased: string }> {
+  for (const match of text.normalize("NFKC").matchAll(WORD)) {
     let run = "";
     let kind = false;
     for (const ch of match[0]) {
       const cjk = CJK.test(ch);
       if (run && cjk !== kind) {
-        yield { cjk: kind, text: run };
+        yield { cjk: kind, text: lower(run), cased: run };
         run = "";
       }
       kind = cjk;
       run += ch;
     }
-    if (run) yield { cjk: kind, text: run };
+    if (run) yield { cjk: kind, text: lower(run), cased: run };
   }
 }
 
@@ -82,12 +88,20 @@ export const wordsText = (text: string): string =>
 
 /** The words of a text (see wordsText), CJK runs as character pairs. Every rule that compares words uses these. */
 export function searchTokens(text: string): string[] {
-  const out: string[] = [];
+  return casedTokens(text).words;
+}
+
+/** searchTokens, and each word as written (capitals kept), at most `most` of them: a long text is read no further. */
+export function casedTokens(text: string, most = Infinity): { words: string[]; cased: string[] } {
+  const words: string[] = [];
+  const cased: string[] = [];
   for (const p of pieces(wordsText(text))) {
-    if (p.cjk) out.push(...cjkPairs(p.text));
-    else out.push(p.text);
+    if (words.length >= most) break;
+    const pairs = p.cjk ? cjkPairs(p.text) : null;
+    words.push(...(pairs ?? [p.text]));
+    cased.push(...(pairs ?? [p.cased]));
   }
-  return out;
+  return { words: words.slice(0, most), cased: cased.slice(0, most) };
 }
 
 /** Text without the addresses of its Markdown links (`[text](https://…)` becomes `[text]`), for its visible length. */
@@ -210,6 +224,9 @@ export function queryParts(question: string, language: string | null = null): Qu
   return { words, cjk };
 }
 
+/** Whether the keyword search keeps a word of a question (queryTokens): not a stop word, and two letters or more (or a digit, or CJK). */
+export const isSearchWord = (t: string): boolean => !SEARCH_STOP.has(t) && (t.length >= 2 || CJK.test(t) || /\d/.test(t));
+
 /**
  * Distinct, meaningful, folded query terms for the keyword search (max 32). `language`: whose endings of
  * number and gender fold too (see stem; the question's own is foldLanguage); without one, English suffixes only.
@@ -217,8 +234,7 @@ export function queryParts(question: string, language: string | null = null): Qu
 export function queryTokens(question: string, language: string | null = null): string[] {
   const seen = new Set<string>();
   for (const t of searchTokens(question)) {
-    if (SEARCH_STOP.has(t)) continue;
-    if (t.length < 2 && !CJK.test(t) && !/\d/.test(t)) continue;
+    if (!isSearchWord(t)) continue;
     seen.add(stem(t, language));
     if (seen.size >= 32) break;
   }

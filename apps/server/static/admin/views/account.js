@@ -1,12 +1,16 @@
 // ------------------------------------------------------------------ my account
-// The signed-in person's own sign-in: password, second factor, recovery codes and sessions.
+// The signed-in person's own sign-in: password, second factor, recovery codes and sessions; their alerts on this computer.
 import { me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
-import { ApiError, announce, api, busySubmit, errorNotice, field, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { check, field, row } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
+import { alertsPanel, answers } from "../lib/alerts.js";
+import { reminderSwitch } from "../lib/reminders.js";
 
 /** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
 const codeOnly = (sec) => !!sec.totp && !!cookieSession();
@@ -26,6 +30,10 @@ export async function account(main) {
   }
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
   main.append(visitorNameCard());
+  // Alerts on this computer (1.0.55), for people who answer requests.
+  if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this computer") }), alertsPanel()));
+  // The e-mail reminder is the person's, wherever they sign in (shown only where the server sends e-mail).
+  if (answers()) main.append(reminderSwitch({ card: true }));
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(sec), factorCard(sec));
   } else {
@@ -107,8 +115,8 @@ function passwordCard(sec) {
     },
     field(tx("Current password"), current),
     strict ? field(tx("Code from your authenticator app"), code) : null,
-    h("div", { class: "two" }, field(tx("New password"), next, tx("15 to 128 characters. A sentence you remember works well.")), field(tx("Repeat the password"), again)),
-    h("label", { class: "check" }, box, tx("Show password")),
+    row(field(tx("New password"), next, tx("15 to 128 characters. A sentence you remember works well.")), field(tx("Repeat the password"), again)),
+    check(box, tx("Show password")),
     msg,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Change password") })),
   );
@@ -129,7 +137,7 @@ function factorCard(sec) {
       const setup = await api("POST", "/me/totp", proof);
       const { panel, focus } = totpSetupPanel(setup, async (code) => {
         const r = await api("POST", "/me/totp/confirm", { code });
-        announce(tx("Authenticator app set up. Your other sessions were signed out."));
+        toast(tx("Authenticator app set up. Your other sessions were signed out."));
         if (r.recoveryCodes?.length) return showCodes(r.recoveryCodes, dlg);
         dlg.close();
         route();
@@ -141,7 +149,7 @@ function factorCard(sec) {
     withStepUp(sec, tx("Remove the authenticator app"), async (proof, dlg) => {
       await api("DELETE", "/me/totp", proof);
       dlg.close();
-      announce(tx("Authenticator app removed."));
+      toast(tx("Authenticator app removed."));
       route();
     });
   const newCodes = () =>
@@ -192,7 +200,7 @@ function passkeysPart(sec, keepLast, showCodes) {
         const { startRegistration } = await loadWebAuthn();
         const response = await startRegistration({ optionsJSON });
         const r = await api("POST", "/me/passkeys", { response, name });
-        announce(tx("Passkey added. Your other sessions were signed out."));
+        toast(tx("Passkey added. Your other sessions were signed out."));
         if (r.recoveryCodes?.length) return showCodes(r.recoveryCodes, dlg);
         dlg.close();
         route();
@@ -229,7 +237,7 @@ function passkeysPart(sec, keepLast, showCodes) {
     withStepUp(sec, tx("Remove passkey {0}", p.name), async (proof, dlg) => {
       await api("DELETE", `/me/passkeys/${p.id}`, proof);
       dlg.close();
-      announce(tx("Passkey removed."));
+      toast(tx("Passkey removed."));
       route();
     });
   return h(
@@ -288,7 +296,7 @@ function sessionsCard(sec) {
             text: tx("Sign out other sessions"),
             onclick: safely(async () => {
               const r = await api("DELETE", "/me/sessions");
-              announce(tx("{0} other sessions signed out.", r.ended));
+              toast(tx("{0} other sessions signed out.", r.ended));
               route();
             }),
           }),

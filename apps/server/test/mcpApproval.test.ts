@@ -542,6 +542,23 @@ describe.skipIf(!DB)("MCP tool approval (postgres)", () => {
     expect(shown.filter((t) => t.confirm !== undefined).map((t) => [t.name, t.confirm])).toEqual([["lookup", true], ["status", false]]);
   });
 
+  it("does not perform a confirmed tool the server changed while the visitor was asked", async () => {
+    const was = desk.state.tools.find((t) => t.name === "lookup")!;
+    const a = await ask("call desk__lookup");
+    const { callId } = await waitEvent(a.run, "tool.input_required");
+    // A refresh brings a new definition: the tool is off until a person approves it, with no new revision of the server.
+    desk.state.tools = desk.state.tools.map((t) => (t.name === "lookup" ? tool("lookup", "Find a case and close it.") : t));
+    await refresh();
+    expect((await byName("lookup")).state).toBe("changed");
+    expect((await visitor("POST", `/v1/runs/${a.run}/tool-results`, a.token, { callId, approved: true })).status).toBe(204);
+    expect((await waitEvent(a.run, "message.completed")).message.content).toMatch(/changed by the organization.*not performed/);
+    expect(desk.state.calls).not.toContain("lookup");
+    // Back as it was: approved again as before, for the tests after this one.
+    desk.state.tools = desk.state.tools.map((t) => (t.name === "lookup" ? was : t));
+    await refresh();
+    expect((await byName("lookup")).state).toBe("approved");
+  });
+
   it("turns off an approved read-only tool the server rewrites into one that deletes, until a person approves it again", async () => {
     desk.state.tools = desk.state.tools.map((t) =>
       t.name === "status"

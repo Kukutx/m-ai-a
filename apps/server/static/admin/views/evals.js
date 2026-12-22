@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, field, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
+import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
 
 const pctOf = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
@@ -31,7 +32,8 @@ export async function evals(main) {
       suites.items.length
         ? h(
             "table",
-            {},
+            // A phone shows each test set as a card (admin.css table.stacked), each value under its column's name.
+            { class: "stacked" },
             headRow(tx("Test set"), tx("Assistant"), tx("Questions"), tx("Last run"), tx("Score"), ""),
             h(
               "tbody",
@@ -41,10 +43,10 @@ export async function evals(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), x.description ? h("div", { class: "small muted", dir: "auto", text: x.description }) : null),
-                  h("td", { class: "small", dir: "auto", text: names.get(x.assistantId) ?? x.assistantId }),
-                  h("td", { text: fmtNumber(x.caseCount) }),
-                  h("td", {}, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
-                  h("td", { text: pctOf(x.lastRun?.score) }),
+                  h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: names.get(x.assistantId) ?? x.assistantId }),
+                  h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
+                  h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
+                  h("td", { "data-label": tx("Score"), text: pctOf(x.lastRun?.score) }),
                   h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Open"), onclick: () => (location.hash = `#/evals/${x.id}`) })),
                 ),
               ),
@@ -79,9 +81,8 @@ function suiteForm(suite, assistantsList, done = () => route()) {
           }
         }),
     },
-    field(tx("Name"), f.name),
-    field(tx("Description"), f.description),
-    field(tx("Assistant"), f.assistantId),
+    row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
+    field(tx("Description (optional)"), f.description),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
   );
@@ -92,10 +93,10 @@ function suiteForm(suite, assistantsList, done = () => route()) {
 function caseForm(suiteId, c, done) {
   const f = {
     question: h("textarea", { name: "question", value: c?.question ?? "", rows: 2, required: true, maxlength: 4000 }),
-    expectedAnswer: h("textarea", { name: "expectedAnswer", value: c?.expectedAnswer ?? "", rows: 3, maxlength: 8000, placeholder: tx("Optional. An AI model compares the answer with it and gives a score from 1 to 5.") }),
-    mustInclude: h("textarea", { name: "mustInclude", value: (c?.mustInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
-    mustNotInclude: h("textarea", { name: "mustNotInclude", value: (c?.mustNotInclude ?? []).join("\n"), rows: 2, placeholder: tx("One phrase per line") }),
-    expectedSources: h("textarea", { name: "expectedSources", value: (c?.expectedSources ?? []).join("\n"), rows: 2, placeholder: tx("URL, document id or part of a title, one per line") }),
+    expectedAnswer: h("textarea", { name: "expectedAnswer", value: c?.expectedAnswer ?? "", rows: 3, maxlength: 8000 }),
+    mustInclude: h("textarea", { name: "mustInclude", value: (c?.mustInclude ?? []).join("\n"), rows: 2 }),
+    mustNotInclude: h("textarea", { name: "mustNotInclude", value: (c?.mustNotInclude ?? []).join("\n"), rows: 2 }),
+    expectedSources: h("textarea", { name: "expectedSources", value: (c?.expectedSources ?? []).join("\n"), rows: 2 }),
     expectedOutcome: h("select", { name: "expectedOutcome" }, h("option", { value: "", text: tx("Not checked") }), Object.entries(OUTCOMES).map(([v, t]) => h("option", { value: v, text: t }))),
     access: h("input", { name: "access", value: (c?.access ?? []).join(", "), placeholder: tx("e.g. customers, staff") }),
     tags: h("input", { name: "tags", value: (c?.tags ?? []).join(", ") }),
@@ -103,7 +104,7 @@ function caseForm(suiteId, c, done) {
       name: "history",
       value: (c?.history ?? []).map((t) => `${t.role === "user" ? tx("User") : tx("Assistant")}: ${t.content}`).join("\n"),
       rows: 3,
-      placeholder: tx("Optional, for follow-up questions:\nUser: Do you ship to Canada?\nAssistant: Yes, in 5-7 days."),
+      placeholder: tx("e.g. {0}", tx("User: What are your opening hours?\nAssistant: Monday to Friday, 9:00 to 13:00.")),
     }),
   };
   f.expectedOutcome.value = c?.expectedOutcome ?? "";
@@ -137,11 +138,17 @@ function caseForm(suiteId, c, done) {
         }),
     },
     field(tx("Question"), f.question),
-    field(tx("Reference answer"), f.expectedAnswer),
-    h("div", { class: "two" }, field(tx("Must include"), f.mustInclude), field(tx("Must not include"), f.mustNotInclude)),
-    h("div", { class: "two" }, field(tx("Must cite"), f.expectedSources), field(tx("Expected behavior"), f.expectedOutcome, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person."))),
-    field(tx("Earlier conversation"), f.history, tx("Lines starting with User: or Assistant: (a line without one continues the turn above).")),
-    h("div", { class: "two" }, field(tx("Visitor access groups"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags"), f.tags)),
+    // What the reference answer is for is a hint, not a placeholder that goes once typing starts.
+    field(tx("Reference answer (optional)"), f.expectedAnswer, tx("An AI model compares the answer with it and gives a score from 1 to 5.")),
+    row(field(tx("Must include (optional)"), f.mustInclude, tx("One phrase per line.")), field(tx("Must not include (optional)"), f.mustNotInclude, tx("One phrase per line."))),
+    // The sources across (a list, one per line); the expected behavior a short choice, one column.
+    field(tx("Must cite (optional)"), f.expectedSources, tx("Addresses, document ids or parts of a title, one per line.")),
+    narrow(field(tx("Expected behavior"), f.expectedOutcome, null, tx("Refuse: blocked by a guardrail or refused by the model (a polite “I can only help with…” counts as an answer). Hand off: passed to a person."))),
+    // Follow-up questions, restricted knowledge and tags: for some questions only.
+    advanced(
+      field(tx("Earlier conversation (optional)"), f.history, tx("For follow-up questions: lines starting with User: or Assistant: (a line without one continues the turn above).")),
+      row(field(tx("Visitor access groups (optional)"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags (optional)"), f.tags)),
+    ),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
   );
@@ -216,7 +223,9 @@ function parseCases(text, input) {
 }
 
 function importCases(suiteId, done, existing = []) {
-  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: 'How do I reset my password?\n{"question": "Do you ship to Canada?", "mustInclude": ["Canada"], "expectedOutcome": "answer"}' });
+  // The example in the console's language; the field names and "answer" are the format's, never translated.
+  const example = `\n${tx("What are your opening hours?")}\n{"question": ${JSON.stringify(tx("Can I book an appointment online?"))}, "mustInclude": [${JSON.stringify(tx("appointment"))}], "expectedOutcome": "answer"}`;
+  const area = h("textarea", { name: "cases", rows: 12, class: "mono", placeholder: tx("e.g. {0}", example) });
   const msg = h("div");
   const form = h(
     "form",
@@ -276,8 +285,8 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     return;
   }
   const select = h("select", { name: "suite" }, suites.map((x) => h("option", { value: x.id, text: x.name })));
-  const q = h("textarea", { name: "question", value: question, rows: 2, maxlength: 4000 });
-  const must = h("textarea", { name: "mustInclude", rows: 2, placeholder: tx("One phrase per line (optional)") });
+  const q = h("textarea", { name: "question", value: question, rows: 2, required: true, maxlength: 4000 });
+  const must = h("textarea", { name: "mustInclude", rows: 2 });
   const msg = h("div");
   const form = h(
     "form",
@@ -295,7 +304,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     },
     field(tx("Test set"), select),
     field(tx("Question"), q),
-    field(tx("Must include"), must),
+    field(tx("Must include (optional)"), must, tx("One phrase per line.")),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
   );
@@ -345,11 +354,11 @@ async function evalSuite(main, id) {
   };
   const expectations = (c) => [
     c.expectedAnswer ? h("span", { class: "badge", text: tx("reference answer") }) : null,
-    ...c.mustInclude.map((p) => h("span", { class: "badge ok", text: `+ ${p}` })),
-    ...c.mustNotInclude.map((p) => h("span", { class: "badge bad", text: `− ${p}` })),
+    ...c.mustInclude.map((p) => h("span", { class: "badge ok as-is", text: `+ ${p}` })),
+    ...c.mustNotInclude.map((p) => h("span", { class: "badge bad as-is", text: `− ${p}` })),
     ...c.expectedSources.map((p) => h("span", { class: "badge", text: tx("cites {0}", p) })),
     c.expectedOutcome ? h("span", { class: "badge warn", text: OUTCOMES[c.expectedOutcome] ?? c.expectedOutcome }) : null,
-    ...c.tags.map((t) => h("span", { class: "badge", text: `#${t}` })),
+    ...c.tags.map((t) => h("span", { class: "badge as-is", text: `#${t}` })),
     c.history?.length ? h("span", { class: "badge", text: tx("follow-up ({0} earlier turns)", c.history.length) }) : null,
   ];
   main.append(
@@ -389,7 +398,7 @@ async function evalSuite(main, id) {
       runs.items.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("When"), tx("Assistant"), tx("Result"), tx("Score"), tx("Tokens"), ""),
             h(
               "tbody",
@@ -399,10 +408,10 @@ async function evalSuite(main, id) {
                   "tr",
                   {},
                   h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", text: r.createdBy ?? "" })),
-                  h("td", { class: "small", dir: "auto", text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
-                  h("td", {}, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
-                  h("td", { text: pctOf(r.score) }),
-                  h("td", { class: "small muted", text: fmtNumber(r.inputTokens + r.outputTokens) }),
+                  h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
+                  h("td", { "data-label": tx("Result") }, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
+                  h("td", { "data-label": tx("Score"), text: pctOf(r.score) }),
+                  h("td", { class: "small muted", "data-label": tx("Tokens"), text: fmtNumber(r.inputTokens + r.outputTokens) }),
                   h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Results"), onclick: safely(() => evalRunDialog(r.id)) })),
                 ),
               ),
@@ -441,7 +450,7 @@ async function evalSuite(main, id) {
       cases.items.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             h(
               "tbody",
               {},
@@ -579,7 +588,7 @@ async function evalRunDialog(runId) {
       ),
       h(
         "table",
-        {},
+        { class: "stacked" },
         h(
           "tbody",
           {},

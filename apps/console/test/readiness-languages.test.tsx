@@ -60,6 +60,15 @@ describe("readiness in words", () => {
     );
   });
 
+  it("names the widget editor's category of the privacy notice by the editor's own label", () => {
+    // The label of the category in the widget editor (the classic console's views/widgets.js): a renamed category fails here.
+    const widgets = readFileSync(join(import.meta.dirname, "../../server/static/admin/views/widgets.js"), "utf8");
+    expect(widgets).toMatch(/key: "texts",\s*label: tx\("Texts for visitors"\)/);
+    const missing = { id: "privacy_notice", reason: "missing", params: {}, state: "todo" as const };
+    expect(describeItem(en, installation, missing)).toBe("The chat links no privacy notice. Enter its address in the widget, under “Texts for visitors”.");
+    expect(describeItem(it_, installation, missing)).toBe("La chat non rimanda a nessuna informativa privacy. Inserisci l'indirizzo nel widget, in «Testi per i visitatori».");
+  });
+
   it("says what an item found, by its check and reason", () => {
     const item = (id: string, reason: string | null, params: Record<string, unknown> = {}, state: ReadinessItem["state"] = "todo") => ({ id, reason, params, state });
     expect(describeItem(en, installation, item("sources", "failed", { sources: ["Website", "Guide"] }))).toBe(
@@ -74,6 +83,23 @@ describe("readiness in words", () => {
     expect(describeItem(en, installation, lines(3))).toBe("Deutsch: 3 texts are only in the main language.");
     expect(describeItem(it_, installation, lines(3))).toBe(makeT("it", CATALOGS)("{0}: {1} texts are only in the main language.", "Deutsch", "3"));
     expect(describeItem(en, installation, item("a_new_check", "something"))).toBe("");
+    // Answer languages (1.0.47): what visitors of a listed language notice, by language names.
+    const answer = item("answer_languages", "no_texts", {
+      lines: [
+        { reason: "no_texts", language: "en", main: "it" },
+        { reason: "no_interface", language: "hr", main: "it" },
+        { reason: "note_off", languages: ["en", "hr"] },
+      ],
+    });
+    expect(describeItem(en, installation, answer)).toContain(
+      "English: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in Italiano. Add texts in English.",
+    );
+    expect(describeItem(en, installation, answer)).toContain("Hrvatski: answers come in this language, but the chat has no interface in it");
+    expect(describeItem(it_, installation, answer)).toContain("Le risposte in English e Hrvatski non dicono in quale lingua è il testo ufficiale");
+    expect(describeItem(en, installation, item("answer_languages", null, { languages: ["it", "en"], note: true }, "ok"))).toBe(
+      "Answers only in Italiano and English; under them the language of the official text is named.",
+    );
+    expect(describeItem(it_, installation, item("answer_languages", null, { languages: ["it"], note: false }, "ok"))).toBe("Risponde solo in Italiano.");
   });
 });
 

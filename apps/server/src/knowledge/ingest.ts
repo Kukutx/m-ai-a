@@ -12,7 +12,7 @@ import { newId } from "../lib/ids.js";
 import { ModelError, type EmbeddingModel } from "../models/types.js";
 import { CHUNKER_VERSION, chunkText } from "./chunk.js";
 import { extractDocument, parseLlmsTxt, UnsupportedDocumentError } from "./extract.js";
-import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, RobotsUnreachable, robotsAllows } from "./crawl.js";
+import { crawl, crawlScope, fetchRobots, inScope, normalizeUrl, ROBOTS_MAX_RULES, ROBOTS_RULE_MAX_CHARS, RobotsUnreachable, robotsAllows } from "./crawl.js";
 import { API_READER_VERSION, bodyFieldsLabel, openHeaders, syncApi, type ApiPageRecord } from "./connectors/jsonApi.js";
 import { HTML_LIMITS_TEXT, parseSitemap } from "./html.js";
 import { blockedBy, conditionalHeaders, safeFetch } from "./safeFetch.js";
@@ -625,7 +625,7 @@ export interface ShorterListAcceptance {
   /** The settings the refused sync read with (apiScopeKey): under others the acceptance does not hold. */
   scope: string;
   /** Who accepted it, and the request that did: the audit row of the outcome names them. */
-  actor: { type: "api_key" | "user"; id: string | null; name: string | null };
+  actor: { type: "api_key" | "user" | "support"; id: string | null; name: string | null };
   requestId: string | null;
 }
 
@@ -636,7 +636,7 @@ export function acceptanceOf(payload: Record<string, unknown>): ShorterListAccep
   const text = (v: unknown) => (typeof v === "string" ? v : null);
   const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
   if (!a || !count(a.items) || !count(a.toRemove) || typeof a.digest !== "string" || typeof a.scope !== "string") return undefined;
-  if (!actor || (actor.type !== "api_key" && actor.type !== "user")) return undefined;
+  if (!actor || (actor.type !== "api_key" && actor.type !== "user" && actor.type !== "support")) return undefined;
   return {
     items: a.items,
     toRemove: a.toRemove,
@@ -1143,6 +1143,7 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
         }
         throw err;
       });
+      if (robots.skipped) deps.log.warn({ sourceId, origin: scope.origin, ...robots.skipped, maxChars: ROBOTS_RULE_MAX_CHARS, maxRules: ROBOTS_MAX_RULES }, "robots.txt has Allow rules past the limits read; those were skipped, every Disallow rule is kept");
       const allowed = (u: string) => inScope(u, scope) && robotsAllows(robots, new URL(u).pathname + new URL(u).search);
       /** Pages a sitemap lists that this crawl may read (in the start page's folder, allowed by robots.txt). */
       const inCrawl = (u: string) => {
@@ -1413,9 +1414,11 @@ function isPrivateRefusal(err: unknown): boolean {
 
 /**
  * Version of the page reader (HTML to text; chunking has CHUNKER_VERSION). Bump it when a change alters what a page
- * yields, so re-syncs read every page again instead of trusting 304 Not Modified.
+ * yields, so re-syncs read every page again instead of trusting 304 Not Modified. 8: a card's heading of its section
+ * heading's level is written below it (1.0.55). Only a page whose text changes is cut and embedded again: the others
+ * keep their passages and vectors (their content hash is the same).
  */
-export const PAGE_READER_VERSION = 7;
+export const PAGE_READER_VERSION = 8;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 

@@ -17,6 +17,12 @@ export interface Env {
   vars: Variants | null;
   /** How the last answer here was written (quotes only, or by a model); unset until one arrives after the config. */
   answers?: "quotes" | "model";
+  /**
+   * The widget's own texts in `lang`, and the language they are in (1.0.54: asking for a person goes on in the language
+   * of the answer that offered it): the interface's for its own language, none, one the widget does not ship, or one
+   * whose file is not here yet (fetched then, and what shows them is drawn again once it is).
+   */
+  in(lang?: string | null): [t: Strings, lang: string];
 }
 
 /**
@@ -24,6 +30,13 @@ export interface Env {
  * says so and offers only the suggestions quotes can answer.
  */
 export const quotesNow = (env: Pick<Env, "cfg" | "answers">): boolean => (env.answers ? env.answers === "quotes" : env.cfg?.answerMode === "quotes");
+
+/**
+ * The built-in texts that depend on whom the organization serves (1.0.55, config `sector`): the wording written for a
+ * public administration («Online services», verified by the editorial staff) when it is `public`, else the neutral one.
+ */
+export const sectorTexts = (env: Pick<Env, "t" | "cfg">): { linksTitle: string; verified: string } =>
+  env.cfg?.sector === "public" ? { linksTitle: env.t.servicesTitle, verified: env.t.verified } : { linksTitle: env.t.usefulLinks, verified: env.t.verifiedTeam };
 
 /** The help center tabs (Home, Messages, Help) are on. */
 export const tabsOn = (env: Env): boolean => env.cfg?.features.helpCenter === true;
@@ -61,6 +74,11 @@ export interface Screen {
   chrome(): void;
   /** An error above the composer. */
   banner(text: string): void;
+  /**
+   * Asks first, in a notice above the composer with `yes` and Cancel, Cancel focused: `run` only after `yes`; `back`
+   * (where the focus goes back to) after Cancel or the notice's close.
+   */
+  ask(text: string, yes: string, run: () => void, back?: () => void): void;
   /** A new, empty conversation, shown. */
   newChat(): void;
   /** Read out by screen readers. */

@@ -72,6 +72,7 @@ function ready(lists: ReadinessSuggestionList[], feed: ReadinessFeed | null = nu
     evalPassPercent: 80,
     languages: { widget: "it", installation: "en", assistant: "it", interfaces: ["it", "en"], assistantVersions: {}, widgetVersions: {} },
     suggestions: { lists, feed },
+    installation: { securityContact: true, publicHttps: true },
   };
 }
 const itemOf = (ctx: ReadinessContext, id: string): ReadinessItem | undefined => evaluate(ctx, new Map()).find((i) => i.id === id);

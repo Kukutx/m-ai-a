@@ -1,9 +1,11 @@
 /* The kit's stylesheet (Tailwind and the token theme) and the app's own files for Tailwind to read. */
 @import "@m-ai-a/ui/styles.css";
+/* The installation's frame (shell/Frame.tsx): one stylesheet for both consoles; nothing applies while it is off. */
+@import "@m-ai-a/tokens/frame.css";
 @source "./";
 
-/* A row of tiles (shell/TileGrid.tsx): --cols to a row, and a last row with fewer tiles shares the whole width, so no
-   row ends in an empty cell. */
+/* A row of tiles (shell/TileGrid.tsx): each tile --cols to its row (the fuller rows first), so no row ends in an empty
+   cell; the tiles of a row are equally tall (stretched), so a tile's card fills its cell (h-full). */
 @layer components {
   .tile-grid {
     display: flex;
@@ -13,5 +15,31 @@
   .tile-grid > * {
     flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.05rem);
     min-width: 0;
+  }
+}
+
+/* Getting started's steps (pages/overview/SetupCard.tsx) on a wide page: side by side in even rows, as the figures'
+   tiles and the classic console's steps, instead of short lines across a page-wide card; one under the other below.
+   Outside the layers, so it takes over from the list's own grid classes there. */
+.setup-steps {
+  @variant wide-page {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    & > li {
+      display: flex;
+      flex: 1 1 calc((100% - (var(--cols, 1) - 1) * 1rem) / var(--cols, 1) - 0.05rem);
+      min-width: 0;
+    }
+  }
+}
+
+/* A figure narrower than a tile's least width (two to a row on a phone, TileGrid's `least`) takes less padding, so its
+   name's longest word («dall'assistente» at a large text size) and its ring fit inside it, as phone dashboards do. */
+@container figure (width < 11rem) {
+  [data-slot="card-header"],
+  [data-slot="card-content"],
+  [data-slot="card-footer"] {
+    padding-inline: 0.75rem;
   }
 }

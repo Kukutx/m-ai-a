@@ -1,4 +1,4 @@
-import type { McpRemoteTool, McpServer, McpServerInput } from "@m-ai-a/protocol";
+import type { McpApprovedTool, McpRemoteTool, McpServer, McpServerInput } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import { detachFromAssistants, inTransaction } from "../db/store.js";
 import { encrypt } from "../lib/crypto.js";
@@ -13,6 +13,7 @@ import { maskSecrets } from "../lib/secrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
 import { approvedInUse, toolsShown, type StoredApproval } from "./approval.js";
+import { digestOf } from "../runs/inputs.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -220,8 +221,26 @@ export function describeError(err: unknown): string {
 
 const STALE_MS = 6 * 3600_000;
 
+/**
+ * An MCP tool offered from `row` is still in use as it was: the server on, attached to the assistant, at the same
+ * revision, and the tool still approved with the same definition (a refresh that changes it turns it off until a person
+ * approves it again, without a new revision).
+ */
+async function mcpToolStillCurrent(sql: Sql, row: McpServerRow, t: McpApprovedTool, assistantId: string): Promise<boolean> {
+  const [now] = await sql<McpServerRow[]>`
+    SELECT * FROM mcp_servers WHERE id = ${row.id} AND tenant_id = ${row.tenant_id} AND enabled AND revision = ${row.revision ?? 0}
+      AND EXISTS (SELECT 1 FROM assistants WHERE id = ${assistantId} AND ${row.id} = ANY(mcp_server_ids))`;
+  return Boolean(now && approvedInUse(now).some((x) => x.name === t.name && digestOf(x) === digestOf(t)));
+}
+
 /** Turn the cached tools of the given servers into run tools. Stale caches refresh in the background. */
-export function mcpRunTools(d: McpDeps & { log: { warn: (o: object, m: string) => void } }, rows: McpServerRow[], signedIn: boolean): RunTool[] {
+export function mcpRunTools(
+  d: McpDeps & { log: { warn: (o: object, m: string) => void } },
+  rows: McpServerRow[],
+  signedIn: boolean,
+  /** With it, a confirmed call checks first that the tool was not changed meanwhile (RunTool.stillCurrent). */
+  assistantId?: string,
+): RunTool[] {
   const out: RunTool[] = [];
   for (const row of rows) {
     if (!row.enabled || (row.require_user && !signedIn)) continue;
@@ -237,6 +256,8 @@ export function mcpRunTools(d: McpDeps & { log: { warn: (o: object, m: string) =
         kind: "mcp",
         // The server's read-only hint is not trusted: the approval's own setting decides.
         confirm: row.confirm && t.confirm,
+        source: `mcp/${row.id}@${row.revision ?? 0}`,
+        ...(assistantId ? { stillCurrent: () => mcpToolStillCurrent(d.sql, row, t, assistantId) } : {}),
         run: async (input, signal) => {
           const r = await clientFor(d, row).callTool(t.name, input, signal);
           return { content: toolResultText(r) || (r.isError ? "error" : "(no content)"), isError: Boolean(r.isError) };

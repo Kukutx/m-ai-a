@@ -68,7 +68,7 @@ test("dictation listens until Done, keeps what the visitor types, and sends only
 
     await mic.click();
     await expect(bar).toBeVisible();
-    await expect(bar.getByRole("status")).toHaveText("Ti ascolto…");
+    await expect(bar.getByRole("status")).toHaveText("In ascolto…");
     await hear(page, "orari dell'anagrafe", false);
     await expect(input).toHaveValue("orari dell'anagrafe");
     await expectAccessible(page);
@@ -152,11 +152,11 @@ test("files go to the person who took over; a photo is stored without its locati
     const attach = panel.locator(".ga-attach");
     await expect(attach).toBeHidden();
     await person.click();
-    await panel.getByRole("button", { name: "Sì, parla con un operatore" }).click();
+    await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
     await expect(panel.locator(".ga-wait")).toBeVisible();
     const id = await w.conversation(page);
     await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
-    await expect(panel.locator(".ga-system").last()).toHaveText("Ti risponde Maria Rossi");
+    await expect(panel.locator(".ga-system").last()).toHaveText("Risponde Maria Rossi");
     await expect(attach).toBeVisible();
 
     // A photo as a phone takes it: a real JPEG, with its GPS position in EXIF.

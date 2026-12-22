@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Region } from "@m-ai-a/protocol";
 import type { ChatChunk, ChatModel, ChatRequest, ChatTurn, EmbeddingModel } from "./types.js";
 import { ModelError, PromptFiltered, failsOver, isRetryableStatus } from "./types.js";
@@ -188,7 +189,7 @@ export class OpenAICompatibleChat implements ChatModel {
         if (req.signal.aborted) throw err;
         throw streamError(err, emitted, deadline);
       }
-      for (const [i, c] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
+      for (const [, c] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
         if (!c.name) continue;
         let input: Record<string, unknown> = {};
         try {
@@ -197,7 +198,8 @@ export class OpenAICompatibleChat implements ChatModel {
         } catch {
           input = { __invalid_json: c.args.slice(0, 2000) };
         }
-        yield { type: "tool_call", call: { id: c.id || `call_${i}`, name: c.name, input } };
+        // A provider that gives no id: one of our own, unique in the run (an index would repeat in the next step).
+        yield { type: "tool_call", call: { id: c.id || `call_${randomBytes(8).toString("hex")}`, name: c.name, input } };
       }
       complete = true;
     } finally {

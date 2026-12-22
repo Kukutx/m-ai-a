@@ -9,7 +9,7 @@
  * was given (its `covers`, kept as a fingerprint): when that changes, the item opens again.
  */
 import { createHash } from "node:crypto";
-import { marksOutput, PRIVACY_ACK_TEXTS, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
+import { baseLanguage, marksOutput, PRIVACY_ACK_TEXTS, type AnswerLanguages, type ModelAvailability, type ReadinessConfirmation, type ReadinessItem, type ReadinessSeverity } from "@m-ai-a/protocol";
 import { FEED_KEEP_DAYS, FEED_SYNC_HOURS } from "../suggestions/feed.js";
 import { saysAi } from "./aiNotice.js";
 
@@ -128,6 +128,8 @@ export interface ReadinessLanguages {
   /** The versions by language. */
   assistantVersions: Readonly<Record<string, ReadinessVersion>>;
   widgetVersions: Readonly<Record<string, ReadinessVersion>>;
+  /** The languages the widget answers in (1.0.47); absent: the visitor's, as before. */
+  answer?: AnswerLanguages;
 }
 
 /** One language's suggested questions as visitors of the widget get them (suggestions/lists.ts chosenLists). */
@@ -235,6 +237,12 @@ export interface ReadinessContext {
   /** The language models that may write its answers, first one first (empty with quotes only). */
   writers: ReadinessWriter[];
   /**
+   * Whether its search of official websites (1.0.50) can run, while it is on: `ready` when a model of its aliases has
+   * a web search, `no_search_model` when none has (AWS Bedrock, an OpenAI-compatible server: only Anthropic's API has
+   * one today), `private` for data kept private (search words never reach a search engine). Absent while it is off.
+   */
+  officialSearch?: "ready" | "no_search_model" | "private";
+  /**
    * modelKey of the language models configured to write its answers, sorted: as writers, but also those the
    * address guard refuses or that failed for now, so that a confirmation does not open again with them.
    */
@@ -255,6 +263,11 @@ export interface ReadinessContext {
   /** Visitor texts in other languages. */
   languages: ReadinessLanguages;
   suggestions: ReadinessSuggestions;
+  /**
+   * The installation, the same for every widget (1.0.55): its security contact is set (security.txt and the page
+   * /security name it), and PUBLIC_BASE_URL is https (only then may security.txt name itself and its policy).
+   */
+  installation: { securityContact: boolean; publicHttps: boolean };
 }
 
 export interface CheckResult {
@@ -270,6 +283,8 @@ export interface CheckResult {
 export interface CheckDef {
   id: string;
   severity: ReadinessSeverity;
+  /** The severity as the installation sets it now, when it can (READINESS_PRIVACY_REVIEW); absent: `severity`. */
+  severityNow?: () => ReadinessSeverity;
   /** Applies only when one of these tags applies (an audience or a sector); absent = always. */
   tags?: string[];
   /** Decided by a person: no evaluate, open until confirmed. */
@@ -357,6 +372,39 @@ function versionLines(versions: Versions, main: string, interfaces: readonly str
       if (v.onScreen) lines.push({ reason: "no_interface", language });
     } else if (v.onScreen && v.missing.length) lines.push({ reason: "missing", language, texts: v.missing });
   }
+  return lines;
+}
+
+/** One finding about a widget's answer languages (answer_languages); an item lists them in `params.lines`. */
+interface AnswerLine {
+  reason: "no_interface" | "no_texts" | "note_off";
+  /** no_interface, no_texts: the listed language; main: the widget's main language. */
+  language?: string;
+  main?: string;
+  /** note_off: the listed languages but the main one. */
+  languages?: string[];
+}
+
+/**
+ * What visitors notice of a widget's answer languages (1.0.47, only some languages): a listed language the chat has
+ * no interface for (its buttons and messages stay in another language), one with no texts of its own on screen (the
+ * greeting and suggested questions stay in the main language), and the official text's language left unnamed while
+ * answers come in other languages than the main one. A channel has no chat of its own: only the note counts.
+ */
+function answerLines(l: ReadinessLanguages, channel: boolean): AnswerLine[] {
+  const a = l.answer;
+  if (a?.mode !== "list") return [];
+  const main = shownAs(l);
+  const base = (code: string) => baseLanguage(code) ?? code;
+  const others = a.list.filter((code) => base(code) !== base(main));
+  const shown = (code: string) => [code, base(code)].some((c) => l.assistantVersions[c]?.onScreen || l.widgetVersions[c]?.onScreen);
+  const lines: AnswerLine[] = [];
+  if (!channel)
+    for (const language of others) {
+      if (!l.interfaces.includes(base(language))) lines.push({ reason: "no_interface", language, main });
+      else if (!shown(language)) lines.push({ reason: "no_texts", language, main });
+    }
+  if (others.length && !a.sourceNote) lines.push({ reason: "note_off", languages: others });
   return lines;
 }
 
@@ -619,6 +667,17 @@ export const CHECKS: CheckDef[] = [
     },
   },
   {
+    // Without a model that can search, the tool is not offered and the answers never check official websites: said here
+    // rather than left silent (a provider without a web search, such as AWS Bedrock, or an assistant kept private).
+    id: "official_sources",
+    severity: "advice",
+    page: "assistants",
+    fixId: assistantId,
+    // With quotes only the model check says it already.
+    applies: (ctx) => ctx.officialSearch !== undefined && ctx.languageModel,
+    evaluate: (ctx) => (ctx.officialSearch === "ready" ? ok() : todo(ctx.officialSearch!, { alias: ctx.assistant.modelAlias })),
+  },
+  {
     id: "quality_tests",
     severity: "advice",
     page: "evals",
@@ -692,6 +751,19 @@ export const CHECKS: CheckDef[] = [
       return byLines(lines, { language: W, languages: otherLanguages(versions, W) });
     },
   },
+  // Answer languages (1.0.47): with only some languages, what their visitors notice.
+  {
+    id: "answer_languages",
+    severity: "advice",
+    page: "widgets",
+    fixId: widgetId,
+    applies: (ctx) => ctx.languages.answer?.mode === "list",
+    evaluate: (ctx) => {
+      const a = ctx.languages.answer!;
+      const lines = answerLines(ctx.languages, ctx.widget.kind === "channel");
+      return lines.length ? todo(lines[0]!.reason, { lines }) : ok(null, { languages: a.list, note: a.sourceNote });
+    },
+  },
   // Suggested questions (1.0.43): what the last check against the sources found for the lists visitors of this
   // widget get, in each language it offers, and whether the assistant's feed is read.
   {
@@ -749,11 +821,21 @@ export const CHECKS: CheckDef[] = [
       return ok(null, { languages: shown.map((l) => l.language) });
     },
   },
+  // 1.0.55: where people report a vulnerability in this service (RFC 9116 security.txt and the page /security), as the
+  // ACN cloud regulation (RS.AN-05) and DPCM 30/04/2025 Annex 1 ask of a supplier. The installation's, on every widget.
+  {
+    id: "security_contact",
+    severity: "advice",
+    page: "settings",
+    evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
+  },
   // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
-  // for the settings in PRIVACY_REVIEW_COVERS.
+  // for the settings in PRIVACY_REVIEW_COVERS. Advice unless the installation makes it blocking (1.0.55,
+  // READINESS_PRIVACY_REVIEW=block): whether going live waits for it is the data-protection officer's or a manager's call.
   {
     id: "privacy_review",
-    severity: "blocking",
+    severity: "advice",
+    severityNow: () => (privacyReviewMode === "block" ? "blocking" : "advice"),
     manual: true,
     scope: "widget",
     page: "widgets",
@@ -790,6 +872,14 @@ export function applies(def: CheckDef, ctx: ReadinessContext): boolean {
  */
 export type StoredConfirmation = Omit<ReadinessConfirmation, "outdated"> & { fingerprint: string | null; recipients?: string[] | null };
 
+/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) does not. */
+let privacyReviewMode: "block" | "advice" = "advice";
+
+/** Sets READINESS_PRIVACY_REVIEW for this process (services start-up). */
+export function setPrivacyReviewMode(mode: "block" | "advice"): void {
+  privacyReviewMode = mode;
+}
+
 /** Confirmations by check id: the widget's own, else the tenant's. */
 export type Confirmations = Map<string, StoredConfirmation>;
 
@@ -822,7 +912,7 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !holds } : null;
   const item: ReadinessItem = {
     id: def.id,
-    severity: r.severity ?? def.severity,
+    severity: r.severity ?? def.severityNow?.() ?? def.severity,
     state: holds ? "confirmed" : r.state,
     manual: def.manual === true,
     confirmable: def.confirmable === true && r.state === "todo",

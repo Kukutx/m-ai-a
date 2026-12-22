@@ -10,6 +10,7 @@ import { guardrailsOf, lawSourcesOf, mainLanguageOf, officialSourcesOf, styleOf,
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
+import { addListTotals, listTotals, totalsPassage } from "../knowledge/listings.js";
 import { queryTokens } from "../knowledge/tokenize.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
@@ -18,17 +19,19 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolDef, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolFor, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { cachedSector } from "../lib/sector.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carryEarlierLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, returnDayReads, takeDayReads } from "./lawArticles.js";
 import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
-import { answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
+import { addressOf, answerLanguage, handoffForeign, handoffMessage, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage } from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
 
 const MAX_STEPS = 4;
 
@@ -105,7 +108,13 @@ function eventDays(e: Pick<SourcePassage, "eventStart" | "eventEnd">, now: Promp
 export function knowledgeSearch(
   sources: SourcePassage[],
   find: (q: string, exclude: string[]) => Promise<SourcePassage[]>,
-  opts: { max?: number; now?: PromptClock; period?: (p: SearchPeriod) => Promise<PeriodEvents> } = {},
+  opts: {
+    max?: number;
+    now?: PromptClock;
+    period?: (p: SearchPeriod) => Promise<PeriodEvents>;
+    /** The totals of the site's lists, added to a search for how many there are (listTotalsFor). */
+    totals?: () => Promise<Omit<SourcePassage, "index"> | null>;
+  } = {},
 ) {
   const max = opts.max ?? 30;
   const seen = new Set(sources.map((x) => `${x.documentId}:${x.content.slice(0, 200)}`));
@@ -120,9 +129,10 @@ export function knowledgeSearch(
     // and so does a copy with a word of this question that the given passage lacks (another office's name or e-mail).
     const query = q.slice(0, 300);
     const asked = queryTokens(query);
+    // A short page given whole is named by its document (none of its passages is new), one given by two passages by both.
     const given = sources
       .flatMap((s) => [s, ...(s.copies ?? []).filter((c) => !parallelSections(s, c) && !keptApart(asked, c, s))])
-      .flatMap((s) => (s.chunkId ? [s.chunkId] : []));
+      .flatMap((s) => s.given ?? (s.chunkId ? [s.chunkId] : []));
     const found = await find(query, given);
     const fresh: SourcePassage[] = [];
     for (const f of found) {
@@ -197,8 +207,18 @@ export function knowledgeSearch(
   };
   return async (q: string, period?: SearchPeriod | null): Promise<{ text: string; fresh: SourcePassage[] }> => {
     if (period && opts.period) return byPeriod(q, period, opts.period);
-    return byWords(q);
+    const found = await byWords(q);
+    // A search for how many there are also gets the totals of the site's lists, once per answer (knowledge/listings.ts).
+    const lists = opts.totals && sources.length < max ? await addListTotals(sources, [q], opts.totals) : null;
+    if (!lists) return found;
+    const fresh = [...found.fresh, lists];
+    return { text: sourcesBlock(fresh, opts.now), fresh };
   };
+}
+
+/** The totals of the site's lists for one answer, in the site's language (knowledge/listings.ts). */
+export function listTotalsFor(sql: Sql, scope: { tenantId: string; sourceIds: string[]; access: string[] }, a: Pick<AssistantRow, "main_language">, now: PromptClock) {
+  return async () => totalsPassage(await listTotals(sql, scope, todayOf(now)), messages(mainLanguageOf(a)).listTotals);
 }
 
 /**
@@ -233,6 +253,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const access = [...new Set(["public", ...p.access])];
   const usage = { inputTokens: 0, outputTokens: 0 };
   const language = answerLanguage(question, p.locale);
+  // Whom the organization serves (1.0.55): the prompt, the handoff tool and the built-in texts, as in a widget run.
+  const sector = await cachedSector(deps.sql, p.tenantId);
+  const handoffDef = handoffToolFor(false, [], sector);
   // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as written.
   const latest = [p.question, ...(p.history ?? []).filter((t) => t.role === "user").slice(-2).reverse().map((t) => t.content)];
   const spoken = { language, found: visitorLanguage(latest, p.locale).found };
@@ -258,6 +281,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const lastUser = [...history].reverse().find((t) => t.role === "user")?.content;
   /** The text the search used: answers that only quote passages judge them against it. */
   let searched: string = question;
+  /** What asked for the search (the question and its rewrite), when the sources were searched: a «how many» among them adds the lists' totals. */
+  let asked: string[] = [];
   const [blocked, sources] = await Promise.all([
     checkQuestion({ ...deps, models: helpers }, { alias: aux, question, previous: lastUser, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken } }),
     (async () => {
@@ -265,8 +290,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       const q = await contextualQuery(helpers, { alias: aux, question, history, useModel: a.query_rewrite, signal });
       // As a widget run: a short follow-up is searched with the previous question too, by its words only, in the
       // history as a run reads it.
-      const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log });
+      const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log, forModel: deps.models.hasLanguageModel(a.model_alias) });
       searched = quotesQueryOf(turn, q, question);
+      asked = [question, q];
       return turn.sources;
     })(),
   ]);
@@ -274,7 +300,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
 
   const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, null) };
   const period = (r: SearchPeriod) => eventsInRange(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, r);
-  const search = knowledgeSearch(sources, find, { now, period });
+  const totals = listTotalsFor(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, a, now);
+  await addListTotals(sources, asked, totals);
+  const search = knowledgeSearch(sources, find, { now, period, totals });
   const open = pageOpener(sources, (ref, part) => indexedPage(deps.sql, { tenantId: p.tenantId, sourceIds: a.source_ids, access }, ref, { part }), { now });
   const canUseTools = deps.models.hasLanguageModel(a.model_alias);
   // Playbooks only read text, so they run here too (evaluations test them).
@@ -287,9 +315,28 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const law = lawSourcesOf(a);
   const lawProvider = canUseTools && law.enabled ? lawProviderFor(law.provider) : null;
   const lawDef = lawProvider ? lawToolDef(lawProvider, law.articles) : null;
+  // A preview or an evaluation counts on a day's counter of its own, as official searches do.
+  const lawCounter = p.testRun ? `${a.id}:test` : a.id;
+  // As a widget run: a follow-up keeps the law the previous answer relied on (here given as text: its links to the
+  // site). The caller wrote that history, so the articles are read for this answer: taken from its limit and the day's
+  // before anything is read, given back when they never reached the database.
+  const lawCarried = lawProvider
+    ? await carryEarlierLaw(
+        { provider: lawProvider, log: deps.log },
+        {
+          sources,
+          signal,
+          language,
+          who: { key: p.tenantId, test: !!p.testRun },
+          take: async (n) => n <= law.perConversation && (await takeDayReads(deps.sql, p.tenantId, lawCounter, n, law.perDay)),
+          giveBack: (n) => returnDayReads(deps.sql, p.tenantId, lawCounter, n),
+        },
+        earlierLawRequests(lawProvider, p.history ?? [], { links: true, question }),
+      )
+    : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, sourcePageToolDef] : []),
-    ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
+    ...(canUseTools && a.handoff.enabled ? [handoffDef] : []),
     ...(playbooks.length ? [playbookToolDef(playbooks)] : []),
     ...(officialDef ? [officialDef] : []),
     ...(lawDef ? [lawDef] : []),
@@ -299,14 +346,15 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     instructions: a.instructions,
     groundedOnly: a.grounded_only,
     tools: tools.length
-      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffToolDef), actions: false, official: !!officialDef, law: !!lawDef, page: tools.includes(sourcePageToolDef) }
+      ? { search: tools.includes(searchToolDef), handoff: tools.includes(handoffDef), actions: false, official: !!officialDef, law: !!lawDef, page: tools.includes(sourcePageToolDef) }
       : undefined,
     style: styleOf(a),
     playbooks,
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
+    sector,
   });
   const answerIn = statedLanguage(question, p.locale);
-  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
+  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) + (lawCarried?.note ? `\n\n${lawCarried.note}` : "") }];
   const confirmation = handoffMessage(a, spoken);
   const searchOfficial = officialAlias
     ? officialSearch({ sql: deps.sql, models: helpers, log: deps.log, ...(deps.officialReader ? { read: deps.officialReader } : {}) }, {
@@ -322,6 +370,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         signal,
         answerIn,
         language,
+        sector,
         now,
       })
     : null;
@@ -329,15 +378,17 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const readLaw = lawProvider
     ? lawReading({ sql: deps.sql, provider: lawProvider, log: deps.log }, {
         tenantId: p.tenantId,
-        // A preview or an evaluation counts on a day's counter of its own, as official searches do.
-        assistantId: p.testRun ? `${a.id}:test` : a.id,
+        assistantId: lawCounter,
         conversationId: null,
         settings: law,
         sources,
         signal,
         answerIn,
         language,
+        sector,
         now,
+        testRun: !!p.testRun,
+        used: lawCarried?.taken ?? 0,
       })
     : null;
 
@@ -365,6 +416,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       maxOutputTokens: p.maxOutputTokens ?? 2048,
       signal,
       language,
+      sector,
+      ...(addressOf(a) !== "default" ? { address: addressOf(a) } : {}),
       // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
       ...(tools.length ? { tools, ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
     })) {
@@ -402,7 +455,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       }
       else if (call.name === HANDOFF_TOOL) {
         handoff = true;
-        content = handoffResult({ message: confirmation, url: a.handoff.url }, answerIn, handoffForeign(a, spoken, confirmation));
+        content = handoffResult({ message: confirmation, url: a.handoff.url, sector }, answerIn, handoffForeign(a, spoken, confirmation));
       } else if (call.name === PLAYBOOK_TOOL) content = withAnswerLanguage(openPlaybook(playbooks, String(call.input.name ?? "")).content, answerIn);
       else if (call.name === OFFICIAL_TOOL && searchOfficial) content = await searchOfficial(String(call.input.query ?? ""));
       else if (call.name === LAW_TOOL && readLaw) content = await readLaw(call.input);
@@ -413,9 +466,9 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   }
   if (answerTerm) {
     metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
-    return result({ answer: ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal"), sources, guardrail: { kind: "answer_term", detail: answerTerm }, refused: true, deploymentId, model, handoff });
+    return result({ answer: ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal", addressOf(a)), sources, guardrail: { kind: "answer_term", detail: answerTerm }, refused: true, deploymentId, model, handoff });
   }
-  if (refused && !text.trim()) text = messages(language).refusal;
+  if (refused && !text.trim()) text = messages(language, addressOf(a)).refusal;
   // The widget shows the handoff confirmation on its own; here the answer is all there is.
   else if (handoff && !text.trim()) text = a.handoff.url ? `${confirmation}\n\n${a.handoff.url}` : confirmation;
   // As a widget answer: an act or article the run did not read, or a number its law passages do not state, goes.
@@ -423,5 +476,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   // A refusal cites nothing, even when the model numbered sources in it.
   // As a widget answer is stored: loose numbers as markers, without markers that name no citation.
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);
-  return result({ answer: answer.trim(), citations, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
+  // A PDF's pages named in the answer's language («Pagina 4»), as under a widget's answer.
+  const shown = citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
+  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
 }

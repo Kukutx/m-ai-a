@@ -14,6 +14,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
+import { WHOLE_PAGE_MAX } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -223,7 +224,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
         description: "Cancel an order.",
         method: "POST",
         url: `${base}/orders/{orderId}/cancel`,
-        parameters: { type: "object", properties: { orderId: { type: "string" }, reason: { type: "string" } }, required: ["orderId"] },
+        // A title for the visitor's card (1.0.55), as written; the reason has none.
+        parameters: { type: "object", properties: { orderId: { type: "string", title: "Order no. (ID)" }, reason: { type: "string" } }, required: ["orderId"] },
         confirm: true,
       }),
       201,
@@ -330,6 +332,8 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     const run = await ask(token, conv, "Please cancel order A-42");
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "confirmation", name: "cancel_order", input: { orderId: "A-42" } });
+    // The card names the arguments as the action's schema titles them, case kept; the others by their name.
+    expect(reqd.labels).toEqual({ orderId: "Order no. (ID)" });
     expect(hits).toHaveLength(0);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: "call_unknown", approved: true } }), 404);
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token, body: { callId: reqd.callId, approved: true } }), 204);
@@ -359,6 +363,7 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     });
     const reqd = await waitEvent(run.run.id, "tool.input_required");
     expect(reqd).toMatchObject({ kind: "client", name: "get_cart" });
+    expect(reqd.labels).toBeUndefined();
     // Someone else's session cannot answer.
     const other = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "someone-else-abcdefghijklmn" } }), 201)).token;
     await json(req("POST", `/v1/runs/${run.run.id}/tool-results`, { token: other, body: { callId: reqd.callId, output: "x" } }), 404);
@@ -389,10 +394,13 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
   });
 
   it("gives a follow-up search the sections of a page it has not given yet", async () => {
-    // One page in four sections on the same subject: the first search gives two of them (the limit per document).
+    // One page in four sections on the same subject: the first search gives two of them (the limit per document). Long
+    // enough not to be given whole (a short page is: knowledge.test.ts).
     const [docs] = await sql<{ id: string }[]>`SELECT id FROM knowledge_sources WHERE name = 'Docs'`;
     const sections = ["at the registry office", "a passport and a photo", "22 euros at the desk", "within six working days"];
-    const content = ["Requirements", "Documents", "Costs", "Times"].map((h, i) => `## ${h}\n\nThe zebracard: ${sections[i]}.`).join("\n\n");
+    const filler = " The same rules apply to every applicant of the town.".repeat(16);
+    const content = ["Requirements", "Documents", "Costs", "Times"].map((h, i) => `## ${h}\n\nThe zebracard: ${sections[i]}.${filler}`).join("\n\n");
+    expect(content.length).toBeGreaterThan(WHOLE_PAGE_MAX);
     await json(admin("PUT", `/sources/${docs!.id}/documents`, { title: "Zebracard", content }), 200);
     const given = (text: string) => sections.filter((x) => text.includes(x));
 
@@ -574,8 +582,9 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     expect(await purgeExpired(sql, 0)).toBe(0);
     await json(admin("PATCH", "/settings", { retentionDays: 30 }), 200);
     expect(await purgeExpired(sql, 0)).toBe(1);
-    // The server's own defaults come with the settings, read-only (0 means none).
-    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000 });
+    // The server's own defaults come with the settings, read-only (0 means none); no mascot pictures set here.
+    const none = { button: null, buttonMoving: null, header: null, message: null, welcome: null };
+    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000, mascot: none });
     await json(admin("PATCH", "/settings", { serverDefaults: { retentionDays: 1 } }), 200);
     expect((await json(admin("GET", "/settings"), 200)).serverDefaults.retentionDays).toBeNull();
 
@@ -597,5 +606,25 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     const erased = await json(admin("DELETE", `/subjects/${encodeURIComponent(subject)}`), 200);
     expect(erased.deletedConversations).toBeGreaterThan(3);
     void assistantId;
+  });
+
+  it("answers a visitor from a verified answer first, cited, and tells the model never to name it", async () => {
+    const checked = await json(admin("POST", "/sources", { name: "Checked answers", type: "answers" }), 201);
+    const question = "How long is the warranty on refurbished devices?";
+    await json(admin("PUT", `/sources/${checked.id}/answers`, { question, answer: "Refurbished devices have a one-year warranty." }), 200);
+    const a = await json(admin("POST", "/assistants", { name: "Checked help", modelAlias: "agent", sourceIds: [checked.id], followUps: false, queryRewrite: false }), 201);
+    const w = await json(admin("POST", "/widgets", { assistantId: a.id, name: "Checked", allowedOrigins: [ORIGIN] }), 201);
+    const token = (await json(req("POST", "/v1/sessions", { body: { widgetId: w.widget.id, anonymousId: "agent-test-verified-answer-abcdef" } }), 201)).token as string;
+    const conv = await newConv(token);
+    await allEvents((await ask(token, conv, question)).run.id);
+
+    const asked = model.requests.filter((r) => r.question === question).at(-1)!;
+    // Its priority and its citation stay; the visitor is never told that the answer is a verified one.
+    expect(asked.system).toMatch(/verified="true"[^\n]*follow it over any other source that disagrees, and cite it as any other source\./);
+    expect(asked.system).toMatch(/verified="true"[^\n]*Never tell the user that it is a verified, checked or approved answer/);
+    const turn = asked.messages.at(-1)!;
+    expect(turn.role === "user" && turn.content).toMatch(/<source index="1"[^>]* verified="true"[^>]*>\n[^<]*one-year warranty/);
+    const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }), 200);
+    expect(msgs.items.at(-1).citations).toEqual([expect.objectContaining({ index: 1, title: question, verified: true })]);
   });
 });

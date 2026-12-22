@@ -3,7 +3,8 @@ import { currentBrand, useBrand } from "../lib/brand.js";
 import { LANGS, tx } from "../lib/i18n.js";
 import { installationLanguage, languageBar, languageName, versionField, versionTexts } from "../lib/languages.js";
 import { THEME_ATTRIBUTE } from "../lib/tokens.js";
-import { api, busySubmit, errorNotice, field, fmtDate, guardUnsaved, h, notice, setBrand } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
+import { advanced, field, row, saveBar } from "../lib/form.js";
 import { refreshSignInCache } from "./brandSettings.js";
 
 /** What each theme the product ships looks like; a theme this console does not know is shown by its name. */
@@ -12,7 +13,6 @@ const THEME_LABELS = () => ({
   institutional: tx("Institutional: blue, the device's own fonts, flat buttons, small corners"),
 });
 
-const IMAGE_HINT = () => tx("For example /images/logo.png.");
 
 /** "Last saved by … on …", or nothing before the first save. */
 function savedLine() {
@@ -52,7 +52,8 @@ function themeForm(view) {
             else document.documentElement.setAttribute(THEME_ATTRIBUTE, next.name);
             useBrand(currentBrand(), "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -60,9 +61,9 @@ function themeForm(view) {
     },
     field(tx("Theme"), select, tx("For both consoles and the sign-in page.")),
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   const done = guardUnsaved(form);
   return form;
 }
@@ -96,8 +97,9 @@ function pageVersion(code, saved, main, ro) {
 function signInPageForm(view) {
   const p = view.page;
   const ro = !view.editable;
-  const text = (name, max, placeholder) => h("input", { name, value: p[name] ?? "", maxlength: max, readonly: ro, placeholder });
-  const image = (name) => h("input", { name, value: p[name] ?? "", maxlength: 500, readonly: ro, placeholder: "/…", spellcheck: "false", autocapitalize: "off", class: "mono" });
+  // A text's placeholder is the product's own text, which an empty field shows; a picture's is an example of its address.
+  const text = (name, max, placeholder) => h("input", { name, value: p[name] ?? "", maxlength: max, readonly: ro, placeholder, "data-placeholder": placeholder && "default" });
+  const image = (name) => h("input", { name, value: p[name] ?? "", maxlength: 500, readonly: ro, placeholder: tx("e.g. {0}", { logo: "/images/logo.svg", mascot: "/images/picture.png", background: "/images/background.jpg", serviceLogo: "/images/service-logo.svg", poweredByLogo: "/images/powered-by.svg" }[name] ?? "/images/logo.png"), spellcheck: "false", autocapitalize: "off", class: "mono" });
   // Texts saved before 1.0.52 name no language: they are in the installation's.
   const installed = installationLanguage() ?? "en";
   const mainLanguage = p.language ?? installed;
@@ -119,8 +121,8 @@ function signInPageForm(view) {
     legend: tx("Texts beside the form"),
     main: [
       field(tx("Language of these texts"), language, tx("The language you write the texts below in.")),
-      h("div", { class: "two" }, field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
-      h("div", { class: "two" }, field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo, IMAGE_HINT())),
+      row(field(tx("Title"), f.title), field(tx("Sentence under the title"), f.text)),
+      row(field(tx("Service line"), f.serviceText, tx("Under the texts, e.g. whose service this is.")), field(tx("Logo of the service line"), f.serviceLogo)),
     ],
     codes: Object.keys(p.texts ?? {}),
     mainLanguage: () => language.value,
@@ -142,6 +144,8 @@ function signInPageForm(view) {
   const form = h(
     "form",
     {
+      // Settings: an empty field is the product's own, as the line above them says; none is marked optional.
+      "data-all-optional": "",
       onsubmit: (e) =>
         busySubmit(e, async () => {
           try {
@@ -155,22 +159,26 @@ function signInPageForm(view) {
             // The menu and the tab show the installation's mark where the organization has none: draw them again.
             setBrand({ ...currentBrand(), page: next.page }, "console");
             refreshSignInCache();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             bar.reveal(form.querySelector("[aria-invalid=true]"));
           }
         }),
     },
-    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own.") }),
+    h("p", { class: "muted", text: tx("Texts and pictures beside the sign-in form. Empty: the product's own. A picture is an address on this server, for example /images/logo.png.") }),
     bar.el,
-    h("div", { class: "two" }, field(tx("Logo above the texts"), f.logo, IMAGE_HINT()), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
-    h("div", { class: "two" }, field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones, with a greeting.")), field(tx("Page background"), f.background, tx("Light theme only."))),
-    h("div", { class: "two" }, field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo, IMAGE_HINT())),
+    row(field(tx("Logo above the texts"), f.logo), field(tx("Name beside the logo"), f.logoName, tx("Also read out in place of the logo."), tx("Where an organization set no name or logo of its own, the console's menu and browser tab show this logo and name."))),
+    // The page's extras, which most installations leave as they are.
+    advanced(
+      row(field(tx("Picture beside the form"), f.mascot, tx("Shown on computers and tablets, small on phones.")), field(tx("Background beside the form"), f.background, tx("Shown faintly, on computers only."))),
+      row(field(tx("\"Powered by\" name"), f.poweredByName), field(tx("\"Powered by\" logo"), f.poweredByLogo)),
+    ),
     saved.p,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   // Tab names and counts follow the form: the main texts, their language and each version's fields.
   form.addEventListener("input", () => bar.refresh());
   form.addEventListener("change", () => bar.refresh());
@@ -179,17 +187,13 @@ function signInPageForm(view) {
 }
 
 /**
- * The installation's look: its theme and its sign-in page. One for the whole server; read-only when the operator of
- * a shared server sets it (platform API).
+ * The installation's look: its theme and its sign-in page, a card each with its own Save (1.0.55: one Save per card).
+ * One for the whole server; read-only when the operator of a shared server sets it (platform API).
  */
-export function appearanceCard(theme, page) {
-  return h(
-    "section",
-    { class: "card set-theme", "aria-labelledby": "appearance-title" },
-    h("h2", { id: "appearance-title", text: tx("Theme and sign-in page") }),
-    !theme.editable || !page.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null,
-    themeForm(theme),
-    h("h3", { class: "card-part", text: tx("Sign-in page") }),
-    signInPageForm(page),
-  );
+export function appearanceCards(theme, page) {
+  const byOperator = (x) => (!x.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null);
+  return [
+    h("section", { class: "card set-theme", "aria-labelledby": "theme-title" }, h("h2", { id: "theme-title", text: tx("Theme") }), byOperator(theme), themeForm(theme)),
+    h("section", { class: "card set-signin", "aria-labelledby": "signin-title" }, h("h2", { id: "signin-title", text: tx("Sign-in page") }), byOperator(page), signInPageForm(page)),
+  ];
 }

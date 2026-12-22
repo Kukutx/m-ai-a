@@ -116,7 +116,7 @@ export const widgetDark: Readonly<Record<string, string>> = {
   "--ga-scroll-hover": "rgba(255,255,255,.34)",
 };
 
-export type ProfileName = "default" | "institutional" | "minimal" | "rounded";
+export type ProfileName = "default" | "institutional" | "minimal" | "rounded" | "mascot";
 
 /** A profile replaces some tokens, light and dark. The widget's layout variants stay fields of its presets. */
 export interface Profile {
@@ -124,18 +124,27 @@ export interface Profile {
   dark: Readonly<Record<string, string>>;
 }
 
-/** The widget's four presets as profiles, value for value (presets.ts and presets-full.ts). */
+/** The widget's presets as profiles, value for value (presets.ts and presets-full.ts). */
 export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
   default: { light: {}, dark: {} },
   /** Public administration (Bootstrap Italia). */
   institutional: {
     light: {
       "--ga-font": `"Titillium Web",${SYSTEM_FONT}`,
-      "--ga-radius": "16px",
+      "--ga-radius": "4px",
       "--ga-fg": "#1a1a1a",
       "--ga-focus": "#c46a00",
       "--ga-launcher-border": "2px solid #fff",
+      "--ga-launcher-pill-radius": "4px",
       "--ga-launcher-shadow": "0 2px 12px rgba(0,0,0,.25)",
+      "--ga-radius-control": "var(--ga-radius-sm)",
+      "--ga-radius-bubble": "min(18px,var(--ga-radius))",
+      "--ga-radius-tail": "var(--ga-radius-bubble)",
+      "--ga-radius-panel": "var(--ga-radius)",
+      "--ga-radius-input": "min(22px,calc(var(--ga-radius) * 1.4))",
+      "--ga-composer-focus": "var(--ga-focus)",
+      "--ga-header-shadow": "none",
+      "--ga-card-bg": "var(--ga-bg)",
       "--ga-font-size": "16px",
       "--ga-line-height": "1.5",
       "--ga-muted": "#5c6f82",
@@ -143,13 +152,25 @@ export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
       "--ga-border": "#d9dadb",
       "--ga-surface": "#f5f6f7",
       "--ga-surface-2": "#f5f6f7",
+      "--ga-shadow": "0 8px 30px rgba(0,0,0,.2)",
       "--ga-title-size": "16px",
       "--ga-title-weight": "700",
       "--ga-heading-weight": "600",
+      "--ga-user-bg": "var(--ga-accent)",
+      "--ga-user-fg": "var(--ga-accent-text)",
+      "--ga-label-color": "var(--ga-accent-link)",
+      "--ga-label-weight": "700",
+      "--ga-label-case": "uppercase",
+      "--ga-label-spacing": ".04em",
+      "--ga-label-size": "var(--ga-fs-xs)",
+      "--ga-disclaimer-align": "start",
     },
     dark: {
       "--ga-fg": "#ececee",
       "--ga-focus": "#ffb24d",
+      "--ga-shadow": "0 12px 48px rgba(0,0,0,.5)",
+      "--ga-header-shadow": "none",
+      "--ga-card-bg": "var(--ga-bg)",
       "--ga-muted": "#a4a8b1",
       "--ga-faint": "#a4a8b1",
       "--ga-border": "#3a3d44",
@@ -180,5 +201,18 @@ export const widgetProfiles: Readonly<Record<ProfileName, Profile>> = {
       "--ga-user-fg": "var(--ga-accent-text)",
     },
     dark: {},
+  },
+  /** A character as the button's picture (1.0.55). */
+  mascot: {
+    light: {
+      "--ga-radius": "14px",
+      "--ga-shadow": "0 10px 40px rgba(0,0,0,.25)",
+      "--ga-header-shadow": "none",
+      "--ga-title-weight": "700",
+    },
+    dark: {
+      "--ga-shadow": "0 12px 48px rgba(0,0,0,.5)",
+      "--ga-header-shadow": "none",
+    },
   },
 };

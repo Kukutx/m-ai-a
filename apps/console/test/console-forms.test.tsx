@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The form pattern (docs/console-form-pattern.md) on Insights' dialogs, the readiness confirmation, the Conversations
-// filters and the sign-in: every control's label in the pattern's head with «?» right after it, the values the page
+// The form pattern (docs/console-form-pattern.md) on Insights' dialogs, the readiness confirmation and the
+// Conversations filters: every control's label in the pattern's head with «?» right after it, the values the page
 // already knows chosen (the assistant Insights is filtered by), two fields to a row, one hint that says nothing the
 // placeholder or the step already says, and on a narrow page the filters folded under «Filters». The layout at each
 // width is measured in a browser: e2e/console-next-forms.spec.js.
@@ -23,10 +23,6 @@ vi.mock("../src/session/session", () => ({
 const { AddSuggestionDialog, AddToTestSetDialog } = await import("../src/pages/insights/dialogs");
 const { ReadinessList } = await import("../src/readiness/ReadinessList");
 const { ConversationsPage } = await import("../src/pages/conversations/ConversationsPage");
-const { SignIn } = await import("../src/signin/SignIn");
-const { CodeField } = await import("../src/signin/CodeField");
-const { ApiError } = await import("../src/session/api");
-const { ThemeProvider } = await import("../src/prefs");
 
 beforeEach(() => api.mockReset());
 afterEach(cleanup);
@@ -196,56 +192,5 @@ describe("Conversations: the filters", () => {
   it("says «Filters» alone when none is on", async () => {
     show(<ConversationsPage />, "/console/conversations");
     expect(await screen.findByRole("button", { name: "Filters" })).toBeTruthy();
-  });
-});
-
-describe("sign-in: each thing said once", () => {
-  const signIn = () =>
-    render(
-      <I18nProvider initial="en" catalogs={CATALOGS}>
-        <ThemeProvider>
-          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <SignIn />
-          </QueryClientProvider>
-        </ThemeProvider>
-      </I18nProvider>,
-    );
-
-  it("asks which organization with the field's own line, no message above repeating it, and goes to that field", async () => {
-    api.mockImplementation((path: string) => {
-      if (path === "/auth/methods") return Promise.resolve({ password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false });
-      if (path === "/auth/password") return Promise.reject(new ApiError(400, "bad_request", "tenant_required", { reason: "tenant_required" }, "Which organization?"));
-      return Promise.resolve({});
-    });
-    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((fn) => (fn(0), 0));
-    signIn();
-    fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: "anna@example.com" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
-    await act(async () => void fireEvent.submit(screen.getByLabelText("Password").closest("form")!));
-    const org = await screen.findByLabelText("Organization");
-    expect(described(org)).toEqual(["Your account is in more than one organization: write the one to sign in to."]);
-    expect(screen.queryByRole("alert")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(org));
-    raf.mockRestore();
-  });
-
-  it("reads the admin key's line with its field", async () => {
-    api.mockImplementation((path: string) =>
-      Promise.resolve(path === "/auth/methods" ? { password: { enabled: true, forgotPassword: false }, sso: { enabled: false, tenantRequired: false }, keyFirst: false } : {}),
-    );
-    signIn();
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in with the admin key" }));
-    expect(described(await screen.findByLabelText("Admin key"))).toEqual(["The key is sent to the server once and is not kept in this browser."]);
-  });
-
-  it("says a recovery code's rule without repeating the step's line about the saved codes", () => {
-    render(
-      <I18nProvider initial="en" catalogs={CATALOGS}>
-        <CodeField kind="recovery" busy={false} error={null} onSubmit={() => {}} submitLabel="Verify" />
-      </I18nProvider>,
-    );
-    const hint = described(screen.getByLabelText("Recovery code")).join(" ");
-    expect(hint).toBe("Each code works once.");
-    expect(hint).not.toMatch(/saved|two-step/);
   });
 });

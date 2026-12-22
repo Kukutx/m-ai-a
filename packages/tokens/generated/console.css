@@ -73,9 +73,9 @@
   --primary-foreground: #ffffff;
   --primary-hover: #0a6e74;
   --ring: #0b7a81;
-  --sidebar-primary: #06747a;
+  --sidebar-primary: #06737a;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #06747a;
+  --sidebar-ring: #06737a;
   --chart-1: #0b7a81;
   --button-foreground: #ffffff;
   --button-from: #0a6a71;
@@ -254,9 +254,9 @@
   --primary-foreground: #ffffff;
   --primary-hover: #005cb8;
   --ring: #0066cc;
-  --sidebar-primary: #0066cc;
+  --sidebar-primary: #0062c5;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #0066cc;
+  --sidebar-ring: #0062c5;
   --chart-1: #0066cc;
   --button-foreground: #ffffff;
   --button-from: #0066cc;
@@ -326,9 +326,9 @@
   --primary-foreground: #0b1530;
   --primary-hover: #599cde;
   --ring: #4791da;
-  --sidebar-primary: #4892db;
+  --sidebar-primary: #4a94dd;
   --sidebar-primary-foreground: #0b1530;
-  --sidebar-ring: #4892db;
+  --sidebar-ring: #4a94dd;
   --chart-1: #4791da;
   --button-foreground: #0b1530;
   --button-from: #4791da;
@@ -376,6 +376,8 @@
   --radius-*: initial;
   --font-*: initial;
   --tracking-code: 0.2em;
+  --container-page: 72rem;
+  --container-page-wide: 150rem;
 }
 
 @theme inline {
@@ -462,3 +464,5 @@
 
 /* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */
 @custom-variant side-menu (@media (width >= 64rem));
+/* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */
+@custom-variant wide-page (@media (width >= 100rem));

@@ -16,6 +16,7 @@ import { cappedFetch } from "./limits.js";
 import { blockedBy } from "../knowledge/safeFetch.js";
 import { atMost, dataLocation, privacyClass, worstClass, type Placed, type PrivacyClass } from "./location.js";
 import { regionOf } from "./region.js";
+import { configuredAddressProblem } from "./bedrockRules.js";
 import {
   ModelError,
   PromptFiltered,
@@ -260,6 +261,7 @@ export function readModelsFile(path: string, env: NodeJS.ProcessEnv = process.en
       const u = file[key]?.baseUrl;
       if (u !== undefined && !isHttpUrl(u)) problems.push(`${key}.baseUrl: "${u}" is not an http(s) address`);
     }
+    problems.push(...bedrockRuleProblems(file).map((p) => `${p.at}: ${p.text}`));
     for (const id of Object.hasOwn(file.aliases, PRIVATE_ALIAS) ? file.aliases[PRIVATE_ALIAS]! : []) {
       const d = file.deployments.find((x) => x.id === id);
       if (d && privacyClass(placed(d)) === "external") {
@@ -269,6 +271,28 @@ export function readModelsFile(path: string, env: NodeJS.ProcessEnv = process.en
     if (!problems.length) return { file, warnings, variables };
   }
   throw new Error(`${where}:\n${problems.map((p) => `    ${p}`).join("\n")}`);
+}
+
+/**
+ * AWS Bedrock's address rules on the models the operator configures, as on a model connected in the console (models/bedrockRules.ts):
+ * where (`deployments[i] ("id")`, `embeddings`, `rerank`) and the reason with its message, never the key.
+ */
+export function bedrockRuleProblems(file: ModelsFile): { at: string; text: string }[] {
+  const out: { at: string; text: string }[] = [];
+  const check = (at: string, d: { provider: string; baseUrl?: string | undefined; model?: string | undefined; apiKey?: string | undefined }) => {
+    if (d.baseUrl && !isHttpUrl(d.baseUrl)) return; // reported as not an http(s) address
+    const p = configuredAddressProblem(d);
+    if (p) out.push({ at, text: `${p.reason}: ${p.message}` });
+  };
+  file.deployments.forEach((d, i) => {
+    const v = d as { baseUrl?: string; model?: string; apiKey?: string };
+    check(`deployments[${i}] ("${d.id}")`, { provider: d.provider, baseUrl: v.baseUrl, model: v.model, apiKey: v.apiKey });
+  });
+  for (const key of ["embeddings", "rerank"] as const) {
+    const e = file[key];
+    if (e) check(key, { provider: "openai-compatible", baseUrl: e.baseUrl, apiKey: e.apiKey });
+  }
+  return out;
 }
 
 /** Defaults derived from env vars: every provider with credentials, then the offline fallback. */
@@ -515,6 +539,8 @@ export class ModelRegistry {
   private readonly tenantId: string | null = null;
   /** Set on the view returned by extractiveOnly(). */
   private readonly builtinOnly: boolean = false;
+  /** Set on the view returned by ownConnections(). */
+  private readonly ownOnly: boolean = false;
   /** Set on the view returned by callsWithin(). */
   private readonly callLimit: PrivacyClass = "external";
   /** The registry itself (views share its state). */
@@ -589,6 +615,15 @@ export class ModelRegistry {
    */
   extractiveOnly(): ModelRegistry {
     return Object.create(this, { builtinOnly: { value: true } }) as ModelRegistry;
+  }
+
+  /**
+   * This tenant view with only the models its admins connected in the console, for every alias: those connected for the
+   * alias first, then the others, each in their order; never the server's own deployments, nor the quotes-only mode. For calls that must go to the organisation's own connection
+   * (the console's help assistant). Without connections (or on the registry itself) no alias has a model.
+   */
+  ownConnections(): ModelRegistry {
+    return Object.create(this, { ownOnly: { value: true } }) as ModelRegistry;
   }
 
   /**
@@ -677,6 +712,13 @@ export class ModelRegistry {
 
   /** Deployment ids for the alias without a saved order: the tenant's own first, then the server's. */
   private usualIds(alias: string): string[] | undefined {
+    if (this.ownOnly) {
+      const ids = this.tenantId ? this.tenantDeploymentIds.get(this.tenantId) : undefined;
+      if (!ids?.length) return undefined;
+      // The connections the admins gave this task first, in their order; the others only after them.
+      const serving = ownEntry(this.tenantAliases.get(this.tenantId!) ?? {}, alias) ?? [];
+      return [...serving, ...ids.filter((id) => !serving.includes(id))];
+    }
     const mine = this.tenantId ? this.tenantAliases.get(this.tenantId) : undefined;
     const own = mine ? ownEntry(mine, alias) : undefined;
     const base = ownEntry(this.file.aliases, alias);
@@ -957,7 +999,7 @@ export class ModelRegistry {
 
   /**
    * This registry as configured, for what must not change with the state of the calls (the models a readiness
-   * confirmation covered): no model counts as refused by the address guard after a call, or as paused after
+   * confirmation covered): no model counts as refused by the address guard after a call, or as paused or down after
    * failures, and the data limit of `private` is the widest that a pause may open (as far as the least private
    * of its models, which answers first once those before it are paused). Shares all state with this registry.
    */
@@ -965,6 +1007,7 @@ export class ModelRegistry {
     const view: ModelRegistry = Object.create(this, {
       cannotCall: { value: (d: ChatModel | undefined) => d?.refusedAddress ?? null },
       paused: { value: () => false },
+      down: { value: () => false },
       dataLimit: {
         value: (alias: string): PrivacyClass => {
           if (alias !== PRIVATE_ALIAS) return "external";

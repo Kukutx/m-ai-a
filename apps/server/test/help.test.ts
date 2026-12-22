@@ -34,6 +34,19 @@ describe("help center (unit)", () => {
     expect(long.length).toBeLessThanOrEqual(181);
     expect(long.endsWith("…")).toBe(true);
   });
+
+  it("a preview does not repeat the title its text starts with (XC-25)", () => {
+    const title = "Come funziona il contributo per le barriere architettoniche?";
+    const md = `**Come funziona il contributo per le barriere architettoniche?**\n\nLa domanda si presenta all'ufficio tecnico entro il 1° marzo.`;
+    expect(previewText(md, 180, title)).toBe("La domanda si presenta all'ufficio tecnico entro il 1° marzo.");
+    // As a heading, with other case and punctuation: the same.
+    expect(previewText(`## Orari dell'anagrafe:\n\nDal lunedì al venerdì.`, 180, "orari dell’anagrafe")).toBe("Dal lunedì al venerdì.");
+    // Only a whole repeat at the start: a text that merely begins like the title, or holds nothing else, stays whole.
+    expect(previewText("Orari dell'anagrafe e dello stato civile.", 180, "Orari dell'anagrafe estivi")).toBe("Orari dell'anagrafe e dello stato civile.");
+    expect(previewText("Orari dell'anagrafe", 180, "Orari dell'anagrafe")).toBe("Orari dell'anagrafe");
+    expect(previewText("Il servizio. Orari dell'anagrafe.", 180, "Orari dell'anagrafe")).toBe("Il servizio. Orari dell'anagrafe.");
+    expect(previewText("Tributi locali e tasse.", 180, "Tributi local")).toBe("Tributi locali e tasse.");
+  });
 });
 
 describe.skipIf(!DB)("help center (postgres)", () => {
@@ -162,5 +175,30 @@ describe.skipIf(!DB)("help center (postgres)", () => {
     const row = after.items.find((a: { id: string }) => a.id === id);
     expect(row.snippet).not.toContain("work email");
     expect((await json(req("GET", `/v1/help/articles/${id}`, { token }))).content).not.toContain("work email");
+  });
+
+  it("searches at most `limit` articles: the query's own first, the search glossary's only in places left free", async () => {
+    await admin("PATCH", `/widgets/${widgetId}`, { features: { helpCenter: true } });
+    expect((await configOf(true)).features.helpCenter).toBe(true);
+    const token = await session();
+    for (const d of [
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ title: `Library ${i}`, content: `Opening hours of reading room ${i}.` })),
+      { title: "Registry notes", content: "The anagrafe keeps the population register." },
+      { title: "Servizi demografici", content: "Servizi demografici: opening hours Monday to Friday, 9 to 12." },
+    ])
+      await admin("PUT", `/sources/${guides}/documents`, d);
+    const q = "anagrafe opening hours";
+    const titles = async (limit: number) => (await json(req("GET", `/v1/help/articles?q=${encodeURIComponent(q)}&limit=${limit}`, { token }))).items.map((a: { title: string }) => a.title);
+    const before = await titles(6);
+    expect(before).toHaveLength(6);
+    const glossary = async (groups: { terms: string[] }[]) => admin("PUT", "/search-glossary", { groups, revision: (await admin("GET", "/search-glossary")).revision });
+    await glossary([{ terms: ["anagrafe", "servizi demografici"] }]);
+    try {
+      expect(await titles(6)).toEqual(before);
+      // Insights count the articles given.
+      await expect.poll(async () => (await sql<{ n: number }[]>`SELECT max(result_count)::int AS n FROM searches WHERE query = ${q}`)[0]!.n).toBe(6);
+    } finally {
+      await glossary([]);
+    }
   });
 });
