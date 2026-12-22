@@ -60,29 +60,40 @@ export interface SelectFilter {
   chip?: (text: string) => string;
 }
 
-/** The choice in words; one that is not among them (a deleted site in a shared address) as it is. */
+/** The choice in words. */
 const chosen = (f: SelectFilter): string => f.options.find(([value]) => value === f.value)?.[1] ?? f.value;
 const isOn = (f: SelectFilter): boolean => f.value !== f.options[0]?.[0];
 
-/** The site and assistant filters, each only when there is more than one to choose from. */
+/** «All», then each by name; one on that is not among them (a deleted site in a shared address) by its id. */
+const choices = (all: string, list: readonly { id: string; name: string }[], on: string): (readonly [string, string])[] => [
+  ["", all],
+  ...list.map((x) => [x.id, x.name] as const),
+  ...(on && !list.some((x) => x.id === on) ? [[on, on] as const] : []),
+];
+
+/**
+ * The site and assistant filters, each only when there is more than one to choose from, or one is on (from a shared
+ * address): a page never says «all» while it is filtered, and the filter can be taken off.
+ */
 export function useSourceFilters(sources: Sources, site: string, assistant: string, onChange: (change: { site?: string; assistant?: string }) => void): SelectFilter[] {
   const { t } = useI18n();
   const filters: SelectFilter[] = [];
-  if (sources.widgets.length > 1)
+  if (sources.loading) return filters;
+  if (sources.widgets.length > 1 || site)
     filters.push({
       key: "site",
       label: t("Site"),
       value: site,
-      options: [["", t("All sites")], ...sources.widgets.map((w) => [w.id, w.name] as const)],
+      options: choices(t("All sites"), sources.widgets, site),
       onChange: (id) => onChange({ site: id }),
       chip: (name) => `${t("Site")}: ${name}`,
     });
-  if (sources.assistants.length > 1)
+  if (sources.assistants.length > 1 || assistant)
     filters.push({
       key: "assistant",
       label: t("Assistant"),
       value: assistant,
-      options: [["", t("All assistants")], ...sources.assistants.map((a) => [a.id, a.name] as const)],
+      options: choices(t("All assistants"), sources.assistants, assistant),
       onChange: (id) => onChange({ assistant: id }),
       chip: (name) => `${t("Assistant")}: ${name}`,
     });

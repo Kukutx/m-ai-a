@@ -339,6 +339,8 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const config = can("config:write");
   const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
+  // The gaps still open first: one a verified answer was saved for since (the server says so) has nothing left to do.
+  const gaps = [...ins.knowledgeGaps.filter((q) => !q.answer), ...ins.knowledgeGaps.filter((q) => q.answer)];
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
   const said = (row: string, words: string) => (done.has(row) ? words : null);
   const mark = (row: string) => setDone((was) => new Set(was).add(row));
@@ -352,7 +354,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
           empty={t("No gaps in this period.")}
         >
-          {ins.knowledgeGaps.map((q, i) => {
+          {gaps.map((q, i) => {
             // A copy of a visitor's words: shown masked as on screen, and masked again by the server when saved.
             const text = maskedText(t, q.question);
             return (
@@ -366,7 +368,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                     {corrects ? (
                       <AddButton
                         label={t("Write the answer")}
-                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
+                        done={q.answer ? t("Saved as a verified answer") : said(`gap:${text}`, t("Saved as a verified answer"))}
                         question={text}
                         onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
                       />
@@ -407,7 +409,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 {asked && corrects ? (
                   <AddButton
                     label={t("Correct this answer")}
-                    done={said(`rated:${d.messageId}`, t("Saved as a verified answer"))}
+                    done={d.corrected ? t("Saved as a verified answer") : said(`rated:${d.messageId}`, t("Saved as a verified answer"))}
                     question={asked}
                     className="mt-1"
                     onClick={() => setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer) })}

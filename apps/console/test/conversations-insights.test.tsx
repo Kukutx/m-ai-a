@@ -78,7 +78,9 @@ const report = (over: Partial<TopicReport>) =>
   }) as unknown as TopicReport;
 
 let reports: TopicReport[];
+let quoted: Record<string, unknown>;
 beforeEach(() => {
+  quoted = {};
   api.mockReset();
   download.mockReset().mockResolvedValue(undefined);
   reports = [report({})];
@@ -88,7 +90,7 @@ beforeEach(() => {
     if (path === "/v1/admin/widgets") return Promise.resolve([{ id: "w1", name: "Sito del Comune" }, { id: "w2", name: "Sito della scuola" }]);
     if (path === "/v1/admin/assistants") return Promise.resolve([{ id: "a1", name: "Sportello" }, { id: "a2", name: "Anagrafe" }]);
     if (path === "/v1/admin/insights/topics") return Promise.resolve({ items: reports });
-    if (path.startsWith("/v1/admin/insights")) return Promise.resolve(insights);
+    if (path.startsWith("/v1/admin/insights")) return Promise.resolve({ ...insights, ...quoted });
     return Promise.resolve({});
   });
 });
@@ -158,6 +160,16 @@ describe("Insights: the period", () => {
     await act(async () => void fireEvent.change(site, { target: { value: "w2" } }));
     await waitFor(() => expect(router.state.location.search).toEqual({ days: 90, site: "w2" }));
   });
+
+  it("shows a filter that is on though its site is gone, so the page never says «all» while it is filtered", async () => {
+    const router = show(<InsightsPage />, "/console/insights?site=w9");
+    const site = (await screen.findByRole("combobox", { name: "Sito" })) as HTMLSelectElement;
+    expect(site.selectedOptions[0]!.textContent).toBe("w9");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Rimuovi il filtro «Sito: w9»" })));
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("site"));
+    // Off, it is no choice any more.
+    expect([...site.options].map((o) => o.textContent)).toEqual(["Tutti i siti", "Sito del Comune", "Sito della scuola"]);
+  });
 });
 
 describe("Insights: the figures", () => {
@@ -186,6 +198,27 @@ describe("Insights: the figures", () => {
     expect(text.hidden).toBe(false);
     expect(text.textContent).toBe("Risolta: l'ultima domanda ha avuto risposta, nessuno ha chiesto un operatore e nessuna risposta è stata valutata non utile.");
     expect(document.body.textContent!.match(/3 su 4/g)).toHaveLength(1);
+  });
+});
+
+describe("Insights: the lists", () => {
+  it("offers nothing more on a gap or a rating the server knows an answer was saved for, the open gaps first", async () => {
+    const at = "2026-12-20T10:00:00Z";
+    const saved = { sourceId: "s1", answerId: "v1", at };
+    quoted = {
+      knowledgeGaps: [
+        { question: "Quando apre la piscina?", count: 9, lastAskedAt: at, answer: saved },
+        { question: "Dove si paga la mensa?", count: 2, lastAskedAt: at },
+      ],
+      downvoted: [{ conversationId: "c1", messageId: "m1", question: "Orari?", answer: "Dalle 9.", comment: null, createdAt: at, corrected: saved }],
+    };
+    show(<InsightsPage />, "/console/insights");
+    const open = await screen.findByRole("button", { name: "Scrivi la risposta: Dove si paga la mensa?" });
+    const done = screen.getByRole("button", { name: "Salvata come risposta verificata: Quando apre la piscina?" });
+    expect(done.getAttribute("aria-disabled")).toBe("true");
+    expect(open.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Salvata come risposta verificata: Orari?" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: /^Correggi/ })).toBeNull();
   });
 });
 
