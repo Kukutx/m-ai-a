@@ -171,6 +171,15 @@ describe("server texts and forms of address", () => {
         if (l !== "en") expect(text, `${l} ${key}`).not.toBe(en);
       }
     }
+    // A request to a group (1.0.56): its name in place of the team, after a colon, as no article fits every name.
+    for (const l of LANGUAGES) {
+      const { sent, back, soon } = LANGUAGE_FILES[l].messages.handoffTo;
+      expect([sent, back, soon].map(placeholders), l).toEqual([["team"], ["team", "when"], ["team"]]);
+      for (const text of [sent, back, soon]) {
+        expect(text, l).toMatch(/[:：]\s*\{team\}[.。]/);
+        if (l !== "en") expect(Object.values(LANGUAGE_FILES.en.messages.handoffTo), l).not.toContain(text);
+      }
+    }
     // A request moved where nobody can answer now (1.0.56): the group's name, and when someone is back, only where said.
     for (const [key, own] of Object.entries({ movedBack: ["team", "when"], movedSoon: ["team"], movedQueueBack: ["when"], movedQueueSoon: [] }))
       for (const l of LANGUAGES) {

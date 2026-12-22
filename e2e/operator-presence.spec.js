@@ -93,6 +93,9 @@ test("away in the Inbox: visitors are told that nobody is available, until the s
   } finally {
     await w.admin("PUT", "/operator-hours", { hours: null });
     await w.remove();
+    // The console still open reads the waiting count and its presence on its own: closed first, so no read is refused
+    // (403, an error in its console) once its organization is suspended.
+    await page.close();
     await tenant.remove();
   }
 });

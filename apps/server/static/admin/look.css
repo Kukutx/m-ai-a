@@ -118,18 +118,20 @@ td>div.ellipsis{display:block}
 table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transform:none;letter-spacing:0;font-size:var(--text-xs)}
 /* The actions of a row are words or icons in the links' colour (what deletes, in red), the same in every row: only the one
    pointed at, focused or with its menu open is drawn as a button. Until 1.0.55 they read as plain text, and pointing at
-   a row drew all its buttons, so one row of a list looked unlike the others. A touch screen shows them as buttons. */
+   a row drew all its buttons, so one row of a list looked unlike the others. A touch screen shows them as buttons. A row
+   outside a table marks the group of its actions row-acts. */
+.row-acts{gap:6px}
 @media (hover:hover){
-  td.row .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
-  td.row .btn:not(.primary,.danger){color:var(--accent)}
-  td.row .btn:not(.primary):is(:hover,[aria-expanded="true"]){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
+  :is(td.row,.row-acts) .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
+  :is(td.row,.row-acts) .btn:not(.primary,.danger){color:var(--accent)}
+  :is(td.row,.row-acts) .btn:not(.primary):is(:hover,[aria-expanded="true"]){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
 }
 
 /* A row's action with an icon and a word (lib/ui.js rowAction), by the size of the screen: the icon on a phone and on a
    small laptop (1366 px), the word from 90rem (a 1526 px laptop); in rem, so a larger text size counts as a smaller
    screen. Over the icon, or a shorter word (`short`), its whole name shows on keyboard focus (on hover, the browser's tip).
    A finger gets 44 px. */
-.btn.row-act,td.row .btn.row-act{position:relative;justify-content:center;gap:0;min-width:2rem;padding:4px 6px;line-height:1.35}
+.btn.row-act,:is(td.row,.row-acts) .btn.row-act{position:relative;justify-content:center;gap:0;min-width:2rem;padding:4px 6px;line-height:1.35}
 /* As tall as the words beside it, as «⋯» (admin.css .row-more). */
 .btn.row-act::after{content:"\200b"}
 .btn.row-act>.icon{margin-block:-1px}
@@ -137,9 +139,9 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .row-act-short{display:none}
 .row-act-start>.row-act-name{inset-inline:0 auto}
 .row-act:focus-visible:not(.row-act-quiet)>.row-act-name{opacity:1}
-@media (pointer:coarse){.btn.row-act,td.row .btn.row-act{min-width:44px}}
+@media (pointer:coarse){.btn.row-act,:is(td.row,.row-acts) .btn.row-act{min-width:44px}}
 @media (min-width:90rem){
-  .btn.row-act,td.row .btn.row-act{padding:4px 10px}
+  .btn.row-act,:is(td.row,.row-acts) .btn.row-act{padding:4px 10px}
   .btn.row-act>.icon,.btn.row-act::after{display:none}
   .btn.row-act>.row-act-name:last-child{position:static;z-index:auto;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
   .btn.row-act>.row-act-short{display:inline}
@@ -167,7 +169,8 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 .page[data-route^="#/overview"] .kpi .v{font-family:var(--font-heading);font-size:var(--text-3xl);font-weight:600;line-height:1.15;color:var(--ink);margin-top:var(--space-1)}
 .page[data-route^="#/overview"] .kpi .small.muted,.page[data-route^="#/overview"] .kpi .delta{font-size:var(--text-xs)}
 @media (hover:hover){a.kpi:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}}
-.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi{padding-inline-end:calc(var(--space-5) + 40px)}
+/* Only the name stands beside the mark: the number and its lines under it have the tile's whole width. */
+.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi>.k{padding-inline-end:40px}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before,.page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{content:"";position:absolute;top:var(--space-4);right:var(--space-4);width:36px;height:36px;border-radius:50%}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::before{background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
 .page[data-route^="#/overview"] .grid:has(>a.kpi)>.kpi::after{background:var(--accent);-webkit-mask-position:center;mask-position:center;-webkit-mask-size:18px;mask-size:18px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}

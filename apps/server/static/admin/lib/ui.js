@@ -1947,22 +1947,28 @@ export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  if (msg) {
-    msg.classList.add("form-answer");
-    let tall = 0;
-    if (typeof ResizeObserver === "function")
-      new ResizeObserver(() => {
-        // An answer longer than its room scrolls: with the arrow keys too, in every browser.
-        if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
-        else msg.removeAttribute("tabindex");
-        // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
-        const grown = tall && msg.offsetHeight - tall;
-        tall = msg.offsetHeight;
-        const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
-        if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, ".form-actions");
-      }).observe(msg);
-  }
+  if (msg) formAnswer(msg, ".form-actions");
   return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
+}
+/**
+ * `msg`, where a form writes what Save answers, in the bar that stays in view (`bar`, its selector): at most a third of
+ * the window, then it scrolls (form.css .form-answer), from its first line at every new answer.
+ */
+export function formAnswer(msg, bar) {
+  msg.classList.add("form-answer");
+  if (typeof MutationObserver === "function") new MutationObserver(() => (msg.scrollTop = 0)).observe(msg, { childList: true });
+  if (typeof ResizeObserver !== "function") return;
+  let tall = 0;
+  new ResizeObserver(() => {
+    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+    if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+    else msg.removeAttribute("tabindex");
+    // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+    const grown = tall && msg.offsetHeight - tall;
+    tall = msg.offsetHeight;
+    const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+    if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, bar);
+  }).observe(msg);
 }
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
