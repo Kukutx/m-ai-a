@@ -235,8 +235,9 @@ function render(error) {
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.51), always in view under the person's name.
-  const org = me.tenantName || "";
+  // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
+  // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
+  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
   const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));

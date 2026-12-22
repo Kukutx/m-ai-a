@@ -249,6 +249,8 @@ label.check.parts > code{overflow-wrap:anywhere}
 /* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
 .cv-request{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
 .msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+/* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
+.msg .who .written-mark{text-transform:none;font-size:.8125rem}
 .msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:var(--space-5);box-shadow:var(--shadow-lg)}
 dialog::backdrop{background:var(--overlay)}
@@ -257,7 +259,7 @@ dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
 dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space-3);border-bottom:1px solid var(--border);flex-wrap:nowrap}
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
-.dlg-body{flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--space-5) var(--space-5)}
+.dlg-body{--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--dlg-pad-x) var(--dlg-pad-b)}
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:var(--space-3);display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */
@@ -287,6 +289,9 @@ td.row .btn{padding:4px 10px;font-size:.8125rem}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
 @media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
+/* Up to 600 px the header has no sticky cell over them (below), so a table not shown as cards keeps its actions in their
+   column instead of painting them over the others (1.0.55). */
+@media (max-width:600px){table:not(.stacked) td.row:last-child{position:static}}
 /* A row that gets the focus back after its action: the ring is drawn inside its cells, so the sticky actions do not cut it (phones show rows as cards, with the usual ring). */
 @media (min-width:601px){tbody tr[tabindex]:focus-visible{outline:none}
 tbody tr[tabindex]:focus-visible>td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
@@ -769,6 +774,32 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:.6875rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
   table.stacked td.row:last-child{position:static;text-align:start;white-space:normal;background:none;box-shadow:none}
   table.stacked td.row>*{margin:6px 6px 0 0}
+  /* A long address in a card breaks after its punctuation, else anywhere, never past the card's edge (1.0.55). */
+  table.stacked .addr wbr{display:inline}
+  table.stacked .addr{overflow-wrap:anywhere}
+  /* So does a long badge (a key's scope at a large text size): it wraps inside the card. */
+  table.stacked td .badge{white-space:normal;max-width:100%}
+}
+/* Conversations (1.0.55): the whole row opens one. A phone shows each as a compact item instead of a card of labelled
+   values: the title (two lines) with its badge and «⋯» at its right, then one muted line under both with the channel
+   (cut short when long), the number of messages and the last activity in few characters. Under the title, who wrote: the
+   person on a channel, else signed in or anonymous (the long id only on wider screens). */
+table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
+.cv-count-words,.cv-when-short{display:none}
+@media (max-width:600px){
+  table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
+  table.stacked.cv-list>tbody>tr>td{padding:0}
+  table.stacked.cv-list>tbody>tr>td:first-child{grid-column:1/-1;min-width:0;padding-inline-end:52px}
+  table.stacked.cv-list>tbody>tr>td.row{position:absolute;top:6px;inset-inline-end:0}
+  table.stacked.cv-list>tbody>tr>td.row>*{margin:0}
+  table.stacked.cv-list>tbody>tr>td:is(:nth-child(2),:nth-child(3),:nth-child(4)){grid-row:2;margin-top:2px;white-space:nowrap;font-size:var(--text-xs);color:var(--muted)}
+  table.stacked.cv-list>tbody>tr>td:nth-child(2){min-width:0;overflow:hidden}
+  table.stacked.cv-list>tbody>tr>td:nth-child(2) .clamp{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  table.stacked.cv-list>tbody>tr>td[data-label]:not([data-label=""])::before{content:none}
+  table.stacked.cv-list>tbody>tr>td[data-label]:is(:nth-child(3),:nth-child(4))::before{content:"·";display:inline;margin:0 6px;font:inherit;color:inherit;text-transform:none;letter-spacing:0}
+  table.stacked.cv-list>tbody>tr>td:nth-child(2):empty+td::before{content:none}
+  table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
+  table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
 }
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 /* Insights on a wide screen: two lists side by side once each can have 48rem (at 100 % text from about 1900 px, later
@@ -779,6 +810,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 .card.ins-read p:not(.notice){max-inline-size:72ch}
 /* Confirmation and error dialogs */
 dialog.narrow{width:min(460px,calc(100vw - 32px))}
+dialog.narrow.leave-dialog{width:min(560px,calc(100vw - 32px))}
 /* A dialog's title and the line under it (modal's subtitle) take at most two lines each: a long name or a visitor's
    question no longer fills a phone's screen (the whole text on hover). A confirmation's title is its question, read whole. */
 dialog:not(.narrow)>.top h2,dialog>.top .dlg-sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
@@ -947,7 +979,6 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-foot>div:empty{display:none}
 .sf-actions{margin-left:auto;display:flex;align-items:center;gap:14px}
 .sf-unsaved{color:var(--muted);font-size:.8125rem}
-.sf-unsaved::before{content:"•";color:var(--accent);font-weight:700;margin-right:6px}
 .sf-embed{display:grid;gap:18px}
 .sf-embed pre{margin:0}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -1049,6 +1080,15 @@ td.row .btn.row-more{padding:4px 6px}
   .sf-foot>div.sf-extra:not(:empty){flex:1 1 9rem}
   .sf-extra>label{grid-template-columns:minmax(0,1fr);gap:4px}
 }
+/* A short window (a laptop at 200 % zoom, a phone sideways, 1.0.55): the categories scroll away with the form and the
+   footer keeps to one row, the change note's name beside its box, so the form keeps most of the height. */
+@media (max-width:760px) and (max-height:500px){
+  .sf-nav,.sf-side{position:static}
+  dialog[open]>.top{padding-block:var(--space-2)}
+  .sf-foot{flex-wrap:nowrap;padding-block:6px}
+  .sf-foot>div.sf-extra:not(:empty){flex:1 1 auto}
+  .sf-extra>label{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+}
 /* Hover and focus, as mature consoles show them: what can be pointed at answers the pointer. */
 input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
 label.check{cursor:pointer;border-radius:var(--radius-small)}
@@ -1123,6 +1163,57 @@ tbody tr td{transition:background-color .1s}
   .mobilebar{padding-block:2px}
 }
 
+/* The short message at the bottom of the window after a save (1.0.55, lib/saving.js toast); the save state by the
+   button and the save bar are the form pattern's (form.css). */
+:root{--save-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+.toast-host{position:fixed;inset:auto var(--space-6) var(--space-6) auto;margin:0;padding:0;border:0;background:none;color:inherit;overflow:visible;width:max-content;max-width:min(32rem,calc(100vw - 2 * var(--space-4)))}
+.toast-host:not(:popover-open):not(.toast-inline),.toast-host[hidden]{display:none}
+.toast{display:flex;align-items:center;gap:var(--space-3);padding:10px 8px 10px 14px;border-radius:var(--radius-control);background:var(--fg);color:var(--bg);box-shadow:var(--shadow-lg);font-size:.875rem;line-height:1.4}
+.toast-mark{flex:none;width:18px;height:18px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
+.toast.warn .toast-mark,.toast.info .toast-mark{-webkit-mask-image:var(--save-note);mask-image:var(--save-note)}
+:root{--save-note:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E")}
+.toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.toast-action{flex:none;font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:6px 8px;border-radius:var(--radius-control);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
+.toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}
+.toast-action:focus-visible,.toast-close:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
+/* Clear of a dialog's footer (its Save) and of a page's save bar. */
+body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
+@media (max-width:640px){
+  .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}
+  body:has(.save-bar.sticky) .toast-host,body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
+}
+@media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
+@media (prefers-reduced-motion:no-preference){.toast-host:popover-open .toast{animation:toast-in .16s ease-out}}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}}
+/* What a verified answer was written for (1.0.55): «Corrected on …» / «Answer written on …» with «See the answer», in
+   the ok colour with a check, in place of the button that wrote it; Knowledge gaps keep the answered ones folded. */
+.written-mark{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:.8125rem;line-height:1.35}
+.written-text{display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-weight:550}
+.written-text::before{content:"";flex:none;width:14px;height:14px;background:currentColor;-webkit-mask:var(--save-check) center/contain no-repeat;mask:var(--save-check) center/contain no-repeat}
+.link-btn{font:inherit;color:var(--accent);background:none;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.link-btn:hover{text-decoration-thickness:2px}
+.link-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+@media (pointer:coarse){.link-btn{min-height:44px;padding-inline:4px}}
+.correct-slot{display:inline-flex}
+.gaps-done{margin-top:var(--space-4);border-top:1px solid var(--border);padding-top:var(--space-3)}
+.gaps-done>summary{cursor:pointer;font-weight:600;padding:6px 0;width:max-content;max-width:100%}
+.gaps-done>table{margin-top:var(--space-2)}
+@media (pointer:coarse){.gaps-done>summary{min-height:44px;display:flex;align-items:center}}
+/* Leaving with unsaved changes: Leave without saving on the left, Keep editing and Save on the right (VS Code, Google Docs). */
+.leave-choice{flex-wrap:wrap;gap:8px}
+.leave-gap{flex:1 1 0}
+/* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
+   shows once «Details» opens it, on its own line under the name whatever its length. Wider screens show every column and no button. */
+.row-details{display:none}
+@media (max-width:760px){
+  table.stacked .row-details{display:flex;width:max-content;align-items:center;gap:6px;margin:6px 0 0}
+  table.stacked .row-details::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+  table.stacked tr.open .row-details::after{transform:translateY(1px) rotate(-135deg)}
+  table.stacked>tbody>tr:not(.open) [data-detail]{display:none}
+}
+@media (max-width:760px) and (pointer:coarse){table.stacked .row-details{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.row-details::after{transition:none}}
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}

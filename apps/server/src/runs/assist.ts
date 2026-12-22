@@ -154,28 +154,49 @@ const inTurn = <T>(a: T[], b: T[]): T[] => Array.from({ length: Math.max(a.lengt
 
 const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.content.slice(0, 200)}`;
 
+/** Whether `a` gives `b`, another passage of its page: `a` is the page whole, or two passages of it that `b` is or has. */
+const gives = (a: SourcePassage, b: SourcePassage) => {
+  if (a.given?.includes(a.documentId)) return true;
+  const ids = b.given ?? (b.chunkId ? [b.chunkId] : []);
+  return !!a.given && ids.length > 0 && ids.every((id) => a.given!.includes(id));
+};
+
 /**
  * Passages in order, each once: not one given already or set aside as a copy of one, nor another page's copy of a
  * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
- * PASSAGES; then the search glossary's (`added`) by the same rules, in the places left free or, when the others filled
- * them, up to GLOSSARY_EXTRA more, as retrieve gives them. Numbered again.
+ * PASSAGES, numbered again. A short page given whole or by two passages (`given`, what a search gives of it) once: a
+ * passage of it given already that way is left out, and the page whole, or two passages of it, take the place of the
+ * passages of it taken before that they give (whole before two passages, two passages before one of them). Then the
+ * search glossary's (`added`) by the same rules, in the places left free or, when the others filled them, up to
+ * GLOSSARY_EXTRA more, as retrieve gives them.
  */
 function merged(list: SourcePassage[], tokens: string[], added: SourcePassage[] = []): SourcePassage[] {
   const taken = new Set<string>();
   const perDoc = new Map<string, number>();
   const out: SourcePassage[] = [];
-  const take = (x: SourcePassage, most: number) => {
-    if (out.length >= most) return;
-    if (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c)))) return;
+  /** Takes `x` when it may come, up to `most`; "full" when it may not because `most` are taken. */
+  const take = (x: SourcePassage, most: number): "full" | void => {
+    const page = out.filter((o) => o.documentId === x.documentId);
+    if (page.some((o) => gives(o, x))) return;
+    const held = page.filter((o) => gives(x, o));
+    if (!held.length && (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c))))) return;
+    if (held.length) {
+      out.splice(out.indexOf(held[0]!), 1, x);
+      for (const o of held.slice(1)) out.splice(out.indexOf(o), 1);
+      for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
+      perDoc.set(x.documentId, page.length - held.length + 1);
+      return;
+    }
+    if (out.length >= most) return "full";
     if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) return;
     if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) return;
     for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);
     out.push(x);
   };
-  for (const x of list) take(x, PASSAGES);
+  for (const x of list) if (take(x, PASSAGES) === "full") break;
   const most = out.length < PASSAGES ? PASSAGES : PASSAGES + GLOSSARY_EXTRA;
-  for (const x of added) take(x, most);
+  for (const x of added) if (take(x, most) === "full") break;
   return out.map((x, i) => ({ ...x, index: i + 1, ...(x.copies ? { copies: x.copies.map((c) => ({ ...c, index: i + 1 })) } : {}) }));
 }
 

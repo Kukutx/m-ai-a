@@ -196,15 +196,22 @@ export interface QuoteRules {
 export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): SourcePassage[] {
   if (rules.floor <= 0) return passages;
   const q = questionParts(rules.query);
-  const judged = (p: SourcePassage, glossary: boolean) =>
-    quotable(matchOf(q, glossary ? p : { ...p, equivalents: undefined }, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  // A short page given whole, or two passages of it, is judged by the sections the search matched in it, as that is
+  // what gets quoted: it fits when one of them does.
+  const judgedAs = (p: SourcePassage, part: SourcePassage["matched"], glossary: boolean) => {
+    const base = glossary ? p : { ...p, equivalents: undefined };
+    return quotable(matchOf(q, part ? { ...base, ...part } : base, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  };
+  const judged = (p: SourcePassage, glossary: boolean) => judgedAs(p, p.matched, glossary) || (!!p.alsoMatched && judgedAs(p, p.alsoMatched, glossary));
   // The search glossary (1.0.55) helps only an answer that would quote nothing without it: when the question's own
   // passages, judged by their own words, give something to quote, the answer quotes as without a glossary. Then a
   // passage only the glossary found is quoted only when its title or heading holds the glossary's term: else it may be
   // about something else that its words share with the question ("quanto costa" a certificate).
   const own = (p: SourcePassage) => !p.glossary && judged(p, false);
   const bridged = !passages.some((p) => own(p) || !!p.copies?.some(own));
-  const fits = (p: SourcePassage) => (bridged ? (!p.glossary || equivalentInHead(p)) && judged(p, true) : own(p));
+  const fitsAs = (p: SourcePassage, part: SourcePassage["matched"]) =>
+    bridged ? (!p.glossary || equivalentInHead(p)) && judgedAs(p, part, true) : !p.glossary && judgedAs(p, part, false);
+  const fits = (p: SourcePassage) => fitsAs(p, p.matched) || (!!p.alsoMatched && fitsAs(p, p.alsoMatched));
   const key = (p: SourcePassage) => `${p.documentId} ${p.content}`;
   const quoted = new Set<string>();
   const out: SourcePassage[] = [];
@@ -213,7 +220,15 @@ export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): 
     if (!pick || quoted.has(key(pick))) continue;
     quoted.add(key(pick));
     // A copy is quoted under the number of the passage it stands in for (its own may be stale: later searches renumber).
-    out.push(pick === p ? p : { ...pick, index: p.index });
+    const kept = pick === p ? p : { ...pick, index: p.index };
+    // Of the two sections matched in a page, those that fit: the second alone in the first's place.
+    if (kept.alsoMatched && !fitsAs(kept, kept.alsoMatched)) {
+      const { alsoMatched: _, ...rest } = kept;
+      out.push(rest);
+    } else if (kept.alsoMatched && !fitsAs(kept, kept.matched)) {
+      const { alsoMatched, ...rest } = kept;
+      out.push({ ...rest, matched: alsoMatched });
+    } else out.push(kept);
   }
   return out;
 }
