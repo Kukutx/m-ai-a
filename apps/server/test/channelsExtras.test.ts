@@ -4,7 +4,7 @@
  * the provider's message asking the person to write again after the window, words sent with a photo, a photo or
  * document passed to the person handling the chat, and the assistant's form of address in a channel's lines.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import type { SendResult } from "../src/channels/adapter.js";
@@ -1100,6 +1100,98 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(await sql`SELECT 1 FROM audit_log WHERE action = 'subjects.erase' AND target_id = ${`channel:${t.id}`}`).toHaveLength(1);
     expect((await eventOf(`channel:${t.id}`)).data.deletedConversations).toBe(1);
   }, 60_000);
+
+  it("never loses a confirmed erasure: a pass that ends half way or loses the chat leaves it to the next one", async () => {
+    await hookErased();
+    const w = await channelWidget("Erase for sure desk", { dataCommands: true });
+    const channels = s.channels as unknown as Inside;
+    const erase = channels.eraseData;
+    /** The person presses Yes; `first` stands for what becomes of the pass that takes it up. */
+    const pressYes = async (address: string, first: (ctx: Parameters<Inside["eraseData"]>[0]) => Promise<void>) => {
+      await play(w, [msg(address, "When is the office open?")]);
+      await waitFor(() => sentTo(w, address).length === 1, 10_000, "answer");
+      await play(w, [msg(address, "delete my data")]);
+      await waitFor(() => sentTo(w, address).length === 2, 10_000, "confirmation");
+      const t = (await threadOf(w, address))!;
+      let taken = false;
+      const spy = vi.spyOn(channels, "eraseData").mockImplementation(async (ctx) => {
+        if (taken) return erase.call(channels, ctx);
+        taken = true;
+        await first(ctx);
+      });
+      await pickOption(w, address, T.more.eraseYes);
+      await waitFor(() => taken, 10_000, "the erasure to start");
+      return { t, spy };
+    };
+    const conversationsOf = async (threadId: string) => (await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${threadId}`}`).length;
+    const erasedOnce = async (address: string, t: { id: string }) => {
+      expect(await threadOf(w, address)).toBeUndefined();
+      expect(await conversationsOf(t.id)).toBe(0);
+      expect(sentTo(w, address).slice(2)).toEqual([T.more.erased]);
+      expect(await sql`SELECT 1 FROM audit_log WHERE action = 'subjects.erase' AND target_id = ${`channel:${t.id}`}`).toHaveLength(1);
+      expect((await eventOf(`channel:${t.id}`)).data.deletedConversations).toBe(1);
+    };
+
+    // Its process ends before anything is erased, and never gives the chat back. Pressed nine minutes after the
+    // question, taken up again two minutes later: still the Yes that was given in time.
+    let end!: () => void;
+    const ended = new Promise<void>((r) => (end = r));
+    const dead = await pressYes("+391100", async () => {
+      await ended;
+      throw new Error("the process ended");
+    });
+    try {
+      await sql`UPDATE channel_inbound SET created_at = now() - interval '2 minutes' WHERE thread_id = ${dead.t.id} AND state = 'waiting'`;
+      await sql`
+        UPDATE channel_outbound SET choices = (
+          SELECT jsonb_agg(CASE WHEN c->'action'->>'type' = 'erase' THEN jsonb_set(c, '{action,at}', to_jsonb((extract(epoch from now()) * 1000 - 11 * 60000)::bigint)) ELSE c END)
+          FROM jsonb_array_elements(choices) c)
+        WHERE thread_id = ${dead.t.id} AND choices::text LIKE '%"erase"%'`;
+      const other = anotherProcess();
+      expect(await other.pass(dead.t.id)).toBe(false);
+      expect(await conversationsOf(dead.t.id)).toBe(1);
+      await leaseOut(dead.t.id);
+      expect(await other.pass(dead.t.id)).toBe(true);
+      await erasedOnce("+391100", dead.t);
+    } finally {
+      end();
+      await s.channels!.idle();
+      dead.spy.mockRestore();
+    }
+    await erasedOnce("+391100", dead.t);
+
+    // Another process takes the chat before anything is erased: this pass leaves the Yes waiting. That process ends
+    // without doing it, and the next pass does.
+    const lost = await pressYes("+391101", async (ctx) => {
+      await sql`UPDATE channel_threads SET lease_token = ${randomUUID()}, lease_until = now() + interval '1 minute' WHERE id = ${ctx.t.id}`;
+      await erase.call(channels, ctx);
+    });
+    try {
+      await s.channels!.idle();
+      expect(await conversationsOf(lost.t.id)).toBe(1);
+      expect(sentTo(w, "+391101")).toHaveLength(2);
+      expect(await sql`SELECT 1 FROM channel_inbound WHERE thread_id = ${lost.t.id} AND state = 'waiting'`).toHaveLength(1);
+      await leaseOut(lost.t.id);
+      await s.channels!.sweep();
+      await waitFor(() => sentTo(w, "+391101").length === 3, 10_000, "erased line");
+      await s.channels!.idle();
+      await erasedOnce("+391101", lost.t);
+    } finally {
+      lost.spy.mockRestore();
+    }
+
+    // The thread ends before anything is erased (the person moved to another number): the conversations go all the same.
+    const moved = await pressYes("+391102", async (ctx) => {
+      await sql`DELETE FROM channel_threads WHERE id = ${ctx.t.id}`;
+      await erase.call(channels, ctx);
+    });
+    try {
+      await s.channels!.idle();
+      await erasedOnce("+391102", moved.t);
+    } finally {
+      moved.spy.mockRestore();
+    }
+  }, 90_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
     const w = await channelWidget("Caption desk");

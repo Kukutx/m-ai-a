@@ -982,11 +982,12 @@ export class ChannelService {
         return;
       }
       // Only a recent question that is still the chat's last one with options: an old Yes pressed by mistake (WhatsApp's
-      // buttons stay) asks again instead of erasing (1.0.55).
+      // buttons stay) asks again instead of erasing (1.0.55). Recent when it was pressed: a Yes taken up later, after the
+      // process that had it stopped, still erases.
       const [latest] = await sql<{ choices: StoredChoice[] }[]>`
         SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND jsonb_typeof(choices) = 'array' AND jsonb_array_length(choices) > 0
         ORDER BY seq DESC LIMIT 1`;
-      if (Date.now() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest?.choices.some((c) => c.id === picked.id)) {
+      if (r.created_at.getTime() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest?.choices.some((c) => c.id === picked.id)) {
         await this.askErase(ctx, r.id);
         await this.mark([r.id], "told");
         return;
@@ -1454,11 +1455,15 @@ export class ChannelService {
     const done = await sql.begin(async (tx) => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
-      // Erased, recorded and confirmed once, by the pass that holds the chat (the address held: two never check at once).
-      const [held] = await tx`SELECT 1 FROM channel_threads WHERE id = ${ctx.t.id} AND lease_token = ${ctx.t.lease_token}`;
-      if (!held) return false;
+      // By the pass that holds the chat (the address held: two never check at once). With another pass, the person's Yes
+      // still waits there, and that pass, or the next one, erases. A thread that ended meanwhile (the person moved to
+      // another number) leaves no pass to do it: this one does.
+      const [thread] = await tx<{ lease_token: string | null }[]>`SELECT lease_token FROM channel_threads WHERE id = ${ctx.t.id}`;
+      if (thread && thread.lease_token !== ctx.t.lease_token) return false;
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
+      // Nothing was left: erased, recorded and confirmed already.
+      if (!thread && !conversations.length && !memories.length) return false;
       // Its incoming and outgoing rows go with it (cascade).
       const threads = await tx`DELETE FROM channel_threads WHERE tenant_id = ${ctx.t.tenant_id} AND id = ${ctx.t.id} RETURNING id`;
       // A hash of the address and the time, no content: what the person sent before now, delivered again (a second tap,
