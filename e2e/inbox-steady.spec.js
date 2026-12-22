@@ -1,0 +1,456 @@
+// The Inbox stays still under one's own hands (1.0.57): a transfer or a reply that takes a request over shows no notice
+// that it changed; a second press on the same place does not undo the first; what is read stays where it is when a
+// message comes in; the header, the buttons and the rows keep their size when a request is taken over; an empty list says
+// whose requests it looked at; filters open over the list; and the focus and the place in the list are kept from page to
+// page. What moves is read on every frame, once painted: a still picture cannot show it.
+import { randomBytes } from "node:crypto";
+import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+
+const MIN = 60_000;
+const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGPkyipkwAaYsIoOWgkAt78A9QnOwwEAAAAASUVORK5CYII=";
+const FRAME = { enabled: true, bandLogo: LOGO, bandLogoName: "Example City", footerText: "A project of", footerLogo: LOGO, footerLogoName: "Example Foundation", legalName: "Example S.r.l. - VAT 00000000000" };
+const NO_FRAME = { ...Object.fromEntries(Object.keys(FRAME).map((k) => [k, null])), enabled: false };
+const LAPTOP = { width: 1509, height: 790 };
+const PHONE = { width: 390, height: 844 };
+const id = (prefix) => `${prefix}_E2EIS${randomBytes(8).toString("hex").toUpperCase()}`;
+const made = { assistant: null, widgets: [], teams: [], colleague: null, tenantId: null };
+
+const api = (request) => async (method, path, data) => {
+  const res = await request.fetch(`/v1/admin${path}`, { method, headers: { authorization: `Bearer ${seed().adminKey}` }, ...(data === undefined ? {} : { data }) });
+  expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+};
+
+/** A request waiting since `minutes`, with `messages` messages of a line each: its id. */
+async function add(title, minutes, { widget = 0, messages = 14, reason = "Vorrei parlare con una persona", ...row } = {}) {
+  const at = new Date(Date.now() - minutes * MIN);
+  const cid = id("conv");
+  await withTestDatabase(async (sql) => {
+    await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: made.tenantId, assistant_id: made.assistant.id, widget_id: made.widgets[widget].id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title, created_at: at, updated_at: at, handoff_at: at, handoff_asked_at: at, handoff_notified_at: at, handoff_reason: reason, ...row })}`;
+    for (let k = 0; k < messages; k++)
+      await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: k % 2 ? "assistant" : "user", content: `Messaggio ${k + 1} allo sportello.`, status: "complete", created_at: new Date(at.getTime() + k * 1000) })}`;
+  });
+  return cid;
+}
+/** The person writes again. */
+const writes = (cid, content) =>
+  withTestDatabase((sql) => sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: made.tenantId, conversation_id: cid, role: "user", content, status: "complete", created_at: new Date() })}`);
+const change = (cid, to) => withTestDatabase((sql) => sql`UPDATE conversations SET ${sql(to)} WHERE id = ${cid}`);
+const state = async (cid) => (await withTestDatabase((sql) => sql`SELECT mode, assignee_id, handoff_resolved_at FROM conversations WHERE id = ${cid}`))[0];
+const clear = () => withTestDatabase((sql) => sql`DELETE FROM conversations WHERE widget_id IN ${sql(made.widgets.map((w) => w.id))}`);
+
+test.beforeAll(async ({ request }) => {
+  const admin = api(request);
+  made.assistant = await admin("POST", "/assistants", { name: `Sportello fermo ${Date.now()}`, mainLanguage: "it" });
+  for (const name of ["Sito fermo", "Portale fermo"]) made.widgets.push((await admin("POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);
+  await admin("PUT", "/team-settings", { label: "offices" });
+  made.colleague = (await admin("POST", "/users", { email: `collega-${Date.now()}@example.com`, name: "Collega Example", role: "agent" })).id;
+  for (const name of ["Tributi", "Anagrafe"]) made.teams.push(await admin("POST", "/teams", { name, description: "", memberIds: [made.colleague] }));
+  await withTestDatabase(async (sql) => {
+    [{ tenant_id: made.tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${made.widgets[0].id}`;
+  });
+});
+test.afterEach(clear);
+test.afterAll(async ({ request }) => {
+  const admin = api(request);
+  await admin("PATCH", "/settings/console-frame", NO_FRAME);
+  for (const t of made.teams) await admin("DELETE", `/teams/${t.id}`);
+  await admin("PUT", "/team-settings", { label: "groups" });
+  for (const w of made.widgets) await admin("DELETE", `/widgets/${w.id}`);
+  if (made.assistant) await admin("DELETE", `/assistants/${made.assistant.id}`);
+});
+
+const shownPage = (page) => page.locator("section.page:not(.pending):not([aria-busy])");
+/** The Inbox at `hash`, loaded anew. */
+async function inboxAt(page, hash) {
+  await page.goto("about:blank");
+  await page.goto(`/admin/${hash}`);
+  const shown = shownPage(page);
+  await expect(shown.locator(".ib")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return shown;
+}
+const open = (page, cid, more = "") => inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}&groups=all${more}&c=${cid}`);
+/** Answers of the server that come late: what a page shows meanwhile is then on screen for many frames. */
+const late = (page, path, ms) =>
+  page.route(path, async (route) => {
+    if (route.request().method() === "GET") await new Promise((go) => setTimeout(go, ms));
+    await route.continue().catch(() => {});
+  });
+
+/** From now on, on every painted frame: the place of each of `what` (a selector on the page shown), or its text (`text`). */
+const watch = (page, what) =>
+  page.evaluate((what) => {
+    const w = (window.__steady = { on: true, seen: {} });
+    const paint = new MessageChannel();
+    paint.port1.onmessage = () => {
+      if (!w.on) return;
+      const shown = document.querySelector("section.page:not(.pending)");
+      for (const [name, { at, text }] of Object.entries(what)) {
+        const el = [...(shown?.querySelectorAll(at) ?? [])].find((x) => x.checkVisibility({ visibilityProperty: true }));
+        const r = el?.getBoundingClientRect();
+        const now = !el ? "" : text ? el.textContent.trim() : `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+        const seen = (w.seen[name] ??= []);
+        if (seen.at(-1) !== now) seen.push(now);
+      }
+      next();
+    };
+    const next = () => requestAnimationFrame(() => paint.port2.postMessage(0));
+    next();
+  }, what);
+/** What each of them was in turn; the watch ends. */
+const seen = (page) => page.evaluate(() => ((window.__steady.on = false), window.__steady.seen));
+const PLACES = { head: { at: ".ib-head-top" }, thread: { at: ".ib-thread" }, box: { at: ".ib-composer" } };
+
+test("a request transferred by whoever handles it, and one taken over with a reply, show no notice that it changed, and nothing moves", async ({ page }) => {
+  const mine = await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize(LAPTOP);
+  await late(page, "**/v1/admin/conversations/counts*", 800);
+  const one = await add("Avviso TARI", 30, { mode: "human", assignee_id: mine, assignee_name: "Agent", assigned_at: new Date() });
+  let shown = await open(page, one);
+  await shown.locator(".ib-head").getByRole("button", { name: "Trasferisci a…" }).click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByLabel("Tributi").check();
+  await watch(page, { ...PLACES, notice: { at: ".ib-pane .notice", text: true } });
+  await dialog.getByRole("button", { name: "Trasferisci", exact: true }).click();
+  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Prendi in carico", { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  let was = await seen(page);
+  expect(was.notice, "a notice about one's own transfer").toEqual([""]);
+  expect([was.head.length, was.thread.length, was.box.length], JSON.stringify(was)).toEqual([1, 1, 1]);
+
+  const two = await add("Cambio di residenza", 29);
+  shown = await open(page, two);
+  await shown.locator(".ib-input").fill("Buongiorno, la aiuto io.");
+  await watch(page, { notice: { at: ".ib-pane .notice", text: true }, thread: PLACES.thread });
+  await shown.getByRole("button", { name: "Invia" }).click();
+  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
+  was = await seen(page);
+  expect(was.notice, "a notice about one's own reply").toEqual([""]);
+  expect(was.thread.length, JSON.stringify(was.thread)).toBe(1);
+});
+
+test("what a colleague changes while one writes is said over the messages: the header, the messages and the reply box stay where they are", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  for (const size of [LAPTOP, PHONE]) {
+    await page.setViewportSize(size);
+    const cid = await add("Richiesta seguita da due persone", 30);
+    const shown = await open(page, cid);
+    await shown.locator(".ib-input").fill("Sto scrivendo");
+    await watch(page, PLACES);
+    await change(cid, { mode: "human", assignee_name: "Collega", assigned_at: new Date() });
+    const notice = shown.locator(".ib-stale");
+    await expect(notice, `${size.width}`).toContainText("Nel frattempo questa conversazione è cambiata", { timeout: 20_000 });
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(300);
+    const was = await seen(page);
+    expect([was.head.length, was.thread.length, was.box.length], `${size.width}: ${JSON.stringify(was)}`).toEqual([1, 1, 1]);
+    await expectAccessible(page, { include: ".ib-head-top" });
+    await notice.getByRole("button").click();
+    await expect(notice).toHaveCount(0);
+    await expect(shown.locator(".ib-input")).toHaveValue("Sto scrivendo");
+    await shown.locator(".ib-input").fill("");
+  }
+});
+
+for (const [size, name, then] of [
+  [LAPTOP, "a laptop", "Restituisci all'assistente"],
+  [PHONE, "a phone", "Segna come risolta"],
+]) {
+  test(`on ${name} a second press on «Prendi in carico» counts once, whatever button takes its place; a later one works, and so do the other buttons`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const mine = await signInAs(page, "agent", { lang: "it" });
+    await page.setViewportSize(size);
+    for (const gap of [80, 250, 400, 600, 900]) {
+      const cid = await add("Presa con un doppio clic", 30);
+      const shown = await open(page, cid);
+      const at = await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).boundingBox();
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(gap);
+      await page.mouse.click(x, y);
+      await expect(shown.locator(".ib-head-top .ib-main"), `${gap} ms`).toHaveText("Segna come risolta");
+      await page.waitForTimeout(400);
+      expect(await state(cid), `${gap} ms`).toEqual({ mode: "human", assignee_id: mine, handoff_resolved_at: null });
+      // The reply box keeps the focus the first press gave it.
+      await expect(shown.locator(".ib-input"), `${gap} ms`).toBeFocused();
+    }
+    // Pressed on purpose, a moment later: what the button says.
+    const cid = await add("Presa e poi lasciata", 30);
+    const shown = await open(page, cid);
+    await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    // Another place answers at once.
+    await shown.locator(".ib-head").getByRole("button", { name: "Trasferisci a…" }).click();
+    await expect(page.locator("dialog[open]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(1100);
+    await shown.locator(".ib-head").getByRole("button", { name: then }).click();
+    await expect.poll(async () => (await state(cid)).mode).toBe("assistant");
+  });
+}
+
+for (const [size, name] of [
+  [LAPTOP, "a laptop"],
+  [PHONE, "a phone"],
+]) {
+  test(`on ${name} a message that comes in while one reads further up moves nothing: a button counts it and goes to it, also after «Prendi in carico» and a colleague's change`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await signInAs(page, "agent", { lang: "it" });
+    await page.setViewportSize(size);
+    const cid = await add("Conversazione da rileggere", 30, { messages: 40 });
+    const shown = await open(page, cid);
+    const more = shown.locator(".ib-newmsg");
+    const line = shown.locator(".ib-msg", { hasText: "Messaggio 12 allo sportello." });
+    // Where the newest is read, a new one comes in sight and nothing counts it.
+    await writes(cid, "Scrivo ancora.");
+    await expect(shown.locator(".ib-msg", { hasText: "Scrivo ancora." })).toBeInViewport({ ratio: 1, timeout: 15_000 });
+    await expect(more).toBeHidden();
+    await line.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(300);
+    const at = async () => Math.round((await line.boundingBox()).y);
+    const y = await at();
+    await watch(page, { read: { at: ".ib-msg:nth-of-type(13)" } });
+    await writes(cid, "Ho anche il modulo.");
+    await expect(more).toHaveText("1 nuovo messaggio ↓", { timeout: 15_000 });
+    await writes(cid, "E la fototessera.");
+    await expect(more).toHaveText("2 nuovi messaggi ↓", { timeout: 15_000 });
+    await expect(more).toBeInViewport({ ratio: 1 });
+    const read = (await seen(page)).read;
+    expect(read, "the line read, frame by frame").toHaveLength(1);
+    await expectAccessible(page, { include: ".ib-composer" });
+
+    // One's own action: the greeting it writes is not counted, what is still to read is.
+    await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
+    await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta");
+    await expect(more).toHaveText("2 nuovi messaggi ↓");
+    expect(Math.abs((await at()) - y), "after «Prendi in carico»").toBeLessThanOrEqual(1);
+    // A colleague's change, with nobody writing: the page is drawn again where it was read.
+    await page.evaluate(() => document.activeElement.blur());
+    await change(cid, { assignee_id: null, assignee_name: "Collega", assigned_at: new Date(Date.now() + 1000) });
+    await expect(shown.locator(".ib-head-wait")).toContainText("Collega", { timeout: 20_000 });
+    await expect(more).toHaveText("2 nuovi messaggi ↓");
+    expect(Math.abs((await at()) - y), "after a colleague's change").toBeLessThanOrEqual(1);
+
+    await more.click();
+    await expect(more).toBeHidden();
+    for (const text of ["Ho anche il modulo.", "E la fototessera."]) await expect(shown.locator(".ib-msg", { hasText: text })).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("taking a request over keeps the header's height, two rows of buttons at most and the other buttons in their place, at every width, in the installation's frame too", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await api(request)("PATCH", "/settings/console-frame", FRAME);
+  const words = { it: ["Prendi in carico", "Trasferisci a…", "Segna come risolta", "Restituisci all'assistente"], en: ["Take over", "Transfer to…", "Resolve", "Hand back to assistant"], zh: ["接管", "转给…", "标为已解决", "交还给助手"] };
+  await signInAs(page, "agent", { lang: "it" });
+  const cid = await add("Avviso TARI", 30);
+  const read = (shown, names) =>
+    shown.locator(".ib-head").evaluate((head, names) => {
+      const box = (el) => el && ((r) => [Math.round(r.x), Math.round(r.y)].join())(el.getBoundingClientRect());
+      const buttons = [...head.querySelectorAll(".ib-buttons > .btn")].filter((b) => b.checkVisibility());
+      const of = (name) => buttons.find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+      return { height: Math.round(head.getBoundingClientRect().height), rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().y))).size, transfer: box(of(names[1])), resolve: box(of(names[2])) };
+    }, names);
+  try {
+    for (const lang of ["it", "en", "zh"]) {
+      await page.evaluate((l) => localStorage.setItem("m-ai-a-admin-lang", l), lang);
+      const names = words[lang];
+      for (const width of lang === "it" ? [1920, 1509, 1408, 1366, 1280, 1100, 1024, 944, 919, 905] : [1408, 919]) {
+        await page.setViewportSize({ width, height: 790 });
+        await change(cid, { mode: "assistant", assignee_id: null, assignee_name: null, assigned_at: null });
+        const shown = await open(page, cid);
+        const what = `${lang}, ${width} px`;
+        const before = await read(shown, names);
+        await shown.locator(".ib-head").getByRole("button", { name: names[0] }).click();
+        await expect(shown.locator(".ib-head").getByRole("button", { name: names[3] }), what).toBeVisible();
+        const after = await read(shown, names);
+        expect(before.rows, what).toBeLessThanOrEqual(2);
+        expect(after, what).toEqual(before);
+      }
+    }
+  } finally {
+    await api(request)("PATCH", "/settings/console-frame", NO_FRAME);
+  }
+});
+
+test("the rows keep one height when a request is taken over, and what a row has stays together", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize(LAPTOP);
+  const titles = ["Avviso TARI", "Pratica SCIA", "Iscrizione alla mensa scolastica per l'anno prossimo: quali documenti servono", "Orari"];
+  const reasons = ["Vorrei un operatore", "Vorrei parlare con una persona dell'ufficio perché la domanda risulta incompleta e non so come proseguire", "Vorrei un operatore", "Chiedo aiuto"];
+  const ids = [];
+  for (const [i, title] of titles.entries()) ids.push(await add(title, 60 - i, { reason: reasons[i] }));
+  await page.goto("about:blank");
+  await page.goto(`/admin/#/inbox?tab=waiting&groups=all&q=&c=${ids[0]}`);
+  const shown = shownPage(page);
+  const read = () =>
+    shown.locator(".ib-list").evaluate((list, ids) => {
+      const rows = ids.map((x) => list.querySelector(`.ib-item[data-id="${x}"]`));
+      const box = (el) => el.getBoundingClientRect();
+      return {
+        heights: rows.map((r) => Math.round(box(r).height)),
+        // From the text to the channel under it.
+        gaps: rows.map((r) => Math.round(box(r.querySelector(".ib-line3")).top - Math.max(...[...r.querySelector(".ib-text").children].map((c) => box(c).bottom)))),
+      };
+    }, ids);
+  await expect(shown.locator(`.ib-item[data-id="${ids[3]}"]`)).toHaveCount(1);
+  const before = await read();
+  expect(new Set(before.heights).size, `rows of ${before.heights}`).toBe(1);
+  expect(Math.max(...before.gaps) - Math.min(...before.gaps), `from the text to the channel: ${before.gaps}`).toBeLessThanOrEqual(1);
+  await watch(page, { next: { at: `.ib-item[data-id="${ids[1]}"]` }, last: { at: `.ib-item[data-id="${ids[3]}"]` } });
+  await shown.locator(".ib-head").getByRole("button", { name: "Prendi in carico" }).click();
+  await expect(shown.locator(".ib-item.current .ib-by")).toHaveText("Agent");
+  await page.waitForTimeout(300);
+  const was = await seen(page);
+  expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
+  expect(await read()).toEqual(before);
+});
+
+test("with only one's own offices shown, an empty view or filter says so and how many there are in all; «Assegnate a me» says none anywhere", async ({ page, request }) => {
+  await page.setViewportSize(LAPTOP);
+  const mine = await signInAs(page, "agent", { lang: "it" });
+  const admin = api(request);
+  const t = (await admin("GET", "/teams")).teams.find((x) => x.id === made.teams[0].id);
+  await admin("PUT", `/teams/${t.id}`, { name: t.name, description: t.description, hours: t.hours, contacts: t.contacts, memberIds: [made.colleague, mine], revision: t.revision });
+  // The answers of a day with nothing for one's own offices, and some for the others.
+  await page.route(/\/v1\/admin\/conversations\?/, (r) => (new URL(r.request().url()).searchParams.get("team") === "mine" ? r.fulfill({ json: { items: [], nextCursor: null } }) : r.continue()));
+  await page.route(/\/v1\/admin\/conversations\/counts/, (r) => {
+    const own = new URL(r.request().url()).searchParams.get("team") === "mine";
+    const n = (x) => (own ? 0 : x);
+    return r.fulfill({ json: { waiting: n(4), unanswered: n(1), mine: 0, active: n(3), resolved: n(12), staleHours: 24, waitingBySite: {} } });
+  });
+  for (const [hash, text, all] of [
+    ["tab=waiting", "Nessuno in attesa nei tuoi uffici.", "Tutti gli uffici (4)"],
+    ["tab=active", "Nessuna richiesta in corso nei tuoi uffici.", "Tutti gli uffici (3)"],
+    ["tab=resolved", "Nessuna richiesta risolta nei tuoi uffici negli ultimi 30 giorni.", "Tutti gli uffici (12)"],
+    [`tab=active&site=${made.widgets[0].id}`, "Nessuna richiesta nei tuoi uffici con questi filtri.", "Tutti gli uffici (3)"],
+    ["tab=mine", "Nessuna richiesta assegnata a te, in nessun ufficio.", null],
+  ]) {
+    const shown = await inboxAt(page, `#/inbox?${hash}&team=mine`);
+    await expect(shown.locator(".ib-empty > span"), hash).toHaveText(text);
+    if (all) await expect(shown.locator(".ib-empty > .btn"), hash).toHaveText(all);
+    else await expect(shown.locator(".ib-empty > .btn"), hash).toBeHidden();
+  }
+  // Every office shown: nothing left out, nothing said about offices.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const shown = await inboxAt(page, "#/inbox?tab=active&q=nessuna-con-questo-testo&groups=all");
+  await expect(shown.locator(".ib-empty > span")).toHaveText("Nessuna richiesta con questi filtri.");
+});
+
+test("a request opened by its address on a slow connection shows once, in its place, at its newest message", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  const cid = await add("Aperta dal suo indirizzo", 30, { messages: 30 });
+  await late(page, /\/v1\/admin\/(conversations|me\/presence|saved-replies|widgets|assistants)/, 500);
+  for (const size of [LAPTOP, PHONE]) {
+    await page.setViewportSize(size);
+    await page.goto("about:blank");
+    // From the page's first frame.
+    await page.addInitScript(() => {
+      const w = (window.__opened = []);
+      const read = () => {
+        const [box, last] = [".ib", ".ib-msg:last-child"].map((s) => document.querySelector(`section.page:not(.pending) ${s}`));
+        const y = (el) => (el?.checkVisibility({ visibilityProperty: true }) ? Math.round(el.getBoundingClientRect().top) : null);
+        const now = `${y(box)} ${y(last)}`;
+        if (w.at(-1)?.join(" ") !== now) w.push([y(box), y(last)]);
+        requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+    await page.goto(`/admin/#/inbox?tab=waiting&site=${made.widgets[0].id}&groups=all&c=${cid}`);
+    const shown = shownPage(page);
+    await expect(shown.locator(".ib-msg").last()).toBeInViewport({ ratio: 1, timeout: 20_000 });
+    await page.waitForTimeout(500);
+    const was = (await page.evaluate(() => window.__opened)).filter(([box]) => box !== null);
+    expect(new Set(was.map(([box]) => box)).size, `${size.width} px, the box: ${JSON.stringify(was)}`).toBe(1);
+    expect(new Set(was.map(([, last]) => last).filter((y) => y !== null)).size, `${size.width} px, its newest message: ${JSON.stringify(was)}`).toBe(1);
+  }
+});
+
+test("«Filtri» opens over the list, which does not move, and stays open while one chooses in it; Escape and a click elsewhere close it", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  for (let i = 0; i < 6; i++) await add(`Richiesta ${i + 1}`, 60 - i, { widget: i % 2 });
+  for (const size of [LAPTOP, { width: 1093, height: 614 }, PHONE]) {
+    await page.setViewportSize(size);
+    const shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+    const [button, box] = [shown.locator(".ib-filters-btn"), shown.locator(".ib-filters")];
+    await expect(shown.locator(".ib-item").first()).toBeVisible();
+    await watch(page, { row: { at: ".ib-item" }, list: { at: ".ib-list" }, search: { at: ".ib-search" } });
+    await button.click();
+    await expect(box).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(100);
+    const was = await seen(page);
+    expect([was.row.length, was.list.length, was.search.length], `${size.width}: ${JSON.stringify(was)}`).toEqual([1, 1, 1]);
+    await expectAccessible(page, { include: ".ib-listpane" });
+    const channel = box.getByLabel("Canale");
+    await channel.focus();
+    await channel.selectOption({ label: "Sito fermo" });
+    await expect(button).toHaveText("Filtri (1)");
+    await expect(box).toBeVisible();
+    await expect(channel).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.click();
+    await expect(box).toBeVisible();
+    await page.mouse.click(size.width - 4, 4);
+    await expect(box).toBeHidden();
+  }
+});
+
+test("on a phone «Indietro» goes back to the list where it was left, the focus on the request that was open", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  await page.setViewportSize(PHONE);
+  const ids = [];
+  for (let i = 0; i < 16; i++) ids.push(await add(`Richiesta in fondo ${i + 1}`, 60 - i, { messages: 20 }));
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[0].id}&groups=all`);
+  const row = shown.locator(`.ib-item[data-id="${ids[11]}"]`);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(200);
+  const y = Math.round((await row.boundingBox()).y);
+  for (const how of ["the button", "the browser"]) {
+    await row.locator(".ib-open").click();
+    await expect(shown.locator(".ib-msg").last()).toBeInViewport({ timeout: 15_000 });
+    await watch(page, { row: { at: `.ib-item[data-id="${ids[11]}"]` } });
+    if (how === "the button") await shown.locator(".ib-back").click();
+    else await page.goBack();
+    await expect(row, how).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(200);
+    const was = (await seen(page)).row.filter(Boolean);
+    expect(was, `${how}: ${was}`).toHaveLength(1);
+    expect(Math.abs((await row.boundingBox()).y - y), how).toBeLessThanOrEqual(1);
+    if (how === "the button") await expect(row.locator(".ib-open")).toBeFocused();
+  }
+});
+
+test("choosing a view, a channel or an office keeps the focus on it, or on the button of the views; a search goes on being typed while the list is read", async ({ page }) => {
+  await signInAs(page, "agent", { lang: "it" });
+  for (const [i, title] of ["Carta d'identità", "Carta geografica", "Residenza"].entries()) await add(title, 60 - i, { widget: i % 2 });
+  await page.setViewportSize(LAPTOP);
+  let shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+  for (const at of ['[data-view="active"]', '[data-view="waiting"]', `[data-site="${made.widgets[0].id}"]`, '[data-team="mine"]', '[data-team="all"]']) {
+    await shown.locator(`.ib-rail ${at}`).focus();
+    await page.keyboard.press("Enter");
+    // Drawn again: the choice is the one of the page shown.
+    await expect(shown.locator(`.ib-rail ${at}.current`), at).toBeFocused();
+  }
+  await page.setViewportSize({ width: 1093, height: 614 });
+  shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+  await shown.locator(".ib-views-btn").click();
+  await shown.locator('.ib-rail [data-view="active"]').click();
+  await expect(shown.locator(".ib-views-btn")).toContainText("In corso");
+  await expect(shown.locator(".ib-views-btn")).toBeFocused();
+
+  // Typed with a pause in the middle, the list slow to come: nothing typed is lost, and the list is the whole text's.
+  await page.setViewportSize(LAPTOP);
+  shown = await inboxAt(page, "#/inbox?tab=waiting&groups=all");
+  await late(page, /\/v1\/admin\/conversations\?/, 700);
+  await shown.locator(".ib-search").click();
+  await page.keyboard.type("carta");
+  await page.waitForTimeout(700);
+  await page.keyboard.type(" d'identità", { delay: 60 });
+  await expect(page).toHaveURL(/q=carta(\+|%20)d(%27|')identit/, { timeout: 15_000 });
+  await expect(shown.locator(".ib-item .ib-title")).toHaveText(["Carta d'identità"], { timeout: 15_000 });
+  await expect(shown.locator(".ib-search")).toHaveValue("carta d'identità");
+  await expect(shown.locator(".ib-search")).toBeFocused();
+});
