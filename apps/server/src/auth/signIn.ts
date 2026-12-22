@@ -31,6 +31,7 @@ import { inBackground } from "../lib/background.js";
 import { deriveKey, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause } from "../lib/errors.js";
 import { randomToken } from "../lib/ids.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
 import { activeTraceIds } from "../lib/telemetry.js";
@@ -517,7 +518,8 @@ export class SignIns {
         WHERE id = ${account.id} AND (${sql(column)} IS NULL OR ${sql(column)} < now() - make_interval(secs => ${NOTICE_EVERY_SECONDS}))
         RETURNING email`;
       if (!r) return;
-      const text = mailText({ kind, organisation: account.tenant_name, email: r.email, at: new Date(), address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
+      const text = mailText({ kind, organisation, email: r.email, at: new Date(), address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
   }

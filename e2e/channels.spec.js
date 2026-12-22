@@ -137,7 +137,7 @@ test("a test message's recipient is no unsaved change: closing asks nothing, whi
     await form.locator('input[name="privacyUrl"]').fill("https://www.example.com/privacy");
     await close();
     const ask = form.last();
-    await expect(ask).toContainText("Leave without saving your changes?");
+    await expect(ask).toContainText("Save your changes before leaving?");
     await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(form).toHaveCount(0);
   } finally {

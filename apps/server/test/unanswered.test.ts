@@ -305,4 +305,17 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
     expect(run!.tool_calls?.map((c) => c.name)).toEqual(["read_source_page"]);
     expect(run!.unanswered).toBe(true);
   }, 120_000);
+
+  it("titles the search, page and playbook steps in the question's language", async () => {
+    // In English for every language before 1.0.55.
+    const convs = [await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? playbook"), await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? opened")];
+    const steps = await sql<{ name: string; title: string }[]>`
+      SELECT e.data->>'name' AS name, e.data->>'title' AS title FROM run_events e JOIN runs r ON r.id = e.run_id
+      WHERE r.conversation_id IN ${sql(convs)} AND e.type = 'tool.started' ORDER BY r.created_at, e.seq`;
+    expect(steps.map((x) => [x.name, x.title])).toEqual([
+      ["search_knowledge", "Ricerca nelle informazioni del sito"],
+      ["open_playbook", "Consultazione della procedura"],
+      ["read_source_page", "Lettura della pagina"],
+    ]);
+  }, 120_000);
 });

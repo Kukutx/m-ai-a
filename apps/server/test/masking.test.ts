@@ -491,7 +491,7 @@ describe("text from the page, memory, files and the team", () => {
 
   it("masks memory facts saved without masking", () => {
     const rows = [{ id: "mem_1", content: "Email: mario.rossi@example.com, tel 333 1234567" } as MemoryRow];
-    const session = (redact: boolean) => memorySession(null as never, { tenantId: "t", subjectId: "user:1", conversationId: "c", redact, rows });
+    const session = (redact: boolean) => memorySession(null as never, { tenantId: "t", subjectId: "user:1", conversationId: "c", redact, rows, title: "Memory updated" });
     expect(session(true).facts).toEqual(["Email: [email], tel [phone]"]);
     expect(session(false).facts).toEqual([rows[0]!.content]);
   });

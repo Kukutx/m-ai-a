@@ -210,4 +210,19 @@ describe.skipIf(!DB)("long-term memory (postgres)", () => {
     const left = await sql<{ content: string }[]>`SELECT content FROM memories WHERE subject_id = 'user:cap'`;
     expect(left.map((r) => r.content)).toEqual(["Fact 54"]);
   });
+
+  it("titles its steps in the language of the question", async () => {
+    // «Saving to memory» and «Updating memory», in English for every language, before 1.0.55.
+    await admin("PATCH", `/assistants/${assistantId}`, { memory: true }, 200);
+    const carla = await userSession("carla");
+    await ask(carla, "remember Abita a Roma, vicino al municipio della città");
+    await ask(carla, "forget 1");
+    const steps = await sql<{ name: string; title: string }[]>`
+      SELECT e.data->>'name' AS name, e.data->>'title' AS title FROM run_events e
+      WHERE e.type = 'tool.started' AND e.data->>'name' IN ('remember', 'forget') ORDER BY e.created_at DESC, e.seq DESC LIMIT 2`;
+    expect(steps.reverse().map((x) => [x.name, x.title])).toEqual([
+      ["remember", "Memoria aggiornata"],
+      ["forget", "Memory updated"],
+    ]);
+  });
 });

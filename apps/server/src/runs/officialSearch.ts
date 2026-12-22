@@ -12,7 +12,7 @@ import { PII_PLACEHOLDERS, redactPii } from "../lib/pii.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
-import { sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
+import { OWN_PART_ONLY, sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
 import type { AnswerIn } from "./answerIn.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -34,7 +34,8 @@ export function officialToolDef(domains: readonly string[]): ToolDef {
       "answer it only in part or not at all: a passage that only mentions the subject, or gives only this organization's part (booking, office), " +
       "does not answer what it leaves out, typically the documents needed, the cost, the time it takes, the steps or who issues it. Search for the missing part. " +
       "Do not use it when the sources already answer everything the question asks. " +
-      "Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees). " +
+      "Never use it for this organization's own facts (its offices, opening hours, local services, events, people, local fees), " +
+      `${OWN_PART_ONLY} ` +
       "Write the query as a few search words in the language of those websites. Do not repeat a search with the same query. " +
       "The words go to a search engine: keep personal data out of them (no names, tax codes, addresses, case or file numbers), only the subject.",
     parameters: {
@@ -212,6 +213,23 @@ export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId:
 }
 
 /**
+ * {link} in the clause: the page under its own name. Told only «the page's address as a Markdown link», models wrote
+ * the address as the link's text ([https://…](https://…)). Told to write the name in the answer's language, with an
+ * example, an Italian answer linked an English page as «Rilascio e rinnovo in Italia» (a name the page does not have)
+ * and another copied the example («Electronic identity card»): the text is the title the passage carries (the
+ * website's name when the page has none), word for word.
+ */
+export const OFFICIAL_LINK =
+  "a Markdown link to that page whose text is the passage's title attribute, word for word: never its address, nor a name of your own or a translation";
+
+/**
+ * The clause names the website; the facts still carry their passages' numbers. Without this, answers whose facts all
+ * came from an official website often had no [n] at all (the clause and its link read as the citation).
+ */
+export const OFFICIAL_CITE =
+  "That sentence does not replace the citations: cite the passages you use with their index numbers (e.g. [12]), as for any source, so that every paragraph or list with facts from them carries the number of the passage they come from.";
+
+/**
  * What the model is told with official passages, in the answer's language where it is said to the visitor: that it is
  * not on the organisation's site and whose it is, with the page's link (the fixed clause, `officialNotOnSite`); a fee
  * or deadline with a local part is never one sum the organisation did not state; its own sources come first.
@@ -219,7 +237,8 @@ export async function takeOfficialSearch(sql: Tx, tenantId: string, assistantId:
 export function officialNote(language: string | null | undefined): string {
   return (
     "These passages come from official public websites outside this organization's own site (official_site names each one). " +
-    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it), and {link} the page's address as a Markdown link; then cite the passages as usual. ` +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} the official_site of the passage you take it from, exactly as written there (e.g. interno.gov.it, normattiva.it), and {link} ${OFFICIAL_LINK}. ` +
+    `${OFFICIAL_CITE} ` +
     "That sentence is about what you take from these passages only: when the answer also gives this organization's own part from its sources (booking, office, local fees), keep that part as they state it, cited with their numbers, and put the sentence before the part taken from these passages, not before the whole answer. " +
     "When a fee, deadline or requirement has a national part and a local part (e.g. the state fee of an identity card plus the municipality's own fees), never add them into one sum unless this organization's own sources state that sum: give the national part as the official website states it, and say that the local part is set by this organization (give it only as its own sources state it). " +
     "For this organization's own procedures, offices and local rules, its own sources come first: if they differ, follow them and mention the difference."

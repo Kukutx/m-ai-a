@@ -12,6 +12,7 @@ import { iso } from "../lib/time.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "./fewAtATime.js";
 import { availabilityOf, dayOf } from "../models/expiry.js";
 import { countedRun, unansweredRun } from "./unanswered.js";
+import { answeredGaps, GAPS_CHECKED } from "../knowledge/answerLinks.js";
 
 /**
  * True for an IANA zone name (or UTC); otherwise the caller falls back to UTC. UTC offsets are refused:
@@ -99,7 +100,7 @@ export async function periodBounds(sql: Sql, days: number, tz: string): Promise<
 export async function overview(sql: Sql, tenantId: string, days: number, timeZone: string, warnDays = 60, sites: Sites = null): Promise<Overview> {
   const tz = validTimeZone(timeZone) ? timeZone : "UTC";
   const { from, to, prevFrom, prevTo } = await periodBounds(sql, days, tz);
-  const [current, previous, daily, [attention], failedSources, failedMcpServers, ending, paused] = await fewAtATime(REPORT_QUERY_WIDTH, [
+  const [current, previous, daily, [attention], failedSources, failedMcpServers, ending, paused, gapRows] = await fewAtATime(REPORT_QUERY_WIDTH, [
     () => period(sql, tenantId, from, to, sites),
     () => period(sql, tenantId, prevFrom, prevTo, sites),
     // `to` is exclusive: the last day is that of its last millisecond.
@@ -132,7 +133,14 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
       WHERE tenant_id = ${tenantId} AND enabled AND available_until IS NOT NULL ORDER BY available_until, name`,
     () => sql<Pick<WidgetRow, "id" | "name" | "kind" | "paused_at" | "paused_by" | "pause_mode">[]>`
       SELECT id, name, kind, paused_at, paused_by, pause_mode FROM widgets WHERE tenant_id = ${tenantId} AND paused_at IS NOT NULL${inSites(sql, sites, sql`id`)} ORDER BY paused_at, name`,
+    // The gaps most asked, to leave out those a verified answer was saved for since (1.0.55), as Insights does.
+    () => sql<{ question: string; last: Date; assistants: string[] }[]>`
+      SELECT min(m.content) AS question, max(m.created_at) AS last, array_agg(DISTINCT cv.assistant_id) AS assistants
+      FROM runs r JOIN messages m ON m.id = r.user_message_id JOIN conversations cv ON cv.id = r.conversation_id
+      WHERE r.tenant_id = ${tenantId} AND r.created_at >= ${from} AND ${unansweredRun(sql)}${inSites(sql, sites, sql`r.widget_id`)}
+      GROUP BY lower(regexp_replace(btrim(m.content), '\\s+', ' ', 'g')) ORDER BY count(*) DESC, max(m.created_at) DESC LIMIT ${GAPS_CHECKED}`,
   ]);
+  const answered = (await answeredGaps(sql, tenantId, gapRows.map((g) => ({ question: g.question, lastAskedAt: g.last, assistantIds: g.assistants })))).filter(Boolean).length;
   const expiringModels = ending
     .map((m) => {
       const day = dayOf(m.available_until)!;
@@ -146,7 +154,7 @@ export async function overview(sql: Sql, tenantId: string, days: number, timeZon
     daily,
     attention: {
       waitingHandoffs: attention!.waiting,
-      knowledgeGaps: attention!.gaps,
+      knowledgeGaps: Math.max(0, attention!.gaps - answered),
       downvoted: attention!.down,
       failedAnswers: attention!.failed,
       failedSources,

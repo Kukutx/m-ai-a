@@ -47,7 +47,7 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, type FailureCode } from "../i18n/messages.js";
+import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, type FailureCode, type Messages } from "../i18n/messages.js";
 import { withPageNames } from "../i18n/phrases.js";
 import { chooseLanguage } from "../i18n/answerLanguages.js";
 import { answerLanguagesOf } from "../db/store.js";
@@ -417,6 +417,8 @@ export class RunExecutor {
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
+    /** The steps' titles, in the answer's language. */
+    t: Pick<Messages, "searchStep" | "pageStep" | "handoffStep">,
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
     const tools = new Map<string, RunTool>();
@@ -424,7 +426,7 @@ export class RunExecutor {
     if (a.agentic_search && a.source_ids.length) {
       tools.set(SEARCH_TOOL, {
         def: searchToolDef,
-        title: "Searching the knowledge base",
+        title: t.searchStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => {
@@ -435,7 +437,7 @@ export class RunExecutor {
       // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
       tools.set(SOURCE_PAGE_TOOL, {
         def: sourcePageToolDef,
-        title: "Reading a page",
+        title: t.pageStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => ({ content: await onOpenPage(input), isError: false }),
@@ -444,7 +446,7 @@ export class RunExecutor {
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
         def: handoffToolFor(confirm),
-        title: "Contacting the team",
+        title: t.handoffStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => ({ content: await onHandoff(String(input.reason ?? "")), isError: false }),
@@ -797,12 +799,12 @@ export class RunExecutor {
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
           def: playbookToolDef(playbooks),
-          title: "Reading the playbook",
+          title: t.playbookStep,
           kind: "builtin",
           confirm: false,
           run: async (input) => {
@@ -878,7 +880,7 @@ export class RunExecutor {
       }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
-        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
+        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows, title: t.memoryStep });
         memory = mem.facts;
         for (const t of mem.tools) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
       }

@@ -121,9 +121,10 @@ export function knowledgeSearch(
     // and so does a copy with a word of this question that the given passage lacks (another office's name or e-mail).
     const query = q.slice(0, 300);
     const asked = queryTokens(query);
+    // A short page given whole is named by its document (none of its passages is new), one given by two passages by both.
     const given = sources
       .flatMap((s) => [s, ...(s.copies ?? []).filter((c) => !parallelSections(s, c) && !keptApart(asked, c, s))])
-      .flatMap((s) => (s.chunkId ? [s.chunkId] : []));
+      .flatMap((s) => s.given ?? (s.chunkId ? [s.chunkId] : []));
     const found = await find(query, given);
     const fresh: SourcePassage[] = [];
     for (const f of found) {

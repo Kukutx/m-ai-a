@@ -36,7 +36,7 @@ import {
   HandoffState,
   InboxCounts,
   StaleFilter,
-  MessageList,
+  AdminMessageList,
   ModelAliasInfo,
   PauseWidgetInput,
   RestoreVersionInput,
@@ -50,6 +50,7 @@ import {
   VerifiedAnswerImport,
   VerifiedAnswerImportResult,
   VerifiedAnswerInput,
+  VerifiedAnswerSaved,
   Widget,
   WidgetInput,
   WidgetListQuery,
@@ -111,6 +112,7 @@ import { can, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permission
 import { isListSource, refusedState, shorterListId } from "../../knowledge/apiSyncState.js";
 import { embedSourceDescriptions, organizationTimeZone, upsertDocument, type ShorterListAcceptance } from "../../knowledge/ingest.js";
 import { answerKey, checkImportRows, deleteAnswer, deleteSourceDocument, importAnswers, listAnswers, saveAnswer } from "../../knowledge/answers.js";
+import { correctedReplies, linkAnswer, replyCorrected } from "../../knowledge/answerLinks.js";
 import { AnswersFileError, answersFileDisposition, NOT_TEXT_CHARS, readAnswersFile } from "../../knowledge/answersFile.js";
 import { createSourceChecked, updateSourceChecked, type SourceWriter } from "../../knowledge/sources.js";
 import { documentProblem, DocumentWithoutTextError, extractDocument } from "../../knowledge/extract.js";
@@ -892,17 +894,29 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "A question (first line; further lines are other ways people ask it) and the answer the team checked. " +
         "Assistants that read this source follow it over other sources when it answers the visitor's question. Send `id` to replace an answer. " +
         `With \`id\`: ${REVISION_CHECK} A save that changes nothing keeps the revision.`,
-      auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswer },
+      auth: "admin", body: VerifiedAnswerInput, response: { status: 200, schema: VerifiedAnswerSaved },
     },
     async (c, { body }) => {
       const src = await answersSource(c);
       // A question copied from a visitor is masked: roles that only read configuration see answers.
-      const { fromVisitor, ...input } = body;
+      const { fromVisitor, origin, ...input } = body;
       const r = await saveAnswer(s.ingest, src, fromVisitor ? { ...input, question: redactPii(input.question), fromVisitor } : input, actorName(c));
       if (!r) throw notFound("answer");
       await setSourceStatus(sql, tid(c), src.id, "succeeded");
       await sourceChanged(sql, tid(c), src.id);
-      return c.json(r.answer);
+      if (!origin) return c.json(r.answer);
+      // What it was written for (a reply, a gap), so the console can say it is done. The answer is saved either way; a
+      // link that failed is said, so the console marks nothing and a save again tries again.
+      const linked = await linkAnswer(sql, tid(c), r.answer.id, origin).then(
+        () => true,
+        (err) => (s.log.warn({ err }, "linking a verified answer failed"), false),
+      );
+      // Whether the reply now counts as corrected; the answer and its link are stored already, so a failure here leaves
+      // it unsaid (the console reads it again) rather than reporting a save that went through as failed.
+      const corrected = !origin.messageId
+        ? undefined
+        : linked && (await replyCorrected(sql, tid(c), origin.messageId).catch((err: unknown) => (s.log.warn({ err }, "checking a corrected reply failed"), undefined)));
+      return c.json({ ...r.answer, origin: { linked, ...(corrected !== undefined ? { corrected } : {}) } } satisfies VerifiedAnswerSaved);
     });
 
   route(app, {
@@ -1105,14 +1119,23 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       return c.json(await inboxCounts(sql, tid(c), actor.id, { ...query, staleHours: hours, scope: actor.widgetScope ?? null }));
     });
 
-  route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: MessageList } },
+  route(app, { method: "get", path: "/v1/admin/conversations/{id}/messages", tag: A, summary: "Read a conversation", auth: "admin", query: AdminPage, response: { status: 200, schema: AdminMessageList } },
     async (c, { query }) => {
       const conv = await adminGetConversation(sql, tid(c), param(c, "id"));
       if (!conv) throw notFound("conversation");
       const rows = await listMessages(sql, tid(c), conv.id, query.limit + 1, query.cursor ?? null);
       const hasMore = rows.length > query.limit;
       const items = hasMore ? rows.slice(1) : rows;
-      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null });
+      // Replies a verified answer was saved for since (1.0.55), with the question before each (the extra row read helps).
+      const replies = items.flatMap((m) => {
+        if (m.role !== "assistant" || m.author_name) return [];
+        const at = rows.indexOf(m);
+        const asked = rows.slice(0, at).reverse().find((x) => x.role === "user");
+        return [{ id: m.id, question: asked?.content ?? null, createdAt: m.created_at, assistantId: conv.assistant_id }];
+      });
+      const corrections = await correctedReplies(sql, tid(c), replies);
+      // Only when there are some: a page with none reads as the visitor's does.
+      return c.json({ items: items.map(toMessage), nextCursor: hasMore ? (items[0]?.id ?? null) : null, ...(corrections.length ? { corrections } : {}) } satisfies AdminMessageList);
     });
 
   route(app, {

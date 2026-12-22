@@ -48,6 +48,8 @@ test("after an assistant's save, the readiness dialog says which widget is not r
     await openPage(page, "assistants");
     await page.locator("main tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/readiness?assistantId=${assistant.id}`));
+    // A change to save: with none, Save says «No changes» and sends nothing (lib/saving.js).
+    await page.locator("dialog[open]").getByRole("textbox", { name: "Name", exact: true }).fill(`${name} v2`);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
     const shown = page.getByRole("dialog", { name: `Readiness check: ${name} widget` });

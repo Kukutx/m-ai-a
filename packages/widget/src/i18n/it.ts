@@ -60,6 +60,8 @@ export default {
   stepHandoff: "Contatto con un operatore",
   stepPlaybook: "Consultazione della procedura",
   stepPage: "Lettura della pagina",
+  stepOfficial: "Consultazione dei siti istituzionali",
+  stepLaw: "Lettura della norma",
   memoryTitle: "Cosa ricordo",
   memoryHint: "Informazioni ricevute che ricordo nelle conversazioni successive. Quelle eliminate qui non le ricordo più.",
   memoryEmpty: "Non ricordo ancora nulla.",
