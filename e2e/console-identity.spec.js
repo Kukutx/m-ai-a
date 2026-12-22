@@ -23,7 +23,10 @@ async function otherOrganization() {
   return { tenantId: tenant.id, key };
 }
 
-test.afterEach(async () => {
+test.afterEach(async ({ page }) => {
+  // The console still open reads the waiting count on its own: closed first, so no read is refused (403, an error in
+  // its console) once its organization is suspended.
+  await page.close();
   const { deleteTenant } = await tenants();
   await withTestDatabase(async (sql) => {
     for (const id of made.splice(0)) {
