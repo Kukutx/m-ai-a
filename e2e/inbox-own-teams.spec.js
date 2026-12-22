@@ -88,13 +88,20 @@ test("with an office of one's own the Inbox opens on it; every office is one pre
   await expect(shown.locator(".ib-listtitle .muted")).toHaveText(String((await titles(shown)).length));
   await expect(page.locator('.nav [data-view="inbox"] .nav-count')).toContainText(String(all));
 
-  // Every office: one press, and kept for the next time, also in another tab of this browser.
+  // Every office: one press, and kept for the next time, also in another tab of this browser. Neither the address nor
+  // the requests name an office «all»: a console before 1.0.56 would look for it.
+  const asked = [];
+  page.on("request", (r) => r.url().includes("/v1/admin/conversations") && asked.push(r.url()));
   await link("all").click();
-  await expect(page).toHaveURL(/team=all/);
+  await expect(page).toHaveURL(/groups=all/);
+  expect(page.url()).not.toContain("team=");
   await expect(link("all")).toHaveAttribute("aria-current", "true");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.filter((u) => u.includes("team="))).toEqual([]);
   await expect.poll(() => titles(shown)).toContain("Cambio di residenza");
   await expect(link("all").locator(".ib-count")).toHaveCount(0);
-  await page.goto("/admin/#/replies");
+  // The next visit, from an empty tab: nothing of the page before is still on screen.
+  await page.goto("about:blank");
   shown = await inbox(page);
   await expect(link("all")).toHaveAttribute("aria-current", "true");
   await expect.poll(() => titles(shown)).toContain("Cambio di residenza");
@@ -102,10 +109,60 @@ test("with an office of one's own the Inbox opens on it; every office is one pre
   // Back to one's own, kept too.
   await link("mine").click();
   await expect(page).toHaveURL(/team=mine/);
-  await page.goto("/admin/#/replies");
+  // The browser's way back shows the list it left, whatever was chosen since.
+  await page.goBack();
+  await expect(link("all")).toHaveAttribute("aria-current", "true");
+  await page.goForward();
+  await expect(link("mine")).toHaveAttribute("aria-current", "true");
+  await page.goto("about:blank");
   shown = await inbox(page);
   await expect(link("mine")).toHaveAttribute("aria-current", "true");
   await expect.poll(() => titles(shown)).not.toContain("Cambio di residenza");
+});
+
+test("a view saved with every office shown says so in its address, and nothing in it is an office «all»", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1509, height: 900 });
+  await operatorOf(page, request, [0]);
+  const shown = await inbox(page, "#/inbox?tab=waiting&q=residenza&groups=all");
+  await expect.poll(() => titles(shown)).toEqual(["Cambio di residenza"]);
+  await shown.locator(".ib-filters-btn").click();
+  await shown.getByRole("button", { name: "Salva come vista" }).click();
+  await shown.getByRole("textbox", { name: "Nome della vista" }).fill("Residenze");
+  await shown.locator(".ib-filters form").getByRole("button", { name: "Salva" }).click();
+  await expect(shownAt(page).locator(".ib-mine .ib-view")).toHaveAttribute("href", "#/inbox?tab=waiting&q=residenza&groups=all");
+  const kept = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("m-ai-a-admin-inbox-views:"))[1]);
+  expect(JSON.parse(kept)).toEqual([{ name: "Residenze", tab: "waiting", site: "", assistant: "", q: "residenza", team: "" }]);
+});
+
+test("rows are of one height with or without an office, whose name is beside the channel; the text is right under its title", async ({ page, request }) => {
+  await operatorOf(page, request, [0]);
+  const added = [await add("Domanda di rateizzazione della tassa rifiuti per un nucleo familiare numeroso residente fuori comune", 0, 6), await add("Passo carrabile", null, 5)];
+  try {
+    for (const [width, height] of [
+      [1526, 790],
+      [1366, 768],
+      [1093, 614],
+    ]) {
+      const what = `${width} × ${height}`;
+      await page.setViewportSize({ width, height });
+      const shown = await inbox(page, `#/inbox?tab=waiting&q=${encodeURIComponent("scrivo per")}`);
+      await expect.poll(() => titles(shown)).toEqual(expect.arrayContaining(["Passo carrabile", "Rata della TARI"]));
+      await page.evaluate(() => document.fonts.ready);
+      const rows = await shown.locator(".ib-item").evaluateAll((els) =>
+        els.map((el) => {
+          const box = (s) => el.querySelector(s)?.getBoundingClientRect();
+          const [title, text, site, office] = [box(".ib-title"), box(".ib-line2"), box(".ib-from-site"), box(".ib-team")];
+          return { name: el.querySelector(".ib-title").textContent, height: Math.round(el.getBoundingClientRect().height * 2) / 2, gap: text.top - title.bottom, office: office && Math.abs(office.top + office.height / 2 - (site.top + site.height / 2)), within: !office || office.right <= el.getBoundingClientRect().right };
+        }),
+      );
+      expect(rows.filter((r) => r.office !== undefined).length, what).toBeGreaterThan(0);
+      expect(rows.filter((r) => r.office === undefined).length, what).toBeGreaterThan(0);
+      expect(new Set(rows.map((r) => r.height)).size, `${what}: ${JSON.stringify(rows)}`).toBe(1);
+      expect(rows.filter((r) => r.gap > 8 || r.office > 2 || !r.within), what).toEqual([]);
+    }
+  } finally {
+    await remove(...added);
+  }
 });
 
 test("a request of another office opens by its address, as from an alert or an e-mail, with the list on one's own", async ({ page, request }) => {
@@ -226,12 +283,22 @@ test("on a phone one's own offices are named above the list, and × shows every 
   await expect(shown.locator(".ib-chip")).toHaveCount(0);
   await expect.poll(() => titles(shown)).toEqual(expect.arrayContaining(Object.keys(made.open)));
   // Kept: the next visit has no chip either.
-  await page.goto("/admin/#/replies");
+  await page.goto("about:blank");
   await expect((await inbox(page)).locator(".ib-chip")).toHaveCount(0);
 });
 
 test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the × beside «I miei uffici» takes a finger, and the panel says what they also have", async ({ page, request }) => {
+    await operatorOf(page, request, [0]);
+    const shown = await inbox(page);
+    const x = await shown.locator(".ib-chip-x").boundingBox();
+    expect(Math.min(x.width, x.height)).toBeGreaterThanOrEqual(44);
+    await shown.locator(".ib-views-btn").click();
+    await expect(shown.locator('.ib-teams [data-team="mine"]')).toHaveText("I miei uffici e quelle senza ufficio");
+    await expect(shown.locator(".ib-view-also")).toBeInViewport({ ratio: 1 });
+  });
 
   test("the way to every office, where nobody waits for one's own, is a button of 44 px with its text in the middle", async ({ page, request }) => {
     await operatorOf(page, request, [1]);

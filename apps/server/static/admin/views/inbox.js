@@ -236,13 +236,15 @@ function savedViews() {
 const VIEWS_MAX = 30;
 // Every group's requests, or only those of the caller's groups and the general queue (1.0.56). Someone who belongs to a
 // group sees theirs, until they choose otherwise: the last choice is kept, per person, in this browser. Without a group of
-// one's own, every request, as before. The address says it (`team=mine`, `team=all`) wherever a choice is possible, so a
-// link or the way back shows the same list.
+// one's own, every request, as before. The address says it (`team=mine`, `groups=all`) wherever a choice is possible, so a
+// link or the way back shows the same list. Every group's is not a value of `team`: a console before 1.0.56 (a tab left
+// open, a return to it) would look for a group of that name, and find nobody waiting.
 const teamKey = () => `m-ai-a-admin-inbox-team:${me?.id ?? ""}`;
 const hasOwnTeam = () => !!(me?.teams?.count && me.teams.mine);
-/** The filter by group for the address's `asked` ("" : every request). */
-function teamShown(asked) {
-  if (!me?.teams?.count || asked === "all") return "";
+/** The filter by group for the address's `params` ("" : every request). */
+function teamShown(params) {
+  const asked = params.get("team");
+  if (!me?.teams?.count || params.get("groups") === "all") return "";
   if (asked || !hasOwnTeam()) return asked ?? "";
   try {
     return localStorage.getItem(teamKey()) === "all" ? "" : "mine";
@@ -250,6 +252,8 @@ function teamShown(asked) {
     return "mine";
   }
 }
+/** What the address says of the filter by group `team`. */
+const teamInAddress = (team) => (team ? { team } : hasOwnTeam() ? { groups: "all" } : {});
 const keepTeam = (v) => {
   try {
     localStorage.setItem(teamKey(), v || "all");
@@ -406,6 +410,8 @@ export async function inbox(main) {
   resolvedNote = null;
   const skipped = bulkSkipped;
   bulkSkipped = null;
+  // Its height from the first moment it shows (inbox.css), also while what it needs is read.
+  main.closest(".page")?.classList.add("ib-page");
   await adoptBrowserName();
   const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
   const tab = params.get("tab") ?? "waiting";
@@ -414,17 +420,13 @@ export async function inbox(main) {
   const assistant = params.get("assistant") ?? "";
   const q = params.get("q") ?? "";
   // 1.0.55: «mine», the caller's groups and the general queue (only with groups).
-  const team = teamShown(params.get("team"));
-  const inAddress = (v) => v || (hasOwnTeam() ? "all" : "");
+  const team = teamShown(params);
   const filtered = !!(site || assistant || q);
   const state = { tab, c: openId, site, assistant, q, team };
+  /** The address of a list: its view, what narrows it and the request open. */
+  const addressOf = ({ tab, site, assistant, q, team, c }) => `#/inbox?${new URLSearchParams(Object.entries({ tab, site, assistant, q, ...teamInAddress(team), c }).filter(([, x]) => x))}`;
   const go = (next, quiet = false) => {
-    const s = { ...state, ...next };
-    const p = new URLSearchParams();
-    p.set("tab", s.tab);
-    s.team = inAddress(s.team);
-    for (const k of ["site", "assistant", "q", "team", "c"]) if (s[k]) p.set(k, s[k]);
-    const hash = `#/inbox?${p}`;
+    const hash = addressOf({ ...state, ...next });
     // After one's own action the address follows without asking about leaving what is written: the page drawn again
     // keeps it (act).
     if (!quiet) location.hash = hash;
@@ -459,7 +461,7 @@ export async function inbox(main) {
     me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && (me.teams = m.teams), () => null) : null,
   ]);
   // Groups made meanwhile, the caller in one of them: drawn again, on theirs.
-  if (teamShown(params.get("team")) !== team) {
+  if (teamShown(params) !== team) {
     [carried, resolvedNote, bulkSkipped] = [carry, resolved, skipped];
     return inbox(main);
   }
@@ -468,8 +470,17 @@ export async function inbox(main) {
   const view = views.find((v) => v.id === tab) ?? views[0];
   const { widgets, assistants, siteName } = src;
   const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
-  const first = await fetchPage();
-  let conv = null;
+  // The request open, read with the list: its page is drawn once, whole.
+  const [first, opened] = await Promise.all([
+    fetchPage(),
+    openId
+      ? api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
+          if (err?.status !== 404) throw err;
+          return null;
+        })
+      : null,
+  ]);
+  let conv = opened;
   // The request open keeps its row where it was (openRow), with what it is now; the others as the server gives them.
   const listKey = JSON.stringify([view.id, site, assistant, q, team]);
   const keepOpen = (fresh) => {
@@ -485,7 +496,7 @@ export async function inbox(main) {
   // ------------------------------------------------------------ views (left)
   const countOf = (v, from = counts) => (from ? from[v.count] : null);
   /** This list's address, with `change`. */
-  const hrefOf = ({ c, ...change }) => `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, ...change, team: inAddress(change.team ?? team), c }).filter(([, x]) => x))}`;
+  const hrefOf = ({ c = null, ...change }) => addressOf({ ...state, tab: view.id, ...change, c });
   const viewLink = (v, from = counts) => {
     const n = countOf(v, from);
     const current = v.id === view.id;
@@ -540,7 +551,8 @@ export async function inbox(main) {
   const moreSites = widgets.length > 1 ? h("details", { class: "ib-more", hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
   const mine = savedViews();
   // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
-  // While only the caller's show, «All groups» says how many wait in all, as the menu does.
+  // While only the caller's show, «All groups» says how many wait in all, as the menu does. What «My groups» also has is
+  // said under it (1.0.56), the whole of it in its tip.
   const teamLinks = (from = counts) =>
     [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
       h(
@@ -550,9 +562,10 @@ export async function inbox(main) {
           href: hrefOf({ team: v }),
           "aria-current": team === v ? "true" : "false",
           "data-team": v || "all",
+          title: v ? teamWords().mineTip : "",
           onclick: () => keepTeam(v),
         },
-        h("span", { class: "ib-view-name", text: label }),
+        h("span", { class: "ib-view-name" }, label, ...(v ? [" ", h("small", { class: "ib-view-also", text: teamWords().mineAlso })] : [])),
         v ? null : siteCount(from?.everywhere?.waiting),
       ),
     );
@@ -576,7 +589,7 @@ export async function inbox(main) {
               h(
                 "div",
                 { class: "ib-saved" },
-                h("a", { class: "ib-view", href: `#/inbox?${new URLSearchParams(Object.entries({ tab: v.tab, site: v.site, assistant: v.assistant, q: v.q, team: v.team }).filter(([, x]) => x))}`, dir: "auto", text: v.name }),
+                h("a", { class: "ib-view", href: addressOf(v), dir: "auto", text: v.name }),
                 h("button", { class: "ib-x", type: "button", "aria-label": tx("Remove the view {0}", v.name), text: "×", onclick: () => (storeViews(mine.filter((_, j) => j !== i)), route()) }),
               ),
             ),
@@ -767,13 +780,13 @@ export async function inbox(main) {
         c.channel ? h("span", { class: "ib-chan", text: channelName(c.channel.provider) }) : null,
         second,
       );
+      const group = c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null;
       // The third line only when it has something to say; it wraps rather than running past the column.
       const third = present(
         // The channel, its mark and name as one, on a line of its own (the assistant is in its tip and in the
         // conversation's header); who handles it, how it ended and the wait go below.
-        chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName })) : null,
-        // Its group (1.0.55), when it has one.
-        c.team ? h("span", { class: "badge ib-team", title: `${teamWords().one}: ${c.team.name}`, dir: "auto", text: c.team.name }) : null,
+        // Its group (1.0.55), when it has one, on the same line: a row with a group is as tall as one without.
+        chanName ? h("span", { class: "ib-from", title: from }, siteDot(c.widgetId), h("span", { class: "ib-from-site", dir: "auto", text: chanName }), group) : group,
         // Who handles it; not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: c.assignee?.name ? "badge ok as-is" : "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
@@ -875,7 +888,7 @@ export async function inbox(main) {
         toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
         return saveName.focus();
       }
-      if (!storeViews([...others, { name, tab: view.id, site, assistant, q, team: inAddress(team) }])) {
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q, team }])) {
         toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
         return saveName.focus();
       }
@@ -915,7 +928,7 @@ export async function inbox(main) {
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
   // What narrows the list, named and removable here where the views are behind its title (a narrower window, inbox.css):
   // the caller's groups and the channel chosen.
-  const chip = (text, remove, change, tip = text) =>
+  const chip = (text, remove, change, tip) =>
     h(
       "span",
       { class: "ib-chip", title: tip },
@@ -924,7 +937,7 @@ export async function inbox(main) {
     );
   const siteTitle = siteName.get(site) ?? site;
   const chips = present([
-    team === "mine" ? chip(teamWords().mine, teamWords().all, { team: "" }) : null,
+    team === "mine" ? chip(teamWords().mine, teamWords().all, { team: "" }, teamWords().mineTip) : null,
     site ? chip(tx("Channel: {0}", siteTitle), tx("Remove the channel filter"), { site: "" }, siteTitle) : null,
   ]);
   // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
@@ -968,13 +981,10 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()),
-      search,
-      chips.length ? h("div", { class: "ib-chips" }, chips) : null,
-      filters,
+      // What the actions for the requests ticked stand in for; the notices under it stay.
+      h("div", { class: "ib-listtop" }, h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()), search, chips.length ? h("div", { class: "ib-chips" }, chips) : null, filters, bulkBar),
       ...present(outsideHoursBanner(hoursView)),
       alertsOffer(),
-      bulkBar,
       resolvedBox,
       skipped
         ? h(
@@ -991,12 +1001,11 @@ export async function inbox(main) {
 
   // ------------------------------------------------------------ conversation (right)
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
-  main.closest(".page")?.classList.add("ib-page");
   const box = h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane);
   // A narrower window has no room for a column of views (1.0.56): the list's title is a button with the view's name and
   // number that opens them in a panel over the page (a popover: a click elsewhere or Escape closes it and the focus goes
-  // back to the button). A choice in it closes it at once; the switch stays under the finger.
-  const inPanel = matchMedia("(max-width:1279px)");
+  // back to the button). A choice in it closes it at once; the switch stays under the finger. The same limit as inbox.css.
+  const inPanel = matchMedia("(width<1280px),(width<75em)");
   const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
   const placeViews = () => {
     const had = document.activeElement === viewsButton;
@@ -1024,8 +1033,13 @@ export async function inbox(main) {
   rail.addEventListener("beforetoggle", (e) => {
     if (e.newState === "open") rail.style.visibility = "hidden";
   });
+  // In a low window the panel covers the button it opens from: the second press of a double click there lands on a view,
+  // and chooses none. Only a press that begins in the panel counts.
+  let pressed = false;
+  rail.addEventListener("mousedown", (e) => (pressed ||= e.detail < 2), true);
   rail.addEventListener("toggle", (e) => {
     const open = e.newState === "open";
+    pressed = false;
     viewsButton.setAttribute("aria-expanded", String(open));
     rail.style.maxHeight = "";
     if (!open) return;
@@ -1039,7 +1053,11 @@ export async function inbox(main) {
   rail.addEventListener(
     "click",
     (e) => {
-      if (inPanel.matches && e.target.closest("a, button.ib-foot-link")) rail.hidePopover();
+      if (!inPanel.matches) return;
+      if (e.detail > 1 && !pressed) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (e.target.closest("a, button.ib-foot-link")) rail.hidePopover();
     },
     true,
   );
@@ -1162,15 +1180,6 @@ export async function inbox(main) {
       ),
     );
   } else {
-    conv = await api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
-      if (err?.status !== 404) throw err;
-      return null;
-    });
-    const kept = conv ? items.findIndex((c) => c.id === openId) : -1;
-    if (kept >= 0 && items[kept] === openRow?.item && !first.items.some((c) => c.id === openId)) {
-      items[kept] = conv;
-      drawList();
-    }
     // Not one this person can open (another site's, or deleted): said where it would be, with the list kept.
     if (conv) await conversationPane(pane, openId, conv, canReply, { src, siteName, back: () => go({ c: null }), follow: (next, quiet) => go({ tab: next ?? view.id }, quiet), toList: () => go({ c: null }, true), carried: carry?.id === openId ? carry : null, changed: () => checkOpen() });
     else
@@ -1754,8 +1763,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       wholeTitle.hidden = !open || !cut(heading);
       whyAll.textContent = open ? tx("Show less") : tx("Show all");
       whyAll.setAttribute("aria-expanded", String(open));
-      // It stays where it was pressed, so a second press closes: the lines grow under it. What shows above it (a title
-      // whole, the buttons of a narrow conversation) moves it by that much.
+      // It stays where it was pressed, so a second press closes: the lines grow under it. A title shown whole above it
+      // moves it by that much.
       Object.assign(whyAll.style, { alignSelf: open ? "start" : "", marginTop: "" });
       measureWhy();
       if (open) whyAll.style.marginTop = `${Math.max(0, Math.round((before - whyAll.getBoundingClientRect().top) * 10) / 10)}px`;
@@ -2066,8 +2075,8 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
     waitPart?.classList.toggle("alone", !open && !!reasonPart && reasonPart.offsetTop > waitPart.offsetTop);
-    // In a narrow conversation some parts show only with it (inbox.css).
-    const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-buttons > .btn")].some((el) => getComputedStyle(el).display === "none");
+    // In a narrow conversation some parts show only with it (inbox.css), never what one can do.
+    const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-head-meta")].some((el) => getComputedStyle(el).display === "none");
     whyAll.hidden = !open && !folded && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
   };
   if (typeof ResizeObserver === "function") {

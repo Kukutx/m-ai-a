@@ -1,8 +1,8 @@
 // The Inbox in its window (1.0.56), with and without the installation's frame: the page never scrolls, only the list and
 // the conversation do, each with a thin bar that takes nothing from the text; the column of views fits whole, its foot
 // always in sight; on a narrower window the views are a panel that the list's title opens; and nothing moves while a
-// request is opened, a view changed, a control pressed or the window resized. The frames are recorded: a still picture
-// cannot show that. With the browser's own scroll bars, which take room.
+// request is opened, a view changed, a control pressed, the window resized or another page left for this one. The frames
+// are recorded: a still picture cannot show that. With the browser's own scroll bars, which take room.
 import { randomBytes } from "node:crypto";
 import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
@@ -66,11 +66,11 @@ async function inboxAt(page, hash) {
   return shown;
 }
 
-/** What scrolls up and down in sight on the page, the side menu apart (not the list of «Altri canali» while it is closed). */
+/** What scrolls up and down on the page, the side menu apart. */
 const scrollers = (page) =>
   page.evaluate(() => {
     const root = document.scrollingElement;
-    const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.checkVisibility() && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
+    const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.getClientRects().length && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
     return [...(root.scrollHeight > innerHeight + 1 || root.scrollWidth > innerWidth + 1 ? [`the page: ${root.scrollWidth} x ${root.scrollHeight}`] : []), ...own.map((el) => el.classList[0])];
   });
 
@@ -85,6 +85,31 @@ const covered = (shown, selector) =>
       })
       .map((el) => el.textContent),
   );
+
+/** The rows of the column's foot whose text is not whole: a word broken in two, or a text past its row or over its switch. */
+const torn = (shown) =>
+  shown.locator(".ib-foot-link").evaluateAll((els) =>
+    els
+      .filter((el) => el.checkVisibility())
+      .flatMap((el) => {
+        const [row, end] = [el.getBoundingClientRect(), el.querySelector("input")?.getBoundingClientRect().left ?? Infinity];
+        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const bad = [];
+        for (let t = texts.nextNode(); t; t = texts.nextNode())
+          for (const m of t.data.matchAll(/\S+/g)) {
+            const word = document.createRange();
+            word.setStart(t, m.index);
+            word.setEnd(t, m.index + m[0].length);
+            const r = word.getBoundingClientRect();
+            const lines = new Set([...word.getClientRects()].map((x) => Math.round(x.top))).size;
+            if (lines > 1 || r.top < row.top - 1 || r.bottom > row.bottom + 1 || r.right > Math.min(row.right, end)) bad.push(`${m[0]}: ${lines} lines, ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(row.left)}-${Math.round(Math.min(row.right, end))}, ${Math.round(r.top - row.top)} from the top, ${Math.round(row.bottom - r.bottom)} from the bottom`);
+          }
+        return bad;
+      }),
+  );
+
+/** The browser's text size: 16 px, 20 at 125 %. */
+const textAt = async (page, px) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8125) } });
 
 const LAPTOPS = [
   [1509, 790],
@@ -113,20 +138,18 @@ for (const frame of [false, true]) {
         const shown = await inboxAt(page, hash);
         if (hash.includes("&c=")) await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
         await expect.poll(async () => (await scrollers(page)).filter((s) => s !== "ib-list" && s !== "ib-thread"), { message: `${what} ${hash}` }).toEqual([]);
-        // To the window's bottom, less the box's own margin and the footer.
-        const room = await shown.locator(".ib").evaluate((el) => {
-          const foot = document.querySelector(".cf-foot")?.getBoundingClientRect();
-          return { under: (foot ? foot.top : innerHeight) - el.getBoundingClientRect().bottom, foot: foot ? innerHeight - foot.bottom : 0, tall: foot?.height ?? 0 };
-        });
-        expect(room.under, `${what}: the space under the Inbox`).toBeGreaterThan(8);
-        expect(room.under, `${what}: the space under the Inbox`).toBeLessThan(40);
-        expect(Math.abs(room.foot), `${what}: the footer ends with the window`).toBeLessThanOrEqual(1);
-        expect(room.tall, `${what}: the footer on one line`).toBeLessThan(48);
+        // To the window's bottom, less the page's own margin and, in the frame, the box's: the footer, which the other
+        // pages have under the window's height, is not on this one.
+        const under = await shown.locator(".ib").evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
+        expect(under, `${what}: the space under the Inbox`).toBeGreaterThan(8);
+        expect(under, `${what}: the space under the Inbox`).toBeLessThan(frame ? 48 : 24);
+        await expect(page.locator(".cf-foot"), what).toHaveCount(frame ? 1 : 0);
+        await expect(page.locator(".cf-foot"), what).toBeHidden();
         if (hash.includes("&c=")) await expect(shown.locator('.ib-tools [type="submit"]'), what).toBeInViewport({ ratio: 1 });
       }
     }
     // Also with the browser's text at 125 %, on a laptop.
-    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await textAt(page, 20);
     await page.setViewportSize({ width: 1526, height: 790 });
     const large = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open[2]}`);
     await expect(large.locator(".ib-thread .ib-msg")).toHaveCount(8);
@@ -144,8 +167,12 @@ for (const frame of [false, true]) {
       const what = `${width} × ${height}`;
       await page.setViewportSize({ width, height });
       const shown = await inboxAt(page, "#/inbox?tab=waiting");
-      expect(await covered(shown, ".ib-rail .ib-view, .ib-rail .ib-foot-link, .ib-more > summary"), what).toEqual([]);
+      expect(await covered(shown, ".ib-rail .ib-view, .ib-rail .ib-foot-link, .ib-more > summary, .ib-teams > .ib-rail-label"), what).toEqual([]);
       await expect(shown.locator(".ib-foot-link"), what).toHaveCount(4);
+      expect(await torn(shown), what).toEqual([]);
+      // The offices under their word, and what one's own also has.
+      expect((await shown.locator(".ib-teams > .ib-rail-label").boundingBox()).height, what).toBeGreaterThan(12);
+      await expect(shown.locator('[data-team="mine"]'), what).toHaveText("I miei uffici e quelle senza ufficio");
       const inSight = shown.locator(".ib-sites > .ib-views > .ib-site").filter({ visible: true });
       const behind = shown.locator(".ib-more .ib-site");
       // Every channel once; the one with the most waiting is always in the column, and what waits behind is counted there.
@@ -188,6 +215,128 @@ test("the channel chosen stays in the column, marked, also when nothing waits th
   await expect(chosen.locator(".ib-foot-link").last()).toBeInViewport({ ratio: 1 });
 });
 
+test("with the browser's text at 125 % no word of the views is broken, and where the column has no room they open from the list's title; every action on a request is in sight", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAs(page, "admin", { lang: "it" });
+  for (const [width, height, px, column] of [
+    [1366, 768, 20, false],
+    [1440, 900, 20, false],
+    [1280, 720, 20, false],
+    [1509, 790, 20, true],
+    [1526, 790, 20, true],
+    [1920, 1080, 24, true],
+    [2576, 1290, 32, true],
+    [1440, 900, 16, true],
+    [1280, 720, 16, true],
+  ]) {
+    const what = `${width} × ${height}, text at ${px} px`;
+    await textAt(page, px);
+    await page.setViewportSize({ width, height });
+    await page.goto("about:blank");
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open[2]}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${px}px`);
+    for (const name of ["Prendi in carico", "Segna come risolta", "Trasferisci a…"]) await expect(shown.locator(".ib-head").getByRole("button", { name }), `${what}: ${name}`).toBeInViewport({ ratio: 1 });
+    await expect(shown.locator(".ib-views-btn"), what).toHaveCount(column ? 0 : 1);
+    if (!column) await shown.locator(".ib-views-btn").click();
+    await expect(shown.locator(".ib-foot-link").last(), what).toBeInViewport({ ratio: 1 });
+    expect(await torn(shown), what).toEqual([]);
+    expect(await covered(shown, ".ib-rail .ib-view, .ib-rail .ib-foot-link"), what).toEqual([]);
+  }
+});
+
+test("going from another page to the Inbox and back moves nothing in the menu", async ({ page, request }) => {
+  await api(request)("PATCH", "/settings/console-frame", FRAME);
+  await signInAs(page, "admin", { lang: "it" });
+  // (The band's logos stand by the page's scroll bar: that room is every page's or none's, in admin.css.)
+  const MENU = { account: ".side .account", help: ".side .help-open", pages: ".side .nav" };
+  for (const [width, height] of [
+    [1366, 768],
+    [1526, 790],
+    [2576, 1290],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/admin/#/teams");
+    await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route="#/teams"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    await record(page, MENU);
+    for (const hash of ["#/inbox", "#/replies", "#/inbox", "#/conversations"]) {
+      await page.goto(`/admin/${hash}`);
+      await expect(page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`)).toBeVisible();
+    }
+    expect(await moved(page), `${width} × ${height}`).toEqual({});
+  }
+});
+
+for (const [width, height] of [
+  [1509, 790],
+  [390, 844],
+]) {
+  test(`at ${width} × ${height} a request opened by its address, with a slow answer, is in its place from the first moment`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signInAs(page, "admin", { lang: "it" });
+    await page.goto("about:blank");
+    // Where the Inbox is drawn, frame by frame from the start, and whether «Loading…» was there.
+    await page.addInitScript(() => {
+      window.__first = { places: [], loading: 0 };
+      const frame = () => {
+        const p = document.querySelector("section.page:not(.pending)");
+        const el = p?.querySelector(".ib");
+        const line = p?.querySelector(":scope > .loading");
+        if (line?.getClientRects().length) window.__first.loading++;
+        const at = el?.getClientRects().length ? Math.round(el.getBoundingClientRect().top + scrollY) : null;
+        if (at !== null && window.__first.places.at(-1) !== at) window.__first.places.push(at);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    const late = (ms) => async (r) => (await new Promise((go) => setTimeout(go, ms)), r.continue());
+    await page.route(`**/v1/admin/conversations/${made.open[2]}`, late(700));
+    await page.route(`**/v1/admin/conversations/${made.open[2]}/messages*`, late(900));
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open[2]}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
+    const first = await page.evaluate(() => window.__first);
+    expect(first.loading, "frames with «Loading…»").toBeGreaterThan(5);
+    expect(first.places, "where the Inbox was").toHaveLength(1);
+  });
+}
+
+test("on a phone «Mostra tutto» keeps its room while it is not needed: the head of a request holds still at every width", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const admin = api(request);
+  // A reason that fits a line of its own but not beside the wait, and nothing else cut: with «Mostra tutto» taking its room
+  // only when shown, the lines wrap and unwrap on every frame at some of these widths.
+  const assistant = await admin("POST", "/assistants", { name: "Aiuto", mainLanguage: "it" });
+  const { widget } = await admin("POST", "/widgets", { name: "Sito", assistantId: assistant.id, allowedOrigins: [], defaultLocale: "it" });
+  const cid = id("conv");
+  const at = new Date(Date.now() - 44 * MIN);
+  try {
+    await withTestDatabase(async (sql) => {
+      const [{ tenant_id: tenantId }] = await sql`SELECT tenant_id FROM widgets WHERE id = ${widget.id}`;
+      await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: tenantId, assistant_id: assistant.id, widget_id: widget.id, subject_id: `anon:${id("anon")}`, subject_kind: "anonymous", title: "TARI", created_at: at, updated_at: at, handoff_at: at, handoff_notified_at: at, handoff_reason: "Vorrei parlare con una persona" })}`;
+      await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: tenantId, conversation_id: cid, role: "user", content: "Buongiorno.", status: "complete", created_at: at })}`;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAs(page, "agent", { lang: "it" });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(1);
+    const loops = {};
+    for (let width = 330; width <= 430; width += 4) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(80);
+      await record(page, { why: ".ib-head-why", reason: ".ib-head-reason", all: ".ib-head-all", thread: ".ib-thread" });
+      await page.waitForTimeout(100);
+      const after = await moved(page);
+      if (Object.keys(after).length) loops[width] = after;
+    }
+    expect(loops).toEqual({});
+  } finally {
+    await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${cid}`);
+    await admin("DELETE", `/widgets/${widget.id}`);
+    await admin("DELETE", `/assistants/${assistant.id}`);
+  }
+});
+
 for (const [width, height] of [...NARROW, [390, 844]]) {
   test(`at ${width} × ${height} the list's title opens the views in a panel, whole on screen, and what narrows the list is named above it`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -226,6 +375,17 @@ for (const [width, height] of [...NARROW, [390, 844]]) {
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(button).toBeFocused();
+    // A double click: where the panel covers its button the second press lands on a view, and chooses none.
+    const middle = [before.x + before.width / 3, before.y + before.height / 2];
+    await page.mouse.dblclick(...middle);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
+    if (height === 614) {
+      await expect(panel).toBeVisible();
+      expect(await panel.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), middle), "the panel over its button").toBe(true);
+    }
+    if (await panel.isVisible()) await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
     // One's own offices: chosen in the panel, named above the list, and removed there.
     await button.click();
     await panel.getByRole("link", { name: "I miei uffici" }).click();
@@ -315,7 +475,7 @@ async function moved(page) {
   return Object.fromEntries(Object.entries(seen).filter(([, places]) => places.length > 1));
 }
 
-const FIXED = { inbox: ".ib", list: ".ib-listpane", search: ".ib-search", conversation: ".ib-pane", menu: ".side", band: ".cf-band", footer: ".cf-foot" };
+const FIXED = { inbox: ".ib", list: ".ib-listpane", search: ".ib-search", conversation: ".ib-pane", menu: ".side", band: ".cf-band" };
 const COLUMN = { views: ".ib-rail", available: ".ib-presence-switch", alerts: ".ib-foot-alerts", replies: ".ib-rail-foot > :last-child", more: ".ib-more > summary", offices: ".ib-teams" };
 
 for (const [width, height] of [
@@ -423,6 +583,32 @@ for (const [width, height] of [
     await expect(shown.locator(".ib-item.picked")).toHaveCount(0);
     await expect(second.locator(".ib-check")).toBeFocused();
     await expect(shown.getByRole("searchbox", { name: "Cerca nelle richieste" })).toBeVisible();
+  });
+}
+
+for (const [width, height] of [
+  [1509, 790],
+  [1093, 614],
+]) {
+  test(`at ${width} × ${height} the actions for the requests ticked take the place of the title and the search only: a notice under them stays`, async ({ page }) => {
+    await page.route("**/v1/admin/operator-hours", async (r) => {
+      const response = await r.fetch();
+      const now = await response.json();
+      await r.fulfill({ response, json: { ...now, hours: { ...now.hours, timeZone: "Europe/Rome", outsideHours: "message" }, status: { open: false, opensAt: null } } });
+    });
+    await page.setViewportSize({ width, height });
+    await signInAs(page, "admin", { lang: "it" });
+    const shown = await inboxAt(page, "#/inbox?tab=waiting");
+    const notice = shown.locator(".ib-listhead > .notice.warn");
+    await expect(notice).toContainText("Fuori orario.");
+    await shown.locator(".ib-item").first().locator(".ib-check").check();
+    const bar = shown.locator(".ib-bulk");
+    await expect(bar).toContainText("Selezionate: 1");
+    await expect(notice).toBeVisible();
+    const [b, n, s] = [await bar.boundingBox(), await notice.boundingBox(), await shown.locator(".ib-search").boundingBox()];
+    expect(b.y + b.height, "the bar ends before the notice").toBeLessThanOrEqual(n.y + 1);
+    expect(b.y + b.height, "and covers the search").toBeGreaterThanOrEqual(s.y + s.height);
+    await expect(shown.locator(".ib-search")).toBeHidden();
   });
 }
 
