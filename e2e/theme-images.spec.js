@@ -16,15 +16,38 @@ test.afterAll(async ({ request }) => {
 
 /** The preview's frame of a picture at `src` (/admin/preview-picture). */
 const frameOf = (page, src) => page.frames().find((f) => f.url().includes("/admin/preview-picture?") && new URL(f.url()).searchParams.get("src") === src);
-/** What a frame shows: its picture drawn, or failed and the picture frame and caption under it seen. */
+/** Whether a frame's picture loaded (`drawn`) or failed. */
 const inFrame = (page, src) =>
   frameOf(page, src)
     ?.evaluate(() => {
       const img = document.querySelector("img");
-      const visible = (el) => !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
-      return { drawn: img.complete && img.naturalWidth > 0, failed: img.complete && img.naturalWidth === 0, picture: img.getBoundingClientRect().width, frame: visible(document.querySelector(".f svg")), caption: visible(document.querySelector(".c")) };
+      return { drawn: img.complete && img.naturalWidth > 0, failed: img.complete && img.naturalWidth === 0 };
     })
     .catch((err) => err.message);
+
+/**
+ * How many pixels of a colour (within a margin) a screenshot of `locator` holds, counted in the console's page (which
+ * may load data: images), as the frame's document is drawn on screen.
+ */
+async function pixels(page, locator, [r, g, b]) {
+  const shot = (await locator.screenshot()).toString("base64");
+  return page.evaluate(
+    async ([png, [r, g, b]]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [img.width, img.height];
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - r) < 24 && Math.abs(d[i + 1] - g) < 24 && Math.abs(d[i + 2] - b) < 24) n++;
+      return n;
+    },
+    [shot, [r, g, b]],
+  );
+}
 
 /**
  * The pictures, served at https://images.example.test/, a second origin (the demo page allows images from https sites;
@@ -89,9 +112,12 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect.poll(() => [...loadedInFrame].sort()).toEqual([MARK, MASCOT]);
   expect(frameAnswers.length).toBeGreaterThan(0);
   expect(frameAnswers.every((status) => status === 200)).toBe(true);
-  // Drawn in its frame, over the picture frame.
+  // Drawn in its frame, on screen: the discs' colours fill the slots, no picture frame shows.
   await expect.poll(async () => (await inFrame(page, MASCOT))?.drawn).toBe(true);
   expect(await inFrame(page, MARK)).toMatchObject({ drawn: true });
+  expect(await pixels(page, preview.locator(".wl-welcome iframe"), [0x5d, 0xc1, 0x98])).toBeGreaterThan(1000);
+  expect(await pixels(page, preview.locator(".wl-avatar.own iframe"), [0x11, 0x67, 0x77])).toBeGreaterThan(500);
+  expect(await pixels(page, preview.locator(".wl-welcome iframe"), [0x8a, 0x8f, 0x98])).toBe(0);
   await preview.screenshot({ path: info.outputPath("console-preview-framed.png") });
   await form.locator('.sf-panel[data-section="images"]').screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
@@ -196,7 +222,8 @@ test("the preview draws a picture on the console's own server or framed from an 
   await expect(preview.locator(".wl-welcome iframe")).toHaveCount(1);
   await preview.scrollIntoViewIfNeeded();
   await expect.poll(async () => (await inFrame(page, gone))?.failed).toBe(true);
-  expect(await inFrame(page, gone)).toMatchObject({ picture: 0, frame: true, caption: true });
+  // In the picture's place, the picture frame and the caption, in their grey.
+  await expect.poll(() => pixels(page, preview.locator(".wl-welcome iframe"), [0x8a, 0x8f, 0x98])).toBeGreaterThan(20);
   await preview.locator(".wl-welcome iframe").screenshot({ path: info.outputPath("console-frame-missing.png") });
   // The frame's address itself, visited: refused, so it cannot show any picture under the product's address.
   allowConsoleError(page, /status of 400/);

@@ -35,10 +35,13 @@ describe("the preview's picture frame", () => {
     expect(r.headers.get("cache-control")).toBe("private, max-age=300");
     expect(r.headers.get("vary")).toBe("Sec-Fetch-Dest, Sec-Fetch-Site");
     const body = await r.text();
-    expect(body).toContain(`<img src="${PIC}" alt="">`);
+    expect(body).toContain(`<img src="${PIC}" alt="" data-caption="Header image">`);
     expect(body).toContain("<title>Header image</title>");
     expect(body).toContain('<span class="c">Header image</span>');
     expect(body).toContain("background:#17181b");
+    // A picture that does not load shows the picture frame and the caption in its place (drawn on its own box).
+    expect(body).toContain("img::before{content:\"\";position:absolute;inset:0;background:#17181b url(\"data:image/svg+xml,");
+    expect(body).toContain("img::after{content:attr(data-caption);");
     // The picture after the frame and its caption, so it is drawn over them; no script at all.
     expect(body.indexOf("<img")).toBeGreaterThan(body.indexOf('class="f"'));
     expect(body).not.toMatch(/<script|\son\w+=/i);
@@ -99,13 +102,15 @@ describe("the preview's picture frame", () => {
     expect(body).not.toContain("<script");
     expect(body).toContain("<title>&#34;&#62;&#60;script&#62;alert(1)&#60;/script&#62;&#38;&#39;</title>");
     // The address as the URL parser writes it (quotes and angle brackets encoded), its & escaped in the attribute.
-    expect(body).toContain(`<img src="${PIC}?a=1&#38;b=%22x%22&#38;c=%3Cy%3E" alt="">`);
+    expect(body).toContain(`<img src="${PIC}?a=1&#38;b=%22x%22&#38;c=%3Cy%3E" alt="" data-caption="&#34;&#62;&#60;script&#62;alert(1)&#60;/script&#62;&#38;&#39;">`);
     expect((await ask({ src: PIC, caption: "x".repeat(200) })).status).toBe(200);
     expect((await ask({ src: PIC, caption: "x".repeat(201) })).status).toBe(400);
     for (const bg of ["#fff", "#116777", "#11677780"]) expect((await ask({ src: PIC, caption: "Icon", bg })).status, bg).toBe(200);
     for (const bg of ["red", "#ff", "#fff;background:url(https://x.example/)", "#fff}img{display:none"]) expect((await ask({ src: PIC, caption: "Icon", bg })).status, bg).toBe(400);
     // Without a colour: the picture on the frame's own (transparent) background.
-    expect(await (await ask({ src: PIC, caption: "Icon" })).text()).not.toContain("background:");
+    const plain = await (await ask({ src: PIC, caption: "Icon" })).text();
+    expect(plain).not.toMatch(/img\{[^}]*background/);
+    expect(plain).toContain("img::before{content:\"\";position:absolute;inset:0;background:transparent url(");
   });
 });
 

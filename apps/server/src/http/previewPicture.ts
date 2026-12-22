@@ -33,23 +33,30 @@ export function previewPictureSrc(raw: string | undefined): string | null {
 const GLYPH =
   '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
+/** The picture frame as an image of its own, for the picture's fallback below. */
+const GLYPH_URL =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='1.6' stroke-linejoin='round'%3E%3Crect x='3.5' y='4.5' width='17' height='15' rx='2'/%3E%3Ccircle cx='9' cy='10' r='1.8'/%3E%3Cpath d='M4 18l5-5 3 3 3-3 5 5'/%3E%3C/svg%3E";
+
 /**
  * The document: the picture whole in the frame, on the slot's own colour (so a transparent picture shows nothing
- * behind it), over the picture frame and its caption. A picture that does not load is an empty inline box (alt=""),
- * which leaves them visible; the caption shows where the frame is wide enough for it.
+ * behind it), over the picture frame and its caption. A picture that does not load shows them again: a browser that
+ * keeps its box draws its ::before and ::after (the picture frame, the caption), one that drops it (alt="") uncovers
+ * those under it. The caption shows where the frame is wide enough for it.
  */
 function frameDocument(src: string | null, caption: string, bg: string | null): string {
   const style =
     "html,body{margin:0;height:100%;overflow:hidden;line-height:0}" +
     ".f{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#8a8f98;font:12px/1.2 system-ui,sans-serif;text-align:center}" +
     ".f svg{width:min(22px,80vmin);height:min(22px,80vmin);flex:none}.c{display:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-    "@media (min-width:120px){.c{display:block}}" +
-    `img{position:relative;width:100%;height:100%;object-fit:contain;vertical-align:top${bg ? `;background:${bg}` : ""}}`;
+    `img{position:relative;width:100%;height:100%;object-fit:contain;vertical-align:top${bg ? `;background:${bg}` : ""}}` +
+    `img::before{content:"";position:absolute;inset:0;background:${bg ?? "transparent"} url("${GLYPH_URL}") center/min(22px,80vmin) no-repeat}` +
+    "img::after{content:attr(data-caption);display:none;position:absolute;left:0;right:0;bottom:2px;color:#8a8f98;font:12px/1.2 system-ui,sans-serif;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    "@media (min-width:120px){.c,img::after{display:block}img::before{background-position:center 4px}}";
   const label = escapeHtml(caption);
   return (
     `<!doctype html><html><head><meta charset="utf-8"><title>${label}</title><style>${style}</style></head><body>` +
     `<div class="f" aria-hidden="true">${GLYPH}${label ? `<span class="c">${label}</span>` : ""}</div>` +
-    (src ? `<img src="${escapeHtml(src)}" alt="">` : "") +
+    (src ? `<img src="${escapeHtml(src)}" alt="" data-caption="${label}">` : "") +
     "</body></html>"
   );
 }
