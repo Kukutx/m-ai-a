@@ -69,7 +69,8 @@ export async function playbooks(main) {
                   {},
                   h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : h("span", { class: "badge", text: tx("disabled") })),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
-                  h("td", { class: "small muted", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
+                  // «3 steps» on one line: the description beside it gives way first.
+                  h("td", { class: "small muted", style: "white-space:nowrap", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
                   h(
                     "td",
                     { class: "row" },
