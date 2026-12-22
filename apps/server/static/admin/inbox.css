@@ -286,7 +286,7 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
 .ib-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 .ib-thread{flex:1;min-height:0;overflow-y:auto;padding:16px var(--ib-pad,18px);display:flex;flex-direction:column;gap:10px}
 /* What came in while one reads further up (views/inbox.js missed): over the reply box, over the messages' end. */
-.ib-newmsg{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);z-index:4;border-radius:999px;box-shadow:var(--shadow-md)}
+.ib-newmsg{position:absolute;left:50%;width:max-content;max-width:100%;bottom:calc(100% + 10px);transform:translateX(-50%);z-index:4;border-radius:999px;box-shadow:var(--shadow-md)}
 .ib-newmsg[hidden]{display:none}
 .ib-newmsg-at{position:relative;height:0}
 @media (max-width:900px){.ib-newmsg-at{position:sticky;bottom:6px}}

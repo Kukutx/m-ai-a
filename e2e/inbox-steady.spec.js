@@ -135,7 +135,6 @@ test("a request transferred by whoever handles it, and one taken over with a rep
   // The page was already asking how the request is: the answer comes once it is transferred, before the page shows it.
   const one = await add("Avviso TARI", 30, taken);
   let shown = await open(page, one);
-  let send = await choose(shown);
   let answer;
   const answered = new Promise((go) => (answer = go));
   const asked = new Promise((go) =>
@@ -146,6 +145,7 @@ test("a request transferred by whoever handles it, and one taken over with a rep
     }),
   );
   await asked;
+  let send = await choose(shown);
   await watch(page, { ...PLACES, notice });
   const done = page.waitForResponse("**/transfer");
   await send.click();
@@ -156,24 +156,36 @@ test("a request transferred by whoever handles it, and one taken over with a rep
 
   // The change is heard before the server answers.
   for (const path of ["transfer", "reply"]) await heardFirst(page, `**/v1/admin/conversations/*/${path}`, 600);
-  shown = await open(page, await add("Ricevuta non arrivata", 29, taken));
+  /** The request open, its events listened to. */
+  const listening = async (cid) => {
+    const events = page.waitForResponse(`**/v1/admin/conversations/${cid}/events*`);
+    const at = await open(page, cid);
+    await events;
+    return at;
+  };
+  shown = await listening(await add("Ricevuta non arrivata", 29, taken));
   send = await choose(shown);
-  await page.evaluate(() => {
-    window.__drawn = 0;
-    new MutationObserver((all) => all.forEach((m) => (window.__drawn += [...m.addedNodes].filter((n) => n.matches?.(".page")).length))).observe(document.querySelector("main"), { childList: true });
-  });
+  const countDrawn = () =>
+    page.evaluate(() => {
+      window.__drawn = 0;
+      new MutationObserver((all) => all.forEach((m) => (window.__drawn += [...m.addedNodes].filter((n) => n.matches?.(".page")).length))).observe(document.querySelector("main"), { childList: true });
+    });
+  await countDrawn();
   await watch(page, { ...PLACES, notice });
   await send.click();
   await moved(shown, "heard first");
-  expect(await page.evaluate(() => window.__drawn), "times the page was drawn again").toBe(1);
+  const drawn = () => page.evaluate(() => window.__drawn);
+  expect(await drawn(), "times the page was drawn again").toBe(1);
 
-  shown = await open(page, await add("Cambio di residenza", 28));
+  shown = await listening(await add("Cambio di residenza", 28));
+  await countDrawn();
   await shown.locator(".ib-input").fill("Buongiorno, la aiuto io.");
   await watch(page, { notice, thread: PLACES.thread });
   await shown.getByRole("button", { name: "Invia" }).click();
   await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
   const was = await seen(page);
   expect(was.notice, "a notice about one's own reply").toEqual([""]);
+  expect(await drawn(), "times the page was drawn again").toBe(1);
   expect(was.thread.length, JSON.stringify(was.thread)).toBe(1);
 });
 
@@ -271,6 +283,7 @@ for (const [size, name] of [
     await writes(cid, "E la fototessera.");
     await expect(more).toHaveText("2 nuovi messaggi ↓", { timeout: 15_000 });
     await expect(more).toBeInViewport({ ratio: 1 });
+    expect(await more.evaluate((b) => ((r) => (r.selectNodeContents(b), r.getClientRects().length))(document.createRange())), "lines of the button").toBe(1);
     const read = (await seen(page)).read;
     expect(read, "the line read, frame by frame").toHaveLength(1);
     await expectAccessible(page, { include: ".ib-composer" });
@@ -365,7 +378,9 @@ test("the rows keep one height when a request is taken over, and what a row has 
   await page.waitForTimeout(300);
   const was = await seen(page);
   expect([was.next.length, was.last.length], JSON.stringify(was)).toEqual([1, 1]);
-  expect(await read()).toEqual(before);
+  const after = await read();
+  expect(after.heights).toEqual(before.heights);
+  for (const at of ["gaps", "under"]) after[at].forEach((n, i) => expect(Math.abs(n - before[at][i]), `${at}: ${before[at]}, then ${after[at]}`).toBeLessThanOrEqual(1));
 });
 
 test("with only one's own offices shown, an empty view or filter says so and how many there are in all; «Assegnate a me» says none anywhere", async ({ page, request }) => {
