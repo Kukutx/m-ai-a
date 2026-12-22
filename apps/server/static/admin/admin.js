@@ -1,5 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
-// Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
+// Plain ES modules; talks only to /v1/admin/*. Pages live in views/, shared code in lib/. No build step in development:
+// the build packs what index.html lists into one script and one stylesheet (scripts/bundleConsole.mjs).
 import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";

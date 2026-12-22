@@ -31,6 +31,17 @@ export interface StaticOptions {
   /** Allow any origin to load these files (widget scripts are embedded cross-origin). */
   cors?: boolean;
   headers?: Record<string, string>;
+  /** The folder holds a `.br` and a `.gz` beside each file, made at build time: the browser gets the one it accepts. */
+  compressed?: boolean;
+}
+
+/** The compressed form to answer with, by the request's Accept-Encoding ("br;q=0" refuses it). */
+export function acceptedEncoding(header: string | undefined): "br" | "gzip" | null {
+  const accepted = new Map((header ?? "").split(",").map((part) => {
+    const [name = "", ...params] = part.trim().toLowerCase().split(";");
+    return [name.trim(), !params.some((p) => /^\s*q=0(?:\.0*)?\s*$/.test(p))] as const;
+  }));
+  return accepted.get("br") ? "br" : accepted.get("gzip") ? "gzip" : null;
 }
 
 /** Minimal static file responder with traversal protection and in-memory caching in production. */
@@ -41,9 +52,7 @@ export function serveDir(opts: StaticOptions) {
   const cache = new Map<string, { body: Uint8Array<ArrayBuffer>; etag: string }>();
   const production = process.env.NODE_ENV === "production";
 
-  return async (c: Context, rel: string): Promise<Response | null> => {
-    const safe = normalize(join(root, rel || "index.html"));
-    if (safe !== root && !safe.startsWith(inside)) return null;
+  const read = async (safe: string) => {
     let entry = production ? cache.get(safe) : undefined;
     if (!entry) {
       try {
@@ -56,6 +65,16 @@ export function serveDir(opts: StaticOptions) {
         return null;
       }
     }
+    return entry;
+  };
+
+  return async (c: Context, rel: string): Promise<Response | null> => {
+    const safe = normalize(join(root, rel || "index.html"));
+    if (safe !== root && !safe.startsWith(inside)) return null;
+    const encoding = opts.compressed ? acceptedEncoding(c.req.header("accept-encoding")) : null;
+    const packed = encoding && (await read(`${safe}.${encoding === "br" ? "br" : "gz"}`));
+    const entry = packed || (await read(safe));
+    if (!entry) return null;
     const headers: Record<string, string> = {
       "content-type": TYPES[extname(safe)] ?? "application/octet-stream",
       "cache-control": opts.cacheControl(rel),
@@ -63,6 +82,8 @@ export function serveDir(opts: StaticOptions) {
       "x-content-type-options": "nosniff",
       ...opts.headers,
     };
+    if (opts.compressed) headers.vary = "accept-encoding";
+    if (packed) headers["content-encoding"] = encoding!;
     if (opts.cors) {
       headers["access-control-allow-origin"] = "*";
       headers["cross-origin-resource-policy"] = "cross-origin";

@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, fromSources, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 const PW = "a quiet bookshelf in the corner";
 // The waiting count the console reads in the background (once the inbox's stream opens, and at each change): a test that
@@ -207,6 +207,7 @@ test("when the ways to sign in cannot be loaded, it says so and offers to try ag
 });
 
 test("after a recovery code, says how many are left; Sign in again asks the same person's password and code in its dialog", async ({ page, request, baseURL }) => {
+  await fromSources(page);
   const p = await withTotp(request, baseURL);
   await passwordSignIn(page, p.email);
   await page.getByRole("button", { name: "Use a recovery code" }).click();
@@ -363,6 +364,7 @@ test("Sign in again after a key session asks for the key alone, with nothing str
 });
 
 test("a late 401 for a request sent before Sign in again keeps the new session", async ({ page, request, baseURL }) => {
+  await fromSources(page);
   test.setTimeout(120_000);
   allowConsoleError(page, /status of 401/);
   const p = await withTotp(request, baseURL);

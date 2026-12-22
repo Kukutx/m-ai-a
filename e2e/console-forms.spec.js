@@ -4,7 +4,7 @@
 // after the text it explains; no hint that repeats its control's placeholder. And the model dialog's defaults: the
 // recommended model chosen, the name following the model until edited, the list price with its currency.
 // No model is called: the server's model list and the connection test are answered here (page.route).
-import { allowConsoleError, expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, expectAccessible, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 import { audit } from "./form-audit.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -1189,6 +1189,7 @@ test.describe("the form pattern", () => {
   });
   for (const width of WIDTHS) {
     test(`every other dialog and form of the console at ${width} px`, async ({ page }) => {
+      await fromSources(page);
       test.setTimeout(180_000);
       await atWidth(page, width);
       const axe = width === 1366;
@@ -1268,6 +1269,7 @@ test.describe("the form pattern", () => {
 
   for (const width of WIDTHS) {
     test(`Knowledge's dialogs and the verified answers' at ${width} px`, async ({ page }) => {
+      await fromSources(page);
       test.setTimeout(150_000);
       await atWidth(page, width);
       const axe = width === 1366;

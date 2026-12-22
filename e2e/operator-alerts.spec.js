@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, expect, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, seed, signInAs, test, withTestDatabase } from "./helpers.js";
 
 // The full Chromium in its new headless mode: the headless shell reports notifications as blocked.
 test.use({ channel: "chromium" });
@@ -254,6 +254,7 @@ async function anotherPerson(page, role) {
 }
 
 test("someone else signed in while the browser asked for permission: nothing is turned on for them", async ({ page }) => {
+  await fromSources(page);
   await prepare(page, { push: "fake" });
   // The browser's question stays open until the test answers it.
   await page.addInitScript(() => {
