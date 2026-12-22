@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ my account
-// The signed-in person's own sign-in: password, second factor, recovery codes and sessions.
+// The signed-in person's own sign-in: password, second factor, recovery codes and sessions; their alerts on this computer.
 import { me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
@@ -9,6 +9,7 @@ import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, 
 import { check, field, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
+import { alertsPanel, answers } from "../lib/alerts.js";
 
 /** On the browser's console session, a person with an authenticator app confirms with a code: the password alone is not enough. */
 const codeOnly = (sec) => !!sec.totp && !!cookieSession();
@@ -28,6 +29,8 @@ export async function account(main) {
   }
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
   main.append(visitorNameCard());
+  // Alerts on this computer (1.0.55), for people who answer requests.
+  if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this computer") }), alertsPanel()));
   if (sec.password && sec.localPasswords) {
     main.append(passwordCard(sec), factorCard(sec));
   } else {

@@ -871,7 +871,8 @@ export class Client {
     from: string | null = null,
     onPosition?: (id: string) => void,
   ): Promise<void> {
-    let lastId: string | null = from && /^\d+$/.test(from) ? from : null;
+    // A position the server sent (opaque since 1.0.55, a number before), only in a shape safe to send back as a header.
+    let lastId: string | null = from && /^[\w-]{1,64}$/.test(from) ? from : null;
     let attempt = 0;
     while (!signal.aborted) {
       try {
