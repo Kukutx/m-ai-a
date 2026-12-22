@@ -1037,8 +1037,9 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
   const known = a ? Object.hasOwn(a.handoff ?? {}, "teamIds") : serverKnows;
   const saved = a ? a.handoff?.teamIds : undefined;
   const groups = teams?.teams ?? [];
-  const all = h("input", { type: "radio", name: "handoff.teamIds", value: "all", checked: saved == null });
-  const only = h("input", { type: "radio", name: "handoff.teamIds", value: "only", checked: saved != null });
+  // Not named after the path: a refusal of the list is said by notice() below, never inside the label of «All».
+  const all = h("input", { type: "radio", name: "team-offer", value: "all", checked: saved == null });
+  const only = h("input", { type: "radio", name: "team-offer", value: "only", checked: saved != null });
   // A group deleted since is no longer listed: the server took it off the saved list too.
   const boxes = groups.map((t) => h("input", { type: "checkbox", value: t.id, checked: saved?.includes(t.id) ?? false }));
   const none = h("p", { class: "hint", role: "status", text: tx("None chosen: requests go to the general queue.") });
@@ -1077,7 +1078,7 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
      * this field's own words, marked under its ticks, with the other faults the server found.
      */
     notice: (err, form) => {
-      const lost = (x) => x?.path === "handoff.teamIds" && x.reason === "unknown_team";
+      const lost = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds.")) && x.reason === "unknown_team";
       if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return errorNotice(err, form);
       const rest = err.details.filter((x) => !lost(x));
       const others = rest.length ? errorNotice(Object.assign(new ApiError(err.status, { error: { code: err.code, message: err.message } }), { details: rest }), form) : null;
