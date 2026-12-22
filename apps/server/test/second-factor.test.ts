@@ -502,7 +502,8 @@ describe.skipIf(!DB)("second factor (postgres)", () => {
       for (const [method, path] of [["POST", "/me/totp"], ["DELETE", "/me/totp"], ["POST", "/me/recovery-codes"]] as const) {
         const r = await t.call(u.token, method, path, { current: "not my password at all" });
         expect(r.status, path).toBe(403);
-        expect(r.body.error.details.reason).toBe("step_up");
+        // A wrong password: no word about a code.
+        expect(r.body.error.details).toEqual({ reason: "step_up" });
         expect((await t.call(u.token, method, path, {})).status, path).toBe(403);
       }
       expect((await audits(u.id, "auth.step-up-denied")).map((a) => a.changes)).toContainEqual({ check: "password", action: "totp.remove" });

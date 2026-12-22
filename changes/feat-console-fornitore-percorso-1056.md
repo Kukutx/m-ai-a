@@ -34,6 +34,12 @@
 
 ### Fixes
 
+- **Provider console: a refused code is told as such.** Changing a customer's management, entering its console, suspending
+  or deleting it and recovering its access answered a wrong code with "Your role does not allow this", and so a right
+  code just used to sign in. The dialog now says whether the code is wrong or was already used, at its field, in view and
+  with the focus in it; a code used a moment ago is refused before anything is sent. Only a missing right speaks of the
+  role. On a phone the message stood behind the buttons. In the API a refused code keeps `403 step_up` and adds `cause`
+  (`code_wrong`, `code_used`); the limit of 10 checks in 15 minutes answers `429` with `code_limit`.
 - **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
   says what is wrong.
 - **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is

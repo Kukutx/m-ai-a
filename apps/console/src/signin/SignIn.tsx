@@ -16,6 +16,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
+import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { FormError, refusal } from "./parts";
 import { RecoveryCodesView } from "./RecoveryCodes";
@@ -419,6 +420,7 @@ function SecondFactor({
     run(
       async (live) => {
         const answer = await api<SignInAnswer>("/auth/second-factor", { method: "POST", body: { pending: step.pending, code } });
+        codeUsed(code);
         // "Change account" or "Back to sign-in" meanwhile: this sign-in is over, its answer goes nowhere.
         if (live()) await onAnswer(answer);
       },

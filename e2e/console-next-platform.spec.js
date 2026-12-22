@@ -953,6 +953,99 @@ test.describe("how the provider looks after each customer", () => {
   });
 });
 
+test.describe("a refused code, on a phone with the text at 125 %", () => {
+  test.use(SIZES.find(([s]) => s === "phone-390-125")[1]);
+  const REFUSALS = {
+    wrong: { reason: "step_up", cause: "code_wrong", methods: ["totp"] },
+    used: { reason: "step_up", cause: "code_used", methods: ["totp"] },
+    right: { reason: "platform_permission", permission: "platform:tenants.write", role: "viewer" },
+  };
+  const LANGS = [
+    {
+      locale: "it-IT", code: "Codice dell'app di autenticazione", change: "Cambia gestione", managed: "Gestito da noi", save: "Salva",
+      said: { wrong: "Il codice è errato.", used: "Questo codice è già stato usato. Attendi il codice successivo", right: "Il tuo ruolo (Visualizzatore) non consente questa operazione." },
+    },
+    {
+      locale: "en-GB", code: "Code from your authenticator app", change: "Change management", managed: "Managed by us", save: "Save",
+      said: { wrong: "The code is wrong.", used: "This code was already used. Wait for the next code", right: "Your role (Viewer) does not allow this." },
+    },
+  ];
+  /** Every call that carries a code is refused as the test says; how many were. */
+  const refusing = async (page) => {
+    allowConsoleError(page, /status of 403 .*\/v1\/platform\/tenants\//);
+    const now = { why: "wrong", calls: 0 };
+    await page.route("**/v1/platform/tenants/**", (route) => {
+      if (!route.request().headers()["x-m-ai-a-code"]) return route.fallback();
+      now.calls += 1;
+      return route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "refused", details: REFUSALS[now.why] } } });
+    });
+    return now;
+  };
+  const open = async (page, path, button) => {
+    await signIn(page, "/console/");
+    await go(page, path);
+    await page.getByRole("button", { name: button, exact: true }).click();
+    return page.getByRole("dialog");
+  };
+
+  for (const { locale, code, change, managed, save, said } of LANGS) {
+    test.describe(locale, () => {
+      test.use({ locale });
+      test("changing the management: wrong, used or no right, each is read above the buttons", async ({ page }) => {
+        await asOperator(page);
+        const now = await refusing(page);
+        const dialog = await open(page, "/console/platform/customers/ten_e2e_2/overview", change);
+        await dialog.getByRole("radio", { name: managed }).click();
+        const field = dialog.getByLabel(code);
+        for (const [why, typed] of [["wrong", "000000"], ["used", "123456"], ["right", "123457"]]) {
+          now.why = why;
+          await field.fill(typed);
+          await dialog.getByRole("button", { name: save }).click();
+          await expect(dialog.getByRole("alert")).toContainText(said[why]);
+          await alertInView(dialog);
+          if (why === "right") await expect(field).not.toHaveAttribute("aria-invalid");
+          else {
+            await expect(field).toBeFocused();
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+          }
+          await step(page, `code-${locale.slice(0, 2)}-${why}`);
+        }
+        // The code the server called used is not sent again.
+        const calls = now.calls;
+        await field.fill("123456");
+        await dialog.getByRole("button", { name: save }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.used);
+        await alertInView(dialog);
+        expect(now.calls).toBe(calls);
+      });
+    });
+  }
+
+  test.describe("the other dialogs", () => {
+    test.use({ locale: "it-IT" });
+    const [{ code, said }] = LANGS;
+    for (const [name, path, button, submit, fill] of [
+      ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
+      ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
+      ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+    ]) {
+      test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
+        await asOperator(page);
+        await refusing(page);
+        const dialog = await open(page, `/console/platform/customers/${path}`, button);
+        for (const [label, value] of Object.entries(fill)) await dialog.getByLabel(label, { exact: true }).fill(value);
+        await dialog.getByLabel(code).fill("000000");
+        await dialog.getByRole("button", { name: submit, exact: true }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.wrong);
+        await alertInView(dialog);
+        await expect(dialog.getByLabel(code)).toBeFocused();
+        await step(page, `code-${path.replace("/", "-")}`);
+      });
+    }
+  });
+});
+
 test.describe("a customer's lifecycle", () => {
   test.use({ locale: "it-IT" });
   const CODE = "Codice dell'app di autenticazione";

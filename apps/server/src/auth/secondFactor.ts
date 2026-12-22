@@ -66,8 +66,10 @@ const codeUsed = (left: number) => new ApiError(ErrorCode.Unauthorized, "this co
 /** The 5th wrong check ends the sign-in. */
 const tooManyCodes = () => new ApiError(ErrorCode.NotFound, "too many wrong codes: for your safety, sign in again from the start", { reason: "too_many_codes" }, undefined, 410);
 const held = (seconds: number) => new ApiError(ErrorCode.RateLimited, "too many wrong codes; wait and try again", { reason: "held" }, Math.max(1, seconds));
-const stepUpRefused = (methods?: readonly ConfirmProof[]) =>
-  forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up", ...(methods ? { methods } : {}) });
+/** Why a code did not confirm: no code of that app, or a right one whose time step was already used (as at the sign-in). */
+type CodeCause = "code_wrong" | "code_used";
+const stepUpRefused = (methods?: readonly ConfirmProof[], cause?: CodeCause) =>
+  forbidden("confirm with your current password or a code from your authenticator app", { reason: "step_up", ...(cause ? { cause } : {}), ...(methods ? { methods } : {}) });
 /** A session in the browser's cookie that has no proof it can give in this version (a passkey as the only factor). */
 export const confirmUnavailable = () =>
   conflictBecause("this can be confirmed only in the classic console for now: a passkey as the only second factor is not accepted here yet", "confirm_unavailable");
@@ -346,9 +348,14 @@ export class SecondFactors {
     return moved.length === 1;
   }
 
-  /** Setup and My account code checks: 10 per 15 minutes per person. */
+  /** Setup, My account and step-up checks: 10 per 15 minutes per person, right ones included (429 `code_limit`). */
   private async accountCodeLimit(userId: string): Promise<void> {
-    await this.s.limiter.hit(`auth:account-codes:${userId}`, CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
+    try {
+      await this.s.limiter.hit(`auth:account-codes:${userId}`, CODE_CHECKS_PER_ACCOUNT.limit, CODE_CHECKS_PER_ACCOUNT.seconds);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== ErrorCode.RateLimited) throw err;
+      throw new ApiError(err.code, "too many codes or passwords checked for this person; wait and try again", { ...(err.details as object), reason: "code_limit" }, err.retryAfterSeconds);
+    }
   }
 
   /** POST /auth/setup/totp. */
@@ -401,13 +408,15 @@ export class SecondFactors {
   /**
    * Checks a step-up: the current password, or a current code of the person's authenticator app (its time
    * step is taken, so it works once). A wrong one is audited (`auth.step-up-denied`) and counts toward the
-   * person's code checks.
+   * person's code checks. A refused code says why (`cause`), as the sign-in does: someone who goes straight from the
+   * sign-in to an action still has the code they signed in with on their phone.
    */
   async stepUp(account: AccountRow, input: StepUp, action: string, meta: RequestMeta): Promise<void> {
     if (input.proofs && !input.proofs.length) throw confirmUnavailable();
     await this.accountCodeLimit(account.id);
     let ok = false;
     let check: "password" | "code" | "none" = "none";
+    let cause: CodeCause | undefined;
     const passwordAllowed = !input.proofs || input.proofs.includes("password");
     const codeAllowed = !input.proofs || input.proofs.includes("totp");
     if (input.current && account.password_hash && passwordAllowed) {
@@ -418,10 +427,11 @@ export class SecondFactors {
       const secret = this.totpSecret(account, account.totp_secret_enc);
       const step = secret ? totpStep(secret, input.code) : null;
       ok = step !== null && (await claimTotpStep(this.s.sql, account.id, step));
+      cause = step === null ? "code_wrong" : "code_used";
     }
     if (ok) return;
     await this.signIns.audit(this.s.sql, account, "auth.step-up-denied", { check, action }, meta).catch((err) => this.signIns.logAuditError(err));
-    throw stepUpRefused(input.proofs);
+    throw stepUpRefused(input.proofs, cause);
   }
 
   /** Ends the person's other sessions (the current one stays). */

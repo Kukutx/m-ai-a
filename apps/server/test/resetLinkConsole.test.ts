@@ -6,9 +6,10 @@
  * Against Postgres (TEST_DATABASE_URL; the schema is dropped and recreated).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
+import { generateAdminKey } from "../src/auth/adminKey.js";
 import { linkConsole, linkUrl, type LinkConsole } from "../src/auth/links.js";
 import { backgroundIdle } from "../src/lib/background.js";
+import { insertAdminKey } from "../src/db/store.js";
 import { consoleAccess } from "../src/ops/consoleAccess.js";
 import { sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
@@ -84,7 +85,6 @@ for (const { preview, operator, person, personAsked } of SETTINGS) {
       await t.sql`UPDATE console_users SET password_hash = ${await t.passwords.hash(PW)} WHERE id = ${p.id}`;
       return p;
     };
-    const session = async (id: string) => (await redeemLoginCode(t.sql, await createLoginCode(t.sql, id), 1, { ip: null, userAgent: null }))!.token;
     /** The link of the e-mail after "Forgot password?" with this body (the person's own address added). */
     const forgotten = async (email: string, extra: Record<string, unknown>) => {
       t.mail.sent = [];
@@ -105,12 +105,13 @@ for (const { preview, operator, person, personAsked } of SETTINGS) {
       expect(await opens(mailed(second.email))).toBe(operator);
     });
 
-    it(`a link an administrator sends an operator opens the ${operator} console, a new invitation or a reset`, async () => {
+    // The provider's people are changed through /v1/platform: here only with a key of their organization.
+    it(`a link issued to an operator with their organization's key opens the ${operator} console, a new invitation or a reset`, async () => {
       const colleague = await invited(false);
-      const administrator = await session((await invited(false)).id);
-      await t.sql`UPDATE console_users SET disabled = false WHERE id = ${colleague.id}`;
+      const key = generateAdminKey();
+      await insertAdminKey(t.sql, platformId, "links", key.hash, key.prefix);
       const link = async (purpose: string) => {
-        const r = await t.call(administrator, "POST", `/users/${colleague.id}/password-link`, { purpose, send: false });
+        const r = await t.call(key.key, "POST", `/users/${colleague.id}/password-link`, { purpose, send: false });
         expect(r.status, purpose).toBe(200);
         return opens(r.body.url);
       };

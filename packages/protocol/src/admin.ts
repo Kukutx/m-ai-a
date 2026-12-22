@@ -4849,7 +4849,8 @@ export type MySecurity = z.infer<typeof MySecurity>;
 // cannot read; every request with it carries CONSOLE_HEADER (value "1") and, to /v1/admin, CONSOLE_SESSION_HEADER with
 // the session's public id. Refusals carry `details.reason`: console_header, fetch_site, origin (+ `expected`),
 // session_ended, session_changed (+ `session`), cookie_ambiguous, json_required, credential_invalid,
-// confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`), cookie_only.
+// confirm_unavailable, confirm_required (+ `action`, `methods`), step_up (+ `methods`, and `cause` code_wrong or
+// code_used for a code), cookie_only.
 // ---------------------------------------------------------------------------
 
 /** Sent with every request of a console page (the value is "1"): a page of another site cannot send it. */
