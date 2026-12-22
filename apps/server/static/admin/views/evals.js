@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -463,7 +463,7 @@ async function evalSuite(main, id) {
                     ? h(
                         "td",
                         { class: "row" },
-                        h("button", { class: "btn", type: "button", text: tx("Edit"), onclick: () => caseForm(id, c, reload) }),
+                        rowAction("edit", tx("Edit"), { onclick: () => caseForm(id, c, reload) }),
                         h("button", {
                           class: "btn danger",
                           type: "button",

@@ -83,11 +83,12 @@ td>div.ellipsis{display:block}
 .btn.cell-btn:hover>.clamp{text-decoration:underline;text-underline-offset:2px}
 /* A phone's stacked rows name each value as the header does, in sentence case. */
 table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transform:none;letter-spacing:0;font-size:var(--text-xs)}
-/* The actions of a row are quiet words, the same in every row: only the one pointed at, focused or with its menu open is
-   drawn as a button. Until 1.0.55 pointing at a row drew all its buttons, so one row of a list looked unlike the others
-   and the boxes came and went as the pointer moved down the list. A touch screen shows them as always. */
+/* The actions of a row are words or icons in the links' colour (what deletes, in red), the same in every row: only the one
+   pointed at, focused or with its menu open is drawn as a button. Until 1.0.55 they read as plain text, and pointing at
+   a row drew all its buttons, so one row of a list looked unlike the others. A touch screen shows them as buttons. */
 @media (hover:hover){
   td.row .btn:not(.primary):not(:focus-visible){border-color:transparent;background:transparent}
+  td.row .btn:not(.primary,.danger){color:var(--accent)}
   td.row .btn:not(.primary):is(:hover,[aria-expanded="true"]){border-color:color-mix(in srgb,var(--border-strong) 75%,var(--panel));background:var(--panel)}
 }
 
