@@ -237,11 +237,12 @@ function render(error) {
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
-  const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
+  // A «·» goes to the next line with its word, never left at a line's end.
+  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
   const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
-  const roleLine = org ? `${role} · ${org}` : role;
+  const roleLine = (org ? `${role} · ${org}` : role).replace("\u00a0", " ");
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
   // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
   // one for the pages it does not have yet.
@@ -260,7 +261,7 @@ function render(error) {
     h(
       "div",
       { class: "layout" },
-      h(
+      h("div", { class: "side-col" }, h(
         "aside",
         { class: "side", "aria-label": tx("Menu") },
         brand(tx("Admin console")),
@@ -298,7 +299,7 @@ function render(error) {
             serverVersion(),
           ),
         ))),
-      ),
+      )),
       h("div", { class: "backdrop", onclick: () => closeNav(document.querySelector(".mobilebar .btn")) }),
       h(
         "div",
@@ -317,7 +318,7 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
-  // The side menu scrolls as one piece, when the window is shorter than it (lib/menu.js).
+  // The side menu moves with the page, when the window is shorter than it (lib/menu.js).
   mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
   void resumeAlerts();

@@ -6,6 +6,7 @@
 import * as React from "react";
 import { useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
+import { Button } from "@m-ai-a/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +24,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
@@ -35,10 +37,11 @@ import { brandLogos, brandName, useTabIcon } from "../brand";
 import { EntryLink } from "../links";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
-import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
-import { AccountCard, AccountDetails } from "./AccountCard";
+import { AccountCard, AccountDetails, DOT } from "./AccountCard";
 import { useAway } from "./presence";
+import { HELP_BUTTON, HelpIcon, HelpPanel } from "./HelpPanel";
+import { MenuMark } from "./MenuMark";
 import { MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
@@ -69,6 +72,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const rawFrame = me?.brand.frame;
   const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);
   useFrameRoot(frame);
+  // The help panel, in reach once it was opened: closed and opened again it still has its question.
+  const [help, setHelp] = React.useState<boolean | null>(null);
+  const toggleHelp = React.useCallback(() => setHelp((open) => !open), []);
   if (!me) return null;
 
   const shell = (
@@ -80,15 +86,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {t("Skip to content")}
       </a>
-      <AppSidebar me={me} />
+      <AppSidebar me={me} help={help === true} onHelp={toggleHelp} />
       <SidebarInset>
         {me.type === "support" ? <SupportBanner /> : null}
-        <PhoneBar me={me} frame={frame} />
+        <PhoneBar me={me} frame={frame} help={help === true} onHelp={toggleHelp} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}
           <div className="mx-auto w-full max-w-page wide-page:max-w-page-wide">{children}</div>
         </main>
       </SidebarInset>
+      {help !== null ? <HelpPanel open={help} onClose={() => setHelp(false)} /> : null}
     </SidebarProvider>
   );
   if (!frame) return shell;
@@ -102,10 +109,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The organisation's mark and name, else the installation's, else the product's name (brandName, brandLogos); with no
- * logo, the name alone. In the menu the name and the subtitle wrap, so they show whole at any length and text size (each
- * has at most 60 characters). In the phone bar (`compact`) each keeps one line, the whole text as its tooltip; the menu,
- * one tap away, shows them whole.
+ * The organisation's mark and name, else the installation's, else the product's (brandName, MenuMark). In the menu the name
+ * and the subtitle wrap, so they show whole at any length and text size (each has at most 60 characters). In the phone bar
+ * (`compact`) each keeps one line, the whole text as its tooltip; the menu, one tap away, shows them whole.
  */
 function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   const { t } = useI18n();
@@ -116,8 +122,8 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
     // In the menu, as large as in the classic console's: the mark (size-9) is centred on the name's first line and the
     // subtitle's (--lines): a one-line name sits centred on it, and a name that wraps goes on below it. The phone bar keeps
     // one line each, centred.
-    <div className={`flex min-w-0 ${compact ? "items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.25)]"}`}>
-      <BrandMark sources={brandLogos(me.brand)} className={compact ? "size-8.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
+    <div className={`flex min-w-0 ${compact ? "me-auto items-center gap-2" : "items-start gap-2.5 [--lines:calc(var(--text-base)*1.375_+_var(--text-2xs)*1.375)]"}`}>
+      <MenuMark sources={brandLogos(me.brand)} className={compact ? "size-8.5" : "size-9 mt-[max(--spacing(0),calc((var(--lines)_-_--spacing(9))/2))]"} />
       <div className="grid min-w-0 leading-tight">
         <span
           className={`${line} font-heading font-bold text-heading ${compact ? "text-lg" : "text-base leading-snug pt-[max(--spacing(0),calc((--spacing(9)_-_var(--lines))/2))]"}`}
@@ -125,7 +131,7 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
         >
           {name}
         </span>
-        <span className={`${line} text-muted-foreground ${compact ? "text-xs" : "text-2xs leading-tight"}`} title={compact ? subtitle : undefined}>
+        <span className={`${line} text-muted-foreground ${compact ? "text-xs" : "text-2xs leading-snug"}`} title={compact ? subtitle : undefined}>
           {subtitle}
         </span>
       </div>
@@ -133,14 +139,20 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   );
 }
 
+interface HelpProps {
+  /** The help panel is open, and what opens or closes it. */
+  help: boolean;
+  onHelp: () => void;
+}
+
 // Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
 const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden";
 
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
- * with the organisation's mark. In the frame it is the band: its colour, and the frame's first logo at its end.
+ * with the organisation's mark, and Help at its end. In the frame it is the band: its colour, and the frame's first logo.
  */
-function PhoneBar({ me, frame }: { me: Me; frame: Frame | null }) {
+function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } & HelpProps) {
   const { t } = useI18n();
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
@@ -149,12 +161,16 @@ function PhoneBar({ me, frame }: { me: Me; frame: Frame | null }) {
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
+      <Button id={HELP_BUTTON} type="button" variant="ghost" size="icon" className="pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Help")} title={t("Help")} aria-expanded={help} onClick={onHelp}>
+        <HelpIcon aria-hidden="true" />
+      </Button>
     </header>
   );
 }
 
-function AppSidebar({ me }: { me: Me }) {
+function AppSidebar({ me, help, onHelp }: { me: Me } & HelpProps) {
   const { t } = useI18n();
+  const { setOpenMobile } = useSidebar();
   const { can } = useSession();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
@@ -170,6 +186,21 @@ function AppSidebar({ me }: { me: Me }) {
         />
       </SidebarContent>
       <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              type="button"
+              aria-expanded={help}
+              onClick={() => {
+                setOpenMobile(false);
+                onHelp();
+              }}
+            >
+              <HelpIcon aria-hidden="true" />
+              <span>{t("Help")}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <AccountMenu me={me} />
       </SidebarFooter>
     </Sidebar>
@@ -187,7 +218,7 @@ function AccountMenu({ me }: { me: Me }) {
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
   // Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own.
-  const role = me.type === "support" ? t("Provider support") : key ? `${t("Admin key")} · ${t(ROLE[me.role])}` : t(ROLE[me.role]);
+  const role = me.type === "support" ? t("Provider support") : key ? `${t("Admin key")}${DOT}${t(ROLE[me.role])}` : t(ROLE[me.role]);
   // Not the name the installation's first setup gave the organisation («Default»), as in the classic console.
   const place = me.tenantNameFromSetup ? null : me.tenantName;
   return (

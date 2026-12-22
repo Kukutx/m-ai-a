@@ -166,28 +166,8 @@ html[data-console-frame] .cf-box {
 }
 
 /* ---- the classic console (/admin/) */
-html[data-console-frame="classic"] {
-  --cf-side: color-mix(in srgb, var(--accent) 3%, var(--side));
-}
-/* The menu's column runs the box's whole height, also below the menu where the page is longer than the window. */
 html[data-console-frame="classic"] .layout.cf-box {
-  background: linear-gradient(to right, var(--cf-side) calc(var(--side-w) - 1px), var(--border) calc(var(--side-w) - 1px) var(--side-w), var(--bg) var(--side-w));
-}
-/* The menu starts with the box and moves with the page until its foot is at the window's bottom, then stays: the height the
-   band took goes to the menu once the band has scrolled away. It is as tall as the window, or as the box where that is
-   shorter. A menu a little taller moves up by the blank above its first entry too (--cf-lead), so all of it is in sight; one
-   taller than that scrolls by itself. The column draws the ground and the line at its side. */
-@media (width > 900px) {
-  html[data-console-frame="classic"] .cf-box .side {
-    top: auto;
-    bottom: 0;
-    align-self: end;
-    height: auto;
-    min-height: min(100dvh, 100%);
-    max-height: calc(100dvh + var(--cf-lead));
-    background: none;
-    border-right-color: transparent;
-  }
+  background: var(--bg);
 }
 /* The band carries the organisation's mark and name: the menu does not repeat them. */
 html[data-console-frame="classic"] .cf-box .side > .brand {
@@ -256,7 +236,6 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
     width: auto;
     height: 1.25rem;
     max-width: 30vw;
-    margin-left: auto;
     object-fit: contain;
   }
   .cf-foot {
@@ -269,33 +248,11 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
 
 /* ---- the new console (/console/) */
 @media (width >= 64rem) {
-  html[data-console-frame="app"] .cf-box [data-slot="sidebar-gap"] {
-    display: none;
-  }
-  /* As in the classic console: the menu moves with the page, then stays, as tall as the window or as the box. */
-  html[data-console-frame="app"] .cf-box [data-slot="sidebar-container"] {
-    position: sticky;
-    top: auto;
-    left: auto;
-    align-self: end;
-    height: auto;
-    min-height: min(100svh, 100%);
-    max-height: calc(100svh + var(--cf-lead));
-    border-color: transparent;
-  }
-  html[data-console-frame="app"] .cf-box [data-slot="sidebar-inner"] {
-    background: none;
-  }
   html[data-console-frame="app"] .cf-box [data-slot="sidebar-header"] {
     display: none;
   }
   html[data-console-frame="app"] .cf-box [data-slot="sidebar-content"] {
     padding-top: var(--cf-lead);
-  }
-  /* The menu's column runs the box's whole height, also below the menu where the page is longer than the window. */
-  html[data-console-frame="app"] .cf-box [data-slot="sidebar"] {
-    display: grid;
-    background: linear-gradient(to left, var(--border) 1px, var(--sidebar) 1px);
   }
 }
 @media (width < 64rem) {
@@ -342,7 +299,6 @@ html[data-console-frame="classic"] .cf-box .side > .nav {
     width: auto;
     height: 1.25rem;
     max-width: 30vw;
-    margin-left: auto;
     object-fit: contain;
   }
   .cf-foot {

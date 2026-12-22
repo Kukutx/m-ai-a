@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectOnePiece, expectReachesCard, expectSameCardAway, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -33,37 +33,39 @@ test.afterAll(async ({ playwright }) => {
 
 for (const frame of [true, false]) {
   test(`with the frame ${frame ? "on" : "off"}, the menu is one piece beside a long page, and nothing in it moves by itself`, async ({ page, request }) => {
+    test.slow();
     await setFrame(request, frame);
     await signIn(page);
     await expect(page.locator(".cf-band")).toHaveCount(frame ? 1 : 0);
     await longPage(page, APP);
-    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
+      const label = `${width}x${height}`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, APP, { fits, label: `${width}x${height}` });
+      await expectOnePiece(page, APP, { fits, label });
       await expectStill(page, APP);
+      if (!fits) await expectMovesWithPage(page, APP, { label });
     }
-    await page.setViewportSize({ width: 1366, height: 650 });
-    await expectScrollsWhole(page, APP);
+    await expectFocusInSight(page, APP, { label: "1093x614" });
+    await expectShortPageHoldsMenu(page, APP);
     await expectAccessible(page, { include: '[data-slot="sidebar"]' });
   });
 }
 
 for (const frame of [true, false]) {
   test(`with the frame ${frame ? "on" : "off"}, the account card shows a long name and role whole, and stays in sight with them`, async ({ page, request }) => {
+    test.slow();
     await setFrame(request, frame);
     await page.setViewportSize({ width: 1526, height: 780 });
     await signIn(page);
     await longPage(page, APP);
     await expectCardWhole(page, APP, { label: "1526x780" });
-    // In the frame the blank above the first entry moves out too, and all of it is in sight; else the menu scrolls a little.
-    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false]]) {
+    // The card has grown: the menu is taller than these windows, and moves with the page.
+    for (const [width, height, fits] of [[1526, 780, false], [1366, 768, false], [1093, 614, false]]) {
       const label = `${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, APP, { fits, label });
-      if (!fits) await expectReachesCard(page, APP, { label });
+      if (!fits) await expectMovesWithPage(page, APP, { label });
     }
-    await page.setViewportSize({ width: 1093, height: 614 });
-    await expectScrollsWhole(page, APP);
   });
 }
 
@@ -93,7 +95,7 @@ test("both consoles have one menu: the same pages, in the same places", async ({
   await page.goto(`${origin}/admin/`);
   await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
   await page.reload();
-  await expect(page.locator("#page-title")).toBeVisible();
+  await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
   const classic = await places(CLASSIC);
   for (const [n, height] of heights.entries()) {
     // Usage is a page of the new console alone: the entries after it start one row lower.
@@ -113,9 +115,40 @@ test("the menu is a landmark of its own, and each list has its group's name", as
   await expect(menu).toBeVisible();
   for (const group of ["Activity", "Build", "Deploy", "Administration"]) await expect(menu.getByRole("list", { name: group, exact: true })).toBeVisible();
   // The account card is in the menu's landmark, not outside every one.
-  await expect(menu.locator('[data-slot="sidebar-footer"] button')).toBeVisible();
+  await expect(menu.locator('[data-slot="sidebar-footer"] button[aria-haspopup]')).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withRules(["region", "landmark-unique", "landmark-complementary-is-top-level"]).analyze();
   expect(violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.html}`))).toEqual([]);
+});
+
+test("Help answers from the guide beside the page, which stays usable, as in the classic console", async ({ page, request }) => {
+  await setFrame(request, false);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "it"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  const open = page.locator(APP.side).getByRole("button", { name: "Aiuto" });
+  await open.click();
+  const panel = page.getByRole("complementary", { name: "Aiuto" });
+  const question = panel.getByLabel("La tua domanda");
+  await expect(question).toBeFocused();
+  await question.fill("Come aggiungo un sito web alla base di conoscenza?");
+  await question.press("Enter");
+  // No model of the organisation's own: no written answer, the guide's parts instead.
+  await expect(panel.getByRole("status")).toContainText("Nessun modello di IA della tua organizzazione");
+  const first = panel.locator("details").first();
+  await expect(first.locator("summary")).toContainText("Guida per gli amministratori › Base di conoscenza › Aggiungere un sito web");
+  await first.locator("summary").click();
+  await expect(first).toContainText("Aggiungi una fonte");
+  // Laid out by the renderer, not the guide's Markdown as it is written.
+  await expect(first.locator("ol, ul").first()).toBeVisible();
+  await expectAccessible(page, { include: "#help-panel" });
+  // The page behind stays usable; the panel keeps its question.
+  await page.locator(APP.side).getByRole("link", { name: "Widget" }).click();
+  await expect(page).toHaveURL(/\/console\/widgets/);
+  await expect(panel.locator("details").first()).toBeVisible();
+  // Escape closes it and gives the focus back to the entry.
+  await question.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(open).toBeFocused();
 });
 
 test("with a person's own text spacing a long name goes on to a second line, whole", async ({ page, request }) => {
@@ -150,5 +183,36 @@ test.describe("on a phone", () => {
     expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
     await expectCardWhole(page, { ...APP, card: `[role="dialog"] ${APP.card}` }, { label: "phone" });
     await expectAccessible(page, { include: '[role="dialog"]' });
+  });
+
+  for (const frame of [true, false]) {
+    test(`with the frame ${frame ? "on" : "off"}, Help stands at the end of the bar at the top`, async ({ page, request }) => {
+      await setFrame(request, frame);
+      await signIn(page);
+      await expectHelpAtEnd(page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) }), { label: "phone" });
+    });
+  }
+
+  test("Help covers the page, from the menu and from the bar at the top", async ({ page, request }) => {
+    await setFrame(request, false);
+    await signIn(page);
+    await page.getByRole("button", { name: "Open the menu" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Help" }).click();
+    const panel = page.getByRole("complementary", { name: "Help" });
+    await expect(panel.getByLabel("Your question")).toBeFocused();
+    expect(await panel.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390 });
+    // The drawer is gone and has not taken the focus back.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(panel.getByLabel("Your question")).toBeFocused();
+    expect((await panel.getByRole("button", { name: "Ask" }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    // Closed, the focus is on the bar's button: the entry that opened it is in the drawer, closed too.
+    const bar = page.locator("header").getByRole("button", { name: "Help" });
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(panel).toBeHidden();
+    await expect(bar).toBeFocused();
+    await bar.click();
+    await expect(panel.getByLabel("Your question")).toBeFocused();
+    await panel.getByLabel("Your question").press("Escape");
+    await expect(bar).toBeFocused();
   });
 });

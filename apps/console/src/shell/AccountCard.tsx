@@ -18,13 +18,16 @@ interface Who {
   place?: string | null;
 }
 
+/** A «·» goes to the next line with its word, never left at a line's end. */
+export const DOT = " ·\u00a0";
+
 /** The card's words beside the picture: the name with the arrow at its end; under them, as wide as both, the rest. */
 function AccountText({ name, role, state, place }: Who) {
   return (
     <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 text-left wrap-anywhere">
       <span className="text-sm leading-(--sidebar-leading) font-semibold text-heading">{name}</span>
       <ChevronUp className="size-4.5 text-muted-foreground transition-transform group-data-[state=open]/card:rotate-180" aria-hidden="true" />
-      {[[role, state].filter(Boolean).join(" · "), place].map((line, i) =>
+      {[[role, state].filter(Boolean).join(DOT), place].map((line, i) =>
         line ? (
           <span key={i} className="col-span-full text-xs font-normal text-muted-foreground" dir="auto">
             {line}

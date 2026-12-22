@@ -2089,13 +2089,13 @@ export function drawFrame(b = currentBrand()) {
   const f = b.frame;
   const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
   mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
-  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  // On a phone the bar at the top is the band: the frame's first logo at its end, before «Help».
   const bar = box.querySelector(".mobilebar");
   bar?.querySelector(".cf-bar-logo")?.remove();
   if (bar && f?.bandLogo) {
     const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
     img.addEventListener("error", () => img.remove(), { once: true });
-    bar.append(img);
+    bar.insertBefore(img, bar.querySelector(".help-open"));
   }
 }
 

@@ -104,8 +104,8 @@ test("off, the console is as without the frame; on, a band, the box on the pictu
   const column = await page.evaluate(() => {
     const menu = document.querySelector('[data-slot="sidebar-container"]').getBoundingClientRect();
     const el = document.elementFromPoint(menu.left + menu.width / 2, window.innerHeight - 8);
-    const style = el && getComputedStyle(el);
-    return { inMenu: !!el?.closest('[data-slot="sidebar"]'), painted: !!style && (style.backgroundImage !== "none" || style.backgroundColor !== "rgba(0, 0, 0, 0)") };
+    const column = el?.closest('[data-slot="sidebar"]');
+    return { inMenu: !!column, painted: !!column && getComputedStyle(column).backgroundColor !== "rgba(0, 0, 0, 0)" };
   });
   expect(column).toEqual({ inMenu: true, painted: true });
   // One banner and one footer for screen readers: the band and the frame's footer (the phone bar is hidden here).

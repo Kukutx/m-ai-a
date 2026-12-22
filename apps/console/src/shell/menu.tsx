@@ -24,7 +24,7 @@ interface LinkProps {
   children: React.ReactNode;
 }
 
-/** Brings the page open now into sight in a menu that scrolls, clear of its shade. The page beside it does not move. */
+/** Brings the page open now into sight in the phone's drawer, which scrolls by itself, clear of its shade. */
 function showCurrent(menu: HTMLElement | null) {
   const el = menu?.querySelector('[aria-current="page"]');
   const box = menu?.closest('[data-sidebar="sidebar"]');
