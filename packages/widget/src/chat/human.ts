@@ -62,11 +62,12 @@ export const saidText = (t: { offerYes: string; offerNo: string; offerLeft: stri
 
 /**
  * Where a person moved the request (1.0.55): to a group, or to another person of the team; while nobody of it can answer
- * now, its contacts and the leave-a-contact form follow, as under a request passed on then.
+ * now, its contacts and the leave-a-contact form follow, as under a request passed on then, and the server's line says when
+ * it is back (1.0.56, `message`; none from an older one: the widget's own).
  */
 const movedNotice = (t: { handoffMoved: string; handoffMovedQueue: string }, m: NonNullable<Conversation["handoffTransfer"]>): [string, Partial<ViewMessage>?] => {
-  const text = m.team ? t.handoffMoved.replace("{team}", m.team) : t.handoffMovedQueue;
-  return [text, m.available === false ? { handoff: { message: text, url: m.url ?? null, available: false, contacts: m.contacts } } : undefined];
+  const text = m.message ?? (m.team ? t.handoffMoved.replace("{team}", m.team) : t.handoffMovedQueue);
+  return [text, m.available === false ? { handoff: { message: text, lang: m.lang, url: m.url ?? null, available: false, contacts: m.contacts } } : undefined];
 };
 
 /** The settings' texts of a request for a person in the language in use (1.0.47): `cancel`, `busy`; absent on older servers. */

@@ -84,7 +84,7 @@ const NOT_AN_ORGANISATIONS: Partial<Record<Kind, string>> = {
 const FIELD: Record<string, Kind> = {
   assistantId: "assistant", widgetId: "widget", sourceId: "source", sourceIds: "source", feedSourceId: "source", actionIds: "action",
   mcpServerIds: "mcp", playbookIds: "playbook", attachmentIds: "attachment", connectionId: "connection", targetId: "assistant", actorId: "user",
-  teamId: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
+  teamId: "team", teamIds: "team", proposedTeamId: "team", fromTeamId: "team", memberIds: "user", messageId: "message", grantId: "supportGrant", tenantId: "tenant",
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
