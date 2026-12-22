@@ -1414,6 +1414,24 @@ export function rowMenu(label, items) {
 }
 
 /**
+ * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
+ * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
+ * Escape. What deletes or revokes keeps its word (a plain `btn danger`, or an item of rowMenu). `props` as h()'s:
+ * onclick, disabled, data-…
+ */
+export function rowAction(glyph, text, { class: cls = "", ...props } = {}) {
+  const name = h("span", { class: "row-act-name", text });
+  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name);
+  // The browser's own tip, as on «⋯»; none where the word is in view.
+  button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
+  button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
+  // On focus the word opens towards the middle of the window, so it is never cut at its edge.
+  button.addEventListener("focus", () => button.classList.toggle("row-act-start", button.getBoundingClientRect().left < innerWidth / 2));
+  button.addEventListener("blur", () => button.classList.remove("row-act-quiet"));
+  return button;
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
  * menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -2028,6 +2046,19 @@ const ICONS = {
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
   down: "M6 9l6 6 6-6",
+  // What a row's actions do (rowAction).
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
+  play: "M7 4.5v15l12-7.5z",
+  pause: "M8.5 5v14M15.5 5v14",
+  send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  plus: "M12 5v14M5 12h14",
+  power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
+  tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
