@@ -155,16 +155,6 @@ jobs:
           cache-to: type=gha,mode=max
       - name: The image starts and serves the new console when its preview is on
         run: scripts/check-image.sh m-ai-a:ci
-      # Temporary: the release's other platform, once, before this pull request is reviewed.
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/arm64
-          push: false
-          load: true
-          tags: m-ai-a:ci-arm64
-      - run: scripts/check-image.sh m-ai-a:ci-arm64
       - name: CI tests the database image the compose files pin
         run: |
           # Dependabot updates the compose files only: an update that leaves CI on the old image fails here.

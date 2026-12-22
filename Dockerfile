@@ -37,7 +37,11 @@ COPY packages/tokens/package.json packages/tokens/
 COPY apps/server/package.json apps/server/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
-COPY packages packages
+# Not all of packages/ and apps/: the new console's have no dependencies here, and `pnpm deploy` would note them in /out.
+COPY packages/protocol packages/protocol
+COPY packages/widget packages/widget
+COPY packages/react packages/react
+COPY packages/tokens packages/tokens
 COPY apps/server apps/server
 COPY scripts/copy-patched.mjs scripts/copy-patched.mjs
 # The user guides: the console's help assistant answers from them and its update notice reads it/novita.md (GUIDE_DIR).
