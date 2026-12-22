@@ -161,18 +161,29 @@ function copyOf(badge) {
   return copy;
 }
 
+/** What a person opened on this page: kept when the page is drawn again, forgotten once they go to another one. */
+export function onThisPage() {
+  const path = () => location.hash.split("?")[0];
+  const kept = new Set();
+  let here = path();
+  addEventListener("hashchange", () => {
+    if (path() === here) return;
+    here = path();
+    kept.clear();
+  });
+  return kept;
+}
+
 /** The rows a person opened, by page or dialog and by what the row is: a list drawn again shows them open again. */
 const opened = new WeakMap();
-let openedHere = { route: null, rows: new Set() };
+let openedHere;
 function openRows(row) {
   const dialog = row.closest("dialog");
   if (dialog) {
     if (!opened.has(dialog)) opened.set(dialog, new Set());
     return opened.get(dialog);
   }
-  const route = row.closest("[data-route]")?.dataset.route ?? "";
-  if (openedHere.route !== route) openedHere = { route, rows: new Set() };
-  return openedHere.rows;
+  return (openedHere ??= onThisPage());
 }
 function rowKeys(table, rows) {
   const list = `${[...table.querySelectorAll("thead th")].map((th) => th.textContent).join("|")} ${table.closest(".card,dialog,details")?.querySelector("h2")?.textContent.replace(/\d+/g, "") ?? ""}`;
