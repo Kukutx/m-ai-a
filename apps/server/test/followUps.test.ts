@@ -105,16 +105,17 @@ describe("short follow-ups (unit)", () => {
       expect(r.sources.filter((x) => x.documentId === "doc_mensa").map((x) => x.chunkId).sort()).toEqual(["costi", "prenota"]);
     }
     // Given by two passages with another section between them in one search, whole in the other: whole, once.
-    const three = "## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Tempi\n\nIl menù cambia ogni settimana.\n\n## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)";
-    const all = passage("prenota", three, { documentId: "doc_mensa", matched: whole.matched, given: ["prenota", "doc_mensa"] });
-    const apart = passage("costi", "## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Prenota\n\n[Prenota un appuntamento](https://comune.example/prenota)", {
+    const book = "[Prenota un appuntamento](https://comune.example/prenota) il lunedì.";
+    const three = `## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Tempi\n\nIl menù cambia ogni settimana.\n\n## Prenota\n\n${book}`;
+    const all = passage("prenota", three, { documentId: "doc_mensa", matched: { heading: "Mensa › Prenota", content: book }, given: ["prenota", "doc_mensa"] });
+    const apart = passage("costi", `## Costi\n\nUn pasto costa 4 euro il lunedì.\n\n## Prenota\n\n${book}`, {
       documentId: "doc_mensa",
       matched: { heading: "Mensa › Costi", content: "Un pasto costa 4 euro il lunedì." },
-      alsoMatched: whole.matched,
+      alsoMatched: { heading: "Mensa › Prenota", content: book },
       given: ["costi", "prenota"],
     });
-    // And the passage a whole page is named by, given alone by the other search.
-    const named = passage("prenota", "[Prenota un appuntamento](https://comune.example/prenota)", { documentId: "doc_mensa", heading: "Mensa › Prenota" });
+    // And the passage a whole page is named by, given alone by the other search (first, the earlier topic's words).
+    const named = passage("prenota", book, { documentId: "doc_mensa", heading: "Mensa › Prenota" });
     for (const [own, earlier] of [
       [[all, other], [apart]],
       [[apart, other], [all]],

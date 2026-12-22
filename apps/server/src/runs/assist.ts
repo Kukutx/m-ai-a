@@ -152,7 +152,7 @@ const passageKey = (x: SourcePassage) => x.chunkId ?? `${x.documentId}:${x.conte
 const gives = (a: SourcePassage, b: SourcePassage) => {
   if (a.given?.includes(a.documentId)) return true;
   const ids = b.given ?? (b.chunkId ? [b.chunkId] : []);
-  return !!a.given && !b.given?.includes(b.documentId) && ids.length > 0 && ids.every((id) => a.given!.includes(id));
+  return !!a.given && ids.length > 0 && ids.every((id) => a.given!.includes(id));
 };
 
 /**
