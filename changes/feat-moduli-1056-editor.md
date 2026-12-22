@@ -11,10 +11,15 @@
 
 ### Changed
 
-- **Widgets and Assistants: one set of row actions at every width.** The main action in its word, then Embed, Pause or
-  Resume (Widgets) and History (Assistants), each its word on a large screen and its icon on a smaller one, named on
-  hover and on focus; «⋯» holds the test page and, after a line, Rotate secret and Delete, also in Assistants. Pause
-  and Resume still ask first; a paused widget says so under its name, and the focus stays on the toggle.
+- **Widgets and Assistants: one set of row actions at every width.** Edit (or View), then Embed, Pause or Resume
+  (Widgets) and History (Assistants), each its word on a large screen and its icon on a smaller one, named on hover
+  and on focus, as in the console's other lists; «⋯» holds the test page and, after a line, Rotate secret and Delete,
+  in words, also in Assistants. Pause and Resume still ask first; a paused widget says so under its name, and the
+  focus stays on the toggle.
+- **«Privacy and features» says what each choice does.** The section opens with what it holds and one reminder to
+  write what is turned on in the privacy notice; «Files to the team», the leave-a-contact form and the
+  acknowledgement's «Also ask before» say what the visitor can do or what waits, instead of sending the administrator
+  to the data protection officer. No default changes.
 - **Widget and assistant editors: clearer words.** The hints of «Who can use the assistant» and «Font» describe the
   option chosen; the default of «When a visitor comes back» reads «Default (New conversation)»; the assistant's time
   zone is picked from a list; a knowledge source's access reads «Everyone» or «Anyone signed in», not «public»;
@@ -27,6 +32,8 @@
   the editor is narrow, instead of column headings that ran into each other on an upright iPad and were hidden on a
   phone; Label and Address get more room on a laptop.
 - **Nothing past a phone's width in «What visitors see now»**, and «(z-index)» no longer breaks at its hyphen.
+- **The categories of the widget and assistant editors on a phone** fade where the row goes on, on both sides, with
+  the console's one rule for such rows (as the Inbox's views), and the chosen category stays in sight (RF-18).
 - **The «… saved at …» notice stays above the readiness check** that opens after saving a widget or an assistant,
   instead of half hidden under it.
 
@@ -43,6 +50,8 @@
 - **Widget e assistenti: le azioni di ogni riga sono le stesse a ogni larghezza.** Sullo schermo grande con il loro
   nome, su quello piccolo con un'icona che mostra il nome; «Elimina» è sempre nel menu «⋯». Sospendere e riprendere
   un widget chiedono sempre conferma, e il widget sospeso lo dice nella sua riga.
+- **«Privacy e funzioni» dice cosa fa ogni scelta**, con un solo promemoria: quello che si attiva va scritto
+  nell'informativa privacy. Nessuna impostazione predefinita cambia.
 - **Moduli di widget e assistenti più chiari.** Le spiegazioni seguono l'opzione scelta, il fuso orario si sceglie da
   un elenco, l'accesso di una fonte si legge in parole («Tutti», «Chi ha effettuato l'accesso») e la nota della modifica
   dice cosa scrivere.
@@ -50,4 +59,6 @@
 ### Correzioni
 
 - **Collegamenti della schermata iniziale leggibili su tablet e telefono**, ogni campo con la sua etichetta.
+- **Sul telefono le sezioni del widget e dell'assistente** sfumano dove la riga continua e la sezione scelta resta in
+  vista.
 - **L'avviso «… salvato alle …» resta sopra la verifica prima della pubblicazione**, invece di finire coperto.
