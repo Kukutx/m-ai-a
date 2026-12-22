@@ -193,6 +193,8 @@ describe.skipIf(!DB)("demo gallery", () => {
     const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
     expect(paWidget!.theme.preset).toBe("institutional");
     expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
+    // New widgets: the AI tag beside the name, no notice (1.0.56), whatever the template.
+    expect((await sql<{ at: string }[]>`SELECT DISTINCT theme->>'aiNotice' AS at FROM widgets WHERE tenant_id = ${tenantId}`).map((r) => r.at)).toEqual(["off"]);
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;

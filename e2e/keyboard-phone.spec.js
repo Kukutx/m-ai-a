@@ -26,15 +26,33 @@ const fakeViewport = () => {
   };
 };
 
-test("with the keyboard open the message box stays in view, the header too, and the AI notice folds while writing", async ({ page }) => {
+/** Widgets with the AI notice always under the input box (theme.aiNotice, 1.0.56), as those saved before 1.0.56; removed after each test. */
+const made = [];
+const adminHeaders = () => ({ authorization: `Bearer ${seed().adminKey}` });
+async function noticeUnderBox(request) {
+  const headers = adminHeaders();
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers })).json();
+  const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
+  const res = await request.post("/v1/admin/widgets", { headers, data: { name: "Notice under the box", assistantId: assistant.id, allowedOrigins: [origin], theme: { aiNotice: "always" } } });
+  expect(res.status(), await res.text()).toBe(201);
+  const { widget } = await res.json();
+  made.push(widget.id);
+  return widget;
+}
+test.afterEach(async ({ request }) => {
+  for (const id of made.splice(0)) await request.delete(`/v1/admin/widgets/${id}`, { headers: adminHeaders() });
+});
+
+test("with the keyboard open the message box stays in view, the header too, and the AI notice folds while writing", async ({ page, request }) => {
+  const widget = await noticeUnderBox(request);
   await page.addInitScript(fakeViewport);
-  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.goto(`/demo?widget=${widget.id}`);
   await page.getByRole("button", { name: "Virtual assistant" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
   const notice = panel.locator(".ga-disclaimer");
   const fold = panel.locator(".ga-notes-btn");
-  // At rest: the notice in full, no (i) button.
+  // At rest: the notice, no (i) button.
   await expect(notice).toBeVisible();
   await expect(fold).toBeHidden();
   const input = panel.getByRole("textbox").last();
@@ -62,15 +80,16 @@ test("with the keyboard open the message box stays in view, the header too, and 
   // The keyboard closed: the panel fills the screen again.
   await page.evaluate(([h]) => window.__keyboard(h, 0), [height]);
   await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(height);
-  // Out of the box: the notice back in full.
+  // Out of the box: the notice back.
   await panel.locator(".ga-header").click({ position: { x: 5, y: 5 } });
   await expect(notice).toBeVisible();
   await expect(fold).toBeHidden();
 });
 
-test("a window under 600 px high keeps the notice behind its button, and the button opens it", async ({ page }) => {
+test("a window under 600 px high keeps the notice behind its button, and the button opens the whole text", async ({ page, request }) => {
+  const widget = await noticeUnderBox(request);
   await page.setViewportSize({ width: 412, height: 560 });
-  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.goto(`/demo?widget=${widget.id}`);
   await page.getByRole("button", { name: "Virtual assistant" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
@@ -80,6 +99,8 @@ test("a window under 600 px high keeps the notice behind its button, and the but
   await fold.click();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator(".ga-disclaimer")).toBeVisible();
+  await expect(panel.locator(".ga-full")).toBeVisible();
+  await expect(panel.locator(".ga-brief")).toBeHidden();
 });
 
 /** How far the conversation is from its end, in px. */
@@ -312,6 +333,44 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
           // Most of it in view, not a sliver.
           expect(r.h, `cancel at ${visible}px`).toBeGreaterThanOrEqual(Math.min(r.full, 24));
           if (visible === 240) expect(await panel.locator(".ga-banner-slot").evaluate((el) => el.getBoundingClientRect().height), "the error at 240px").toBeGreaterThanOrEqual(24);
+        }
+      } finally {
+        await w.remove();
+      }
+    });
+  }
+});
+
+test.describe("an upright phone with its keyboard open, at 200 % text (1.0.56)", () => {
+  for (const preset of ["default", "institutional"]) {
+    test(`${preset}: beside the AI tag a long name takes three lines, and two once the conversation needs the room`, async ({ page, request }) => {
+      const w = await handoffWidget(request, {}, { theme: { preset, aiNotice: "off" } });
+      try {
+        await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+        await page.addInitScript(fakeViewport);
+        await page.addInitScript(reachable);
+        await page.setViewportSize({ width: 320, height: 568 });
+        const { panel, person } = await openChat(page, w.widget.id);
+        const name = panel.locator(".ga-title h2[data-ai=IA]");
+        const lines = () => name.evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
+        await expect(panel).not.toHaveClass(/ga-short/);
+        await expect.poll(lines).toBe(3);
+        // A request that waits, and the keyboard.
+        await person.click();
+        const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
+        await expect(card).toBeFocused();
+        await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
+        const cancel = panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" });
+        await expect(cancel).toBeVisible();
+        await page.evaluate(() => window.__keyboard(290, 0));
+        await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(290);
+        await expect(panel).toHaveClass(/ga-short/);
+        await expect.poll(lines).toBe(2);
+        // The conversation keeps a line of text in view, and the button its whole height.
+        expect(await panel.locator(".ga-body").evaluate((b) => b.clientHeight)).toBeGreaterThanOrEqual(24);
+        for (const el of [name, cancel]) {
+          const r = await el.evaluate((x) => window.__reach(x));
+          expect(r.ok && r.h >= r.full - 1, JSON.stringify(r)).toBe(true);
         }
       } finally {
         await w.remove();

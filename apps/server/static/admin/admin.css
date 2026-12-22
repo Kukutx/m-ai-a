@@ -681,6 +681,13 @@ input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 .wl-hero{display:grid;justify-items:center;gap:10px;padding:6px 0}
 .wl-hero>.wl-lines{width:85%;justify-items:center;padding:0}
 .wl-hero>.wl-title i{height:12px;width:60%;opacity:.5}
+/* The AI notice: the tag before the name, or one short line under the greeting or the input box. */
+.wl-tag{display:inline-block;margin-inline-end:6px;padding:.25em 4px;border:1px solid;border-radius:4px;font-size:.75em;line-height:.8;text-box:trim-both cap alphabetic;vertical-align:.1em}
+.wl-ask{display:grid;gap:7px;justify-items:center}
+.wl-box{justify-self:stretch;height:26px;border:1px solid currentColor;border-radius:8px;opacity:.4}
+.wl-told{display:flex;align-items:center;gap:5px;width:50%}
+.wl-told::before{content:"i";flex:none;width:11px;height:11px;box-sizing:border-box;border:1px solid;border-radius:50%;font:600 8px/9px sans-serif;text-align:center}
+.wl-told i{flex:1;height:5px;border-radius:3px;background:currentColor;opacity:.6}
 .wl-launcher{width:var(--wl-size,56px);height:var(--wl-size,56px);border-radius:50%;background:var(--wl-accent);color:var(--wl-text);display:grid;place-items:center;flex:none;box-shadow:0 6px 24px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.12)}
 .wl-launcher.pill{width:auto;max-width:100%;height:calc(var(--wl-size,56px) - 4px);border-radius:26px;padding:0 20px 0 16px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:.9375rem}
 .wl-launcher.square{border-radius:4px}

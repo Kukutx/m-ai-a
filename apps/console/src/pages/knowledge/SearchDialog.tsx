@@ -10,10 +10,12 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Info } from "lucide-react";
+import { AlertTriangle, ExternalLink } from "lucide-react";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
-import { SelectField, TextField } from "./fields";
+import { FORM_STACK } from "../../shell/form";
+import { SelectField, TextField } from "../../shell/formFields";
 
 interface Found {
   /** `glossary`: added by the organization's search glossary (1.0.55), as answers get it. */
@@ -45,14 +47,16 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
 
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
+      {/* The whole screen on a phone, as the source window: the question's example whole at large text, and the
+          passages found below it with the width they need. */}
+      <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("Test search")}</DialogTitle>
           <DialogDescription>
             {t("The passages the assistant would read for this question.")}
           </DialogDescription>
         </DialogHeader>
-        <form id="search-form" className="flex flex-col gap-4" onSubmit={run}>
+        <form id="search-form" className={FORM_STACK} onSubmit={run}>
           <SelectField
             form={FORM}
             path="assistant"
@@ -64,29 +68,33 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             }}
             options={assistants.map((a) => [a.id, a.name] as const)}
           />
-          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("A question visitors ask")} value={question} onChange={setQuestion} />
+          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("e.g. {0}", t("When are you open?"))} value={question} onChange={setQuestion} />
           <TextField
             form={FORM}
             path="access"
             label={t("Access groups (optional)")}
-            placeholder="staff, hr"
+            placeholder={t("e.g. {0}", "staff, hr")}
             value={groups}
             onChange={setGroups}
-            hint={t("Comma-separated. Without them, only what every visitor may read is searched.")}
+            hint={t("Comma-separated. Empty: only what everyone may read.")}
           />
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">
           {noSources && chosen ? (
-            <Alert>
-              <Info />
+            <Alert variant="warning" id="search-no-sources">
+              <AlertTriangle aria-hidden="true" />
               <AlertDescription>{t("“{0}” has no knowledge sources, so it finds nothing. Choose its sources in Assistants (Knowledge).", chosen.name)}</AlertDescription>
             </Alert>
           ) : null}
           {search.isPending ? <p className="text-sm text-muted-foreground">{t("Searching…")}</p> : null}
-          {search.isError ? <ErrorNotice error={search.error} /> : null}
+          {search.isError ? (
+            <div ref={intoView}>
+              <ErrorNotice error={search.error} />
+            </div>
+          ) : null}
           {search.isSuccess ? (
             search.data.results.length ? (
-              <ol className="flex flex-col divide-y rounded-lg border" aria-label={t("Results")}>
+              <ol ref={intoView} className="flex flex-col divide-y rounded-lg border" aria-label={t("Results")}>
                 {search.data.results.map((x, i) => (
                   <li key={i} className="flex flex-col gap-1 px-3 py-2.5 text-sm" dir="auto">
                     {/^https?:\/\//i.test(x.url ?? "") ? (
@@ -104,7 +112,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
                 ))}
               </ol>
             ) : (
-              <p className="text-sm text-muted-foreground">{t("Nothing found. Visitors asking this get no grounded answer: add or fix a document.")}</p>
+              <p ref={intoView} className="text-sm text-muted-foreground">{t("Nothing found. Visitors asking this get no grounded answer: add or fix a document.")}</p>
             )
           ) : null}
         </div>
@@ -112,7 +120,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
           <Button variant="outline" onClick={onClose}>
             {t("Close")}
           </Button>
-          <Button type="submit" form="search-form" disabled={search.isPending || noSources}>
+          <Button type="submit" form="search-form" disabled={search.isPending || noSources} aria-describedby={noSources ? "search-no-sources" : undefined}>
             {search.isPending ? <Spinner aria-hidden="true" /> : null}
             {t("Search")}
           </Button>

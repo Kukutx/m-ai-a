@@ -33,7 +33,7 @@ async function noteThenEnded(page) {
   await page.goBack();
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  await confirm.getByLabel("Note (optional)").fill(NOTE);
+  await confirm.getByRole("textbox", { name: "Note (optional)", exact: true }).fill(NOTE);
   allowConsoleError(page, /status of 401 .*\/readiness\/confirm/);
   await page.route("**/readiness/confirm", (route) => route.fulfill({ status: 401, json: { error: { code: "unauthenticated", message: "Sign in again." } } }), { times: 1 });
   await confirm.getByRole("button", { name: "Confirm", exact: true }).click();
@@ -70,7 +70,7 @@ test("the session ends while a note is typed: signing in again keeps the dialog 
   await withKey(page);
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  const note = confirm.getByLabel("Note (optional)");
+  const note = confirm.getByRole("textbox", { name: "Note (optional)", exact: true });
   await note.fill("Checked with the front desk");
 
   // The next call is refused as a session the server no longer knows; the session itself stays valid for the key.
@@ -130,12 +130,12 @@ test("while the session is ended, a move in the history and Tab stay with the si
   // The same person signs in again: the note is there, and moves go again (Forward asks about the note, as before).
   await withKey(page);
   await expect(again).toBeHidden();
-  await expect(confirm.getByLabel("Note (optional)")).toHaveValue(NOTE);
+  await expect(confirm.getByRole("textbox", { name: "Note (optional)", exact: true })).toHaveValue(NOTE);
   await page.evaluate(() => history.forward());
   await expect(page.getByText(PROMPT)).toBeVisible();
   await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page).toHaveURL(gallery);
-  await expect(confirm.getByLabel("Note (optional)")).toHaveValue(NOTE);
+  await expect(confirm.getByRole("textbox", { name: "Note (optional)", exact: true })).toHaveValue(NOTE);
 });
 
 test("on a phone, the side menu's shortcut opens nothing over the sign-in", async ({ page }) => {
@@ -179,7 +179,7 @@ test("another person signing in on it starts afresh: nothing of the last one's p
   await withKey(page, second);
   await page.getByRole("button", { name: "Confirm…" }).first().click();
   const confirm = page.getByRole("dialog", { name: /^Confirm:/ });
-  await confirm.getByLabel("Note (optional)").fill(NOTE);
+  await confirm.getByRole("textbox", { name: "Note (optional)", exact: true }).fill(NOTE);
   const theirs = calls.at(-1).session;
   expect(theirs).toMatch(/^ses_/);
   expect((await request.delete(`/v1/admin/keys/${apiKey.id}`, { headers: admin })).status()).toBe(204);

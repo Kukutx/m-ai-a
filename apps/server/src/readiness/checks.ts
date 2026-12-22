@@ -193,6 +193,8 @@ export interface ReadinessContext {
     };
     /** `everyone`, or `signed-in` (the site sends who the visitor is). */
     access: string;
+    /** The chat does not show the AI notice (`theme.aiNotice` off, 1.0.56); present only while it is off. */
+    noticeOff?: true;
     /** Paused since `at` (ISO) by `by`, with what visitors see; null while it runs (1.0.45). */
     paused: { at: string; by: string | null; mode: string } | null;
   };
@@ -568,6 +570,9 @@ export const CHECKS: CheckDef[] = [
       return { text: ctx.assistant.disclaimer?.trim() ?? null, ...(versions.length ? { versions } : {}) };
     },
     evaluate: (ctx) => {
+      // Not shown (1.0.56): the widget has its AI tag beside the assistant's name instead, which no setting removes; the
+      // words of a notice nobody sees do not count. A channel opens each conversation with the notice in any case.
+      if (ctx.widget.noticeOff && ctx.widget.kind !== "channel") return ok("tag");
       const text = ctx.assistant.disclaimer?.trim();
       const versions = unmarkedNotices(ctx);
       if (text && !saysAi(text)) return todo("custom_text", { text, ...(versions.length ? { versions } : {}) });
