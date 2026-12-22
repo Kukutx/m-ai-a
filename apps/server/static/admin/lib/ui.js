@@ -407,6 +407,12 @@ const REASONS = {
   channel_access: () => tx("A channel is for everyone: nobody signs in on a messaging service."),
   channel_credentials: (f) => tx("{0}: write the address without a user name or password. Tokens and keys go in their own fields.", f),
   channel_host: (f) => tx("{0}: this server calls only the provider's own https:// address. Another address or port must first be allowed by whoever runs the server.", f),
+  // A model on AWS Bedrock (1.0.55).
+  region_outside_eu: (f) => tx("{0}: In the EU is not true for this AWS Region or inference profile. Use an AWS Region in the EU in the address with the model's eu. profile, or choose another value.", f),
+  bedrock_address_required: (f) => tx("{0}: this is an AWS Bedrock key or model, sent only to AWS Bedrock's own address in your AWS Region. Choose AWS Bedrock (Claude) as the provider, or correct the address.", f),
+  bedrock_address_path: (f) => tx("{0}: Claude on AWS Bedrock answers at the address ending in /anthropic, for example https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic.", f),
+  key_format: (f) => tx("{0}: paste only the key, without spaces or line breaks, quotes, «Bearer» or a variable's name.", f),
+  bedrock_address_https: (f) => tx("{0}: AWS Bedrock's address starts with https://, so that the key is never sent unencrypted.", f),
   secret_origin_changed: (f) => tx("{0}: what is saved is sent only to the address it was saved for. Enter it again to use this address.", f),
   placeholder_in_host: (f) => tx("{0}: write the site in the address. Only the path and the query may take values from the arguments.", f),
   country: (f) => tx("{0}: choose a country from the list.", f),

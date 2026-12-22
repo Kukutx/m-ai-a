@@ -2366,6 +2366,11 @@ export const ModelConnection = z.object({
   /** Saved under another SECRET_KEY, so it cannot be read: enter it again (the model is left out meanwhile). Left out before 1.0.43. */
   apiKeyUnreadable: z.boolean().optional(),
   /**
+   * Saved before AWS Bedrock's address rules, which refuse it now (the reason a save gets): it answers no calls until its
+   * address or key is changed (1.0.55). Absent when they allow it.
+   */
+  addressRefused: z.enum(["bedrock_address_required", "bedrock_address_path", "bedrock_address_https"]).optional(),
+  /**
    * The stored key's version: the random IV of its encryption (nothing of the key), drawn anew whenever a key is saved;
    * null without one. Sent back as `expectedApiKeyVersion` with a change (1.0.55).
    */
@@ -2421,7 +2426,7 @@ const ModelConnectionFields = {
   name: z.string().min(1).max(100),
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable(),
-  model: z.string().min(1).max(200),
+  model: z.string().trim().min(1).max(200),
   /** Write-only. On update: omit to keep the stored key, null to remove it. */
   apiKey: z.string().min(1).max(4096).nullable(),
   aliases: z.array(ModelAliasName).min(1).max(10),
@@ -2487,7 +2492,7 @@ export type ModelConnectionPatch = z.infer<typeof ModelConnectionPatch>;
 export const ModelConnectionProbe = z.object({
   provider: ModelProvider,
   baseUrl: HttpUrl.nullable().default(null),
-  model: z.string().min(1).max(200).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().min(1).max(4096).nullable().optional(),
   connectionId: Id.optional(),
 });

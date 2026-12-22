@@ -21,8 +21,17 @@ const KNOWN_MODELS = {
   "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", input: 2, output: 10, currency: "USD" },
   "claude-haiku-5-5": { name: "Claude Haiku 5.5", input: 0.1, output: 0.5, currency: "USD" },
 };
-/** A model's name as people read it: the provider's own when the console knows the model, else its id. */
-const modelTitle = (id) => KNOWN_MODELS[id]?.name ?? id;
+/** AWS Bedrock's ids of Claude models: an inference profile (`eu.`, `global.`…) or none, `anthropic.`, then Claude's own id. */
+const BEDROCK_MODEL = /^(?:[a-z]{2,6}(?:-[a-z]+)?\.)?anthropic\.(.+)$/i;
+/**
+ * A model's name as people read it: the provider's own when the console knows the model, a Claude model on AWS Bedrock
+ * by its name there (without a list price: AWS sets its own), else its id.
+ */
+const modelTitle = (id) => {
+  if (KNOWN_MODELS[id]) return KNOWN_MODELS[id].name;
+  const claude = KNOWN_MODELS[BEDROCK_MODEL.exec(id ?? "")?.[1]];
+  return claude ? tx("{0} on AWS Bedrock", claude.name) : id;
+};
 
 /**
  * Ready-made settings for the usual kinds of model server; the API only knows two protocols. `models`: the ones to
@@ -32,6 +41,21 @@ const modelTitle = (id) => KNOWN_MODELS[id]?.name ?? id;
  */
 const PRESETS = [
   { id: "anthropic", label: "Anthropic (Claude)", provider: "anthropic", baseUrl: "", key: "required", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], recommended: "claude-opus-5-5" },
+  // Claude through AWS Bedrock's Messages API with a Bedrock API key (`address: "required"`: without its address the key
+  // would go to Anthropic's API). The models are EU inference profiles, which keep the data in the EU from an EU Region;
+  // Bedrock lists no models here (`noList`).
+  {
+    id: "bedrock",
+    label: "AWS Bedrock (Claude)",
+    provider: "anthropic",
+    baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic",
+    address: "required",
+    noList: true,
+    key: "required",
+    models: ["eu.anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-5-5", "eu.anthropic.claude-haiku-5-5"],
+    recommended: "eu.anthropic.claude-opus-5-5",
+    example: "eu.anthropic.claude-haiku-5-5",
+  },
   { id: "openai", label: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", key: "required", example: "gpt-5-mini" },
   { id: "ollama", label: "Ollama", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", key: "none", local: true, example: "llama3.3" },
   { id: "vllm", label: "vLLM", provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", key: "optional", local: true, example: "Qwen/Qwen3-8B" },
@@ -40,10 +64,21 @@ const PRESETS = [
 const presetLabel = (p) => p.label || tx("Another OpenAI-compatible server");
 /** Claude's own API: where a Claude connection without an address of its own sends its calls (the server's ANTHROPIC_API_URL). */
 const ANTHROPIC_API = "https://api.anthropic.com";
+/** AWS Bedrock's own endpoints, as the server tells them (ENDPOINT_FAMILIES). */
+const BEDROCK_HOST = /^(?:vpce-[a-z0-9-]+\.)?bedrock-(?:runtime(?:-fips)?|mantle)\.[a-z0-9-]+\.(?:amazonaws\.com|vpce\.amazonaws\.com|api\.aws)$/i;
+const onBedrock = (url) => {
+  try {
+    return BEDROCK_HOST.test(new URL(url).hostname.replace(/\.$/, ""));
+  } catch {
+    return false;
+  }
+};
 const presetOf = (x) =>
   x.provider === "anthropic"
-    ? PRESETS[0]
+    ? PRESETS.find((p) => p.id === (x.baseUrl && onBedrock(x.baseUrl) ? "bedrock" : "anthropic"))
     : (PRESETS.find((p) => p.provider === x.provider && p.baseUrl && x.baseUrl?.replace(/\/$/, "") === p.baseUrl) ?? PRESETS.at(-1));
+/** Whether a test's answer is about AWS Bedrock: by the kind chosen, the address or the model id. */
+const aboutBedrock = (preset, baseUrl, model) => preset?.id === "bedrock" || (preset?.provider === "anthropic" && (onBedrock(baseUrl ?? "") || BEDROCK_MODEL.test((model ?? "").trim())));
 
 /** What the usual aliases are for; the names themselves are fixed (assistants refer to them). */
 const ALIAS_INFO = () => ({
@@ -105,11 +140,15 @@ export async function models(main) {
                     // A key saved with another server key (SECRET_KEY): the model does not answer, whatever its switch says.
                     x.enabled && x.apiKeyUnreadable
                       ? h("span", { class: "badge bad", text: tx("Key not readable") })
-                      : h("span", { class: `badge ${x.enabled ? "ok" : ""}`, text: x.enabled ? tx("On") : tx("Off") }),
+                      : x.enabled && x.addressRefused
+                        ? h("span", { class: "badge bad", text: tx("Needs attention") })
+                        : h("span", { class: `badge ${x.enabled ? "ok" : ""}`, text: x.enabled ? tx("On") : tx("Off") }),
                     x.vision ? h("span", { class: "badge", text: tx("sees images") }) : null,
                     x.apiKeyUnreadable
                       ? h("div", { class: "bad", text: x.enabled ? tx("Enter it again with Edit.") : tx("Key not readable: enter it again.") })
                       : h("div", { class: "muted", text: x.hasApiKey ? tx("API key …{0}", x.apiKeyHint ?? "••••") : tx("No API key") }),
+                    // Saved before AWS Bedrock's address rules (its key elsewhere, or over http): it answers no calls.
+                    x.addressRefused ? h("div", { class: "bad", text: tx("Not used: an AWS Bedrock key goes only to AWS Bedrock's own address, over https. Correct the address or the key with Edit.") }) : null,
                     x.inputPricePerMillion != null || x.outputPricePerMillion != null
                       ? h("div", { class: "muted", text: tx("Price per million tokens: {0} in, {1} out", price(x.inputPricePerMillion), price(x.outputPricePerMillion)) })
                       : null,
@@ -365,11 +404,34 @@ function aliasNames(aliases) {
   return [...new Set(["standard", "fast", "private", ...aliases.map((m) => m.alias)])];
 }
 
-/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. */
-function modelProblem(code, status) {
+/**
+ * What to fix on AWS Bedrock, by the API's code; null where the usual words fit. A refusal and a model not found are
+ * AWS's words only when AWS answered (`status`): a key missing is found before any call.
+ */
+function bedrockProblem(code, status) {
+  const bedrock = PRESETS.find((p) => p.id === "bedrock");
   switch (code) {
     case "auth_failed":
-      return tx("The API key was refused: check that it is right and still active.");
+      return status == null ? null : tx("AWS refused the call: check that the Bedrock API key is right and not expired, that its permissions allow this model, and that the model is enabled for the AWS account.");
+    case "model_not_found":
+      return status == null ? null : tx("AWS did not find this model in that Region: check the inference profile id (for example {0}) and the Region in the address.", bedrock.example);
+    case "unreachable":
+      return tx("AWS Bedrock could not be reached at this address: Claude answers at Bedrock's address in your AWS Region, ending in /anthropic, for example {0}.", bedrock.baseUrl);
+    case "bad_response":
+      return tx("AWS answered, but not with Claude's API: check that the address ends in /anthropic.");
+    default:
+      return null;
+  }
+}
+
+/** Why a model test failed, by the API's code (auth_failed, no_credit…); null for an unknown code. `bedrock`: the model is on AWS Bedrock. */
+function modelProblem(code, status, bedrock = false) {
+  const aws = bedrock ? bedrockProblem(code, status) : null;
+  if (aws) return aws;
+  switch (code) {
+    case "auth_failed":
+      // Without an answer of the server, no key was sent.
+      return status == null ? tx("The API key is missing: enter it.") : tx("The API key was refused: check that it is right and still active.");
     case "no_credit":
       return tx("The account has no credit left: top it up with the provider.");
     case "model_not_found":
@@ -393,17 +455,17 @@ function modelProblem(code, status) {
   }
 }
 
-function testResult(r) {
+function testResult(r, bedrock = false) {
   if (r.ok) return h("div", { class: "notice", role: "status" }, h("span", { class: "badge ok", text: tx("Works") }), " ", tx("Replied in {0}: {1}", fmtDuration(r.durationMs), r.reply || "…"));
-  const why = modelProblem(r.code, r.status) ?? tx("The model did not answer.");
+  const why = modelProblem(r.code, r.status, bedrock) ?? tx("The model did not answer.");
   return h("div", { class: "notice error", role: "alert" }, tx("It did not work: {0}", why), technicalDetails(r.error));
 }
 
-/** A failed request about a model (listing its models), with the API's code in words when it gives one. */
-function requestProblem(err, form) {
+/** A failed request about a model (listing its models), with the API's code in words when it gives one. `bedrock`: the model is on AWS Bedrock. */
+function requestProblem(err, form, bedrock = false) {
   const d = err.details && !Array.isArray(err.details) ? err.details : null;
   // The API's stable code is details.reason (older servers: code).
-  const why = modelProblem(d?.reason ?? d?.code, d?.status);
+  const why = modelProblem(d?.reason ?? d?.code, d?.status, bedrock);
   return why ? h("div", { class: "notice error", role: "alert" }, why, technicalDetails(err.message)) : errorNotice(err, form);
 }
 
@@ -641,6 +703,10 @@ function modelForm(x, names, markings, first, taken = []) {
   const urlHelp = () => tx("Where the server answers the OpenAI-style API, usually ending in /v1. Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
   // A Claude address is a relay's or a gateway's, which passes the calls on to Anthropic's API: its own paths follow it.
   const relayHelp = () => tx("A relay or gateway that passes the calls on to Anthropic's API: its address without the API version at the end (no /v1). Addresses on a private network (such as 192.168.… or localhost) work only if whoever manages the server has allowed them.");
+  // AWS Bedrock's address names the AWS Region that processes the calls: an EU Region with an eu. profile keeps the data in the EU.
+  const bedrockHelp = () => tx("AWS Bedrock's address in the AWS Region you call, ending in /anthropic, for example {0}. Use the Region your Bedrock API key was made for.", PRESETS.find((q) => q.id === "bedrock").baseUrl);
+  /** The model field's line for a server that lists no models (AWS Bedrock): which ids it takes. */
+  const modelLine = () => (preset.noList ? tx("Bedrock lists no models here: pick one, or Other… for another inference profile id. A profile starting with eu. keeps the data in the EU.") : null);
   const urlField = field(tx("Server address"), f.baseUrl, null, urlHelp());
   const ctxField = field(tx("Context window (optional)"), f.contextTokens, tx("In tokens; only for small local models."));
   const vision = check(f.vision, tx("The model can see images"), tx("Visitors may attach screenshots."));
@@ -669,6 +735,12 @@ function modelForm(x, names, markings, first, taken = []) {
    * is where nothing goes; the test and saving say so, and the model list is not asked for.
    */
   const addressInView = () => endpoint === "own" || (!urlField.hidden && (f.baseUrl.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true));
+  // A problem of the address while none is on screen (Claude's own API, as with a Bedrock key or model id): said at the
+  // provider, where AWS Bedrock (Claude) is chosen, not on the hidden address field.
+  const atShown = (err) => {
+    if (endpoint === "own" && Array.isArray(err?.details)) for (const d of err.details) if (d?.path === "baseUrl") d.path = "provider";
+    return err;
+  };
   const addressHidden = () => notice(tx("The server's address is not on screen, so nothing was sent. Close this window and open it again."), true);
   /** The address the calls go to: the one shown, else Claude's own API; "" for no address yet. */
   const addressNow = () => shownAddress() || (preset.provider === "anthropic" ? ANTHROPIC_API : "");
@@ -823,7 +895,7 @@ function modelForm(x, names, markings, first, taken = []) {
     if (dropped) keyDropped();
     // A model picked from the old server's list stays, typed.
     offer(preset.models ?? [], modelValue() || null);
-    setHint(modelField, null);
+    setHint(modelField, modelLine());
     ruled();
   };
   // Where the calls went when the dialog's lines about the key and the approval were last drawn (serverChanged, a
@@ -859,14 +931,15 @@ function modelForm(x, names, markings, first, taken = []) {
     if (fromUser) f.baseUrl.value = had?.address ?? p.baseUrl;
     // Claude answers at its own API: an address shows only for a Claude connection with one (a relay), which stays its
     // address until the person clears it.
-    endpoint = claude && !f.baseUrl.value.trim() ? "own" : "address";
+    // A preset whose address is required (AWS Bedrock) always calls its address.
+    endpoint = claude && !p.address && !f.baseUrl.value.trim() ? "own" : "address";
     urlField.hidden = endpoint === "own";
     // A field that does not apply is off as well as hidden: kept for when it applies again, and not checked on saving.
     f.baseUrl.disabled = endpoint === "own";
-    f.baseUrl.placeholder = claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
-    urlField.fmParts.help.replaceChildren(claude ? relayHelp() : urlHelp());
-    // An OpenAI-style model needs its server's address (the server refuses one without it).
-    f.baseUrl.required = !claude;
+    f.baseUrl.placeholder = p.address ? tx("e.g. {0}", p.baseUrl) : claude ? tx("e.g. {0}", "https://…") : tx("e.g. {0}", "https://…/v1");
+    urlField.fmParts.help.replaceChildren(p.address ? bedrockHelp() : claude ? relayHelp() : urlHelp());
+    // An OpenAI-style model needs its server's address, and so does Claude on AWS Bedrock (the server refuses either without it).
+    f.baseUrl.required = !claude || !!p.address;
     ctxField.hidden = claude;
     f.contextTokens.disabled = claude;
     // Claude models always see images.
@@ -875,11 +948,12 @@ function modelForm(x, names, markings, first, taken = []) {
     // A local server's address is reached from this server, not from the browser: the usual mistake, said where it is typed.
     setHint(
       urlField,
-      claude ? tx("Empty: Anthropic's own API.") : p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
+      p.address ? tx("Ends in /anthropic.") : claude ? tx("Empty: Anthropic's own API.") : p.local ? tx("Reachable from this server, not from your browser: in Docker, localhost is the container itself.") : null,
     );
     keyRules();
     const saved = x && presetOf(x) === p ? x.model : null;
     offer(p.models ?? [], fromUser ? had?.model || null : saved);
+    setHint(modelField, modelLine());
   };
 
   // ---- trying the details before saving: the server's model list (by itself, once a key or an address is given) and a test
@@ -902,6 +976,8 @@ function modelForm(x, names, markings, first, taken = []) {
   let listRun = 0;
   const loadModels = async () => {
     const body = probe();
+    // AWS Bedrock lists no models here (the server says so with no_model_list): its ids are offered instead.
+    if (preset.noList) return;
     if (preset.provider !== "anthropic" && !body.baseUrl) return;
     if (preset.key === "required" && !body.apiKey && !body.connectionId) return;
     // A key that cannot be sent (typed before any address, say), or an address out of view, waits: nothing is asked
@@ -921,7 +997,7 @@ function modelForm(x, names, markings, first, taken = []) {
       setHint(modelField, plural(r.models.length, tx("{0} model on the server.", r.models.length), tx("{0} models on the server.", r.models.length)));
       modelChanged(true);
     } catch (err) {
-      if (current()) found.replaceChildren(requestProblem(err, form));
+      if (current()) found.replaceChildren(requestProblem(atShown(err), form, aboutBedrock(preset, shownAddress(), modelValue())));
     }
   };
   const loadSoon = () => {
@@ -940,6 +1016,9 @@ function modelForm(x, names, markings, first, taken = []) {
     text: tx("Test the connection"),
     onclick: (e) =>
       busy(e.currentTarget, async () => {
+        // AWS Bedrock's address first: without it nothing is asked (the key would be for Anthropic's API). Then the key and the model.
+        if (preset.address && !f.baseUrl.checkValidity()) return f.baseUrl.reportValidity();
+        if (f.apiKey.required && !f.apiKey.checkValidity()) return f.apiKey.reportValidity();
         if (!modelValue()) return f.model.reportValidity();
         if (keyUnbound()) return keyAgain(false);
         if (!addressInView()) return result.replaceChildren(addressHidden());
@@ -948,11 +1027,13 @@ function modelForm(x, names, markings, first, taken = []) {
         const at = JSON.stringify(probe());
         // Shown only while the details are the ones tested (forgetTest).
         const current = () => run === testRun && JSON.stringify(probe()) === at;
+        // AWS's own words for what to fix, for the kind chosen or a Bedrock address or model id.
+        const aws = aboutBedrock(preset, shownAddress(), modelValue());
         try {
           const r = await api("POST", "/model-connections/test", probe());
-          if (current()) result.replaceChildren(testResult(r));
+          if (current()) result.replaceChildren(testResult(r, aws));
         } catch (err) {
-          if (current()) result.replaceChildren(requestProblem(err, form));
+          if (current()) result.replaceChildren(requestProblem(atShown(err), form, aws));
         }
       }),
   });
@@ -962,7 +1043,6 @@ function modelForm(x, names, markings, first, taken = []) {
     preset = PRESETS.find((p) => p.id === f.preset.value);
     const dropped = dropKey();
     forgetTest();
-    setHint(modelField, null);
     applyPreset(true);
     if (dropped) keyDropped();
     approvalsFollow();
@@ -1086,7 +1166,7 @@ function modelForm(x, names, markings, first, taken = []) {
               return msg.replaceChildren(notice(tx("Someone changed this model's provider or server address while this window was open, so nothing was saved. Close it and open the model again."), true));
             if (err?.code === "conflict" && ["key_changed", "approval_changed"].includes(err.details?.reason))
               return msg.replaceChildren(notice(tx("Someone changed this model's API key or its approval for confidential data while this window was open, so nothing was saved. Close it and open the model again."), true));
-            msg.replaceChildren(errorNotice(err, form));
+            msg.replaceChildren(errorNotice(atShown(err), form));
           }
         }),
     },
@@ -1154,9 +1234,10 @@ function modelForm(x, names, markings, first, taken = []) {
 async function testDialog(x) {
   const out = h("div", { "aria-live": "polite" }, notice(tx("Asking the model for a one-word reply…")));
   modal(tx("Test {0}", x.name), out);
+  const aws = aboutBedrock(presetOf(x), x.baseUrl, x.model);
   try {
-    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id })));
+    out.replaceChildren(testResult(await api("POST", "/model-connections/test", { provider: x.provider, baseUrl: x.baseUrl, model: x.model, connectionId: x.id }), aws));
   } catch (err) {
-    out.replaceChildren(requestProblem(err));
+    out.replaceChildren(requestProblem(err, undefined, aws));
   }
 }

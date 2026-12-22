@@ -429,14 +429,24 @@ The page has two tables:
 ### Connect a model with an API key
 
 1. Create the key in your provider's account. Check with your DPO the provider's terms and the region where data is processed.
-2. **Connect a model** → **Provider**: **Anthropic (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
+2. **Connect a model** → **Provider**: **Anthropic (Claude)**, **AWS Bedrock (Claude)**, **OpenAI**, **Ollama**, **vLLM** or **Another OpenAI-compatible server**.
 3. **Model**: the recommended one is already chosen (for Claude, **Claude Opus 5.5**). Pick another from the list, or **Other…** to type the name your provider gives. Once the key is pasted, the list is the server's own.
-4. **Server address** (not for Claude): filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
+4. **Server address** (not for **Anthropic (Claude)**): filled in for the known kinds; for another server, take it from the provider's documentation (it usually ends in `/v1`).
 5. **API key**: paste it. It is stored encrypted and never shown again; later you see only its last characters. It goes only to the provider and server it was pasted for: if you change **Provider** or the server address afterwards, it is removed and you enter the one for the new service.
 6. **Test the connection**: the model is asked for a one-word reply. You should read **Works** and "Replied in …" (milliseconds or seconds) with the reply. Otherwise "It did not work:" with the reason.
 7. Press **Connect**. The rest is under **Advanced settings**, closed, and usually needs no change: **Name** (the model's name until you change it; only shown in this list); **Used for** (**Standard** is ticked: if this is your only model, that is enough; **Another type** for an alias of your own); **Approved for confidential data**; **Where it processes the data**; **Price per million tokens**, **Input** and **Output** (for a model the console knows, the provider's list price in USD, which you can change to your contract's; used only for **Estimated cost** on the Overview); **AI marking**; **Available until**; for a server other than Claude, **Context window (tokens)** (only for a small local model) and **The model can see images** (needed when visitors attach screenshots); and **Use this model**, ticked.
 
 A model that processes the data outside the EU (Claude, for example) shows a note under **Provider**: check with your DPO that the provider's contract allows it.
+
+For **Claude on AWS Bedrock** (to keep the data in the EU), whoever manages your AWS account first creates the API key and its permissions, and enables the model for the account once ([configuration](../../configuration.md#claude-on-aws-bedrock-in-the-eu)); then:
+
+- **Provider**: **AWS Bedrock (Claude)**.
+- **Model**: Claude Opus 5.5 through its EU inference profile is already chosen; pick Claude Sonnet 5.5 or Claude Haiku 5.5 from the list, or **Other…** to type another inference profile id. Bedrock does not list its models here, so the list stays the same once the key is pasted. A profile starting with `eu.` keeps the data in the EU; **In the EU** under **Where it processes the data** is refused for a `global.` or `us.` profile, and for a Region outside the EU (London or Zurich, say).
+- **Server address**: required, and filled in with Bedrock's address in `eu-south-1`, `https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic`. Change the Region to the one your API key was made for; the address ends in `/anthropic`.
+- **API key**: the Bedrock API key.
+- **Available until**: the day the API key expires.
+- **Test the connection** says in plain words what to fix on AWS (the key, its permissions, access to the model, the profile id).
+- Claude on Bedrock has no web search tool: an assistant that searches official websites needs another model that has one, and the **Readiness check** says so.
 
 For a **local model**, the address must be reachable from the assistant server, not from your computer: `localhost` means the assistant server itself. Servers on your internal network must also be allowed in the server's configuration: ask technical support. Until then the model is marked "cannot be called".
 
