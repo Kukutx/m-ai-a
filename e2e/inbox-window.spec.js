@@ -307,11 +307,11 @@ for (const [width, height] of [
   });
 }
 
-test("on a phone «Mostra tutto» keeps its room while it is not needed: the head of a request holds still at every width", async ({ page, request }) => {
+test("on a phone «Mostra tutto» keeps its room while it is not needed: the head of a request holds still at every width, and is the same there however the window came to it", async ({ page, request }) => {
   test.setTimeout(120_000);
   const admin = api(request);
   // A reason that fits a line of its own but not beside the wait, and nothing else cut: with «Mostra tutto» taking its room
-  // only when shown, the lines wrap and unwrap on every frame at some of these widths.
+  // only when shown, it is cut without the button and whole with it at some of these widths, so each look changes it.
   const assistant = await admin("POST", "/assistants", { name: "Aiuto", mainLanguage: "it" });
   const { widget } = await admin("POST", "/widgets", { name: "Sito", assistantId: assistant.id, allowedOrigins: [], defaultLocale: "it" });
   const cid = id("conv");
@@ -326,7 +326,8 @@ test("on a phone «Mostra tutto» keeps its room while it is not needed: the hea
     await signInAs(page, "agent", { lang: "it" });
     const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
     await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(1);
-    const loops = {};
+    const look = () => shown.locator(".ib-head-info").evaluate((el) => `${el.querySelector(".ib-head-all").hidden ? "whole" : "with «Mostra tutto»"}, ${Math.round(el.querySelector(".ib-head-why").getBoundingClientRect().height)} px`);
+    const [loops, looks] = [{}, {}];
     for (let width = 330; width <= 430; width += 4) {
       await page.setViewportSize({ width, height: 844 });
       await page.waitForTimeout(80);
@@ -334,8 +335,15 @@ test("on a phone «Mostra tutto» keeps its room while it is not needed: the hea
       await page.waitForTimeout(100);
       const after = await moved(page);
       if (Object.keys(after).length) loops[width] = after;
+      const first = await look();
+      for (const w of [width + 1, width]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await page.waitForTimeout(60);
+      }
+      if ((await look()) !== first) looks[width] = [first, await look()];
     }
     expect(loops).toEqual({});
+    expect(looks).toEqual({});
   } finally {
     // Left first: an open request is read again every few seconds.
     await page.goto("about:blank");
