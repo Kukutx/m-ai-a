@@ -6,7 +6,6 @@
 import * as React from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
-import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,13 +20,9 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
@@ -35,12 +30,14 @@ import {
 } from "@m-ai-a/ui/components/sidebar";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
+import { AccountCard, AccountDetails } from "./AccountCard";
+import { MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
@@ -55,9 +52,6 @@ const ROLE: Record<Me["role"], string> = {
   viewer: msg("Viewer"),
 };
 
-
-/** The current page's entry, scrolled into view when the menu opens (it may sit below the fold). */
-const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" });
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const { state } = useSession();
@@ -159,10 +153,7 @@ function PhoneBar({ me, frame }: { me: Me; frame: Frame | null }) {
 function AppSidebar({ me }: { me: Me }) {
   const { t } = useI18n();
   const { can } = useSession();
-  const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const current = currentPageId(pathname);
-
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
@@ -171,37 +162,11 @@ function AppSidebar({ me }: { me: Me }) {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label={t("Pages")}>
-          {GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => can(p.perm));
-            if (!pages.length) return null;
-            return (
-              <SidebarGroup key={group.label ?? "home"}>
-                {group.label ? <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel> : null}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {pages.map((p) => (
-                      <SidebarMenuItem key={p.id}>
-                        <SidebarMenuButton asChild isActive={current === p.id}>
-                          <Link
-                            to="/$pageId"
-                            params={{ pageId: p.id }}
-                            aria-current={current === p.id ? "page" : undefined}
-                            ref={current === p.id ? showActive : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <p.icon aria-hidden="true" />
-                            <span>{t(p.title)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
-        </nav>
+        <MenuPages
+          groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => can(p.perm)) }))}
+          current={currentPageId(pathname)}
+          link={(p, link) => <Link to="/$pageId" params={{ pageId: p.id }} {...link} />}
+        />
       </SidebarContent>
       <SidebarFooter>
         <AccountMenu me={me} />
@@ -217,34 +182,22 @@ function AccountMenu({ me }: { me: Me }) {
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
   const key = me.type === "api_key";
-  const label = key ? t("Admin key") : (me.name ?? me.email ?? "");
+  // A key shows its name, and that it is one beside its role, as in the classic console.
+  const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
+  // Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own.
+  const role = me.type === "support" ? t("Provider support") : key ? `${t("Admin key")} · ${t(ROLE[me.role])}` : t(ROLE[me.role]);
+  // Not the name the installation's first setup gave the organisation («Default»), as in the classic console.
+  const place = me.tenantNameFromSetup ? null : me.tenantName;
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg">
-              <Avatar aria-hidden="true" className="size-8.5">
-                <AvatarFallback variant="brand">
-                  {key ? <KeyRound className="size-4" aria-hidden="true" /> : (label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-semibold text-heading" title={label}>
-                  {label}
-                </span>
-                {/* Inside support access, the provider's operator acting for the customer (as the banner says), not a role of its own. */}
-                <span className="truncate text-xs text-muted-foreground">{me.type === "support" ? t("Provider support") : t(ROLE[me.role])}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
-            </SidebarMenuButton>
+            <AccountCard name={label} role={role} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <div className="grid leading-tight">
-                <span className="truncate">{label}</span>
-                {me.email && me.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
-              </div>
+              <AccountDetails name={label} email={me.email} role={role} place={place} />
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             {!key ? (

@@ -2013,8 +2013,11 @@ const ICONS = {
   evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
   webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",
-  audit: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
-  settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
+  // The same drawings as in the new console's menu (1.0.56): a written scroll (not a second clock beside the operator
+  // hours), a gear (not lines like the playbooks') and the assistants' robot.
+  audit: "M10 8.2h5M10 12h5M4.4 3.5H17a2 2 0 0 1 2 2v11.7M8.6 20.5H19a2.2 2.2 0 0 0 2.2-2.2v-1.1H10.8v1.1a2.2 2.2 0 0 1-4.4 0V5.5a2 2 0 1 0-4 0v2.2h4",
+  settings: "M10.4 5.2L10.6 2.7L13.4 2.7L13.6 5.2L15.7 6.1L17.6 4.4L19.6 6.4L17.9 8.3L18.8 10.4L21.3 10.6L21.3 13.4L18.8 13.6L17.9 15.7L19.6 17.6L17.6 19.6L15.7 17.9L13.6 18.8L13.4 21.3L10.6 21.3L10.4 18.8L8.3 17.9L6.4 19.6L4.4 17.6L6.1 15.7L5.2 13.6L2.7 13.4L2.7 10.6L5.2 10.4L6.1 8.3L4.4 6.4L6.4 4.4L8.3 6.1zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  robot: "M12 8V4H8.5M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M9 13v2M15 13v2",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
   // Alerts on this computer (1.0.55): on and off.

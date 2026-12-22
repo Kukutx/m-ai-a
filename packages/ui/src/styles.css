@@ -46,6 +46,26 @@
     var(--popover);
 }
 
+/* quiet-scrollbar: the side menu's own: thin, and in sight under the pointer or while the focus is inside, so at rest
+   there is only the page's (sidebar.tsx). */
+@utility quiet-scrollbar {
+  @media (pointer: fine) {
+    &::-webkit-scrollbar {
+      width: calc(var(--spacing) * 1.5);
+    }
+    &::-webkit-scrollbar-thumb {
+      border-radius: var(--radius-pill);
+      background: transparent;
+    }
+    &:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+      background: var(--input);
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

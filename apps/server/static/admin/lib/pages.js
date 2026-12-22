@@ -40,7 +40,7 @@ export const VIEWS = {
   teams: { get title() { return teamWords().title; }, render: teams, perm: "config:read" },
   conversations: { title: tx("Conversations"), render: conversations, perm: "conversations:read" },
   insights: { title: tx("Insights"), render: insights, perm: "analytics:read" },
-  assistants: { title: tx("Assistants"), render: assistants, perm: "config:read" },
+  assistants: { title: tx("Assistants"), icon: "robot", render: assistants, perm: "config:read" },
   models: { title: tx("AI models"), render: models, perm: "config:read" },
   knowledge: { title: tx("Knowledge"), render: knowledge, perm: "config:read" },
   actions: { title: tx("Actions"), render: actions, perm: "config:read" },

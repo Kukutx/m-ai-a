@@ -61,7 +61,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .brand .mark.logo img{width:100%;height:100%;object-fit:contain;display:block}
 .brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh - var(--sub)) / 2))}
 .support{margin:0;overflow-wrap:anywhere}
-.nav{flex:1;overflow-y:auto;padding:var(--space-1) var(--space-2) var(--space-2);overscroll-behavior:contain}
+.nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{display:grid;gap:1px;margin-top:var(--space-2)}
 .nav-group:first-child{margin-top:0}
 .nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:var(--space-1) var(--space-2) 2px}

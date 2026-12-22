@@ -8,6 +8,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { mountMenu, showCurrent } from "./lib/menu.js";
 import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
@@ -36,8 +37,8 @@ async function route() {
   const view = VIEWS[name] && allowed(VIEWS[name].perm) ? VIEWS[name] : Object.values(VIEWS).find((v) => allowed(v.perm));
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
-    if (b.dataset.view === name) b.scrollIntoView?.({ block: "nearest" });
   });
+  showCurrent();
   const main = document.querySelector("main:not(.login)");
   // Picking a page in the drawer closes it and moves focus to the page that opens.
   closeNav(main);
@@ -227,7 +228,7 @@ function render(error) {
     // Picking the page already open fires no hashchange, so close the drawer here.
     if (location.hash === `#/${id}`) closeNav(document.querySelector("main"));
     else location.hash = `#/${id}`;
-  } }, icon(id), h("span", { text: VIEWS[id].title }));
+  } }, icon(VIEWS[id].icon ?? id), h("span", { text: VIEWS[id].title }));
   const groups = GROUPS()
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
@@ -259,12 +260,14 @@ function render(error) {
         { class: "side", "aria-label": tx("Menu") },
         brand(tx("Admin console")),
         h("nav", { class: "nav" }, groups),
-        h(
+        // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).
+        h("div", { class: "side-foot" }, h("div", {}, h(
           "details",
           { class: "account" },
           h(
             "summary",
-            // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
+            // Both lines are cut at the card's edge: the whole of them in its tip and in the card's menu, the e-mail beside
+            // a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
             h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
@@ -273,6 +276,8 @@ function render(error) {
           h(
             "div",
             { class: "account-menu" },
+            // Who is signed in, whole: the card shows a line of each.
+            h("div", { class: "account-who" }, h("div", { class: "strong", text: who }), !isKey && me.email && me.email !== who ? h("div", { text: me.email }) : null, h("div", { text: role }), org ? h("div", { dir: "auto", text: org }) : null),
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
@@ -286,7 +291,7 @@ function render(error) {
             supportLine(),
             serverVersion(),
           ),
-        ),
+        ))),
       ),
       h("div", { class: "backdrop", onclick: () => closeNav(document.querySelector(".mobilebar .btn")) }),
       h(
@@ -306,6 +311,8 @@ function render(error) {
   watchWaiting();
   // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
   mountHelp();
+  // The side menu scrolls as one piece, when the window is shorter than it (lib/menu.js).
+  mountMenu();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
   void resumeAlerts();
   route();

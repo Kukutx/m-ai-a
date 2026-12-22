@@ -4,7 +4,7 @@
    Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
 
 /* ---------------------------------------------------------------- sidebar */
-.side{background:color-mix(in srgb,var(--accent) 3%,var(--side));border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+.side{--side-bg:color-mix(in srgb,var(--accent) 3%,var(--side));background:var(--side-bg);border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
 .side .brand{--mark:36px;gap:10px;padding:var(--space-3) var(--space-3) var(--space-2);align-items:center}
 /* «Console di amministrazione» on one line beside the larger mark. */
 .side .brand small{font-size:var(--text-2xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -21,15 +21,32 @@
 .nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg);font-weight:600}
 .nav-item[aria-current="page"]>.icon{color:var(--accent)}
 .nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
-/* A laptop's short window (1366×768 and the like): the whole menu still fits without scrolling. */
+/* A laptop's short window (1366×768 and the like): closer rows. */
 @media (min-width:901px) and (max-height:820px){.nav-item{padding-block:4px}.nav-group{margin-top:6px}.side .brand{padding-block:var(--space-2) var(--space-1)}}
-.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2)}
+/* The menu is one piece (1.0.56): the pages, «Help» and the account follow one another, nothing is held over them. Where
+   there is room to spare, «Help» and the account rest at the menu's foot, which in the frame is the window's bottom too:
+   .side-foot takes that room, and what is in it can only move inside it. Only a menu taller than the window scrolls by
+   itself, whole (data-scrolls, lib/menu.js): then a soft shade at the bottom says that there is more, and its thin bar
+   shows under the pointer or with the focus inside. */
+.side>*{flex:none}
+.side>.side-foot{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end}
+.side-foot>div{position:sticky;bottom:0}
+.side[data-scrolls]{overflow:hidden auto}
+.side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--side-bg));pointer-events:none}
+.side::-webkit-scrollbar{width:6px}
+.side::-webkit-scrollbar-thumb{border-width:1px}
+@media (pointer:fine){
+  .side:not(:hover,:focus-within)::-webkit-scrollbar-thumb{background-color:transparent}
+}
+.account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2);z-index:1}
 /* The account card only: «.who» also names the speaker of a message in Conversations and in the assistant's test chat. */
 .account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
 .account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
 .account>.who .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
-/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip). */
+/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip and in its menu). */
 .account>.who .role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.account-who{padding:0 var(--space-1) var(--space-2);border-bottom:1px solid var(--border);font-size:var(--text-xs);color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.account-who>.strong{font-size:.8125rem;font-weight:600;color:var(--fg)}
 
 /* ---------------------------------------------------------------- page header: slim, it stays at the top while the
    page scrolls, with a line under it once something passes beneath. */
