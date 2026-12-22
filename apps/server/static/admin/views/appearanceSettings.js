@@ -220,7 +220,11 @@ function signInReadout(view) {
       [tx("Sentence under the title"), p.text],
       [tx("Service line"), p.serviceText],
       [tx("Logo of the service line"), picture(p.serviceLogo)],
-      [tx("Texts in other languages"), Object.keys(p.texts ?? {}).map(named).join(", ")],
+      // Each other language's texts, readable as the main ones: its title, the sentence and the service line under it.
+      ...Object.entries(p.texts ?? {}).map(([code, t]) => {
+        const lines = [t?.title, t?.text, t?.serviceText].filter(Boolean).map((text, i) => h("div", { class: i ? "muted" : "", lang: code, text }));
+        return [tx("Texts in {0}", named(code)), lines.length ? lines : null];
+      }),
       [tx("Logo above the texts"), picture(p.logo, { alt: p.logoName })],
       [tx("Name beside the logo"), p.logoName],
       [tx("Picture beside the form"), picture(p.mascot)],
