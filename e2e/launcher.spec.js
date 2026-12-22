@@ -350,10 +350,10 @@ test("a question clicked where the privacy notice must be acknowledged first wai
   await expect(block).toBeVisible();
   await expect(page.locator(".ga-msg-user")).toHaveCount(0);
   await block.getByRole("button", { name: "I have read" }).click();
-  const input = page.getByRole("textbox").last();
-  await expect(input).toHaveValue(Q1);
-  await input.press("Enter");
+  // Acknowledged, the question goes (1.0.55; just after the click, with the page's time stopped here).
+  await page.clock.runFor(10);
   await expect(page.locator(".ga-msg-user").last()).toContainText(Q1);
+  await expect(page.getByRole("textbox").last()).toHaveValue("");
 });
 
 test("a widget for signed-in people only shows the greeting alone, which opens the sign-in", async ({ page, request }) => {

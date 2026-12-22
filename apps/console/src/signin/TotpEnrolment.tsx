@@ -3,7 +3,7 @@ import * as React from "react";
 import type { SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, Copy, Smartphone } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { api } from "../session/api";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
@@ -80,7 +80,7 @@ export function TotpEnrolmentView({
   const { t } = useI18n();
   const [copied, copy] = useCopy();
   return (
-    <AuthLayout title={t("Set up the authenticator app")} back={{ onClick: onBack }} icon={<Smartphone />} bubble={t("One more step")} wide>
+    <AuthLayout title={t("Set up the authenticator app")} back={{ onClick: onBack }} wide>
       <ol className="flex flex-col gap-6">
         <li className="flex flex-col gap-3">
           <StepTitle n={1}>{t("Scan the QR code with your authenticator app")}</StepTitle>

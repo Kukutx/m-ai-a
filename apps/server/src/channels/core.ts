@@ -12,7 +12,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
-import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult } from "@m-ai-a/protocol";
+import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
 import {
   channelSubject,
   createConversation,
@@ -21,31 +21,37 @@ import {
   handoffEndedAt,
   handoffOf,
   insertMessage,
-  operatorOnline,
   tenantOperatorHours,
   toConversation,
   toMessage,
   touchConversation,
   VISITOR_WAITING,
+  visitorWaitingSince,
   waitExpiry,
   type AssistantRow,
   type ConversationRow,
   type WidgetRow,
 } from "../db/store.js";
 import type { Services } from "../http/env.js";
-import { LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import { addressOf, labelWordings, LANGUAGES, messages, visitorLanguage, type Language } from "../i18n/messages.js";
+import type { Messages } from "../i18n/languages/types.js";
 import { LANGUAGE_FILES } from "../i18n/languages/index.js";
 import type { ChannelMessages } from "../i18n/languages/types.js";
-import { publicTextsOf } from "../i18n/versions.js";
+import { publicTextsOf, urlLabelIn } from "../i18n/versions.js";
 import { recordAudit } from "../lib/audit.js";
 import { ApiError } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, type PrivacyAck } from "../lib/privacyAck.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { postVisitorMessage, recordAck, startAnswer, titleFrom } from "../runs/ask.js";
-import { requestHandoff } from "../runs/handoff.js";
+import { requestHandoff, teamNow, type TeamNow } from "../runs/handoff.js";
+
+/** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
+const teamGone = (err: unknown): boolean =>
+  err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
+import { contactsOfTeam, getTeam, hoursForTeam, listTeams, teamsNow } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
-import { availabilityText, hoursStatus, withPresence } from "../runs/hours.js";
+import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
 import { adapterOf } from "./adapters/index.js";
 import { erasedSince, keepErasure, lockAddress } from "./erasure.js";
@@ -100,18 +106,24 @@ interface InboundRow {
  */
 export type ChoiceAction =
   | { type: "ask" }
-  | { type: "handoff"; proposalId: string | null }
+  | { type: "handoff"; proposalId: string | null; teamId?: string | null }
   | { type: "no" }
   | { type: "ack"; version: string }
   | { type: "cancel" }
-  | { type: "leave" }
+  | { type: "leave"; teamId?: string | null }
   /** `at`: when the question was asked (1.0.55): an old confirmation asks again. */
   | { type: "erase"; at?: number }
   | { type: "keep" };
 
+/** The card's texts as a run's `handoff.proposed` stored them, with its groups (1.0.55). */
+type CardData = { question: string; line: string; yes: string; no: string; teams?: PublicTeam[]; proposedTeamId?: string };
+
 export interface StoredChoice extends Choice {
   action: ChoiceAction;
-  /** Sent as numbered lines, not as buttons (1.0.55): a number answers it. */
+  /**
+   * Sent as numbered lines, not as buttons (1.0.55): a number answers it. Always so for a card with groups, as for
+   * options the channel cannot show as buttons.
+   */
   numbered?: boolean;
 }
 
@@ -167,6 +179,12 @@ const EXPORT_MAX_BYTES = 16_000;
 
 /** Letters and digits only, lower case: a typed option compares equal with other spacing, case or punctuation. */
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The option whose words a person typed (case, spaces and punctuation aside; a label's earlier wording too), or null. */
+export function optionByWords<T extends { label: string }>(options: readonly T[], text: string): T | null {
+  const words = bare(text);
+  return (words && options.find((c) => labelWordings(c.label).some((l) => bare(l) === words))) || null;
+}
 
 /** Incoming messages a person may send in a minute; more are not stored (the provider still gets its 200). */
 const INBOUND_PER_MINUTE = 30;
@@ -679,8 +697,7 @@ export class ChannelService {
     if (!options?.length) return null;
     const number = /^\s*(\d{1,2})\s*[.)]?\s*$/.exec(text);
     if (number) return this.asButtons(ctx, options) ? null : (options[Number(number[1]) - 1] ?? null);
-    const words = bare(text);
-    return (words && options.find((c) => bare(c.label) === words)) || null;
+    return optionByWords(options, text);
   }
 
   /** Incoming messages that wait: asked as one question, passed to the person handling the chat, or answered with a line. */
@@ -1004,8 +1021,9 @@ export class ChannelService {
         await this.mark([r.id], "told");
         return;
       }
-      // The chat is the way back: no e-mail or phone is asked; the team replies here.
-      await requestHandoff(deps, {
+      // The chat is the way back: no e-mail or phone is asked; the team replies here. To the group chosen on the card it
+      // follows (1.0.55), never one guessed.
+      const gone = await requestHandoff(deps, {
         tenantId: conv.tenant_id,
         conversationId: conv.id,
         assistant: ctx.assistant,
@@ -1014,9 +1032,20 @@ export class ChannelService {
         subject,
         locales,
         contact: { email: null, phone: null, message: null, at: new Date().toISOString() },
-      }).catch((err: unknown) => {
-        if (!(err instanceof ApiError && err.code === ErrorCode.Conflict)) throw err;
-      });
+        ...(a.teamId !== undefined ? { teamId: a.teamId } : {}),
+      }).then(
+        () => false,
+        (err: unknown) => {
+          if (teamGone(err)) return true;
+          if (!(err instanceof ApiError && err.code === ErrorCode.Conflict)) throw err;
+          return false;
+        },
+      );
+      if (gone) {
+        await this.offerAgain(ctx, `in:${r.id}`, null);
+        await this.mark([r.id], "told");
+        return;
+      }
       await this.queue(ctx, { source: `in:${r.id}`, kind: "handoff", parts: [{ text: t.leaveRequestSent, convert: this.plain(ctx) }] });
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
       await this.mark([r.id], "told");
@@ -1029,17 +1058,28 @@ export class ChannelService {
         SELECT reason FROM handoff_proposals WHERE tenant_id = ${conv.tenant_id} AND conversation_id = ${conv.id} AND message_id = ${a.proposalId}`;
       reason = p?.reason ?? null;
     }
-    const result = await requestHandoff(deps, {
-      tenantId: conv.tenant_id,
-      conversationId: conv.id,
-      assistant: ctx.assistant,
-      reason,
-      trigger: a.proposalId ? "assistant" : "visitor",
-      subject,
-      locales,
-    });
+    let result: HandoffResult;
+    try {
+      result = await requestHandoff(deps, {
+        tenantId: conv.tenant_id,
+        conversationId: conv.id,
+        assistant: ctx.assistant,
+        reason,
+        trigger: a.proposalId ? "assistant" : "visitor",
+        subject,
+        locales,
+        // A group chosen among the card's numbered options (1.0.55); absent on a card without groups.
+        ...(a.teamId !== undefined ? { teamId: a.teamId, proposalId: a.proposalId } : {}),
+      });
+    } catch (err) {
+      if (!teamGone(err)) throw err;
+      await this.offerAgain(ctx, `in:${r.id}`, a.proposalId);
+      await this.mark([r.id], "told");
+      return;
+    }
     ctx.conv = (await this.conversation(conv.tenant_id, conv.id)) ?? conv;
-    await this.handoffText(ctx, `in:${r.id}`, result);
+    // The leave option under it goes to the same group.
+    await this.handoffText(ctx, `in:${r.id}`, result, [], "handoff", a.teamId);
     await this.mark([r.id], "told");
   }
 
@@ -1048,18 +1088,31 @@ export class ChannelService {
    * the contact page; when it was not passed on (outside operator hours), the office's contacts and, with the
    * leave-a-contact form on, the option to leave the request to the team; while the person waits, the option to cancel.
    */
-  private async handoffText(ctx: Ctx, source: string, r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded">, before: Part[] = [], kind = "handoff"): Promise<void> {
+  private async handoffText(
+    ctx: Ctx,
+    source: string,
+    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts" | "available">,
+    before: Part[] = [],
+    kind = "handoff",
+    teamId?: string | null,
+  ): Promise<void> {
     const t = (await this.texts(ctx)).channel;
     const parts: Part[] = [...before];
     if (r.lead?.text) parts.push({ text: r.lead.text, convert: this.plain(ctx) });
     parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
     let choices: StoredChoice[] | null = null;
     if (r.recorded === false) {
-      const contacts = this.contactLines(ctx, t);
+      const contacts = await this.contactLines(ctx, t, r);
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
-      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave" } }];
+      // Left, the request goes to the group of the card (1.0.55).
+      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave", ...(teamId !== undefined ? { teamId } : {}) } }];
     } else {
-      if (r.url) parts.push({ text: `${t.contactPage}: ${r.url}`, convert: this.plain(ctx) });
+      if (r.contacts && r.available === false) {
+        // A group's request while nobody of it can answer (1.0.55): its contacts, as the widget's box.
+        const contacts = await this.contactLines(ctx, t, r);
+        if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
+      } else if (r.url) parts.push({ text: `${await this.pageName(ctx, t)}: ${r.url}`, convert: this.plain(ctx) });
+      // Recorded, with or without a group: Cancel while the person waits, and its end is told (handoffState).
       const conv = ctx.conv;
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         // Waiting until someone answers (1.0.55): the answer comes in this chat, so the person may close the app.
@@ -1071,10 +1124,32 @@ export class ChannelService {
     await this.queue(ctx, { source, kind, parts, choices });
   }
 
-  /** The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. */
-  private contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): string[] {
+  /**
+   * The office's contacts as lines (the page, the phone, the e-mail of the handoff settings), as the widget's cards. With
+   * a request's result (1.0.55), a group's own: its page (the result's), and its phone and e-mail, each one it lacks the
+   * office's, as the widget shows them.
+   */
+  private async contactLines(ctx: Ctx, t: ReturnType<typeof messages>["channel"], r?: Pick<HandoffResult, "url" | "contacts">): Promise<string[]> {
     const h = handoffOf(ctx.assistant.handoff);
-    return [h.url ? `${t.contactPage}: ${h.url}` : null, h.phone ? `${t.phone}: ${h.phone}` : null, h.email ? `${t.email}: ${h.email}` : null].filter((x): x is string => !!x);
+    const url = r?.contacts ? (r.url ?? h.url) : h.url;
+    const phone = r?.contacts?.phone ?? h.phone;
+    const email = r?.contacts?.email ?? h.email;
+    return [url ? `${await this.pageName(ctx, t)}: ${url}` : null, phone ? `${t.phone}: ${phone}` : null, email ? `${t.email}: ${email}` : null].filter((x): x is string => !!x);
+  }
+
+  /** A group chosen that is no longer offered (1.0.55): said, and the card again with the groups of now. */
+  private async offerAgain(ctx: Ctx, source: string, proposalId: string | null): Promise<void> {
+    const t = (await this.texts(ctx)).channel;
+    const card = await this.card(ctx, null, proposalId);
+    await this.queue(ctx, { source, kind: "offer", parts: [{ text: t.teamGone, convert: this.plain(ctx) }, ...card.parts], choices: card.choices });
+  }
+
+  /**
+   * The contact link's name, as the widget's card names it: the assistant's own in the person's language (1.0.54), else
+   * the channel's, in that language (never the main text in another one).
+   */
+  private async pageName(ctx: Ctx, t: ReturnType<typeof messages>["channel"]): Promise<string> {
+    return urlLabelIn(ctx.assistant, ctx.widget.default_locale, await this.language(ctx)) ?? t.contactPage;
   }
 
   /** A question the server did not take: it waits and is asked again; after a minute one line asks to try later. */
@@ -1204,22 +1279,84 @@ export class ChannelService {
     return [{ text: line ? `${notice}\n${line}` : notice, convert: this.plain(ctx) }];
   }
 
-  /** The card offering a person (1.0.47), as text with its two options; outside operator hours, when the team is back. */
-  private async card(ctx: Ctx, data: { question: string; line: string; yes: string; no: string } | null, proposalId: string): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+  /**
+   * The card offering a person (1.0.47), as text with its two options. While nobody from the team can answer (1.0.54):
+   * that line (when the team is back, outside the hours), the office's contacts, what leaving the request leads to, and
+   * the options to leave it or go on with the assistant.
+   */
+  private async card(ctx: Ctx, data: CardData | null, proposalId: string | null): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const lang = await this.language(ctx);
     const c = data ?? messages(lang).handoffCard;
-    const hours = await tenantOperatorHours(this.s.sql, ctx.t.tenant_id);
     const now = new Date();
-    const scheduled = hours ? hoursStatus(hours, now) : null;
-    const status = scheduled?.open ? withPresence(scheduled, await operatorOnline(this.s.sql, ctx.t.tenant_id)) : scheduled;
-    const back = status && !status.open ? availabilityText(status, hours!.timeZone, lang, now) : null;
+    // Only people who may answer on this chat's site count (eligible.ts), as for the alerts.
+    const team = await teamNow(this.s.sql, ctx.t.tenant_id, now, null, ctx.widget.id);
+    // Groups (1.0.55): one option each, the proposed one first and marked, a group nobody of which can answer now said so,
+    // then the general queue; the run's list (as the card showed it then), else the groups now.
+    const groups = data?.teams ?? (await this.groupsNow(ctx));
+    if (groups.length) return this.groupCard(ctx, lang, c, groups, data?.proposedTeamId ?? null, proposalId, team, now);
+    const away = team && !team.status.open ? messages(lang).handoffCard : null;
+    const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now, addressOf(ctx.assistant)) : null;
+    const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
-      parts: [{ text: [c.question, c.line, back].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      parts: [
+        { text: (away ? [back] : [c.question, c.line]).filter(Boolean).join("\n"), convert: this.plain(ctx) },
+        ...(contacts.length ? [{ text: [away!.away, ...contacts].join("\n"), convert: this.plain(ctx) }] : []),
+        ...(away ? [{ text: away.leaveNote, convert: this.plain(ctx) }] : []),
+      ],
       choices: [
-        { id: choiceId(), label: c.yes, action: { type: "handoff", proposalId } },
-        { id: choiceId(), label: c.no, action: { type: "no" } },
+        { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
+        { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
       ],
     };
+  }
+
+  /** The organization's groups as the card offers them, with whether someone of each can answer now (none without groups). */
+  private async groupsNow(ctx: Ctx): Promise<PublicTeam[]> {
+    if (!handoffOf(ctx.assistant.handoff).confirm) return [];
+    const rows = await listTeams(this.s.sql, ctx.t.tenant_id);
+    if (!rows.length) return [];
+    const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows, new Date(), ctx.widget.id);
+    return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
+  }
+
+  /**
+   * The card with groups (1.0.55), as text with numbered options: the question (or, while no group can answer, that
+   * nobody can now), the line «A chi scrivere?», one option per group (the proposed one first, marked; one nobody of
+   * which can answer now, said so), the general queue, and No (or going on with the assistant).
+   */
+  private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string | null, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
+    const m = messages(lang);
+    const words = m.teamCard;
+    // Someone can answer when a group can or the general queue («Not sure») can, as the widget's card and the run's text.
+    const open = groups.some((g) => g.open) || !team || team.status.open;
+    const back = open ? null : await this.backText(ctx, lang, groups, team!, now);
+    const ordered = [...groups].sort((a, b) => Number(b.id === proposedId) - Number(a.id === proposedId));
+    return {
+      parts: [{ text: [...(open ? [c.question, c.line] : [back]), words.pick].filter(Boolean).join("\n"), convert: this.plain(ctx) }],
+      // Numbered lines on every channel (a chat's buttons hold a few options at most): the number is the answer.
+      choices: [
+        ...ordered.map((g) => ({
+          id: choiceId(),
+          // Both marks when both hold (a proposed group nobody of which can answer now).
+          label: ((marks) => (marks.length ? `${g.name} (${marks.join(", ")})` : g.name))([...(g.id === proposedId ? [words.suggested] : []), ...(g.open ? [] : [words.unavailable])]),
+          action: { type: "handoff" as const, proposalId, teamId: g.id },
+          numbered: true as const,
+        })),
+        { id: choiceId(), label: words.any, action: { type: "handoff", proposalId, teamId: null }, numbered: true },
+        { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" }, numbered: true },
+      ],
+    };
+  }
+
+  /**
+   * While neither a group of the card nor the general queue can answer: when someone is back, as the start screen says
+   * it (anyDestination): a time only when every one is closed by its hours, else that nobody is there now.
+   */
+  private async backText(ctx: Ctx, lang: string, groups: PublicTeam[], team: TeamNow, now: Date): Promise<string> {
+    const rows = (await listTeams(this.s.sql, ctx.t.tenant_id)).filter((r) => groups.some((g) => g.id === r.id));
+    const closed = { open: false, opensAt: null, closesAt: null };
+    const state = anyDestination(team, rows.map((r) => ({ status: closed, scheduled: hoursStatus(hoursForTeam(r, team.hours)!, now) })));
+    return availabilityText(state, team.hours.timeZone, lang, now, addressOf(ctx.assistant));
   }
 
   // ------------------------------------------------------------------ the person's data, files to a person (1.0.55)
@@ -1594,7 +1731,7 @@ export class ChannelService {
           SELECT type, data FROM run_events WHERE run_id = ${m.run_id} AND type IN ('handoff.requested', 'handoff.proposed') ORDER BY seq`
       : [];
     const requested = events.find((e) => e.type === "handoff.requested")?.data as (HandoffResult & { message?: string }) | undefined;
-    const proposed = events.find((e) => e.type === "handoff.proposed")?.data as { question: string; line: string; yes: string; no: string } | undefined;
+    const proposed = events.find((e) => e.type === "handoff.proposed")?.data as CardData | undefined;
     const declined = (m.tool_calls ?? []).some((c) => c.declined);
     const parts: Part[] = [...(await this.noticeParts(ctx))];
     if (m.content.trim()) parts.push({ text: m.content, convert: (x) => toChannelText(x, ctx.markup) });
@@ -1658,14 +1795,28 @@ export class ChannelService {
       return;
     }
     const ended = handoffEnded(conv);
+    // Moved to another group while a person had it (1.0.55): told once, with the group's name; the person waits for it.
+    if (!ended && conv.handoff_transferred_at && visitorWaitingSince(conv)) {
+      const [g] = conv.team_id ? await this.s.sql<{ name: string }[]>`SELECT name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
+      const text = g ? t.moved.replace("{team}", g.name) : t.movedQueue;
+      await this.queue(ctx, { source: `moved:${conv.id}:${conv.handoff_transferred_at.getTime()}`, kind: "note", parts: [{ text, convert: plain }] });
+      return;
+    }
     if (!ctx.t.handoff_open || !ended) return;
     const at = handoffEndedAt(conv) ?? conv.updated_at;
     const source = `end:${conv.id}:${ended}:${at.getTime()}`;
     if (ended === "expired") {
-      // Nobody joined within the limit: the busy line and the office's contacts, as the widget (and the option to leave
-      // the request to the team, with the leave-a-contact form on).
-      const busy = messages(await this.language(ctx)).handoffCard.busy;
-      await this.handoffText(ctx, source, { message: busy, url: null, recorded: false }, [], "ended");
+      // Nobody joined within the limit: that they are busy, or that nobody could answer while nobody of the team is online
+      // now (1.0.54), and the office's contacts, as the widget (and the option to leave the request to the team, with the
+      // leave-a-contact form on). A group's request (1.0.55): the group's own contacts, each one it lacks the office's;
+      // the request left goes to the same group (the server keeps the group of a request that ended at its limit).
+      const card = messages(await this.language(ctx)).handoffCard;
+      // Whether anybody can answer now: the request's group's hours and members, else the general queue's.
+      const group = conv.team_id ? await getTeam(this.s.sql, conv.tenant_id, conv.team_id) : null;
+      const team = await teamNow(this.s.sql, ctx.t.tenant_id, new Date(), group, conv.widget_id);
+      const own = group ? contactsOfTeam(group) : null;
+      const contacts = own ? { url: own.url ?? null, contacts: { phone: own.phone ?? null, email: own.email ?? null } } : { url: null };
+      await this.handoffText(ctx, source, { message: team && !team.status.open ? card.none : card.busy, recorded: false, ...contacts }, [], "ended");
     } else {
       const text = ended === "resolved" ? t.closed : ended === "released" ? t.released : t.cancelled;
       await this.queue(ctx, { source, kind: "ended", parts: [{ text, convert: plain }] });

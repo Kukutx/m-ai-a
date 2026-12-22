@@ -46,6 +46,7 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
     "Ho passato la conversazione al nostro team. Ti risponderemo il prima possibile.",
     "Ho passato questa conversazione al nostro team. Qualcuno ti risponderà il prima possibile.",
     "Ho passato questa conversazione al nostro team.",
+    "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
     "Ho inoltrato la tua richiesta a un operatore.",
     "已将对话转给我们的团队，我们会尽快回复你。",
     "已将你的请求转给工作人员，我们会尽快回复你。",
@@ -60,15 +61,24 @@ const EARLIER: Partial<Record<DefaultTextKey, string[]>> = {
   guardrailRefusal: [
     "Mi dispiace, non posso aiutarti con questo. Posso aiutarti in altro modo?",
     "Mi dispiace, su questo non posso aiutarti. Posso esserti utile in altro modo?",
+    "Mi dispiace, non posso aiutarti con questa richiesta. Posso esserti utile in altro modo?",
     "抱歉，这个我帮不上忙。还有其他可以帮你的吗？",
+  ],
+  guardrailSupport: [
+    "Sembra che tu stia attraversando un momento difficile. Non devi affrontarlo senza aiuto: parlane con una persona di cui ti fidi oppure, se sei in pericolo, chiama il 112 o un servizio di ascolto.",
   ],
 };
 
 const { groups: TEMPLATE_TEXTS, defaults: TEMPLATE_DEFAULTS } = templateTexts();
 
-/** A built-in default in any language or wording (the templates' fallback texts included). */
+/**
+ * A built-in default in any language or wording (the templates' fallback texts included): only texts that shipped as
+ * defaults. A language's text in another form of address is not one: a team that wrote the same words keeps them.
+ */
 const isBuiltIn = (text: string, key: DefaultTextKey) =>
-  LANGUAGES.some((l) => MESSAGES[l][key] === text) || (EARLIER[key]?.includes(text) ?? false) || (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
+  LANGUAGES.some((l) => MESSAGES[l][key] === text) ||
+  (EARLIER[key]?.includes(text) ?? false) ||
+  (key !== "guardrailSupport" && TEMPLATE_DEFAULTS[key].includes(text));
 
 /** The template text group whose own text `text` is (in any language, or an earlier wording), if any. */
 function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string, string>> | null {
@@ -79,15 +89,17 @@ function templateGroup(text: string, key: DefaultTextKey): Partial<Record<string
 /**
  * A stored assistant text for a visitor: the version in their language when it is a template's text
  * or a built-in default (in any language: older releases stored them as shown in the console),
- * otherwise the text as written. `address`: the assistant's form of address (1.0.47; not used yet).
+ * otherwise the text as written. A built-in default is given in the assistant's form of address (`address`, 1.0.47)
+ * where the language has it; a template's text as the template wrote it.
  */
 export function localizedDefault(stored: string, language: string | null | undefined, key: DefaultTextKey, address?: AddressForm): string {
   const text = stored.trim();
   const l = languageOf(language) ?? fallback;
   // Templates first: one may use a wording that is also a built-in text. Without this language: the built-in default in it.
   const group = templateGroup(text, key);
-  if (group) return group[l] ?? MESSAGES[l][key];
-  return isBuiltIn(text, key) ? MESSAGES[l][key] : stored;
+  const m = messages(l, address);
+  if (group) return group[l] ?? m[key];
+  return isBuiltIn(text, key) ? m[key] : stored;
 }
 
 /**
@@ -798,17 +810,32 @@ export interface AssistantTexts {
 /** The assistant texts the server chooses for a visitor itself, by the language they write in. */
 export type ServerChosenText = "handoff" | "refusalMessage" | "supportMessage" | "teamName";
 
+/** Option labels whose wording changed (1.0.55), each with its earlier wording: a person may type either. */
+const LABEL_WORDINGS: string[][] = [
+  [MESSAGES.it.handoffCard.yes, "Sì, parla con un operatore"],
+  [MESSAGES.it.handoffCard.no, "No, continua con l'assistente"],
+];
+
+/** An option label's wordings: itself and, when its wording changed, the other one (an option stored before the change too). */
+export const labelWordings = (label: string): string[] => LABEL_WORDINGS.find((g) => g.includes(label)) ?? [label];
+
+/** The built-in text each of these is a version of, if any. */
+const BUILT_IN_OF: Partial<Record<ServerChosenText, DefaultTextKey>> = { handoff: "handoff", refusalMessage: "guardrailRefusal", supportMessage: "guardrailSupport" };
+
 /**
  * The version an admin wrote of one of these texts in the language the visitor writes in (`visitor.found`), or
  * null: none in that language, or that language is the one the main texts are written in (the main text is used).
- * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`.
+ * The handoff message keeps its versions in `handoff.messages`; the others are in `texts`. A version that is a
+ * product text (a built-in default or a template's, in an earlier wording too, copied as shown in the console)
+ * comes in its current wording in a language the server has texts for (1.0.55); any other as written.
  */
 export function ownVersion(a: AssistantTexts, key: ServerChosenText, visitor: Pick<VisitorLanguage, "found">): string | null {
   const language = baseLanguage(visitor.found);
   if (!language || language === a.main_language) return null;
-  if (key === "handoff") return textInLanguage(a.handoff.messages, language);
-  const text = inLanguage(a.texts, language)?.[key];
-  return typeof text === "string" ? text.trim() || null : null;
+  const saved = key === "handoff" ? textInLanguage(a.handoff.messages, language) : inLanguage(a.texts, language)?.[key];
+  const text = typeof saved === "string" ? saved.trim() || null : null;
+  const builtIn = BUILT_IN_OF[key];
+  return text && builtIn && isLanguage(language) && translatesItself(text, builtIn) ? localizedDefault(text, language, builtIn) : text;
 }
 
 /**

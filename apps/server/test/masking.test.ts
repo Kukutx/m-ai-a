@@ -143,6 +143,34 @@ describe("placeholders in tool arguments", () => {
     for (const text of ["[Allegato A/B]", "[nome e cognome]", "[Termini e condizioni]"]) expect(piiPlaceholderIn({ to: text }), text).toBeNull();
   });
 
+  it("finds a placeholder the model translated into German, French, Spanish or Chinese", () => {
+    const found: [string, string][] = [
+      ["[E-Mail-Adresse]", "[email]"],
+      ["[Telefonnummer]", "[phone]"],
+      ["[Steuernummer]", "[tax id]"],
+      ["[USt-IdNr.]", "[vat]"],
+      ["[Kreditkartennummer]", "[card]"],
+      ["[entfernt]", "[redacted]"],
+      ["[Telefonnummer verborgen]", "[phone]"],
+      ["[adresse e-mail]", "[email]"],
+      ["[numéro de téléphone]", "[phone]"],
+      ["[numéro de TVA]", "[vat]"],
+      ["[masqué]", "[redacted]"],
+      ["[correo electrónico]", "[email]"],
+      ["[número de teléfono]", "[phone]"],
+      ["[cuenta bancaria]", "[iban]"],
+      ["[oculto]", "[redacted]"],
+      ["[电子邮件]", "[email]"],
+      ["[手机号码]", "[phone]"],
+      ["[银行账号]", "[iban]"],
+      ["[已脱敏]", "[redacted]"],
+      ["[个人信息]", "[redacted]"],
+      ["【电话号码】", "[phone]"],
+    ];
+    for (const [text, placeholder] of found) expect(piiPlaceholderIn({ to: text }), text).toBe(placeholder);
+    for (const text of ["[Anhang A]", "[Conditions générales]", "[archivo eliminado]", "[附件一]", "[Mario Rossi]"]) expect(piiPlaceholderIn({ to: text }), text).toBeNull();
+  });
+
   it("walks arguments with a stack: deeper than the call stack allows, quickly", () => {
     let deep: unknown = "[phone]";
     for (let i = 0; i < 200_000; i++) deep = [deep];

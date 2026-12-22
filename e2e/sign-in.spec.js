@@ -9,6 +9,9 @@ import { pathToFileURL } from "node:url";
 import { allowConsoleError, clearSignInLimits, expect, openPage, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 const PW = "a quiet bookshelf in the corner";
+// The waiting count the console reads in the background (once the inbox's stream opens, and at each change): a test that
+// ends a session and expects its next click to meet it answers this read until then, so the read cannot meet it first.
+const WAITING = /\/v1\/admin\/conversations\?handoff=waiting/;
 const server = join(import.meta.dirname, "..", "apps", "server");
 const otp = await import(pathToFileURL(createRequire(join(server, "package.json")).resolve("otpauth")).href);
 const { Secret, TOTP } = otp.TOTP ? otp : otp.default;
@@ -218,6 +221,7 @@ test("after a recovery code, says how many are left; Sign in again asks the same
 
   // The session ends on the server; the next request asks to sign in again.
   allowConsoleError(page, /status of 401/);
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
   const me = await page.evaluate(async () => (await import("/admin/lib/auth.js")).me);
   const bodies = [];
@@ -225,6 +229,7 @@ test("after a recovery code, says how many are left; Sign in again asks the same
   await page.locator(".nav [data-view]").nth(1).click();
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   await expect(dlg).toBeVisible();
+  await page.unroute(WAITING);
   await expect(dlg.getByText("Your session ended. Sign in again to go on: what you typed is kept.")).toBeVisible();
   const email = dlg.locator("input[type=email]");
   await expect(email).toHaveValue(p.email);
@@ -365,10 +370,12 @@ test("a late 401 for a request sent before Sign in again keeps the new session",
   await page.locator('input[autocomplete="one-time-code"]').fill(p.fresh());
   await page.locator(".login form button[type=submit]:visible").click();
   await expect(title(page)).toBeVisible();
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${p.id}`);
   await page.locator(".nav [data-view]").nth(1).click();
   const dlg = page.getByRole("dialog", { name: "Sign in again" });
   await expect(dlg).toBeVisible();
+  await page.unroute(WAITING);
   // The next code must be in the window before the late request starts.
   await p.ready();
   // A request without a session (as a page's poll would send) whose 401 comes after Sign in again.

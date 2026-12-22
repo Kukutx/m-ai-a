@@ -18,9 +18,12 @@ export const FIRST_RUN_ORGANIZATION = "Default";
 export const PRODUCT_NAME = "M-AI-A";
 const KEY = "first-run-organization";
 
-/** Remembers which organization the first setup made (no tenant saves it: the installation's setup does). */
-export async function markFirstRunOrganization(sql: Tx, tenantId: string): Promise<void> {
-  await writeInstanceSetting(sql, KEY, { tenantId, name: FIRST_RUN_ORGANIZATION }, { name: "setup", tenantId: null });
+/**
+ * Remembers which organization the first setup made and the name it gave it (since 1.0.55 in the seed's language, see
+ * cli/seed.ts); no tenant saves it: the installation's setup does.
+ */
+export async function markFirstRunOrganization(sql: Tx, tenantId: string, name: string = FIRST_RUN_ORGANIZATION): Promise<void> {
+  await writeInstanceSetting(sql, KEY, { tenantId, name }, { name: "setup", tenantId: null });
 }
 
 /**

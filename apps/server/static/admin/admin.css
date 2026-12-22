@@ -369,13 +369,37 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .cmp-value{white-space:pre-wrap;max-height:240px;overflow:auto;font-size:.78125rem}
 
 /* ---------------------------------------------------------------- sign-in
-   Computer: the installation's texts | the form | its picture; tablet: texts and picture | the form; phone: a short header
-   on the background and the form below at full width. Without a picture the texts and the form stand side by side;
-   without a background image the page has a soft glow of the primary colour. Sizes in rem, so text follows the
-   person's own text size. */
-.login{--login-glow:radial-gradient(60% 70% at 100% 100%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),radial-gradient(50% 60% at 95% 10%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 70%);min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem);grid-template-areas:"intro panel";align-items:center;gap:5rem;padding:2.5rem 12% 2.5rem 3.5rem;background:var(--login-glow),var(--bg)}
+   Computer: the installation's texts | the form | a panel with its picture and background; tablet: texts and picture |
+   the form; phone: a short header and the form below at full width. Without a picture or a background the texts and
+   the form stand side by side. Sizes in rem, so text follows the person's own text size. */
+.login{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem);grid-template-areas:"intro panel";align-items:center;gap:5rem;padding:2.5rem 12% 2.5rem 3.5rem;background:var(--bg)}
 .login.has-mascot{grid-template-columns:minmax(0,1fr) minmax(23.75rem,27.5rem) minmax(0,1fr);grid-template-areas:"intro panel mascot";gap:3.5rem;padding:2.5rem 3.5rem}
-.login.has-background{background:var(--bg) var(--login-background) no-repeat right center/auto 100%}
+/* Wide screens: one group of at most 80rem by 56rem, centred, so no part drifts to the window's edges. */
+@media (min-width:87.5rem){
+  .login,.login.has-mascot{padding-inline:calc((100% - 80rem) / 2);grid-template-rows:minmax(min(56rem,calc(100dvh - 5rem)),auto);align-content:center}
+}
+/* Computer, without a picture or a background: the texts and the form are one centred group with the usual gap. */
+@media (min-width:73.8125rem){
+  .login:not(.has-mascot){grid-template-columns:minmax(0,26rem) minmax(23.75rem,27.5rem);justify-content:center;padding-inline:3.5rem}
+}
+/* Computer: the column beside the form is one quiet panel of the primary colour, with the form's top and bottom (also
+   when a step makes the form taller): the installation's picture on it, its background in it, faint behind a picture and
+   as the panel's content without one (in dark, dimmed: it is made for a light page). The page is one flat surface. */
+@media (min-width:73.8125rem){
+  .login.has-mascot{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"intro . ." "intro panel mascot" "intro . .";row-gap:0}
+  .login.has-mascot .login-mascot{--login-panel:color-mix(in srgb,var(--accent) 7%,var(--bg));align-self:stretch;justify-self:stretch;width:auto;margin:0;display:grid;place-items:center;padding:2.5rem;border-radius:var(--radius-large);background:var(--login-panel)}
+  .login.has-mascot.has-background .login-mascot{--login-veil:color-mix(in srgb,var(--login-panel) 90%,transparent);background:linear-gradient(var(--login-veil),var(--login-veil)),var(--login-panel) var(--login-background) center/cover no-repeat}
+  .login.has-mascot.has-background .login-mascot:not(:has(img)){--login-veil:color-mix(in srgb,var(--login-panel) 30%,transparent)}
+  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
+  :root[data-theme="dark"] .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+}
+@media (min-width:87.5rem){
+  .login.has-mascot{padding-block:max(2.5rem,calc((100dvh - 56rem) / 2))}
+}
+@media (min-width:73.8125rem) and (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img)){background:var(--login-panel)}
+  :root:not([data-theme="light"]) .login.has-mascot.has-background .login-mascot:not(:has(img))::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--login-background) center/cover no-repeat;filter:brightness(.45);opacity:.5}
+}
 .login-intro{grid-area:intro;align-self:stretch;display:flex;flex-direction:column;gap:1.5rem;min-width:0}
 .login-intro .brand{--mark:2.5rem;padding:0;font-family:var(--font-heading);font-size:1.25rem;font-weight:700;color:var(--ink)}
 .login-intro .brand .mark{border-radius:var(--radius-control)}
@@ -386,27 +410,23 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .login-logo img{display:block;height:2.5rem;width:auto;max-width:100%}
 .login-logo-name{font-family:var(--font-heading);font-size:var(--text-2xl);font-weight:700;line-height:1;color:var(--ink);letter-spacing:-.01em;overflow-wrap:anywhere}
 .login-text{max-width:25rem;margin:auto 0}
-.login-eyebrow{display:inline-block;margin:0;padding:.375rem .75rem .3125rem;border-radius:var(--radius-pill);background:var(--accent);color:var(--accent-fg);font-size:var(--text-2xs);font-weight:600;letter-spacing:var(--tracking-label);text-transform:uppercase}
-.login-title{margin:1.125rem 0 .75rem;font-family:var(--font-heading);font-weight:700;font-size:2.5rem;line-height:1.1;color:var(--ink);overflow-wrap:break-word}
+.login-eyebrow{margin:0;font-size:.9375rem;font-weight:600;line-height:1.4;color:var(--accent)}
+.login-title{margin:.5rem 0 .75rem;font-family:var(--font-heading);font-weight:700;font-size:2.5rem;line-height:1.1;color:var(--ink);overflow-wrap:break-word}
 .login-lead{margin:0;font-size:1.0625rem;line-height:1.55;color:var(--fg)}
 .login-service{display:flex;align-items:center;gap:.875rem;margin:0;font-size:.75rem;color:var(--muted)}
 /* A wide wordmark or a square mark: either fits in 7.5 by 1.75rem. */
 .login-service img{display:block;width:auto;height:auto;max-width:7.5rem;max-height:1.75rem}
-.login-panel{grid-area:panel;display:flex;flex-direction:column;align-items:center;padding:2.5rem 2.375rem 1.75rem;background:var(--panel);border-radius:var(--radius-large);box-shadow:var(--shadow-lg);min-width:0}
+.login-panel{grid-area:panel;display:flex;flex-direction:column;align-items:center;padding:2.5rem 2.375rem 1.75rem;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-large);box-shadow:var(--shadow-sm);min-width:0}
 .login-card,.login-foot{width:100%;max-width:25rem}
 .login h1.step,.sign-in-again h3{font-family:var(--font-heading);font-weight:700;color:var(--ink);margin:0 0 .375rem;font-size:var(--text-3xl);line-height:1.2;text-wrap:balance}
 .sign-in-again h3{font-size:1.125rem;margin-bottom:.75rem}
 .login h1[tabindex="-1"]:focus,.sign-in-again h3[tabindex="-1"]:focus{outline:none}
 .login-sub{margin:0 0 1.625rem;font-size:.9375rem;line-height:1.5;color:var(--muted)}
 .login-sub strong{color:var(--ink);font-weight:600}
-/* A step's way back, its picture (a tint of the primary colour, green when done, amber for a warning). */
+/* A step's way back. */
 .login-back{display:inline-flex;align-items:center;gap:.375rem;margin:0 0 1.125rem;padding:0;border:0;border-radius:var(--radius-small);background:none;font:inherit;font-size:.875rem;font-weight:500;color:var(--accent);cursor:pointer}
 .login-back svg.icon{width:1rem;height:1rem}
 .login-back:hover span,.login-link:hover{text-decoration:underline}
-.login-state{display:grid;place-items:center;width:3.5rem;height:3.5rem;margin:0 0 1rem;border-radius:calc(var(--radius-base) * 1.5);background:var(--tint);color:var(--accent)}
-.login-state svg.icon{width:1.75rem;height:1.75rem}
-.login-state.ok{background:var(--ok-soft);color:var(--ok)}
-.login-state.warn{background:var(--warn-soft);color:var(--warn)}
 .login-link{padding:0;border:0;background:none;font:inherit;font-size:.875rem;font-weight:500;color:var(--accent);text-decoration:underline;text-underline-offset:.15em;cursor:pointer}
 .login-forgot{display:flex;justify-content:flex-end;margin:-.5rem 0 .25rem}
 .login-links{margin:1.125rem 0 0;text-align:center;font-size:.875rem;color:var(--muted)}
@@ -481,7 +501,7 @@ label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
 .other-ways{margin-top:1.25rem}
 details.fold.other-ways>summary{display:flex;align-items:center;gap:.625rem;font-size:.875rem;font-weight:500;color:var(--fg);border-radius:var(--radius-control)}
 details.fold.other-ways>summary::before,details.fold.other-ways[open]>summary::before{content:none}
-.other-ways-key{display:grid;place-items:center;width:1.875rem;height:1.875rem;border-radius:var(--radius-control);background:var(--tint);color:var(--accent);flex:none}
+.other-ways-key{display:grid;place-items:center;width:1.25rem;height:1.25rem;color:var(--accent);flex:none}
 .other-ways-key svg.icon{width:1rem;height:1rem}
 .other-ways>summary>svg.icon:last-child{margin-left:auto;width:1rem;height:1rem;color:var(--muted);transition:transform .2s}
 .other-ways[open]>summary>svg.icon:last-child{transform:rotate(180deg)}
@@ -502,35 +522,33 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 .login-lang svg.icon{position:absolute;left:.6875rem;width:1rem;height:1rem;color:var(--muted);pointer-events:none}
 .login-lang svg.icon:last-child{left:auto;right:.6875rem}
 .login-lang select{appearance:none;-webkit-appearance:none;width:auto;height:2.375rem;padding:0 2.125rem;border:var(--control-border) solid var(--border-strong);border-radius:var(--radius-control);background:var(--panel);font-size:.84375rem;color:var(--fg);cursor:pointer}
-.login-mascot{grid-area:mascot;position:relative;justify-self:center;width:min(100%,18.75rem);margin-top:3.75rem}
-.login-mascot img{display:block;width:100%;height:auto;filter:drop-shadow(0 1.625rem 2.125rem color-mix(in srgb,var(--ink) 24%,transparent))}
-.login-bubble{position:absolute;left:-12%;top:-15%;margin:0;padding:.75rem 1.125rem .6875rem;border-radius:1.125rem 1.125rem 1.125rem .25rem;background:color-mix(in srgb,var(--panel) 95%,transparent);box-shadow:var(--shadow-lg);font-size:.9375rem;font-weight:600;color:var(--ink);white-space:nowrap}
+.login-mascot{grid-area:mascot;position:relative;justify-self:center;width:min(100%,16rem);margin-top:3.75rem}
+.login-mascot img{display:block;width:min(100%,16rem);height:auto}
 /* Tablet: the picture under the texts, the form beside them. */
 @media (max-width:73.75rem){
   .login{grid-template-columns:minmax(0,1fr) minmax(22.5rem,26.25rem);gap:1.25rem 3rem;padding:2.25rem 2.5rem}
   .login.has-mascot{grid-template-columns:minmax(0,1fr) minmax(22.5rem,26.25rem);grid-template-areas:"intro panel" "mascot panel";gap:1.25rem 3rem;padding:2.25rem 2.5rem}
-  .login.has-mascot .login-intro{align-self:end}
+  .login.has-mascot:not(:has(.login-mascot img)){grid-template-areas:"intro panel"}
+  .login.has-mascot:has(.login-mascot img) .login-intro{align-self:end}
+  .login-mascot:not(:has(img)){display:none}
   .login.has-mascot .login-text{margin:0}
-  .login-mascot{width:min(70%,14.375rem);margin-top:4rem;justify-self:start;align-self:start}
-  .login-bubble{left:34%;top:-16%}
+  .login-mascot{width:min(60%,11rem);margin-top:3rem;justify-self:start;align-self:start}
   .login-title{font-size:2.125rem}
 }
-/* Phone: a short header on the background, the form below at full width. */
+/* Phone: a short header, the form below at full width. */
 @media (max-width:47.5rem){
   .login,.login.has-mascot{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"intro" "panel";gap:0;padding:0;align-items:start;justify-content:stretch}
-  .login.has-background{background-size:150% auto;background-position:right top}
   .login-text{margin:0}
   .login-intro{padding:1.375rem 1.375rem 2.125rem;gap:1.125rem}
   .login-intro .brand{--mark:2rem}
   .login-logo img{height:2rem}
   .login-logo-name{font-size:var(--text-xl)}
-  .login.has-mascot .login-text{max-width:64%}
-  /* Beside the picture the label may take two lines: a rounded box then, not a pill. */
-  .login-eyebrow{font-size:var(--text-2xs);padding:.3125rem .625rem .25rem;letter-spacing:.08em;line-height:1.35;border-radius:var(--radius-small)}
+  .login:has(.login-mascot img) .login-text{max-width:64%}
+  .login-eyebrow{font-size:.875rem}
   .login-title{font-size:1.4375rem;margin:.625rem 0 0}
-  .login-lead,.login-service,.login-bubble{display:none}
-  .login-mascot{position:absolute;top:4.125rem;right:4%;width:32%;max-width:10rem;margin:0}
-  .login-panel{align-self:stretch;border-radius:var(--radius-large) var(--radius-large) 0 0;margin-top:-1.125rem;padding:1.875rem 1.375rem 2.125rem;box-shadow:0 -10px 30px color-mix(in srgb,var(--ink) 6%,transparent)}
+  .login-lead,.login-service{display:none}
+  .login-mascot{position:absolute;top:4.125rem;right:5%;width:26%;max-width:7.5rem;margin:0}
+  .login-panel{align-self:stretch;border-width:1px 0 0;border-radius:var(--radius-large) var(--radius-large) 0 0;margin-top:-1.125rem;padding:1.875rem 1.375rem 2.125rem;box-shadow:none}
   .login h1.step{font-size:var(--text-2xl)}
   /* "Change account" under the address when they do not fit side by side (large text). */
   .login-account{flex-wrap:wrap;row-gap:.25rem}
@@ -539,12 +557,9 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
   .login-foot-row{flex-direction:column-reverse;justify-content:center}
   .login-lang{margin:0}
 }
-/* Dark: the installation's images are made for a light page. The background gives way to the glow, and the partners'
-   logos stand on a white plate, the page they were drawn for (any colours, also light grey lettering). */
-:root[data-theme="dark"] .login.has-background{background:var(--login-glow),var(--bg)}
+/* Dark: the partners' logos stand on a white plate, the page they were drawn for (any colours, also light grey lettering). */
 :root[data-theme="dark"] :is(.login-service,.login-powered) img{background:#fff;box-shadow:0 0 0 .25rem #fff;border-radius:.125rem}
 @media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) .login.has-background{background:var(--login-glow),var(--bg)}
   :root:not([data-theme="light"]) :is(.login-service,.login-powered) img{background:#fff;box-shadow:0 0 0 .25rem #fff;border-radius:.125rem}
 }
 @media (prefers-reduced-motion:reduce){.other-ways>summary>svg.icon:last-child{transition:none}}
@@ -566,6 +581,10 @@ details.fold.other-ways[open]>summary{margin-bottom:1rem}
 .logo-box{width:64px;height:64px;border:1px solid var(--border);border-radius:var(--radius-control);background:#fff;display:grid;place-items:center;padding:4px;flex:none;text-align:center;line-height:1.2}
 .logo-box img{width:100%;height:100%;object-fit:contain}
 .logo-box .muted{color:#5d6470;font-size:.6875rem}
+/* The frame's pictures (Settings → Console frame): wide, a logo on the band's colour. */
+.frame-image{width:9rem;height:4rem;overflow:hidden}
+.frame-image img{min-width:0;min-height:0;max-height:100%}
+.frame-image.on-band{background:var(--fill-from)}
 input.color-code{width:12ch}
 input[type=color]{width:44px;height:34px;padding:2px;cursor:pointer}
 /* Beside a text box, as tall as it. */

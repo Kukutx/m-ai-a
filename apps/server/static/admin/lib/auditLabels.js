@@ -4,10 +4,12 @@ import { tx } from "./i18n.js";
 // Readable names of the audited actions. The server names them `resource.verb` after the admin route.
 export const RESOURCES = {
   actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), channels: tx("Channel"), conversations: tx("Conversation"),
-  "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
-  help: tx("Help"), insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
+  "console-frame": tx("Console frame"), "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
+  help: tx("Help"), insights: tx("Insights"), installation: tx("Language and organization"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
   "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
-  playbooks: tx("Playbook"), "public-name": tx("Name people see"), readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
+  "handoff-mail": tx("Office e-mail"), teams: tx("Group"), "team-order": tx("Group order"),
+  "team-settings": tx("Group settings"), playbooks: tx("Playbook"), presence: tx("Available or away"), "public-name": tx("Name people see"),
+  readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
   // The provider's own entries (1.0.55): support access, its operators and keys.
@@ -23,7 +25,7 @@ const VERBS = {
   suggestions: tx("add suggested question"), "hide-suggestion": tx("hide or show a suggested question"),
   approve: tx("approve"), check: tx("check"), connect: tx("connect"), register: tx("register"), reveal: tx("show the values to copy"),
   simulate: tx("simulate a message"), confirm: tx("confirm"), withdraw: tx("withdraw the confirmation"), retry: tx("send again"),
-  suspend: tx("suspend"), reactivate: tx("reactivate"),
+  suspend: tx("suspend"), reactivate: tx("reactivate"), transfer: tx("move to another group"),
   request: tx("request"), deny: tx("deny"), end: tx("end"), enter: tx("enter"), "extension-request": tx("more time asked"),
   invite: tx("invite"), remove: tx("remove"),
 };
@@ -81,6 +83,7 @@ const NAMED = {
   // How the provider looks after the organization (1.0.55).
   "tenant.management": tx("Management by the provider changed"),
   "support.management-allow": tx("Entries by the provider's management allowed again"),
+  "conversations.reply-email": `${tx("Conversation")}: ${tx("reply by e-mail")}`,
 };
 /** A dictionary's own entry ("constructor" is no action), else undefined. */
 const own = (dict, key) => (Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined);

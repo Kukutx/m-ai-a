@@ -1,10 +1,12 @@
 /**
  * The console's e-mails in English, Italian and Chinese, plain text. The language is the installation's
  * (DEFAULT_LANGUAGE) when the console has it, otherwise English; the console's own texts live in static/admin/i18n.
+ * Times are in the organization's time zone (`zone`, lib/orgTimeZone.ts teamTimeZone), named after the time.
  */
 import { isIP } from "node:net";
 import { ipv6Groups } from "../http/middleware.js";
 import { defaultLanguage } from "../i18n/messages.js";
+import { zonedTime } from "../lib/orgTimeZone.js";
 
 export type MailLanguage = "en" | "it" | "zh";
 
@@ -14,17 +16,23 @@ export const mailLanguage = (): MailLanguage => {
   return l === "it" || l === "zh" ? l : "en";
 };
 
+/** When something happened, and the organization's time zone it is written in (teamTimeZone). */
+type At = { at: Date; zone: string };
+
 export type MailKind =
   | { kind: "invite"; organisation: string; inviter: string | null; url: string; hours: number }
   | { kind: "reset"; organisation: string; url: string; minutes: number }
-  | { kind: "held"; organisation: string; email: string; at: Date; address: string; browser: string }
-  | { kind: "codes"; organisation: string; email: string; at: Date; address: string; browser: string }
-  | { kind: "password-changed"; organisation: string; email: string; at: Date }
-  | { kind: "factor-added"; organisation: string; email: string; at: Date; factor: "totp" | "passkey" }
-  | { kind: "factor-removed"; organisation: string; email: string; at: Date; factor: "totp" | "passkey" }
-  | { kind: "recovery-used"; organisation: string; email: string; at: Date; left: number }
-  | { kind: "factor-reset"; organisation: string; email: string; at: Date; by: string }
-  | { kind: "passwords-off"; organisation: string; at: Date };
+  | ({ kind: "held"; organisation: string; email: string; address: string; browser: string } & At)
+  | ({ kind: "codes"; organisation: string; email: string; address: string; browser: string } & At)
+  | ({ kind: "password-changed"; organisation: string; email: string } & At)
+  | ({ kind: "factor-added"; organisation: string; email: string; factor: "totp" | "passkey" } & At)
+  | ({ kind: "factor-removed"; organisation: string; email: string; factor: "totp" | "passkey" } & At)
+  | ({ kind: "recovery-used"; organisation: string; email: string; left: number } & At)
+  | ({ kind: "factor-reset"; organisation: string; email: string; by: string } & At)
+  | ({ kind: "passwords-off"; organisation: string } & At);
+
+/** A notice before the organization's time zone is looked up: the same, without `zone`. */
+export type MailNotice = MailKind extends infer K ? (K extends At ? Omit<K, "zone"> : K) : never;
 
 /** Part of a client address, enough to recognise a network without naming the device: 203.0.113.* or the IPv6 /48. */
 export function approximateAddress(ip: string | null | undefined): string {
@@ -45,7 +53,6 @@ export function browserFamily(ua: string | null | undefined): string {
   return [browser, system].filter(Boolean).join(", ") || "?";
 }
 
-const when = (d: Date) => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const browserOf = (ua: string) => browserFamily(ua);
 
 const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, { kind: K }>) => [string, string] }> = {
@@ -60,35 +67,35 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     held: (p) => [
       `Sign-in attempts held off: ${p.organisation} console`,
-      `Several sign-ins to the ${p.organisation} console with ${p.email} failed, so attempts from one address now have to wait.\n\nTime: ${when(p.at)}\nAddress (approximate): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nIf it was you, wait a few minutes and try again, or ask an owner or admin to unlock your account. If it was not you, someone may be guessing your password: change it in My account and tell your administrator.`,
+      `Several sign-ins to the ${p.organisation} console with ${p.email} failed, so attempts from one address now have to wait.\n\nTime: ${zonedTime(p.at, p.zone)}\nAddress (approximate): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nIf it was you, wait a few minutes and try again, or ask an owner or admin to unlock your account. If it was not you, someone may be guessing your password: change it in My account and tell your administrator.`,
     ],
     codes: (p) => [
       `Wrong second-factor codes: ${p.organisation} console`,
-      `Someone signed in to the ${p.organisation} console with your password (${p.email}) and then entered wrong codes for your second factor.\n\nTime: ${when(p.at)}\nAddress (approximate): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nIf it was not you, someone knows your password: change it in My account now and tell your administrator.`,
+      `Someone signed in to the ${p.organisation} console with your password (${p.email}) and then entered wrong codes for your second factor.\n\nTime: ${zonedTime(p.at, p.zone)}\nAddress (approximate): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nIf it was not you, someone knows your password: change it in My account now and tell your administrator.`,
     ],
     "password-changed": (p) => [
       `Your password was changed: ${p.organisation} console`,
-      `The password of ${p.email} in the ${p.organisation} console was changed on ${when(p.at)}.\n\nIf you did not do this, tell your administrator now.`,
+      `The password of ${p.email} in the ${p.organisation} console was changed on ${zonedTime(p.at, p.zone)}.\n\nIf you did not do this, tell your administrator now.`,
     ],
     "factor-added": (p) => [
       `Second factor added: ${p.organisation} console`,
-      `${p.factor === "totp" ? "An authenticator app" : "A passkey"} was added as a second factor for ${p.email} in the ${p.organisation} console on ${when(p.at)}.\n\nIf you did not do this, tell your administrator now.`,
+      `${p.factor === "totp" ? "An authenticator app" : "A passkey"} was added as a second factor for ${p.email} in the ${p.organisation} console on ${zonedTime(p.at, p.zone)}.\n\nIf you did not do this, tell your administrator now.`,
     ],
     "factor-removed": (p) => [
       `Second factor removed: ${p.organisation} console`,
-      `${p.factor === "totp" ? "The authenticator app" : "A passkey"} was removed from ${p.email} in the ${p.organisation} console on ${when(p.at)}.\n\nIf you did not do this, tell your administrator now.`,
+      `${p.factor === "totp" ? "The authenticator app" : "A passkey"} was removed from ${p.email} in the ${p.organisation} console on ${zonedTime(p.at, p.zone)}.\n\nIf you did not do this, tell your administrator now.`,
     ],
     "recovery-used": (p) => [
       `A recovery code was used: ${p.organisation} console`,
-      `A recovery code of ${p.email} was used to sign in to the ${p.organisation} console on ${when(p.at)}. ${p.left} codes are left: make a new set in My account.\n\nIf it was not you, tell your administrator now.`,
+      `A recovery code of ${p.email} was used to sign in to the ${p.organisation} console on ${zonedTime(p.at, p.zone)}. ${p.left} codes are left: make a new set in My account.\n\nIf it was not you, tell your administrator now.`,
     ],
     "factor-reset": (p) => [
       `Your second factor was reset: ${p.organisation} console`,
-      `${p.by} removed the second factors of ${p.email} in the ${p.organisation} console on ${when(p.at)}. You will set one up again at your next sign-in.\n\nIf you did not ask for this, tell your administrator now.`,
+      `${p.by} removed the second factors of ${p.email} in the ${p.organisation} console on ${zonedTime(p.at, p.zone)}. You will set one up again at your next sign-in.\n\nIf you did not ask for this, tell your administrator now.`,
     ],
     "passwords-off": (p) => [
       `Passwords are off: ${p.organisation} console`,
-      `Single sign-on is set up for ${p.organisation}, so signing in to the console with a password was turned off on ${when(p.at)}. Everyone signs in with single sign-on. An owner can turn passwords back on in Team and sign-in.`,
+      `Single sign-on is set up for ${p.organisation}, so signing in to the console with a password was turned off on ${zonedTime(p.at, p.zone)}. Everyone signs in with single sign-on. An owner can turn passwords back on in Team and sign-in.`,
     ],
   },
   it: {
@@ -102,35 +109,35 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     held: (p) => [
       `Tentativi di accesso sospesi: console di ${p.organisation}`,
-      `Diversi accessi alla console di ${p.organisation} con ${p.email} non sono riusciti, perciò i tentativi da un indirizzo ora devono attendere.\n\nOra: ${when(p.at)}\nIndirizzo (approssimativo): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nSe eri tu, attendi qualche minuto e riprova, oppure chiedi a un proprietario o a un amministratore di sbloccare il tuo account. Se non eri tu, qualcuno potrebbe tentare di indovinare la password: cambiala in Il mio account e avvisa il tuo amministratore.`,
+      `Diversi accessi alla console di ${p.organisation} con ${p.email} non sono riusciti, perciò i tentativi da un indirizzo ora devono attendere.\n\nOra: ${zonedTime(p.at, p.zone)}\nIndirizzo (approssimativo): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nSe eri tu, attendi qualche minuto e riprova, oppure chiedi a un proprietario o a un amministratore di sbloccare il tuo account. Se non eri tu, qualcuno potrebbe tentare di indovinare la password: cambiala in Il mio account e avvisa il tuo amministratore.`,
     ],
     codes: (p) => [
       `Codici del secondo fattore errati: console di ${p.organisation}`,
-      `Qualcuno ha effettuato l'accesso alla console di ${p.organisation} con la tua password (${p.email}) e poi ha inserito codici errati per il secondo fattore.\n\nOra: ${when(p.at)}\nIndirizzo (approssimativo): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nSe non eri tu, qualcuno conosce la tua password: cambiala subito in Il mio account e avvisa il tuo amministratore.`,
+      `Qualcuno ha effettuato l'accesso alla console di ${p.organisation} con la tua password (${p.email}) e poi ha inserito codici errati per il secondo fattore.\n\nOra: ${zonedTime(p.at, p.zone)}\nIndirizzo (approssimativo): ${p.address}\nBrowser: ${browserOf(p.browser)}\n\nSe non eri tu, qualcuno conosce la tua password: cambiala subito in Il mio account e avvisa il tuo amministratore.`,
     ],
     "password-changed": (p) => [
       `Password cambiata: console di ${p.organisation}`,
-      `La password di ${p.email} nella console di ${p.organisation} è stata cambiata il ${when(p.at)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
+      `La password di ${p.email} nella console di ${p.organisation} è stata cambiata il ${zonedTime(p.at, p.zone)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
     ],
     "factor-added": (p) => [
       `Secondo fattore aggiunto: console di ${p.organisation}`,
-      `${p.factor === "totp" ? "Un'app di autenticazione" : "Una passkey"} è stata aggiunta come secondo fattore per ${p.email} nella console di ${p.organisation} il ${when(p.at)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
+      `${p.factor === "totp" ? "Un'app di autenticazione" : "Una passkey"} è stata aggiunta come secondo fattore per ${p.email} nella console di ${p.organisation} il ${zonedTime(p.at, p.zone)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
     ],
     "factor-removed": (p) => [
       `Secondo fattore rimosso: console di ${p.organisation}`,
-      `${p.factor === "totp" ? "L'app di autenticazione" : "Una passkey"} è stata rimossa da ${p.email} nella console di ${p.organisation} il ${when(p.at)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
+      `${p.factor === "totp" ? "L'app di autenticazione" : "Una passkey"} è stata rimossa da ${p.email} nella console di ${p.organisation} il ${zonedTime(p.at, p.zone)}.\n\nSe non sei stato tu, avvisa subito il tuo amministratore.`,
     ],
     "recovery-used": (p) => [
       `È stato usato un codice di recupero: console di ${p.organisation}`,
-      `Un codice di recupero di ${p.email} è stato usato per accedere alla console di ${p.organisation} il ${when(p.at)}. Restano ${p.left} codici: generane di nuovi in Il mio account.\n\nSe non eri tu, avvisa subito il tuo amministratore.`,
+      `Un codice di recupero di ${p.email} è stato usato per accedere alla console di ${p.organisation} il ${zonedTime(p.at, p.zone)}. Restano ${p.left} codici: generane di nuovi in Il mio account.\n\nSe non eri tu, avvisa subito il tuo amministratore.`,
     ],
     "factor-reset": (p) => [
       `Secondo fattore azzerato: console di ${p.organisation}`,
-      `${p.by} ha rimosso i secondi fattori di ${p.email} nella console di ${p.organisation} il ${when(p.at)}. Ne configurerai uno nuovo al prossimo accesso.\n\nSe non l'hai chiesto tu, avvisa subito il tuo amministratore.`,
+      `${p.by} ha rimosso i secondi fattori di ${p.email} nella console di ${p.organisation} il ${zonedTime(p.at, p.zone)}. Ne configurerai uno nuovo al prossimo accesso.\n\nSe non l'hai chiesto tu, avvisa subito il tuo amministratore.`,
     ],
     "passwords-off": (p) => [
       `Password disattivate: console di ${p.organisation}`,
-      `Per ${p.organisation} è configurato il single sign-on, perciò l'accesso alla console con la password è stato disattivato il ${when(p.at)}. Tutti accedono con il single sign-on. Un proprietario può riattivare le password in Utenti e accesso.`,
+      `Per ${p.organisation} è configurato il single sign-on, perciò l'accesso alla console con la password è stato disattivato il ${zonedTime(p.at, p.zone)}. Tutti accedono con il single sign-on. Un proprietario può riattivare le password in Utenti e accesso.`,
     ],
   },
   zh: {
@@ -144,35 +151,35 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     held: (p) => [
       `登录尝试已暂缓：${p.organisation} 控制台`,
-      `使用 ${p.email} 登录 ${p.organisation} 控制台多次失败，因此来自某一地址的尝试现在需要等待。\n\n时间：${when(p.at)}\n地址（大致）：${p.address}\n浏览器：${browserOf(p.browser)}\n\n如果是你本人，请等几分钟再试，或请所有者或管理员为你的账户解除锁定。如果不是你，可能有人在猜测你的密码：请在“我的账户”中修改密码并告知管理员。`,
+      `使用 ${p.email} 登录 ${p.organisation} 控制台多次失败，因此来自某一地址的尝试现在需要等待。\n\n时间：${zonedTime(p.at, p.zone)}\n地址（大致）：${p.address}\n浏览器：${browserOf(p.browser)}\n\n如果是你本人，请等几分钟再试，或请所有者或管理员为你的账户解除锁定。如果不是你，可能有人在猜测你的密码：请在“我的账户”中修改密码并告知管理员。`,
     ],
     codes: (p) => [
       `两步验证码错误：${p.organisation} 控制台`,
-      `有人使用你的密码（${p.email}）登录了 ${p.organisation} 控制台，随后输入了错误的两步验证码。\n\n时间：${when(p.at)}\n地址（大致）：${p.address}\n浏览器：${browserOf(p.browser)}\n\n如果不是你，说明有人知道你的密码：请立即在“我的账户”中修改密码并告知管理员。`,
+      `有人使用你的密码（${p.email}）登录了 ${p.organisation} 控制台，随后输入了错误的两步验证码。\n\n时间：${zonedTime(p.at, p.zone)}\n地址（大致）：${p.address}\n浏览器：${browserOf(p.browser)}\n\n如果不是你，说明有人知道你的密码：请立即在“我的账户”中修改密码并告知管理员。`,
     ],
     "password-changed": (p) => [
       `你的密码已修改：${p.organisation} 控制台`,
-      `${p.organisation} 控制台中 ${p.email} 的密码已于 ${when(p.at)} 修改。\n\n如果不是你本人操作，请立即告知管理员。`,
+      `${p.organisation} 控制台中 ${p.email} 的密码已于 ${zonedTime(p.at, p.zone)} 修改。\n\n如果不是你本人操作，请立即告知管理员。`,
     ],
     "factor-added": (p) => [
       `已添加两步验证：${p.organisation} 控制台`,
-      `${p.organisation} 控制台已于 ${when(p.at)} 为 ${p.email} 添加了${p.factor === "totp" ? "身份验证器应用" : "通行密钥"}作为两步验证。\n\n如果不是你本人操作，请立即告知管理员。`,
+      `${p.organisation} 控制台已于 ${zonedTime(p.at, p.zone)} 为 ${p.email} 添加了${p.factor === "totp" ? "身份验证器应用" : "通行密钥"}作为两步验证。\n\n如果不是你本人操作，请立即告知管理员。`,
     ],
     "factor-removed": (p) => [
       `已移除两步验证：${p.organisation} 控制台`,
-      `${p.organisation} 控制台已于 ${when(p.at)} 从 ${p.email} 移除了${p.factor === "totp" ? "身份验证器应用" : "一个通行密钥"}。\n\n如果不是你本人操作，请立即告知管理员。`,
+      `${p.organisation} 控制台已于 ${zonedTime(p.at, p.zone)} 从 ${p.email} 移除了${p.factor === "totp" ? "身份验证器应用" : "一个通行密钥"}。\n\n如果不是你本人操作，请立即告知管理员。`,
     ],
     "recovery-used": (p) => [
       `已使用一个恢复码：${p.organisation} 控制台`,
-      `${p.email} 的一个恢复码已于 ${when(p.at)} 用于登录 ${p.organisation} 控制台。剩余 ${p.left} 个恢复码：请在“我的账户”中生成新的恢复码。\n\n如果不是你本人，请立即告知管理员。`,
+      `${p.email} 的一个恢复码已于 ${zonedTime(p.at, p.zone)} 用于登录 ${p.organisation} 控制台。剩余 ${p.left} 个恢复码：请在“我的账户”中生成新的恢复码。\n\n如果不是你本人，请立即告知管理员。`,
     ],
     "factor-reset": (p) => [
       `你的两步验证已重置：${p.organisation} 控制台`,
-      `${p.by} 已于 ${when(p.at)} 移除了 ${p.email} 在 ${p.organisation} 控制台的两步验证。下次登录时你需要重新设置。\n\n如果不是你要求的，请立即告知管理员。`,
+      `${p.by} 已于 ${zonedTime(p.at, p.zone)} 移除了 ${p.email} 在 ${p.organisation} 控制台的两步验证。下次登录时你需要重新设置。\n\n如果不是你要求的，请立即告知管理员。`,
     ],
     "passwords-off": (p) => [
       `密码登录已关闭：${p.organisation} 控制台`,
-      `${p.organisation} 已设置单点登录，因此已于 ${when(p.at)} 关闭使用密码登录控制台。所有人均使用单点登录。所有者可以在“用户与登录”中重新开启密码登录。`,
+      `${p.organisation} 已设置单点登录，因此已于 ${zonedTime(p.at, p.zone)} 关闭使用密码登录控制台。所有人均使用单点登录。所有者可以在“用户与登录”中重新开启密码登录。`,
     ],
   },
 };

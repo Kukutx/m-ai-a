@@ -8,6 +8,7 @@ import {
   Activity,
   Bot,
   BookOpen,
+  Building,
   Building2,
   KeyRound,
   ChartLine,
@@ -62,6 +63,7 @@ export const GROUPS: readonly Group[] = withBuilt([
     pages: [
       { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read" },
       { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read" },
+      { id: "teams", title: msg("Groups"), icon: Building, perm: "config:read" },
       { id: "conversations", title: msg("Conversations"), icon: MessagesSquare, perm: "conversations:read" },
       { id: "insights", title: msg("Insights"), icon: ChartLine, perm: "analytics:read" },
     ],
