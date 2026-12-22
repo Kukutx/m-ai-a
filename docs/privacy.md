@@ -250,32 +250,36 @@ A conversation stays on the device as the widget's storage says (above). What a 
   privacy notice's link when the widget has one). **Yes, keep it** keeps it as **Keep for 7 days** does; **No** does what
   **Delete conversation** does, on this device only, the words typed and not sent included. Either then closes the chat
   or starts the new conversation. Asked once per conversation: closing again without choosing closes, and it is
-  not asked again (also after a reload of the tab). Not asked while a request for a person is open or a person on the
-  team is answering (the visitor must find the reply again), for a conversation already kept, with nothing answered yet,
-  or to signed-in users (keeping is not offered to them: their conversations follow their account). Closing the tab or
+  not asked again (also after a reload of the tab). Not asked while a person is waited for or answers (the visitor must
+  find the reply again), for a conversation already kept, with nothing answered yet, or to signed-in users (keeping is
+  not offered to them: their conversations follow their account). With a request left while nobody of the team can answer
+  it is asked too (1.0.56), and says that the request stays either way: **No** then deletes nothing, and the conversation
+  goes on in the tab, where the reply comes. Closing the tab or
   the browser asks nothing, and the widget adds no "leave this page?" box: then the storage setting decides, so with tab
   storage a conversation not kept is gone. With `ask` as well, a visitor who closed without choosing is asked again at
   the next opening, so `new` goes better with it. It is also what makes keeping fit a site read from shared computers as
   well as from visitors' own devices: nothing stays on the device unless the visitor says yes to a question that says for
-  whom. Its texts (the question, the line under it, the buttons, the line on replacing the
-  conversation kept before) can be the site's own, in each language ([theming](theming.md#start-screen-and-header));
+  whom. Its texts (the question, the line under it, the buttons, the line on replacing the conversation kept before) can
+  be the site's own, in each language ([theming](theming.md#start-screen-and-header));
   the line on the server's own keeping and the privacy notice's link always follow.
 
   Where visitors can keep a conversation on their device (`features.keep`; since 1.0.56 whether or not the chat asks at
-  the close), each conversation is kept on its own. Each new conversation in the tab starts under a new
-  anonymous id (and session). When the visitor keeps one, by the card or the menu, the server first closes its id to
+  the close), each conversation is kept on its own. Each new conversation in the tab starts under a new anonymous id
+  (and session). When the visitor keeps one, by the card or the menu, the server first closes its id to
   it, and only while that id has no other conversation, counted under the same lock that starts a conversation: from
   then on the id starts no other conversation and reads no other, whoever holds it, so what the device keeps reaches
   that conversation and no other. The closure is never lifted. Past its days, once the visitor stops keeping the
-  conversation (**Stop keeping**) or deletes it from the device (**Delete conversation**), or at **No**, the id ends on the server, kept or not: it gets
-  no session any more, the sessions it has are refused at once, and a chat open with it elsewhere (a copy of the tab)
-  receives nothing more. After **Stop keeping** the conversation goes on in the tab that shows it, until the tab closes:
-  the server moves it to a new anonymous id, which no device keeps, as it ends the one it was kept with. When the server cannot be told (no connection, after two more tries), the chat says the
-  conversation went from this device only, and that another tab open on it may still show it. An id that also reaches
+  conversation (**Stop keeping**) or deletes it from the device (**Delete conversation**), or at **No**, the id ends on
+  the server, kept or not: it gets no session any more, the sessions it has are refused at once, and a chat open with it
+  elsewhere (a copy of the tab) receives nothing more. After **Stop keeping** the conversation goes on in the tab that
+  shows it, until the tab closes: the server moves it to a new anonymous id, which no device keeps, as it ends the one it
+  was kept with. When the server cannot be told (no connection, after two more tries), at **Delete conversation** and
+  **No** the chat says the conversation went from this device only, and that another tab open on it may still show it; at
+  **Stop keeping** the tab goes on under the id it has, which ends with its days. An id that also reaches
   a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
   The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a
-  conversation, or for its days; retention then deletes it, and so does erasing the visitor's data. A choice the server
-  answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a
+  conversation or the one it had goes on under another id, or for its days; retention then deletes it, and so does
+  erasing the visitor's data. A choice the server answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a
   request for a person, from the moment it is sent) keeps nothing. For a record an earlier version kept without that
   closure, the server closes the id at the next load if that conversation is the only one it has, and it stays until the
   day it was kept to; otherwise, and for any but the last one kept, the record goes. One whose closure the server does not
@@ -288,7 +292,8 @@ A conversation stays on the device as the widget's storage says (above). What a 
   - In the console, each conversation comes from a visitor of its own. **Answers used** still counts a visitor once:
     the session of each new id names the one the tab held before, and the server links the two ids for this count
     only (the ids, the widget and when; shown nowhere). An id the visitor ended (**Delete conversation**, or **No** to
-    keeping) is not linked: its links go when it ends, and afterwards it is not linked again, nor is any id linked to it or through it. A link goes with retention once its id owns no conversation
+    keeping) is not linked: its links go when it ends, and afterwards it is not linked again, nor is any id linked to it
+    or through it; after **Stop keeping** they name the new id. A link goes with retention once its id owns no conversation
     (a day after it was made at the earliest), and with erasing either id.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
     Limits per address and widget hold across conversations: new anonymous sessions, requests for a person, messages

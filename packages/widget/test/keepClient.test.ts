@@ -297,6 +297,22 @@ describe("conversations kept on this device", () => {
     expect(c.get("anon")).toBe(next);
   });
 
+  it("stopping, and New conversation before the server answers: History finds the one kept no more under its new id, and opens it", async () => {
+    const c = await tab();
+    await c.keep("conv_1");
+    const stop = c.stopKeeping("conv_1");
+    c.set("conversation", (await c.createConversation()).id);
+    await stop;
+    const next = owners.conv_1!;
+    expect(ended).toEqual([ANON]);
+    expect(next).not.toBe(c.get("anon"));
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual(["conv_1"]);
+    expect(c.takeUp("conv_1")).toBe(true);
+    await c.listMessages("conv_1");
+    expect([c.get("anon"), c.get("who"), c.get("conversation")]).toEqual([next, whoOf(next), "conv_1"]);
+    expect(local.getItem(KEY("kept"))).toBeNull();
+  });
+
   it("stopping when the server cannot be told: gone from the device all the same, the tab goes on under the id it has", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const c = await tab();

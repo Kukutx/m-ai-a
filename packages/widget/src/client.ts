@@ -490,8 +490,9 @@ export class Client {
   /**
    * Keeps conversation `id` on this device, for the widget's days from now; until when, or null where it cannot. Only
    * after the server closed this tab's visitor id to it (close-identity): the id then starts and reads no other
-   * conversation, also a copy of it, so what the device keeps reaches that one alone; one kept at a time. `current`: whether the visitor's choice still stands when the server answers (not No, Delete, a close, another
-   * conversation meanwhile); nothing is written otherwise, nor when this tab's identity changed meanwhile.
+   * conversation, also a copy of it, so what the device keeps reaches that one alone; one kept at a time. `current`:
+   * whether the visitor's choice still stands when the server answers (not No, Delete, a close, another conversation
+   * meanwhile); nothing is written otherwise, nor when this tab's identity changed meanwhile.
    */
   async keep(id: string, current: () => boolean = () => true): Promise<number | null> {
     const a = this.get("anon");
@@ -546,7 +547,9 @@ export class Client {
     const next = randomId();
     const move = async (starting: Promise<unknown> | null) => {
       await starting?.catch(() => {}); // a session being started for the id
-      if (!(await this.endIdentity(id, a, next)) || gen !== this.gen) return;
+      if (!(await this.endIdentity(id, a, next))) return;
+      // Another conversation in this tab meanwhile: History finds this one under its new id (the tag comes with its session).
+      if (gen !== this.gen) return this.putAside(this.aside().map((h) => (h.a === a ? { a: next, w: "", c: h.c } : h)));
       this.session = this.me = null;
       this.set("session", null);
       this.set("who", null);
