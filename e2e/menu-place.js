@@ -192,6 +192,8 @@ export async function expectFocusInSight(page, where, { label }) {
   }
   await expect(page.locator(where.entries).first()).toBeFocused();
   expect(seen.filter((s) => !s.whole), label).toEqual([]);
+  // The menu looks at the last one again for a moment (a page still moving): from then on the page is the test's to scroll.
+  await page.waitForTimeout(400);
 }
 
 /**
@@ -235,6 +237,13 @@ export async function expectFocusWhileMoving(page, where) {
         const at = await place();
         if (!at.whole) lost.push(`${gesture} +${wait} ms, ${key}: ${JSON.stringify(at)}`);
       }
+  // Tab, and at once the wheel: the page goes where the person takes it, and is not brought back to the entry.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Tab");
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(900);
+  expect((await place()).y, "the wheel right after Tab").toBeGreaterThan(1500);
   expect(moving, "tries in which the page was moving when the key came").toBeGreaterThan(3);
   expect(lost).toEqual([]);
 }
