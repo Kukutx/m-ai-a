@@ -554,8 +554,8 @@ test("with the console in front on another page, new requests are said in one sh
   await context.grantPermissions(["notifications"], { origin: baseURL });
   await prepare(page);
   await signInAs(page, "agent");
-  await page.goto("/admin/#/overview");
-  await expect(title(page)).toHaveText("Overview");
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
   const said = await messages(page);
   const count = async () => Number((await waitingCount(page).textContent({ timeout: 500 }).catch(() => "0")).replace(/\D/g, ""));
   const asks = async () => {
@@ -615,8 +615,8 @@ test("an alert about a request already in the list, with the person's own tab in
   const anna = await signInAs(page, "agent");
   const site = await siteName(page);
   await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
-  await page.goto("/admin/#/overview");
-  await expect(title(page)).toHaveText("Overview");
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
   await page.waitForTimeout(1500);
   const said = await messages(page);
   const chimes = await countChimes(page);
@@ -647,8 +647,8 @@ test("an alert about a request already in the list, with the person's own tab in
   await expect(page).toHaveURL(new RegExp(`#/inbox\\?tab=waiting&c=${v.id}$`));
 
   // The tab goes to the background before it says it: a notification, as from there.
-  await page.goto("/admin/#/overview");
-  await expect(title(page)).toHaveText("Overview");
+  await page.goto("/admin/#/account");
+  await expect(title(page)).toHaveText("My account");
   await push({ ...alert, event: `${alert.event}+`, title: "New request" });
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration("/admin/alerts/").then((reg) => !!reg.active))).toBe(true);
   await page.waitForTimeout(700);
