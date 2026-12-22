@@ -1054,6 +1054,43 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(await now()).toBe("Online only.");
   });
 
+  for (const [name, size] of [["a laptop", { width: 1366, height: 768 }], ["a phone", { width: 390, height: 844 }]])
+    test(`${name}: with many assistants the keyboard brings every tick box clear of the window's pinned header and footer`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.route("**/v1/admin/assistants", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const [one] = await res.json();
+        await route.fulfill({ response: res, json: Array.from({ length: 16 }, (_, i) => ({ ...one, id: `ast_e2e_${i}`, name: `Assistant ${i + 1}`, sourceIds: [] })) });
+      });
+      await insightsWith(page, { gaps: ["When is the registry office open?"] });
+      await signIn(page, "/console/insights?days=7");
+      await card(page, "Knowledge gaps").getByRole("button", { name: /^Write the answer/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+      const boxes = dialog.getByRole("checkbox", { name: /^Assistant / });
+      await expect(boxes).toHaveCount(16);
+      await dialog.getByRole("textbox", { name: "Answer" }).focus();
+      // Down through all of them and back up: whole, with its focus ring, between the two.
+      const clear = () =>
+        dialog.evaluate((d) => {
+          const [box, head, foot] = [document.activeElement, d.querySelector("[data-slot=dialog-header]"), d.querySelector("[data-slot=dialog-footer]")].map((el) => el.getBoundingClientRect());
+          const pinned = (el) => getComputedStyle(d.querySelector(`[data-slot=dialog-${el}]`)).position === "sticky";
+          const [above, below] = [pinned("header") ? box.top - head.bottom : box.top, pinned("footer") ? foot.top - box.bottom : innerHeight - box.bottom];
+          return { id: document.activeElement.id, above: Math.round(above), below: Math.round(below) };
+        });
+      const seen = [];
+      for (const key of ["Tab", "Shift+Tab"]) {
+        for (let i = 0; i < 16; i++) {
+          if (key === "Tab" || i) await page.keyboard.press(key);
+          await expect(boxes.nth(key === "Tab" ? i : 15 - i)).toBeFocused();
+          seen.push(await clear());
+        }
+      }
+      expect(seen.filter((x) => x.above < 4 || x.below < 4), JSON.stringify(seen)).toEqual([]);
+      await expectWindowOk(page);
+    });
+
   test("Conversations: a reply's «Correct this answer» saves the visitor's question masked, the transcript stays", async ({ page, request, baseURL }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1366, height: 768 });

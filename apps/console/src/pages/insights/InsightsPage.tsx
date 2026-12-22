@@ -341,14 +341,6 @@ type Open =
   | null;
 
 /**
- * The icon's own 44 px for a finger (--target-touch) where it follows another button of its row (gap-2): up to that
- * button's own reach on its side (half a step, the kit's touch-target) and above, where it stands once wrapped; the rest
- * on the free sides. Centred, it took the taps on that button's edge.
- */
-const TOUCH_LAST =
-  "pointer-coarse:after:-start-1.5 pointer-coarse:after:-top-1.5 pointer-coarse:after:end-[calc(100%_-_var(--target-touch)_+_--spacing(1.5))] pointer-coarse:after:bottom-[calc(100%_-_var(--target-touch)_+_--spacing(1.5))]";
-
-/**
  * A row's action on a visitor's question: the button, named with its question; once done (the question added, its
  * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: an action beside
  * something else of its row (the main one, the bar and the count): on a narrow screen (a phone) only the icon, with its
@@ -367,7 +359,7 @@ function AddButton({ label, done, question, onClick, className, icon: Icon }: { 
           aria-label={actionName(words, question)}
           aria-disabled={done ? "true" : undefined}
           onClick={done ? undefined : onClick}
-          className={cn("size-7", TOUCH_ICON, TOUCH_LAST, className)}
+          className={cn("size-7", TOUCH_ICON, className)}
         >
           {done ? <Check aria-hidden="true" /> : <Icon aria-hidden="true" />}
         </Button>
@@ -438,9 +430,10 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
               <li key={i} className={row}>
                 <Asked text={text} at={q.lastAskedAt} />
                 <Times count={q.count} f={f} />
-                {/* One group, so the actions wrap together and a saved one does not move the question. */}
+                {/* One group, so the actions wrap together and a saved one does not move the question; an icon on a second
+                    line is as clear of the first, for a finger, as beside it. */}
                 {corrects || config ? (
-                  <div className={`flex flex-wrap items-center gap-2 ${UNDER}`}>
+                  <div className={`flex flex-wrap items-center gap-x-2 gap-y-3 ${UNDER}`}>
                     {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
                     {corrects ? (
                       <AddButton

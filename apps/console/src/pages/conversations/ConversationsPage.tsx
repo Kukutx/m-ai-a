@@ -156,11 +156,12 @@ export function ConversationsPage() {
             cell: (c: AdminConversation) => {
               const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
               return (
-                // In the table the dots, not the button's box, start under the column's heading.
+                // In the table the dots, not the button's box, start under the column's heading, on a touch screen too:
+                // no button stands before them there.
                 <DropdownMenu>
                   <IconTip name={more}>
                     <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2`}>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2 pointer-coarse:@4xl/rows:-ms-2`}>
                         <Ellipsis aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
