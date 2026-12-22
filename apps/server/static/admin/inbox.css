@@ -117,7 +117,13 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-open:focus-visible{outline:none}
 .ib-open:focus-visible::after{outline:2px solid var(--accent);outline-offset:-2px}
 .ib-line1{display:flex;align-items:baseline;gap:8px;min-width:0}
-.ib-title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-title{flex:1;min-width:0;font-weight:600;line-height:1.35;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+/* Even rows (1.0.56): a request whose title takes one line gives the line under it two, and while a row of the list needs
+   three lines of text every row has their height, a shorter text spread over it (inbox.js evenRows measures them). */
+.ib-text{display:grid;grid-template-rows:auto 1fr;gap:3px;min-width:0}
+.ib-list.tall .ib-text{min-height:calc(1.35em + 5px + 2 * 1.5 * .8125rem)}
+.ib-text>.ib-line2{align-self:center}
+.ib-text.short>.ib-line2{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 /* A person on a channel (1.0.52): the channel's mark before what they asked. */
 .ib-chan{display:inline-block;margin-inline-end:6px;font-size:.6875rem;font-weight:600;line-height:1.5;padding:0 6px;border-radius:var(--radius-pill);background:var(--code);color:var(--muted)}
 .ib-time{flex:none;font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -140,9 +146,11 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
    (the pane, or the conversation beside Details). */
 .ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;--ib-pad:max(18px,calc((100cqi - 52rem) / 2))}
 .ib-pane>.notice,.ib-conv>.notice{margin:10px var(--ib-pad,18px) 0}
-.ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;max-width:32ch}
+.ib-none{margin:auto;padding:40px 24px;text-align:center;color:var(--muted);display:grid;justify-items:center;gap:10px;min-width:0;max-width:min(32ch,100%)}
 .ib-none>.icon{width:36px;height:36px;stroke-width:1.25;opacity:.55}
 .ib-none p{margin:0}
+/* In a narrow pane (a tablet at larger text) the button wraps instead of running past the edge (1.0.56). */
+.ib-none .btn{max-width:100%;white-space:normal}
 .ib-head{display:grid;gap:3px;padding:12px var(--ib-pad,18px);border-bottom:1px solid var(--border);min-width:0}
 .ib-back{display:none}
 /* On a phone: the other buttons and the name, under the row that stays in sight (views/inbox.js placeHead). */
@@ -329,15 +337,21 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
   .ib-head-lines{display:contents}
   .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
 }
-/* A short tablet screen (944 x 656 at larger text): the bar is one row that scrolls sideways, and with a request open
-   the page's title steps aside as on a phone, so the reply box stays whole in sight. The «More channels» list is placed
-   under its button by views/inbox.js (the row clips what hangs out of it). */
+/* A short tablet screen (944 x 656 at larger text) or a laptop at 125 % (1093 x 614): the bar is one row that scrolls
+   sideways and fades where it goes on (lib/edgeFade.js), the groups are above the list, both in sight, and with a
+   request open the page's title steps aside as on a phone, so the reply box stays whole in sight. The «More channels»
+   list is placed under its button by views/inbox.js (the row clips what hangs out of it, and its fade would hide it). */
+.ib-teams-here{display:none}
 @media (min-width:901px) and (max-width:1180px) and (max-height:760px){
   .page:has(.ib.has-open) .page-head{display:none}
-  .ib-rail{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+  .ib-rail{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden}
   .ib-rail>*,.ib-views,.ib-rail-group,.ib-rail-foot{flex:none;flex-wrap:nowrap}
   .ib-sites>.ib-views>.ib-site{max-width:16rem}
   .ib-more>.ib-views{position:fixed}
+  .ib-rail:has(.ib-more[open]){-webkit-mask-image:none;mask-image:none}
+  .ib-rail>.ib-teams{display:none}
+  .ib-teams-here{display:block}
+  .ib-teams-here>.ib-views{flex-wrap:wrap;gap:4px}
 }
 @media (max-width:900px){
   .ib{display:block;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}

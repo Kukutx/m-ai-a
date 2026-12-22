@@ -69,7 +69,7 @@ Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il vi
 
 Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitatore sceglie a quale scrivere e ogni richiesta ne mostra il nome, nell'elenco e nei dettagli. Tutti vedono tutte le richieste; ricevi gli avvisi di quelle dei tuoi uffici.
 
-- **I miei uffici**, nella colonna di sinistra, mostra solo le richieste dei tuoi uffici e quelle della coda generale; **Tutti gli uffici** le mostra tutte.
+- **I miei uffici**, nella colonna di sinistra o, su uno schermo piccolo, sopra l'elenco, mostra solo le richieste dei tuoi uffici e quelle della coda generale; **Tutti gli uffici** le mostra tutte.
 - **Trasferisci a…** passa a un altro ufficio (o alla coda generale) una richiesta in attesa o una che hai preso in carico. Scrivi una **Nota** per chi la riceve, per esempio che cosa hai già verificato: la leggono i colleghi dell'altro ufficio, in cima alla richiesta, mai il visitatore. La richiesta resta in attesa nella coda dell'altro ufficio, senza limite di tempo (una che avevi preso in carico non è più tua); il visitatore legge che la sua richiesta è stata passata a quell'ufficio. I membri dell'altro ufficio ricevono l'avviso.
 - **Storico dell'ufficio**, sotto i dettagli, elenca il suggerimento dell'assistente, la scelta del visitatore e ogni trasferimento, con chi l'ha fatto e la nota.
 

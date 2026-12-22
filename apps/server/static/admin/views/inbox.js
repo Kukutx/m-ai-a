@@ -7,6 +7,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
+import { edgeFade } from "../lib/edgeFade.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
@@ -483,31 +484,30 @@ export async function inbox(main) {
   const moreSites =
     widgets.length > 1 ? h("details", { class: "ib-more", open: chans.open, hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
   const mine = savedViews();
+  // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
+  const teamLinks = () =>
+    h(
+      "div",
+      { class: "ib-views" },
+      [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
+        h("a", {
+          class: `ib-view${team === v ? " current" : ""}`,
+          href: `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team: v }).filter(([, x]) => x))}`,
+          "aria-current": team === v ? "true" : "false",
+          "data-team": v || "all",
+          text: label,
+        }),
+      ),
+    );
+  // Where the column of views is one row that scrolls sideways (a short laptop or tablet screen, inbox.css) the groups
+  // are above the list instead (1.0.56): both choices in sight, and the conversation keeps its height.
+  const teamsHere = me?.teams?.count ? h("div", { class: "ib-teams-here", role: "group", "aria-label": teamWords().title }, teamLinks()) : null;
   const rail = h(
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
-    h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
-    // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
-    me?.teams?.count
-      ? h(
-          "div",
-          { class: "ib-rail-group ib-teams" },
-          h("div", { class: "ib-rail-label", text: teamWords().title }),
-          h(
-            "div",
-            { class: "ib-views" },
-            [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
-              h("a", {
-                class: `ib-view${team === v ? " current" : ""}`,
-                href: `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team: v }).filter(([, x]) => x))}`,
-                "aria-current": team === v ? "true" : "false",
-                "data-team": v || "all",
-                text: label,
-              }),
-            ),
-          ),
-        )
-      : null,
+    // On a phone the views are one row that scrolls sideways; on a short laptop or tablet screen the whole bar is.
+    edgeFade(h("div", { class: "ib-views" }, views.map((v) => viewLink(v)))),
+    me?.teams?.count ? h("div", { class: "ib-rail-group ib-teams" }, h("div", { class: "ib-rail-label", text: teamWords().title }), teamLinks()) : null,
     widgets.length > 1
       ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Channels") }), h("div", { class: "ib-views" }, chans.shown.map((w) => siteLink(w))), moreSites)
       : null,
@@ -533,6 +533,8 @@ export async function inbox(main) {
     // First: whether I count as available for visitors (1.0.55), for those who answer.
     h("div", { class: "ib-rail-foot" }, canReply ? presenceBox() : null, alertsBox(), staleSetting(hours), canReply ? h("a", { class: "ib-foot-link", href: "#/replies", text: tx("Quick replies") }) : null),
   );
+
+  edgeFade(rail);
 
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
@@ -666,7 +668,7 @@ export async function inbox(main) {
       const line1 = h(
         "span",
         { class: "ib-line1" },
-        // Cut to the column with «…»: the whole text is its tip.
+        // Two lines, then «…»: the whole text is its tip.
         // A person on a channel with no name: «Person on Telegram», and their id in the tip.
         h("span", { class: "ib-title", dir: "auto", title: person && personAddress(c.channel) && personAddress(c.channel) !== title ? `${title} · ${personAddress(c.channel)}` : title, text: title }),
         h("span", { class: `ib-time${age !== null && age > staleMs ? " late" : ""}`, title: since ? tx("Waiting since {0}", fmtDate(since)) : [fmtDate(c.updatedAt), waitedText(c)].filter(Boolean).join(" · "), text: time }),
@@ -696,10 +698,28 @@ export async function inbox(main) {
         c.handoffContact ? h("span", { class: "badge warn", text: c.channel && !c.handoffContact.email && !c.handoffContact.phone ? tx("Request left") : tx("Contact left") }) : null,
         c.handoffOutsideHours ? h("span", { class: "badge", text: tx("Left outside hours") }) : null,
       );
-      open.replaceChildren(line1, line2, ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
+      open.replaceChildren(h("span", { class: "ib-text" }, line1, line2), ...(third.length ? [h("span", { class: "ib-line3" }, third)] : []));
     }
     return el;
   };
+  // Rows of one height whatever their title's length (inbox.css .ib-text): only the browser knows where a text wraps, so
+  // the lines are counted once drawn, and again when the column's width or the fonts change.
+  const evenRows = () => {
+    const texts = [...list.querySelectorAll(".ib-text")];
+    if (!texts.length || !list.clientWidth) return;
+    const line = parseFloat(getComputedStyle(texts[0].querySelector(".ib-title")).lineHeight);
+    const lines = (el) => Math.round(el.offsetHeight / line);
+    const titles = texts.map((t) => lines(t.querySelector(".ib-title")));
+    texts.forEach((t, i) => t.classList.toggle("short", titles[i] < 2));
+    list.classList.toggle("tall", titles.some((n) => n > 1) || texts.some((t) => lines(t.querySelector(".ib-line2")) > 1));
+  };
+  let listWidth = 0;
+  new ResizeObserver(() => {
+    if (list.clientWidth === listWidth) return;
+    listWidth = list.clientWidth;
+    evenRows();
+  }).observe(list);
+  document.fonts?.ready.then(evenRows);
   const drawList = () => {
     const focused = [...nodes].find(([, el]) => el.contains(document.activeElement))?.[0];
     const wanted = items.map(itemOf);
@@ -720,6 +740,7 @@ export async function inbox(main) {
     // A list only with items in it (an empty "list" role is an error for screen readers).
     if (items.length) list.setAttribute("role", "list");
     else list.removeAttribute("role");
+    evenRows();
     more.hidden = !cursor;
     drawBulk();
     const place = openId ? items.findIndex((c) => c.id === openId) : -1;
@@ -849,6 +870,7 @@ export async function inbox(main) {
       "div",
       { class: "ib-listhead" },
       h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton, alertsButton()),
+      teamsHere,
       chip,
       search,
       filters,
@@ -885,6 +907,8 @@ export async function inbox(main) {
     else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
   };
   requestAnimationFrame(() => {
+    // The rows' height first: the open request is brought into sight at its final place.
+    evenRows();
     if (chans.open) intoSight(rail, rail.querySelector(".ib-site.current"));
     if (openId) intoSight(list, nodes.get(openId));
   });
