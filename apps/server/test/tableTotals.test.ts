@@ -360,6 +360,47 @@ describe("a total only when nothing on the page can make it wrong", () => {
     for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
   });
 
+  it("states none on a filtered page, under tabs that link to other pages, or beside the rest of the list anywhere", () => {
+    const ml = (n: number, from = "/servizi/x/m") => Array.from({ length: n }, (_, k) => `<li><a href="${from}${k}">Servizio M${k}</a></li>`).join("");
+    const cases: Record<string, string> = {
+      // A filter with a value chosen at the listing's own address.
+      yearChosen: page(`<form action="/bandi"><label>Anno <select name="anno"><option value="">Tutti</option><option selected>2025</option><option>2024</option></select></label><button type="submit">Filtra</button></form>${T11}`),
+      statusChosen: page(`<form action="/bandi"><select name="stato"><option value="">Tutti</option><option selected>In corso</option><option>Scaduti</option></select><button type="submit">Cerca</button></form>${T11}`),
+      boxChecked: page(`<form><label><input type="checkbox" name="cat" value="tributi" checked> Tributi</label><label><input type="checkbox" name="cat" value="casa"> Casa</label></form>${T11}`),
+      wordsSearched: page(`<form role="search"><input type="search" name="q" value="carta"><button>Cerca</button></form>${T11}`),
+      // Tabs as links to other pages, the current one marked, in another container than the table.
+      statusTabs: page(`<div class="container"><ul class="nav nav-tabs"><li class="nav-item"><a class="nav-link active" href="/servizi">In corso</a></li><li class="nav-item"><a class="nav-link" href="/servizi/scaduti">Scaduti</a></li></ul></div><div class="container"><h2>Bandi in corso</h2>${T11}</div>`),
+      statusTabsAria: page(`<div><ul><li><a aria-current="page" href="/servizi/">In corso</a></li><li><a href="/servizi/scaduti">Scaduti</a></li></ul></div><section><h2>In corso</h2>${T11}</section>`),
+      // The rest of the list as links under the rows' folder, in an aside, a menu of the content or another section.
+      restInAside: page(`<article><h2>A-L</h2>${T11}</article><aside><h2>M-Z</h2><ul>${ml(6)}</ul></aside>`),
+      restInNav: page(`<h2>A-L</h2>${T11}<nav aria-label="Servizi M-Z"><ul>${ml(6)}</ul></nav>`),
+      restInSection: page(`<section><h2>A-L</h2>${T11}</section><section><h2>M-Z</h2><ul>${ml(6)}</ul></section>`),
+      // A page-wide form around the content (one form for the whole page) is no part of the page left out.
+      pageForm: `<!doctype html><html lang="it"><body><form id="aspnetForm" method="post" action="./servizi"><main><h1>Servizi</h1><h2>A-L</h2>${T11}<h2>M-Z</h2><ul>${ml(6, "/schede/m")}</ul></main></form></body></html>`,
+    };
+    for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
+  });
+
+  it("keeps it beside a filter left on everything, a page-wide form, and links elsewhere", () => {
+    expect(total(page(`<form action="/bandi"><select name="anno"><option value="" selected>Tutti</option><option>2025</option><option>2024</option></select><button type="submit">Filtra</button></form>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<form><label><input type="radio" name="stato" value="" checked> Tutti</label><label><input type="radio" name="stato" value="aperti"> Aperti</label></form><form role="search"><input type="search" name="q" value=""></form>${T11}`))).toBe("Totale: 11");
+    expect(total(`<!doctype html><html lang="it"><body><form id="aspnetForm" method="post" action="./servizi"><main><h1>Servizi</h1>${T11}</main></form></body></html>`)).toBe("Totale: 11");
+    expect(total(page(`<div class="row"><aside class="col-lg-3"><ul class="link-list"><li><a href="/link/1">Link 1</a></li><li><a href="/link/2">Link 2</a></li><li><a href="/link/3">Link 3</a></li></ul></aside><div class="col-lg-9"><h2>Uffici</h2>${T11}</div></div>`))).toBe("Totale: 11");
+    expect(total(page(`<table><thead><tr><th>Ufficio</th><th>Telefono</th><th>Email</th></tr></thead><tbody>${Array.from({ length: 14 }, (_, k) => `<tr><td><a href="/uffici/u${k}">Ufficio ${k}</a></td><td>06 55${k}</td><td><a href="mailto:u${k}@comune.example.it">Scrivi</a></td></tr>`).join("")}</tbody></table>`))).toBe("Totale: 14");
+    // A breadcrumb marks this page current beside a link elsewhere: no tabs.
+    expect(total(page(`<nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/">Home</a></li><li class="breadcrumb-item active"><a href="/servizi" aria-current="page">Servizi</a></li></ol></nav>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<div class="cmp-breadcrumbs"><ol><li><a href="/">Home</a></li><li class="active"><a href="/servizi">Servizi</a></li></ol></div>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<p>Sono presenti 11 servizi</p>${T11}`))).toBe("Totale: 11");
+    // An order left on its first choice, «all» chosen further down, a language in the page's head.
+    expect(total(page(`<form><select name="ordine"><option value="data" selected>Data</option><option value="titolo">Titolo</option></select></form>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<form><select name="anno"><option value="2026">2026</option><option value="all" selected>Tutti gli anni</option></select></form>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`<header><select name="lingua"><option>English</option><option selected>Italiano</option></select></header>${T11}`))).toBe("Totale: 11");
+    // A link to this page not marked current; one link under the rows' folder; rows at the site's root.
+    expect(total(page(`<div><ul><li><a href="/servizi">Tutti i servizi</a></li><li><a href="/notizie">Notizie</a></li></ul></div><section><h2>Elenco</h2>${T11}</section>`))).toBe("Totale: 11");
+    expect(total(page(`<section><h2>Servizi</h2>${T11}</section><section><ul><li><a href="/servizi/x/s1">In evidenza: Servizio 1</a></li><li><a href="/notizie/1">Notizia 1</a></li></ul></section>`))).toBe("Totale: 11");
+    expect(total(page(`<section><h2>Servizi</h2>${T11.replace(/\/servizi\/x\//g, "/")}</section><section><h2>Notizie</h2><ul><li><a href="/notizia-1">Notizia 1</a></li><li><a href="/notizia-2">Notizia 2</a></li></ul></section>`))).toBe("Totale: 11");
+  });
+
   it("reads a heading's count however long its words", () => {
     expect(total(page(`<h2>${"Servizi comunali per cittadini e imprese ".repeat(8)}(57)</h2>${T11}`))).toBeNull();
     expect(total(page(`<h2>${"<span>Servizi</span> ".repeat(60)}(57)</h2>${T11}`))).toBeNull();

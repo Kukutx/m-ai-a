@@ -214,7 +214,13 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   // Every table of the content, those in hidden tab or accordion panels or a script's template too (DROP removes them
   // below), and every list of links with the elements around it (a hidden one is cut off from them by DROP).
   const allTables = totals ? main.querySelectorAll("table") : [];
-  const allLists = totals ? main.querySelectorAll("ul, ol").filter((l) => linkedItems(l) >= 2 && !l.closest(NOT_CONTENT)).map((l) => ({ list: l, around: outer(l) })) : [];
+  const allLists = totals
+    ? main
+        .querySelectorAll("ul, ol")
+        .map((list) => ({ list, items: itemLinks(list) }))
+        .filter((l) => l.items.length >= 2)
+        .map((l) => ({ ...l, around: outer(l.list), content: inContent(l.list, main) }))
+    : [];
   removeAll(selectInside(main, DROP));
   dropPageIndexes(main, baseUrl);
   // One list split into several tables (A-L and M-Z, one a year, one a tab): any other table of the content with the
@@ -225,7 +231,12 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
     const listed = main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null);
     if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && listLike(o))))) totals = false;
     // A list of links beside it (the rest as "M-Z" items, cards in a list) may be another part too.
-    if (listed.some((t) => { const r = region(t, main); return allLists.some((l) => !l.around.includes(t) && l.around.includes(r)); })) totals = false;
+    if (listed.some((t) => { const r = region(t, main); return allLists.some((l) => l.content && !l.around.includes(t) && l.around.includes(r)); })) totals = false;
+    // Tabs or filters as links, anywhere in the content: one to this page marked current, another to a page of its own.
+    if (allLists.some((l) => l.content && tabsHere(l.items, baseUrl))) totals = false;
+    // The rest of the list as links anywhere in the content (a sidebar, a menu of the content, another section):
+    // two links or more under the folder the table's rows link to.
+    if (listed.some((t) => { const under = rowsFolder(t, baseUrl); return !!under && allLists.some((l) => !l.around.includes(t) && l.items.filter(({ a }) => (pathOf(a, baseUrl) ?? "").startsWith(under)).length >= 2); })) totals = false;
   }
   const out = new Written();
   walk(main, out, { ...ctx, lang, totals, stated });
@@ -808,6 +819,25 @@ function inBodyRow(el: HTMLElement): boolean {
   return !!row && part !== "thead" && part !== "tfoot";
 }
 
+/** Words of a filter's choice of everything ("Tutti", "All"): no filter. */
+const ALL_CHOICE = /^(?:tutt[ieoa]|qualsiasi|qualunque|seleziona|scegli|all|any|select|choose|alle|jede|tous|toutes|n'importe|tod[oa]s|cualquier|qualquer|toate|oricare|vse|katero|të gjitha|çdo|всі|будь|全部|所有|すべて|الكل)(?![\p{L}])|^[-–—\s]*$/iu;
+/** Whether an element is a filter with a value chosen: a select's other option, a checked box, a search box with words. */
+function filtered(el: HTMLElement, tag: string, attr: (name: string) => string): boolean {
+  if (tag !== "select" && tag !== "input") return false;
+  if (el.hasAttribute("disabled") || el.closest("header, footer, nav, dialog, [role=dialog], [role=banner], [role=contentinfo], [role=navigation]") || /cookie|consens/i.test(el.closest("form")?.getAttribute("id") ?? "")) return false;
+  if (tag === "select") {
+    const options = el.querySelectorAll("option");
+    const chosen = options.find((o) => o.hasAttribute("selected"));
+    return !!chosen && chosen !== options[0] && !ALL_CHOICE.test(plain(chosen.text));
+  }
+  const type = attr("type").toLowerCase();
+  if ((type === "radio" || type === "checkbox") && el.hasAttribute("checked") && el.closest("form")) {
+    const label = plain(el.closest("label")?.text ?? (attr("id") ? el.closest("form")?.querySelector(`label[for="${attr("id")}"]`)?.text ?? "" : ""));
+    return !ALL_CHOICE.test(label || attr("value"));
+  }
+  return (type === "search" || ((type === "" || type === "text") && /^(q|s|query|search|cerca|ricerca|keys?|testo|parol\p{L}*|keywords?|text)$/iu.test(attr("name")))) && attr("value").trim() !== "";
+}
+
 /** Small numbers one after another as an element's plain words ("1 2 3", "<span>1</span><span>2</span>"). */
 function numberRun(el: HTMLElement): boolean {
   const kids = el.childNodes;
@@ -874,6 +904,8 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
     const named = `${attr("class")} ${attr("id")}`.split(/\s+/).some((c) => PAGER_CLASS.test(c) && !CAROUSEL.test(c)) || PAGER_LABEL.test(attr("aria-label"));
     if (named && !inCarousel(el)) return false;
     // A page-jump list: its options are page numbers, or it is named so.
+    // A filter with a value chosen (a year, «In corso», a checked box, words searched): the page shows a part.
+    if (filtered(el, tag, attr)) return false;
     if (tag === "select") {
       const options = el.querySelectorAll("option").map((o) => plain(o.text));
       if (/pag|seite/i.test(`${attr("name")} ${attr("id")} ${attr("class")} ${attr("aria-label")}`) || (options.filter((o) => /^\d{1,3}$/.test(o)).length >= 2 && options.filter((o) => /^\d{1,3}$/.test(o)).length * 2 >= options.length)) return false;
@@ -959,18 +991,65 @@ function tableHead(table: HTMLElement): { names: string; width: number } {
 }
 
 /** Where lists of links are no part of the content: menus, the page's head and foot, sidebars, forms. */
-const NOT_CONTENT = "template, noscript, nav, footer, header, aside, form, [role=navigation], [role=menu], [role=menubar], [role=toolbar], [role=banner], [role=contentinfo], [role=complementary], [role=search], [role=form]";
+const NOT_CONTENT = "template, noscript, nav, footer, header, aside, form, [role=navigation], [role=menu], [role=menubar], [role=toolbar], [role=banner], [role=contentinfo], [role=complementary], [role=search], [role=form], [class*=breadcrumb]";
 
-/** The items of a list with a link to a page (not "#", mail, phone or a script) in it, two levels deep at most. */
-function linkedItems(list: HTMLElement): number {
-  const links = (el: HTMLElement, depth: number): boolean =>
-    el.childNodes.some((n) => {
-      if (n.nodeType !== NodeType.ELEMENT_NODE) return false;
+/** Each item of a list with a link to a page (not "#", mail, phone or a script) in it, two levels deep at most: its first. */
+function itemLinks(list: HTMLElement): { a: HTMLElement; li: HTMLElement }[] {
+  const first = (el: HTMLElement, depth: number): HTMLElement | null => {
+    for (const n of el.childNodes) {
+      if (n.nodeType !== NodeType.ELEMENT_NODE) continue;
       const c = n as HTMLElement;
-      if (/^a$/i.test(c.tagName)) return !/^\s*(#|mailto:|tel:|javascript:|$)/i.test(c.getAttribute("href") ?? "#");
-      return depth < 2 && !/^(ul|ol)$/i.test(c.tagName) && links(c, depth + 1);
-    });
-  return list.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE && /^li$/i.test((n as HTMLElement).tagName) && links(n as HTMLElement, 0)).length;
+      if (/^a$/i.test(c.tagName)) {
+        if (!/^\s*(#|mailto:|tel:|javascript:|$)/i.test(c.getAttribute("href") ?? "#")) return c;
+      } else if (depth < 2 && !/^(ul|ol)$/i.test(c.tagName)) {
+        const a = first(c, depth + 1);
+        if (a) return a;
+      }
+    }
+    return null;
+  };
+  const out: { a: HTMLElement; li: HTMLElement }[] = [];
+  for (const n of list.childNodes) {
+    if (n.nodeType !== NodeType.ELEMENT_NODE || !/^li$/i.test((n as HTMLElement).tagName)) continue;
+    const a = first(n as HTMLElement, 0);
+    if (a) out.push({ a, li: n as HTMLElement });
+  }
+  return out;
+}
+
+/** Whether a list is content: no menu, head, foot, sidebar, form or breadcrumb inside the content root holds it (a page-wide form around the root does not count). */
+function inContent(list: HTMLElement, main: HTMLElement): boolean {
+  const n = list.closest(NOT_CONTENT);
+  return !n || !nestedIn(n, main);
+}
+
+/** A link's path on the page's site, without a final slash; null for another site. */
+function pathOf(a: HTMLElement, baseUrl: string): string | null {
+  const target = resolve(a.getAttribute("href") ?? "", baseUrl);
+  if (!target) return null;
+  const u = new URL(target);
+  return u.origin === new URL(baseUrl).origin ? u.pathname.replace(/\/+$/, "") || "/" : null;
+}
+
+/** Tabs or filters: one link to this page marked current, another to a page of its own. */
+function tabsHere(items: { a: HTMLElement; li: HTMLElement }[], baseUrl: string): boolean {
+  const here = new URL(baseUrl).pathname.replace(/\/+$/, "") || "/";
+  const marked = (a: HTMLElement, li: HTMLElement) => !/^(|false)$/i.test(a.getAttribute("aria-current") ?? "") || /\b(active|selected|current)\b/i.test(`${a.getAttribute("class") ?? ""} ${li.getAttribute("class") ?? ""}`);
+  return items.some(({ a, li }) => pathOf(a, baseUrl) === here && marked(a, li)) && items.some(({ a }) => { const p = pathOf(a, baseUrl); return p !== null && p !== here; });
+}
+
+/** The folder a table's rows link to ("/servizi/x/"), one level at least; null for none or the site's root. */
+function rowsFolder(table: HTMLElement, baseUrl: string): string | null {
+  const folders = table
+    .querySelectorAll("a[href]")
+    .filter((a) => a.closest("table") === table)
+    .map((a) => pathOf(a, baseUrl))
+    .filter((p): p is string => p !== null)
+    .map((p) => p.slice(0, p.lastIndexOf("/") + 1));
+  if (folders.length < 2) return null;
+  let common = folders[0]!;
+  for (const f of folders) while (!f.startsWith(common)) common = common.slice(0, common.slice(0, -1).lastIndexOf("/") + 1);
+  return common.length > 1 ? common : null;
 }
 
 /** The elements around one, innermost first. */
