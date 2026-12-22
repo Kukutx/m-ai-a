@@ -653,6 +653,9 @@ test.describe("the provider console's customers", () => {
     await expect(row("Comune di esempio")).toContainText("1 sito non pronto");
     await expect(row("Azienda sanitaria di esempio")).toContainText("Verifica non disponibile");
     await expect(row("Unione dei comuni di esempio")).toContainText("Tutto in ordine");
+    // The state in one word, and under it what goes with it: why it is suspended, or the day it is deleted.
+    await expect(row("Ente parco di esempio")).toContainText(/Sospeso\s*Contratto terminato/);
+    await expect(row("Consorzio di esempio")).toContainText(/Eliminazione\s*\d{1,2} \p{L}+ \d{4}/u);
     await row("Comune di esempio").getByRole("link", { name: "1 sito non pronto" }).click();
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");

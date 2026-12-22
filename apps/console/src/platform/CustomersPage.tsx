@@ -220,7 +220,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       head: t("Customer"),
       cell: (c) => (
         // The name's longest word holds the column open: a name wraps between words, never inside one.
-        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-40">
+        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-36">
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: c.id, tab: "overview" }}
@@ -386,7 +386,7 @@ function Today({ h }: { h: TenantHealth }) {
   const { t, lang } = useI18n();
   const f = formats(lang);
   return (
-    <div className="flex min-w-32 flex-col gap-1">
+    <div className="flex min-w-24 flex-col gap-1">
       <span>{t("{0} tokens", compact(lang, h.tokensToday))}</span>
       {h.budgetUsedToday !== null ? (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
