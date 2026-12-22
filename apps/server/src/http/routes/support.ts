@@ -403,7 +403,7 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Owners and admins, in every mode. Whether support access reaches the organization now (`available`; false: the page shows " +
         "the history only), how the provider looks after it (managed or not, who set it and when, paused by a revoke), " +
-        "the customer's rule, the requests waiting, the grants active, the provider's operators who may ask (names and roles) and who " +
+        "the customer's rule, the requests waiting, the grants active, the provider's operators who may ask (names and roles; none while not available) and who " +
         "the provider is. The history is GET /v1/admin/support/grants. " + SCOPES_TEXT,
       auth: "admin", response: { status: 200, schema: SupportOverview },
     },
@@ -420,14 +420,16 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
         readVendor(sql),
       ]);
       const v = vendor.vendor;
+      const available = cfg.SUPPORT_ACCESS || management.mode === "managed";
       return c.json({
-        available: cfg.SUPPORT_ACCESS || management.mode === "managed",
+        available,
         policy,
         management,
         rules: { grantHours: cfg.SUPPORT_GRANT_HOURS, maxHours: cfg.SUPPORT_GRANT_MAX_HOURS, requestHours: cfg.SUPPORT_REQUEST_HOURS, whenSuspended: cfg.SUPPORT_WHEN_SUSPENDED },
         pending: pending.items.map(toGrant),
         active: active.items.map(toGrant),
-        operators,
+        // The provider's people are shown only while support access reaches the organization.
+        operators: available ? operators : [],
         provider: { legalName: v.legalName, hostingProvider: v.hostingProvider, hostingCountry: v.hostingCountry, privacyContact: v.privacyContact, securityContact: v.securityContact },
       });
     });
@@ -483,8 +485,9 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/support/{id}/revoke", tag: A, summary: "Revoke an active support grant now",
       description:
         "Owners and admins. Its support sessions end at once (their next request is refused). A grant the management approved also " +
-        "pauses the management: no new entry is approved by it until an owner allows it again (POST /v1/admin/support/management/allow) " +
-        "or the provider sets the mode again. `409 not_active`.",
+        "pauses the management: every other grant it approved ends now with its sessions, and no entry is approved by it until an " +
+        "owner allows it again (POST /v1/admin/support/management/allow); the provider setting the mode again does not lift it. " +
+        "`409 not_active`.",
       auth: "admin", response: { status: 200, schema: SupportGrant },
     },
     async (c) => {
@@ -492,7 +495,10 @@ export function supportRoutes(app: Hono<AppEnv>, s: Services): void {
       const a = manager(c);
       const g = await sql.begin(async (tx) => {
         const r = await revoke(tx, { tenantId: a.tenantId, grantId: param(c, "id"), by: { kind: "owner", id: a.id, name: who(a) } });
-        await recordStep(tx, c, a, "support.revoke", r.grant, r.paused ? { managementPaused: true } : {});
+        await recordStep(tx, c, a, "support.revoke", r.grant, {
+          ...(r.paused ? { managementPaused: true } : {}),
+          ...(r.ended.length ? { ended: r.ended.map((e) => e.id) } : {}),
+        });
         return r.grant;
       });
       return c.json(toGrant(g));

@@ -4,7 +4,8 @@
  * a customer starts with its state only; a named operator makes it managed with a code (never a key or the shared
  * token); only then can operators enter its console, in one step, every step in the platform log and in the customer's
  * own audit log; the customer's page says it is managed, by whom and since when, labels each entry as the
- * management's, and its owners get an e-mail in its language; a revoke holds until an owner allows entries again;
+ * management's, and its owners get an e-mail in its language; a revoke ends every entry of the management and holds
+ * until an owner allows entries again, setting the mode again included;
  * back to its state only, the access ends at once and the history stays readable. Support sessions end when left
  * unused; operators confirm with an authenticator app. And a customer's own session or key never reaches any platform
  * route.
@@ -241,12 +242,15 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     // Never managed, SUPPORT_ACCESS off: its page and history answer (never a 404), with support access not available.
     const never = await t.call(own.token, "GET", "/support");
     expect([never.status, never.body.available, never.body.management]).toEqual([200, false, { mode: "status_only", setBy: null, setAt: null, paused: null }]);
+    // Nor the provider's people: they are shown only while support access reaches it.
+    expect(never.body.operators).toEqual([]);
     expect((await t.call(own.token, "GET", "/support/grants")).body).toEqual({ items: [], nextCursor: null });
 
     // Managed: the page says so, who set it and when; the owners are told, in the organization's language.
     expect((await setMode(ops, customer, "managed")).status).toBe(200);
     const page = await t.call(own.token, "GET", "/support");
     expect(page.body).toMatchObject({ available: true, management: { mode: "managed", setBy: expect.stringMatching(/^Operator \d+$/), setAt: expect.any(String), paused: null } });
+    expect(page.body.operators.map((o: { name: string }) => o.name)).toContain(`Operator ${n}`);
     const setting = { setBy: page.body.management.setBy as string, setAt: page.body.management.setAt as string };
     await vi.waitFor(() => expect(subjects().some((x) => x.includes("gestiona ahora la consola de Customer in Spanish"))).toBe(true));
     const told = t.mail.to(own.email).find((m) => m.subject.includes("gestiona ahora"))!;
@@ -280,20 +284,26 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
     const second = await enter(support, customer);
     expect(second.status).toBe(201);
 
-    // Revoked again (an admin may revoke): the provider setting the mode again starts a new agreement, told by e-mail.
+    // Revoked again (an admin may revoke): the provider setting the mode again does not lift the pause, and the
+    // owners' e-mail says first that entries stay stopped; only an owner lifts it.
     expect((await t.call(adm.token, "POST", `/support/${second.body.grant.id}/revoke`)).status).toBe(200);
     expect(reasonOf(await enter(support, customer))).toBe("management_paused");
     expect((await setMode(ops, customer, "status_only", false)).status).toBe(200);
     await vi.waitFor(() => expect(subjects().some((x) => x.includes("ya no gestiona la consola de Customer in Spanish"))).toBe(true));
     expect((await setMode(ops, customer, "managed")).status).toBe(200);
     await vi.waitFor(() => expect(subjects().filter((x) => x.includes("gestiona ahora la consola")).length).toBe(2));
-    expect((await t.call(own.token, "GET", "/support")).body.management.paused).toBeNull();
+    const resumed = t.mail.to(own.email).filter((m) => m.subject.includes("gestiona ahora")).at(-1)!;
+    expect(resumed.text).toMatch(/^Por ahora, las entradas sin pedir permiso siguen detenidas: se revocó una entrada el \d{4}-\d\d-\d\d /);
+    expect(told.text).not.toContain("siguen detenidas");
+    expect((await t.call(own.token, "GET", "/support")).body.management).toMatchObject({ mode: "managed", paused: { at: expect.any(String), by: adm.email } });
+    expect(reasonOf(await enter(support, customer))).toBe("management_paused");
+    expect((await t.call(own.token, "POST", "/support/management/allow")).status).toBe(200);
     expect((await enter(support, customer)).status).toBe(201);
 
     // Back to its state only: not available, and the whole history stays readable.
     expect((await setMode(ops, customer, "status_only", false)).status).toBe(200);
     const after = await t.call(own.token, "GET", "/support");
-    expect([after.status, after.body.available, after.body.management.mode, after.body.active, after.body.pending]).toEqual([200, false, "status_only", [], []]);
+    expect([after.status, after.body.available, after.body.management.mode, after.body.active, after.body.pending, after.body.operators]).toEqual([200, false, "status_only", [], [], []]);
     const history = await t.call(own.token, "GET", "/support/grants");
     expect(history.body.items.map((g: { status: string; approvedBy: string | null }) => [g.status, g.approvedBy])).toEqual([
       ["ended", "management"],
@@ -301,6 +311,81 @@ describe.skipIf(!DB)("customer management (postgres)", () => {
       ["ended", null],
       ["revoked", "management"],
     ]);
+  });
+
+  it("ends every entry of the management when an owner revokes one, of every operator, not only the one revoked", async () => {
+    const ops = await operator("operations");
+    const one = await operator("support");
+    const two = await operator("support");
+    const customer = await createTenant(t.sql, "Customer with two operators inside");
+    const own = await t.user("owner", "owner-two@customer.example.org", customer);
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const first = await enter(one, customer);
+    const second = await enter(two, customer);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect((await t.call(second.body.token, "GET", "/me")).status).toBe(200);
+
+    expect((await t.call(own.token, "POST", `/support/${first.body.grant.id}/revoke`)).status).toBe(200);
+    // The other operator is out too: its session, its grant, and entering by that grant or afresh.
+    expect((await t.call(second.body.token, "GET", "/me")).status).toBe(401);
+    const [g] = await t.sql<{ status: string; end_reason: string }[]>`SELECT status, end_reason FROM support_grants WHERE id = ${second.body.grant.id}`;
+    expect(g).toEqual({ status: "ended", end_reason: "management_paused" });
+    expect(reasonOf(await platform(two.token, "POST", `/support-grants/${second.body.grant.id}/enter`, undefined, await code(two)))).toBe("not_active");
+    expect(reasonOf(await enter(two, customer))).toBe("management_paused");
+    // Named in the customer's audit log with the revoke.
+    const [entry] = await t.sql<{ changes: { ended?: string[]; managementPaused?: boolean } }[]>`
+      SELECT changes FROM audit_log WHERE tenant_id = ${customer} AND action = 'support.revoke' ORDER BY id DESC LIMIT 1`;
+    expect(entry!.changes).toMatchObject({ managementPaused: true, ended: [second.body.grant.id] });
+  });
+
+  it("refuses an entry of the management while it is paused, by its grant and by its session, until an owner allows it", async () => {
+    const ops = await operator("operations");
+    const customer = await createTenant(t.sql, "Customer paused with an entry open");
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const entered = await enter(ops, customer);
+    const grantId = entered.body.grant.id as string;
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(200);
+    // A pause with the entry still open (the revoke that pauses also ends it; this holds even if one were left).
+    await t.sql`UPDATE tenants SET management_paused_at = now(), management_paused_by = 'an owner' WHERE id = ${customer}`;
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(401);
+    expect(reasonOf(await platform(ops.token, "POST", `/support-grants/${grantId}/enter`, undefined, await code(ops)))).toBe("management_paused");
+    await t.sql`UPDATE tenants SET management_paused_at = NULL, management_paused_by = NULL WHERE id = ${customer}`;
+    expect((await t.call(entered.body.token, "GET", "/me")).status).toBe(200);
+    expect((await platform(ops.token, "POST", `/support-grants/${grantId}/enter`, undefined, await code(ops))).status).toBe(201);
+  });
+
+  it("takes the customer before the grant when revoking, as entering does, so the two never wait on each other", async () => {
+    const ops = await operator("operations");
+    const customer = await createTenant(t.sql, "Customer revoked while entered");
+    const own = await t.user("owner", "owner-lock@customer.example.org", customer);
+    expect((await setMode(ops, customer, "managed")).status).toBe(200);
+    const grantId = (await enter(ops, customer)).body.grant.id as string;
+    // An entry holds the customer (as managedGrant does, before the grant): the revoke waits for it, holding nothing.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const holding = new Promise<void>((r) => (taken = r));
+    const entry = t.sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM tenants WHERE id = ${customer} FOR NO KEY UPDATE`;
+      taken();
+      await held;
+    });
+    await holding;
+    const revoking = t.call(own.token, "POST", `/support/${grantId}/revoke`);
+    await vi.waitFor(async () => {
+      const [w] = await t.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%tenants%' AND pid <> pg_backend_pid()`;
+      expect(w!.n).toBeGreaterThan(0);
+    });
+    const grantFree = await t.sql`SELECT 1 FROM support_grants WHERE id = ${grantId} FOR UPDATE NOWAIT`.then(
+      () => true,
+      () => false,
+    );
+    release();
+    await entry;
+    expect((await revoking).status).toBe(200);
+    expect(grantFree).toBe(true);
   });
 
   it("ends a support session left unused for SUPPORT_IDLE_MINUTES, and no longer counts it as open; the grant stays", async () => {

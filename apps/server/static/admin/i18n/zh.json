@@ -3213,7 +3213,7 @@
 "Management agreement": "托管协议",
 "Approved by the management agreement, set by {0} on {1}.": "由托管协议批准，由 {0} 于 {1} 设置。",
 "Approved by the management agreement.": "由托管协议批准。",
-"Revoke the access of {0}? It ends now, with every session open on it, and the provider no longer enters without asking until an owner allows it again.": "撤销 {0} 的访问？它会立即结束，所有已打开的会话也一并结束；在所有者重新允许之前，服务商不再能无需申请进入。",
+"Revoke the access of {0}? It ends now, with every session open on it, and so does every other entry of the provider without asking: none is made again until an owner allows it.": "撤销 {0} 的访问？它会立即结束，所有已打开的会话也一并结束，服务商其他无需申请的进入同样结束；在所有者重新允许之前，不会再有这样的进入。",
 "Who and why": "申请人和原因",
 "Until": "截止",
 "In the console now": "当前在控制台中",

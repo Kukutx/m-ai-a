@@ -50,6 +50,8 @@ interface Words {
   provider: string;
   /** The console has texts in English, Italian and Chinese: the other languages name the page as it shows in English. */
   page: string;
+  /** The management set again while an owner's pause holds: said first, as entries stay stopped. */
+  paused: (at: string) => string;
   mail: Record<Kind, Text>;
 }
 
@@ -61,6 +63,7 @@ const W: Record<Language, Words> = {
     none: "none",
     provider: "the provider",
     page: PAGE_EN,
+    paused: (at) => `For now, entries without asking stay stopped: an entry was revoked on ${at}, and they start again only once an owner allows them.`,
     mail: {
       requested: (f) => [
         `Support access requested: ${f.organisation} console`,
@@ -93,6 +96,7 @@ const W: Record<Language, Words> = {
     none: "nessuno",
     provider: "il fornitore",
     page: "Impostazioni, «Cosa vede il fornitore e quando»",
+    paused: (at) => `Per ora gli ingressi senza chiedere restano fermi: un ingresso è stato revocato il ${at}, e riprendono solo quando un proprietario li consente di nuovo.`,
     mail: {
       requested: (f) => [
         `Richiesta di accesso di assistenza: console di ${f.organisation}`,
@@ -125,6 +129,7 @@ const W: Record<Language, Words> = {
     none: "无",
     provider: "服务商",
     page: "“设置”中的“服务商能看到什么、何时能看到”",
+    paused: (at) => `目前无需申请的进入仍处于停止状态：${at} 有一次进入被撤销，只有在所有者重新允许后才会恢复。`,
     mail: {
       requested: (f) => [
         `支持访问申请：${f.organisation} 控制台`,
@@ -157,6 +162,7 @@ const W: Record<Language, Words> = {
     none: "ninguno",
     provider: "el proveedor",
     page: PAGE_EN,
+    paused: (at) => `Por ahora, las entradas sin pedir permiso siguen detenidas: se revocó una entrada el ${at}, y solo se reanudan cuando un propietario las permita de nuevo.`,
     mail: {
       requested: (f) => [
         `Solicitud de acceso de soporte: consola de ${f.organisation}`,
@@ -189,6 +195,7 @@ const W: Record<Language, Words> = {
     none: "aucun",
     provider: "le fournisseur",
     page: PAGE_EN,
+    paused: (at) => `Pour l'instant, les entrées sans demande restent arrêtées : une entrée a été révoquée le ${at}, et elles ne reprennent que lorsqu'un propriétaire les autorise de nouveau.`,
     mail: {
       requested: (f) => [
         `Demande d'accès d'assistance : console de ${f.organisation}`,
@@ -221,6 +228,7 @@ const W: Record<Language, Words> = {
     none: "keines",
     provider: "der Anbieter",
     page: PAGE_EN,
+    paused: (at) => `Zugriffe ohne Anfrage bleiben vorerst gestoppt: Am ${at} wurde ein Zugriff widerrufen, und sie sind erst wieder möglich, wenn ein Inhaber sie erneut erlaubt.`,
     mail: {
       requested: (f) => [
         `Anfrage für Supportzugriff: Konsole von ${f.organisation}`,
@@ -253,6 +261,7 @@ const W: Record<Language, Words> = {
     none: "なし",
     provider: "サービス提供者",
     page: PAGE_EN,
+    paused: (at) => `現在、申請なしの入室は停止したままです。${at} に入室が取り消されたためで、オーナーが再び許可するまで再開されません。`,
     mail: {
       requested: (f) => [
         `サポートアクセスの申請: ${f.organisation} コンソール`,
@@ -285,6 +294,7 @@ const W: Record<Language, Words> = {
     none: "nenhum",
     provider: "o fornecedor",
     page: PAGE_EN,
+    paused: (at) => `Por agora, as entradas sem pedido continuam paradas: uma entrada foi revogada a ${at}, e só recomeçam quando um proprietário as permitir de novo.`,
     mail: {
       requested: (f) => [
         `Pedido de acesso de suporte: consola de ${f.organisation}`,
@@ -317,6 +327,7 @@ const W: Record<Language, Words> = {
     none: "brez",
     provider: "ponudnik",
     page: PAGE_EN,
+    paused: (at) => `Vstopi brez vprašanja zaenkrat ostajajo ustavljeni: ${at} je bil vstop preklican, in se nadaljujejo šele, ko jih lastnik spet dovoli.`,
     mail: {
       requested: (f) => [
         `Zahteva za dostop podpore: konzola ${f.organisation}`,
@@ -349,6 +360,7 @@ const W: Record<Language, Words> = {
     none: "niciunul",
     provider: "furnizorul",
     page: PAGE_EN,
+    paused: (at) => `Deocamdată, intrările fără cerere rămân oprite: o intrare a fost revocată la ${at}, iar ele reîncep doar când un proprietar le permite din nou.`,
     mail: {
       requested: (f) => [
         `Cerere de acces de asistență: consola ${f.organisation}`,
@@ -381,6 +393,7 @@ const W: Record<Language, Words> = {
     none: "asnjë",
     provider: "ofruesi",
     page: PAGE_EN,
+    paused: (at) => `Për momentin, hyrjet pa pyetur mbeten të ndaluara: një hyrje u revokua më ${at}, dhe rifillojnë vetëm kur një pronar t'i lejojë përsëri.`,
     mail: {
       requested: (f) => [
         `Kërkesë për qasje mbështetjeje: konsola e ${f.organisation}`,
@@ -413,6 +426,7 @@ const W: Record<Language, Words> = {
     none: "لا يوجد",
     provider: "مزوّد الخدمة",
     page: PAGE_EN,
+    paused: (at) => `تبقى حالات الدخول دون طلب متوقفة في الوقت الحالي: أُلغي دخول في ${at}، ولا تُستأنف إلا عندما يسمح بها أحد المالكين من جديد.`,
     mail: {
       requested: (f) => [
         `طلب وصول دعم: وحدة تحكم ${f.organisation}`,
@@ -445,6 +459,7 @@ const W: Record<Language, Words> = {
     none: "немає",
     provider: "постачальник",
     page: PAGE_EN,
+    paused: (at) => `Наразі входи без запиту залишаються зупиненими: ${at} вхід було відкликано, і вони відновляться лише тоді, коли власник знову їх дозволить.`,
     mail: {
       requested: (f) => [
         `Запит на доступ підтримки: консоль ${f.organisation}`,
@@ -530,7 +545,7 @@ export function supportMailText(kind: SupportMailKind, g: GrantRow, provider: st
 /** The subject and text of the e-mail about the management mode (exported for the tests). */
 export function managementMailText(
   kind: ManagementMailKind,
-  p: { organisation: string; setting: Pick<SupportManagement, "setBy" | "setAt">; ended: number },
+  p: { organisation: string; setting: Pick<SupportManagement, "setBy" | "setAt"> & { paused?: SupportManagement["paused"] }; ended: number },
   provider: string | null,
   url: string,
   lang: Language,
@@ -543,7 +558,8 @@ export function managementMailText(
     ended: p.ended,
   });
   const [subject, text] = w.mail[kind](f);
-  return { subject, text };
+  const paused = kind === "managed" && p.setting.paused ? `${w.paused(when(p.setting.paused.at))}\n\n` : "";
+  return { subject, text: paused + text };
 }
 
 async function sendToOwners(s: Services, tenantId: string, tag: string, mail: (lang: Language) => { subject: string; text: string }): Promise<void> {

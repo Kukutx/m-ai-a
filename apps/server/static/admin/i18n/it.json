@@ -3213,7 +3213,7 @@
 "Management agreement": "Accordo di gestione",
 "Approved by the management agreement, set by {0} on {1}.": "Approvato dall'accordo di gestione, impostato da {0} il {1}.",
 "Approved by the management agreement.": "Approvato dall'accordo di gestione.",
-"Revoke the access of {0}? It ends now, with every session open on it, and the provider no longer enters without asking until an owner allows it again.": "Revocare l'accesso di {0}? Termina subito, con ogni sessione aperta, e il fornitore non entra più senza chiedere finché un proprietario non lo consente di nuovo.",
+"Revoke the access of {0}? It ends now, with every session open on it, and so does every other entry of the provider without asking: none is made again until an owner allows it.": "Revocare l'accesso di {0}? Termina subito, con ogni sessione aperta, e così ogni altro ingresso del fornitore senza chiedere: nessuno avviene di nuovo finché un proprietario non lo consente.",
 "Who and why": "Chi e perché",
 "Until": "Fino a",
 "In the console now": "Ora nella console",

@@ -7,7 +7,7 @@
  * them ends: the grant revoked, ended or past its time, the session left or unused for its idle limit
  * (SUPPORT_IDLE_MINUTES when it opened), the operator's session ended or the operator disabled, the customer suspended
  * (unless SUPPORT_WHEN_SUSPENDED) or its rule turned `off`, support access off for it (SUPPORT_ACCESS off and the
- * customer not managed by the provider).
+ * customer not managed by the provider), or, for a grant the management approved, the management paused by a revoke.
  */
 import type { Permission, SupportScope, SupportSessionInfo } from "@m-ai-a/protocol";
 import { PLATFORM_ROLE_PERMISSIONS, PlatformRole, SUPPORT_SESSION_PREFIX } from "@m-ai-a/protocol";
@@ -125,6 +125,7 @@ export async function findSession(sql: Tx, token: string, rules: Pick<SupportRul
       AND os.expires_at > now() AND u.id = s.operator_id AND NOT u.disabled AND u.platform_role IN ${sql(SUPPORT_ROLES)}
       AND (t.status = 'active' OR ${rules.SUPPORT_WHEN_SUSPENDED})
       AND (${everywhere} OR t.management = 'managed')
+      AND (t.management_paused_at IS NULL OR g.instruction->>'by' IS DISTINCT FROM 'management')
       AND NOT EXISTS (SELECT 1 FROM support_policies p WHERE p.tenant_id = s.tenant_id AND p.mode = 'off')`;
   // Used now: written at most once a minute, well within the shortest idle limit (5 minutes).
   if (r && Date.now() - r.last_seen_at.getTime() > 60_000) {

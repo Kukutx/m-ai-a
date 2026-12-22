@@ -104,7 +104,9 @@ export const SupportGrant = z.object({
   endedBy: z.object({ kind: z.enum(["owner", "operator", "system"]), id: Id.nullable(), name: z.string().nullable() }).nullable(),
   /**
    * Why it ended: `revoked`, `finished` (the operator), `unanswered`, `expired`, `operator_ended` (the operator was
-   * removed, disabled or lost support access), `policy_off` (the customer turned support access off), `suspended`.
+   * removed, disabled or lost support access), `policy_off` (the customer turned support access off), `suspended`,
+   * `management_ended` (the provider set the customer back to its state only), `management_paused` (an owner or admin
+   * revoked another entry of the management).
    */
   endReason: z.string().nullable(),
   /** More time the operator asked for, waiting for an owner. */
@@ -192,8 +194,9 @@ export type SupportPolicy = z.infer<typeof SupportPolicy>;
  * - `mode` `managed`: the provider's operators enter without asking each time, for configuration and changes of it
  *   (never conversations, nor the quality tests' cases and runs, without an owner); the owners get an e-mail at each
  *   entry; the rule `off` stops it.
- * - `paused`: an owner or admin revoked an entry approved by the management: no new one is approved that way until an
- *   owner allows it again (POST /v1/admin/support/management/allow) or the provider sets the mode again.
+ * - `paused`: an owner or admin revoked an entry approved by the management: its other entries ended with it, and none is
+ *   approved that way until an owner allows it again (POST /v1/admin/support/management/allow); the provider setting
+ *   the mode again does not lift it.
  */
 export const SupportManagement = ManagementSetting.extend({
   mode: TenantManagement,
