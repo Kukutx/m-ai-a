@@ -1559,10 +1559,7 @@ export class ChannelService {
    * wait for the person's next message, as before. In the conversation's outgoing texts as `reopen`.
    */
   private async askToWriteAgain(ctx: Ctx): Promise<void> {
-    if (!ctx.reopen || ctx.t.opted_out_at || !ctx.t.last_in_at || this.windowOpen(ctx)) return;
-    // Not for someone silent longer than a kept text waits (CHANNEL_KEPT_DAYS; 0: no limit): a paid message (1.0.55).
-    const days = this.s.cfg.CHANNEL_KEPT_DAYS;
-    if (days > 0 && Date.now() - ctx.t.last_in_at.getTime() > days * 86_400_000) return;
+    if (!ctx.reopen || ctx.t.opted_out_at || !ctx.t.last_in_at || this.windowOpen(ctx) || this.silentTooLong(ctx)) return;
     const { sql } = this.s;
     const [worth] = await sql`
       SELECT 1 FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'kept' AND kind IN ('answer', 'reply', 'offer', 'handoff') LIMIT 1`;
@@ -1575,13 +1572,22 @@ export class ChannelService {
     await this.sendReopen(ctx);
   }
 
-  /** The waiting request to write again: sent, tried again when it failed for now, or withdrawn once the person wrote. */
+  /** Silent longer than a kept text waits (CHANNEL_KEPT_DAYS; 0: no limit): not asked to write again, a paid message (1.0.55). */
+  private silentTooLong(ctx: Ctx): boolean {
+    const days = this.s.cfg.CHANNEL_KEPT_DAYS;
+    return days > 0 && !!ctx.t.last_in_at && Date.now() - ctx.t.last_in_at.getTime() > days * 86_400_000;
+  }
+
+  /**
+   * The waiting request to write again: sent, tried again when it failed for now, or withdrawn once the person wrote (or
+   * has been silent too long by the time it can go, after a suspension).
+   */
   private async sendReopen(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
     const rows = await sql<OutboundRow[]>`SELECT * FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting' AND kind = 'reopen' ORDER BY seq`;
     for (const row of rows) {
       if (this.abort.signal.aborted) return;
-      if (this.windowOpen(ctx)) {
+      if (this.windowOpen(ctx) || this.silentTooLong(ctx)) {
         await sql`UPDATE channel_outbound SET state = 'cancelled' WHERE id = ${row.id} AND state = 'waiting'`;
         continue;
       }
@@ -1596,6 +1602,8 @@ export class ChannelService {
       }
       if (!(await this.renew(ctx))) return;
       await this.pace(ctx);
+      // As for a text (send): nothing goes out in a suspended organization's name; it waits for the reactivation.
+      if (!(await this.tenantActive(ctx))) return;
       const result: SendResult = await ctx.adapter
         .reopen!(ctx.conn, ctx.t.address, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))
         .catch((): SendResult => ({ ok: false, retry: true, unanswered: true, error: "the send failed unexpectedly" }));

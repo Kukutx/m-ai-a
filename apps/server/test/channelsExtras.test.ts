@@ -5,7 +5,7 @@
  * document passed to the person handling the chat, and the assistant's form of address in a channel's lines.
  */
 import { createHmac } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { simulatorLog } from "../src/channels/adapters/simulator.js";
 import { loadConfig } from "../src/config.js";
@@ -733,6 +733,62 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t4.id} AND kind = 'reply' AND state = 'kept'`).length === 1, 10_000, "kept");
     await sleep(300);
     expect(await rowsOf(t4.id)).toEqual([]);
+  }, 90_000);
+
+  it("keeps the request to write again while the organization is suspended, and sends it once after the reactivation", async () => {
+    const w = await channelWidget("Reopen paused desk", { reopen: true });
+    const status = (value: "active" | "suspended") => sql`UPDATE tenants SET status = ${value} WHERE id = (SELECT tenant_id FROM widgets WHERE id = ${w.id})`;
+    const rowsOf = async (id: string) => [...(await sql<{ state: string; attempts: number }[]>`SELECT state, attempts FROM channel_outbound WHERE thread_id = ${id} AND kind = 'reopen'`)];
+    const channels = s.channels as unknown as { pace(ctx: { t: { id: string } }): Promise<void> };
+    /** A reply kept after the window closed, the suspension saved while the pass that asks waits its turn to send. */
+    const suspendedWhilePacing = async (address: string) => {
+      const t = await askPerson(w, address);
+      await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+      const pace = channels.pace;
+      let paced = 0;
+      const spy = vi.spyOn(channels, "pace").mockImplementation(async (ctx) => {
+        await pace.call(channels, ctx);
+        if (ctx.t.id !== t.id) return;
+        await status("suspended");
+        paced++;
+      });
+      try {
+        await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+        await waitFor(() => paced > 0, 10_000, "the pass to wait its turn");
+        await s.channels!.idle();
+      } finally {
+        spy.mockRestore();
+      }
+      return t.id;
+    };
+    try {
+      const first = await suspendedWhilePacing("+391045");
+      // Nothing goes out in its name: the request waits, untried, also through a sweep.
+      expect(simulatorLog.reopened(w.id)).toEqual([]);
+      expect(await rowsOf(first)).toEqual([{ state: "waiting", attempts: 0 }]);
+      await s.channels!.sweep();
+      await s.channels!.idle();
+      expect(simulatorLog.reopened(w.id)).toEqual([]);
+      // Reactivated: it goes once, and the reply stays kept for the person's next message.
+      await status("active");
+      await s.channels!.sweep();
+      await waitFor(async () => (await rowsOf(first))[0]?.state === "sent", 10_000, "reopen sent");
+      expect(simulatorLog.reopened(w.id)).toEqual(["+391045"]);
+      expect(await rowsOf(first)).toEqual([{ state: "sent", attempts: 1 }]);
+      expect(sentTo(w, "+391045")).toHaveLength(2);
+
+      // Reactivated once the person has been silent for longer than a kept reply waits (CHANNEL_KEPT_DAYS): withdrawn.
+      const second = await suspendedWhilePacing("+391046");
+      expect(await rowsOf(second)).toEqual([{ state: "waiting", attempts: 0 }]);
+      await sql`UPDATE channel_threads SET last_in_at = now() - interval '30 days' WHERE id = ${second}`;
+      await status("active");
+      await s.channels!.sweep();
+      await waitFor(async () => (await rowsOf(second))[0]?.state !== "waiting", 10_000, "reopen withdrawn");
+      expect(await rowsOf(second)).toEqual([{ state: "cancelled", attempts: 0 }]);
+      expect(simulatorLog.reopened(w.id)).toEqual(["+391045"]);
+    } finally {
+      await status("active");
+    }
   }, 90_000);
 
   it("answers the words sent with a photo, and says once that the photo itself is not opened", async () => {
