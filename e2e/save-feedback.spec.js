@@ -716,7 +716,8 @@ test("the name people see, changed while it saves on My account, keeps what was 
     return route.fulfill({ json: { publicName, visitorName: publicName } });
   });
   try {
-    await signIn(page);
+    // A person: an admin key has no account, so My account shows no name to set.
+    await signInAs(page, "admin");
     await page.evaluate(() => (location.hash = "#/account"));
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/account/);
     const form = shown(page).locator("form", { has: page.locator('input[name="publicName"]') });
