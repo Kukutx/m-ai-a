@@ -47,7 +47,7 @@ export async function trySend(mailer: Mailer, log: Pick<Logger, "warn">, kind: s
   return (await sendOrError(mailer, log, kind, m)) === null;
 }
 
-/** As trySend, with the reason when it did not work: null when sent, else the error (see recipientRefused). */
+/** As trySend, with the reason when it did not work: null when sent, else the error (see sendFailure). */
 export async function sendOrError(mailer: Mailer, log: Pick<Logger, "warn">, kind: string, m: MailMessage): Promise<unknown> {
   if (!mailer.configured) return new Error("mail is not set up on this server");
   try {
@@ -60,15 +60,24 @@ export async function sendOrError(mailer: Mailer, log: Pick<Logger, "warn">, kin
   }
 }
 
+/** Errors that are the mail server's or this installation's, whoever the e-mail is for (nodemailer's codes). */
+const SERVER_CODES = new Set(["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS", "ETLS", "EREQUIRETLS", "EPROTOCOL", "EAUTH", "ENOAUTH", "EOAUTH2", "ECONFIG", "EPROXY"]);
+
 /**
- * Whether a send failed because the mail server refused this address (its RCPT TO, other than "421 closing", an
- * address it cannot take, or a 5xx naming the address after the message), not because the server failed (cannot be
- * reached, times out, refuses the sign-in or the sender, is busy). Error shapes as nodemailer gives them.
+ * Why a send failed, from nodemailer's error: "address", the mail server refused this address for good (a 5xx to its
+ * RCPT TO, an address it cannot take, a 5xx naming it after the message); "server", the server or the set-up failed
+ * whoever the e-mail is for (cannot be reached, times out, TLS, sign-in, sender refused, DATA refused, "421 closing");
+ * "other", anything else (a 4xx to the address, the message refused without naming it, an unknown error).
  */
-export function recipientRefused(err: unknown, to: string): boolean {
+export type SendFailure = "address" | "server" | "other";
+export function sendFailure(err: unknown, to: string): SendFailure {
   const e = (err ?? {}) as { code?: unknown; command?: unknown; responseCode?: unknown; response?: unknown; message?: unknown };
   const code = typeof e.responseCode === "number" ? e.responseCode : 0;
-  if (e.code === "EENVELOPE" && e.command === "RCPT TO") return code !== 421;
-  if (e.code === "EENVELOPE" && e.command === "API") return typeof e.message === "string" && e.message.startsWith("Invalid recipient");
-  return code >= 500 && typeof e.response === "string" && e.response.toLowerCase().includes(to.toLowerCase());
+  const named = typeof e.response === "string" && e.response.toLowerCase().includes(to.toLowerCase());
+  if (e.code === "EENVELOPE" && e.command === "RCPT TO") return code === 421 ? "server" : code >= 500 ? "address" : "other";
+  if (e.code === "EENVELOPE" && e.command === "API") return typeof e.message === "string" && e.message.startsWith("Invalid recipient") ? "address" : "other";
+  if (code >= 500 && named) return "address";
+  if (typeof e.code === "string" && SERVER_CODES.has(e.code)) return "server";
+  if (e.code === "EENVELOPE" && (e.command === "MAIL FROM" || e.command === "DATA")) return "server";
+  return code === 421 ? "server" : "other";
 }

@@ -11,7 +11,7 @@ import { createTenant, insertAdminKey, saveOperatorHours } from "../src/db/store
 import { createLogger } from "../src/lib/log.js";
 import { newId } from "../src/lib/ids.js";
 import { claimReminder, markRead, reminderLink, sendReminders } from "../src/inbox/reminders.js";
-import { recipientRefused } from "../src/lib/mail.js";
+import { sendFailure, sendOrError, trySend } from "../src/lib/mail.js";
 import { consoleApp, TestMailer, type ConsoleApp } from "./fixtures/consoleApp.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -24,28 +24,46 @@ const addressRefused = (to: string) =>
 /** The mail server failing, whoever the e-mail is for. */
 const SERVER_FAILURES = [
   smtpError("Connection closed unexpectedly", { code: "ECONNECTION" }),
+  smtpError("connect ECONNREFUSED 127.0.0.1:25", { code: "ESOCKET" }),
   smtpError("Connection timeout", { code: "ETIMEDOUT" }),
   smtpError("Invalid login: 535 5.7.8 Authentication credentials invalid", { code: "EAUTH", command: "AUTH PLAIN", responseCode: 535, response: "535 5.7.8 Authentication credentials invalid" }),
+  smtpError("Invalid greeting", { code: "EPROTOCOL", command: "CONN", responseCode: 554, response: "554 5.3.2 Service unavailable" }),
   smtpError("Mail command failed: 553 5.7.1 Sender address rejected", { code: "EENVELOPE", command: "MAIL FROM", responseCode: 553, response: "553 5.7.1 <noreply@console.example.com>: Sender address rejected" }),
   smtpError("Recipient command failed: 421 4.3.2 Service shutting down", { code: "EENVELOPE", command: "RCPT TO", responseCode: 421, response: "421 4.3.2 Service shutting down" }),
   smtpError("Data command failed: 451 4.3.0 Try again later", { code: "EENVELOPE", command: "DATA", responseCode: 451, response: "451 4.3.0 Try again later" }),
-  new Error("mail server refused the message"),
+];
+/** Neither: the address refused for now, the message refused without naming it, an unknown error. */
+const OTHER_FAILURES = (to: string) => [
+  smtpError("Recipient command failed: 452 4.2.2 Mailbox full", { code: "EENVELOPE", command: "RCPT TO", responseCode: 452, response: "452 4.2.2 Mailbox full" }),
+  smtpError("Recipient command failed: 451 4.3.0 Temporary lookup failure", { code: "EENVELOPE", command: "RCPT TO", responseCode: 451, response: "451 4.3.0 Temporary lookup failure" }),
+  smtpError("Recipient command failed: 450 4.7.1 Rate limit", { code: "EENVELOPE", command: "RCPT TO", responseCode: 450, response: "450 4.7.1 Rate limit for the sender" }),
+  smtpError("Message failed: 550 5.7.1 Delivery not authorized", { code: "EMESSAGE", command: "DATA", responseCode: 550, response: "550 5.7.1 Delivery not authorized, message refused" }),
+  smtpError("Message failed: 554 5.7.1 Message rejected", { code: "EMESSAGE", command: "DATA", responseCode: 554, response: "554 5.7.1 Message rejected as spam" }),
+  smtpError("Message failed: 451 4.2.0", { code: "EMESSAGE", command: "DATA", responseCode: 451, response: `451 4.2.0 <${to}>: try again later` }),
+  smtpError("No recipients defined", { code: "EENVELOPE", command: "API" }),
+  new Error("550 5.1.1 user unknown"),
 ];
 
-describe("which send errors are the address's (lib/mail.ts recipientRefused)", () => {
+describe("why a send failed (lib/mail.ts sendFailure)", () => {
   const to = "Anna@Shop.example";
-  it("an address the server refuses, temporarily or for good, or cannot take", () => {
-    expect(recipientRefused(addressRefused(to), to)).toBe(true);
-    expect(recipientRefused(smtpError("Recipient command failed: 452 4.2.2 Mailbox full", { code: "EENVELOPE", command: "RCPT TO", responseCode: 452, response: "452 4.2.2 Mailbox full" }), to)).toBe(true);
-    expect(recipientRefused(smtpError('Invalid recipient "a\\nb"', { code: "EENVELOPE", command: "API" }), to)).toBe(true);
-    // Refused after the message, naming the address (some relays check recipients only then).
-    expect(recipientRefused(smtpError("Message failed: 550 5.1.1", { code: "EMESSAGE", command: "DATA", responseCode: 550, response: "550 5.1.1 <anna@shop.example>: user unknown" }), to)).toBe(true);
+  it("the address refused for good, or one the server cannot take", () => {
+    expect(sendFailure(addressRefused(to), to)).toBe("address");
+    expect(sendFailure(smtpError('Invalid recipient "a\\nb"', { code: "EENVELOPE", command: "API" }), to)).toBe("address");
+    // Refused after the message, naming the address in another case (some relays check recipients only then).
+    expect(sendFailure(smtpError("Message failed: 550 5.1.1", { code: "EMESSAGE", command: "DATA", responseCode: 550, response: "550 5.1.1 <anna@shop.example>: user unknown" }), to)).toBe("address");
   });
-  it("not the server failing", () => {
-    for (const err of SERVER_FAILURES) expect(recipientRefused(err, to)).toBe(false);
-    expect(recipientRefused(smtpError("Message failed: 554 5.7.1 Message rejected", { code: "EMESSAGE", command: "DATA", responseCode: 554, response: "554 5.7.1 Message rejected as spam" }), to)).toBe(false);
-    expect(recipientRefused(smtpError("No recipients defined", { code: "EENVELOPE", command: "API" }), to)).toBe(false);
-    expect(recipientRefused(null, to)).toBe(false);
+  it("the mail server failing, whoever the e-mail is for", () => {
+    for (const err of SERVER_FAILURES) expect([err.message, sendFailure(err, to)]).toEqual([err.message, "server"]);
+  });
+  it("anything else", () => {
+    for (const err of OTHER_FAILURES(to)) expect([err.message, sendFailure(err, to)]).toEqual([err.message, "other"]);
+    expect(sendFailure(null, to)).toBe("other");
+  });
+  it("without mail set up nothing is sent, and that is a failure", async () => {
+    const off = { configured: false, send: async () => {} };
+    const message = { to, subject: "s", text: "t" };
+    expect(await trySend(off, { warn: () => {} }, "test", message)).toBe(false);
+    expect(await sendOrError(off, { warn: () => {} }, "test", message)).toBeInstanceOf(Error);
   });
 });
 
@@ -376,9 +394,11 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(tries).toBe(3);
   });
 
-  it("a mail server that fails holds nobody back: the round stops at once and the next one sends", async () => {
+  it("a mail server that fails stops the round at once and holds only the person tried, 2 minutes, without counting it", async () => {
     const people = [await remindedPerson(), await remindedPerson()];
+    const held = async () => await t.sql<{ user_id: string; refusals: number }[]>`SELECT user_id, refusals FROM operator_reminders WHERE refused_at IS NOT NULL`;
     for (const failure of SERVER_FAILURES) {
+      await t.sql`UPDATE operator_reminders SET refused_at = NULL, refusals = 0`;
       await waiting(10);
       let tries = 0;
       const failing = {
@@ -390,11 +410,78 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       };
       expect(await sendReminders({ sql: t.sql, mailer: failing, log, cfg: t.s.cfg })).toBe(0);
       expect([failure.message, tries]).toEqual([failure.message, 1]);
-      expect(await t.sql`SELECT user_id FROM operator_reminders WHERE refusals > 0 OR refused_at IS NOT NULL`).toHaveLength(0);
-      // Back: everyone's reminder goes out at the next round.
-      expect([failure.message, await round()]).toEqual([failure.message, 2]);
+      const [tried, ...more] = await held();
+      expect([failure.message, tried?.refusals, more.length]).toEqual([failure.message, 0, 0]);
+      // Back: the other person at once, the one tried 2 minutes later.
+      expect([failure.message, await round()]).toEqual([failure.message, 1]);
+      await t.sql`UPDATE operator_reminders SET refused_at = now() - interval '3 minutes' WHERE user_id = ${tried!.user_id}`;
+      expect([failure.message, await round()]).toEqual([failure.message, 1]);
     }
     expect(t.mail.to(people[0]!.email)).toHaveLength(SERVER_FAILURES.length);
+    expect(t.mail.to(people[1]!.email)).toHaveLength(SERVER_FAILURES.length);
+  });
+
+  it("any other failure holds only that person back, 2 minutes, without counting it: nobody is held up", async () => {
+    // As with a refused address: 200 requests only they could be told of, or three of them first in the round.
+    for (const failure of OTHER_FAILURES("x@example.com")) {
+      await t.sql`DELETE FROM conversations`;
+      await t.sql`DELETE FROM operator_reminders`;
+      t.mail.sent = [];
+      const bad = await remindedPerson();
+      const good = await remindedPerson();
+      await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${good.id}`;
+      await manyWaiting(200, 30, siteB);
+      await waiting(6);
+      const failing = {
+        configured: true,
+        send: async (m: { to: string }) => {
+          if (m.to === bad.email) throw failure;
+          await t.mail.send(m as never);
+        },
+      };
+      for (let i = 0; i < 3; i++) await sendReminders({ sql: t.sql, mailer: failing, log, cfg: t.s.cfg });
+      expect([failure.message, t.mail.to(good.email).length]).toEqual([failure.message, 1]);
+      const [row] = await t.sql<{ refusals: number }[]>`SELECT refusals FROM operator_reminders WHERE user_id = ${bad.id} AND refused_at IS NOT NULL`;
+      expect([failure.message, row?.refusals]).toEqual([failure.message, 0]);
+    }
+
+    await t.sql`DELETE FROM conversations`;
+    await t.sql`DELETE FROM operator_reminders`;
+    t.mail.sent = [];
+    const unknown = new Error("550 5.1.1 user unknown");
+    const bads = [await remindedPerson(), await remindedPerson(), await remindedPerson()];
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ANY(${bads.map((b) => b.id)})`;
+    const fine = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${fine.id}`;
+    await waiting(30, siteB);
+    await waiting(6);
+    const three = {
+      configured: true,
+      send: async (m: { to: string }) => {
+        if (bads.some((b) => b.email === m.to)) throw unknown;
+        await t.mail.send(m as never);
+      },
+    };
+    for (let i = 0; i < 3; i++) await sendReminders({ sql: t.sql, mailer: three, log, cfg: t.s.cfg });
+    expect(t.mail.to(fine.email)).toHaveLength(1);
+
+    // 2 minutes even after refusals of the address had made the hold longer; the count stays.
+    await t.sql`UPDATE operator_reminders SET refusals = 5, refused_at = now() - interval '40 minutes' WHERE user_id = ${bads[0]!.id}`;
+    await sendReminders({ sql: t.sql, mailer: three, log, cfg: t.s.cfg });
+    const [after] = await t.sql<{ refusals: number; held: boolean }[]>`
+      SELECT refusals, refused_at BETWEEN now() - interval '31 minutes' AND now() - interval '29 minutes' AS held
+      FROM operator_reminders WHERE user_id = ${bads[0]!.id}`;
+    expect(after).toEqual({ refusals: 5, held: true });
+    await t.sql`UPDATE operator_reminders SET refused_at = refused_at - interval '3 minutes' WHERE user_id = ${bads[0]!.id}`;
+    let tried = 0;
+    const counting = {
+      configured: true,
+      send: async (m: { to: string }) => {
+        if (m.to === bads[0]!.email) tried++;
+      },
+    };
+    await sendReminders({ sql: t.sql, mailer: counting, log, cfg: t.s.cfg });
+    expect(tried).toBe(1);
   });
 
   /** A mail server that refuses these addresses and delivers the rest to the test mailbox; `tries` counts per address. */
