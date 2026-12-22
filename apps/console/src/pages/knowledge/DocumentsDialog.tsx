@@ -11,7 +11,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
-import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
+import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
@@ -21,6 +21,7 @@ import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
+import { ListRow } from "../../shell/ListRow";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
 import { FORM_STACK, FormRow } from "../../shell/form";
@@ -155,9 +156,11 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
               {shown.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Documents")}>
                   {shown.map((d) => (
-                    <li key={d.id} className="flex items-start justify-between gap-3 px-3 py-3">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        {d.url ? (
+                    <ListRow
+                      key={d.id}
+                      className="px-3 py-3"
+                      name={
+                        d.url ? (
                           <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline" dir="auto">
                             {d.title}
                             <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
@@ -167,17 +170,14 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                           <span className="font-medium break-words" dir="auto">
                             {d.title}
                           </span>
-                        )}
-                        <span className="text-sm text-muted-foreground">
-                          {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
-                        </span>
-                      </div>
-                      {rights.edit ? (
-                        <RowActions className="shrink-0">
-                          <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} />
-                        </RowActions>
-                      ) : null}
-                    </li>
+                        )
+                      }
+                      actions={rights.edit ? <RowAction action="delete" name={t("Delete")} danger aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)} /> : null}
+                    >
+                      <span className="text-sm text-muted-foreground">
+                        {t("{0} · updated {1}", isOne(lang, d.chunkCount) ? t("1 passage") : t("{0} passages", f.num(d.chunkCount)), dateTime(lang, d.updatedAt))}
+                      </span>
+                    </ListRow>
                   ))}
                 </ul>
               ) : null}

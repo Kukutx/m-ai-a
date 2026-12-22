@@ -18,9 +18,9 @@ import { AnswersDialog } from "./AnswersDialog";
 
 export function WrittenMark({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <span data-slot="written-mark" className={cn("inline-flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground", className)}>
-      <Check aria-hidden="true" className="size-4 shrink-0" />
-      <span>{children}</span>
+    <span data-slot="written-mark" className={cn("inline-flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground", className)}>
+      <Check aria-hidden="true" className="h-lh w-4 shrink-0" />
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

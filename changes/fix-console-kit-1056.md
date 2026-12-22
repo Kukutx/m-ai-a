@@ -1,7 +1,7 @@
 ### Changed
 
-- **The new console (preview): a row's actions are icons, at every size of screen.** In Conversations, Insights, a
-  conversation's messages, the verified answers and the documents each row had one or two outlined buttons with their
+- **The new console (preview): a row's actions are icons, at every size of screen.** In Conversations, Insights,
+  Knowledge, a conversation's messages, the verified answers and the documents each row had one or two outlined buttons with their
   words, which filled the row on a computer and wrapped on a phone. What people do most is now an icon at the end of the
   row, with its name under the pointer, on the keyboard's focus and for a screen reader; the rest is behind «⋯», each
   with its icon and its word, a delete last and apart. On a phone, where nothing says an icon's name, one action stays
@@ -9,6 +9,11 @@
   no longer a flask, and reactivating a customer the power sign, no longer the triangle of «Test». The room this leaves
   stays empty. «Domande più frequenti» says in one line what its button does, a question already answered says so in words
   with a tick, and a page's main button, a window's buttons and «Approva» keep their words.
+- **The new console (preview): a row's second line has the whole width,** under the name and its actions, so on a phone a
+  document's or a solved gap's date fits on it; a date and its time never stand on two lines, in any page. Insights'
+  three lists of questions read alike: the question across the row, under it its date and how often it was asked.
+- **The widget's test page opens from «Apri la prova»** in the classic console's Italian menu: it was «Prova», the word of
+  what runs a test in the page.
 - **The new console (preview): what floats over the page is lighter.** A tooltip was a dark chip and a menu a flat card.
   Both are now on the panel's colour with the page showing through a little, blurred, with a thin edge and a soft shadow, in
   light and dark and in every theme. Their text keeps 4.5:1 over anything behind them, and they are solid for a person
@@ -33,10 +38,14 @@
 
 ### Modifiche
 
-- **Nuova console (anteprima): le azioni di una riga sono icone.** In Conversazioni, Analisi, risposte verificate e
-  documenti le righe hanno meno testo e più spazio: le azioni più usate sono icone, con il nome che compare passando con
+- **Nuova console (anteprima): le azioni di una riga sono icone.** In Conversazioni, Analisi, Base di
+  conoscenza, risposte verificate e documenti le righe hanno meno testo e più spazio: le azioni più usate sono icone, con il nome che compare passando con
   il mouse o arrivando con la tastiera; le altre sono nel menu «⋯», ognuna con la sua icona e il suo nome. Sul telefono
   resta fuori un'azione sola e il menu le elenca tutte.
+- **Nuova console (anteprima): righe più ordinate.** Sotto il nome la seconda riga usa tutta la larghezza e data e ora
+  restano sempre insieme. In Analisi i tre elenchi di domande si leggono allo stesso modo: la domanda, poi la data e
+  quante volte è stata fatta.
+- **Widget: «Prova» ora si chiama «Apri la prova»,** perché apre la pagina di esempio in una nuova scheda.
 - **Nuova console (anteprima): suggerimenti e menu più leggeri.** Lo sfondo lascia intravedere la pagina,
   leggermente sfocata, e segue il tema scelto. Chi nel proprio dispositivo ha chiesto meno trasparenza o più contrasto li vede con
   lo sfondo pieno.

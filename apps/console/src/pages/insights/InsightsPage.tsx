@@ -29,6 +29,7 @@ import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } fr
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
+import { ListRow } from "../../shell/ListRow";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText, shortQuestion } from "../../words";
@@ -287,10 +288,10 @@ function Bar({ share, className }: { share: number; className: string }) {
 }
 
 /** How many times a question came: "3×" in sight, the words for screen readers. */
-function Times({ count, f, className }: { count: number; f: Formats; className?: string }) {
+function Times({ count, f }: { count: number; f: Formats }) {
   const { t, lang } = useI18n();
   return (
-    <Badge variant="neutral" className={cn("shrink-0", className)}>
+    <Badge variant="neutral" className="shrink-0">
       <span aria-hidden="true">{f.num(count)}×</span>
       <span className="sr-only">{isOne(lang, count) ? t("asked once") : t("asked {0} times", f.num(count))}</span>
     </Badge>
@@ -298,33 +299,57 @@ function Times({ count, f, className }: { count: number; f: Formats; className?:
 }
 
 /**
- * A visitor's question: up to three lines, all of it on hover; when it was last asked under it. A long word (an address)
- * breaks anywhere, so it never sets the card's width.
+ * A visitor's question: up to three lines, all of it on hover. A long word (an address) breaks anywhere, so it never sets
+ * the card's width.
  */
-function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?: string; className?: string }) {
-  const { lang } = useI18n();
+function Asked({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-0.5", className)}>
-      <p dir="auto" className="line-clamp-3 w-full wrap-anywhere" title={text.slice(0, 1000)}>
-        {text}
-      </p>
-      {at ? <p className="text-sm text-muted-foreground">{dateTime(lang, at)}</p> : null}
-    </div>
+    <p dir="auto" className={cn("line-clamp-3 min-w-0 wrap-anywhere", className)} title={text.slice(0, 1000)}>
+      {text}
+    </p>
   );
 }
 
 /**
- * A gap's row. Where the list is narrow the question has the line to itself, and the next one its date and its count, one
- * under the other at large text, beside its actions; wider, the count and the actions stand beside the question and date.
+ * A row about a visitor's question, the same in each list: the question as wide as the row, what else is said of it
+ * (`children`), then a line with its date and figures and, at its end, what can be done; in a wide list that stands beside
+ * all of it.
  */
-const GAP = {
-  row: "flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 @lg/list:grid @lg/list:grid-cols-[minmax(0,1fr)_auto] @lg/list:gap-y-0.5",
-  question: "w-full",
-  figures: "flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3 gap-y-1 @lg/list:contents",
-  date: "text-sm text-muted-foreground @lg/list:col-start-1 @lg/list:row-start-2",
-  count: "@lg/list:col-start-2 @lg/list:row-span-2 @lg/list:row-start-1",
-  actions: "ms-auto @lg/list:col-start-3 @lg/list:row-span-2 @lg/list:row-start-1",
-} as const;
+function QuestionRow({ question, figures, actions, className, children }: { question: string; figures: React.ReactNode; actions?: React.ReactNode; className?: string; children?: React.ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 @lg/list:flex-nowrap">
+      <div className="contents @lg/list:flex @lg/list:min-w-0 @lg/list:flex-1 @lg/list:flex-col @lg/list:gap-1">
+        <div className="flex w-full min-w-0 flex-col gap-1">
+          <Asked text={question} className={className} />
+          {children}
+        </div>
+        <div className="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3 gap-y-1 @lg/list:flex-none">{figures}</div>
+      </div>
+      {actions}
+    </li>
+  );
+}
+
+/** When a question was asked, or its answer rated. */
+function When({ at }: { at: string }) {
+  const { lang } = useI18n();
+  return <p className="text-sm text-muted-foreground">{dateTime(lang, at)}</p>;
+}
+
+/** A gap with an answer: under the question one line, on a phone too: the count, the tick, the words and the date. */
+function AnsweredGap({ question, count, written, f }: { question: string; count: number; written: AnswerWritten; f: Formats }) {
+  const { t, lang } = useI18n();
+  const see = useSeeAnswer(written, question);
+  return (
+    <ListRow className="py-3 first:pt-0 last:pb-0" name={<Asked text={question} />} actions={see.icon}>
+      <div className="flex max-w-full items-start gap-2">
+        <Times count={count} f={f} />
+        <WrittenMark>{t("Answer written on {0}", dateTime(lang, written.at))}</WrittenMark>
+      </div>
+      {see.rest}
+    </ListRow>
+  );
+}
 
 /** An action of a gap: what it says once done in this visit, and what it opens. */
 interface GapAction {
@@ -341,7 +366,7 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
   const see = useSeeAnswer(write?.saved, question);
   const [writes, tests] = [t("Write the answer"), t("Add to a test set")];
   return (
-    <RowActions className={GAP.actions}>
+    <RowActions className="ms-auto">
       {write ? <RowAction action="edit" name={writes} done={write.done} aria-label={actionName(write.done ?? writes, question)} onClick={write.open} /> : null}
       {see.icon}
       {see.rest}
@@ -363,15 +388,12 @@ function GapActions({ question, write, test }: { question: string; write: (GapAc
   );
 }
 
-/** A row with its actions at the end of its first line. */
-const ROW = "flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0";
-
 /**
  * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
  * console's «Answered»): each with when its answer was written. Asked again without an answer, a gap is open again.
  */
 function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   return (
@@ -383,18 +405,7 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
       <div id={id} hidden={!open} className="w-full">
         <ul className="flex flex-col divide-y">
           {gaps.map((q, i) => (
-            <li key={i} className={ROW}>
-              <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1">
-                <Asked text={maskedText(t, q.question)} className="w-full" />
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Times count={q.count} f={f} />
-                  <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
-                </div>
-              </div>
-              <RowActions className="ms-auto empty:hidden">
-                <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} />
-              </RowActions>
-            </li>
+            <AnsweredGap key={i} question={maskedText(t, q.question)} count={q.count} written={q.answer!} f={f} />
           ))}
         </ul>
       </div>
@@ -460,20 +471,25 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             const write = () => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] });
             const test = () => setOpen({ kind: "suite", question: text });
             return (
-              <li key={i} className={GAP.row}>
-                <Asked text={text} className={GAP.question} />
-                <div className={GAP.figures}>
-                  <p className={GAP.date}>{dateTime(lang, q.lastAskedAt)}</p>
-                  <Times count={q.count} f={f} className={GAP.count} />
-                </div>
-                {corrects || config ? (
-                  <GapActions
-                    question={text}
-                    write={corrects ? { done: written, saved: done.get(`gap:${text}`)?.written, open: write } : null}
-                    test={config ? { done: tested, open: test } : null}
-                  />
-                ) : null}
-              </li>
+              <QuestionRow
+                key={i}
+                question={text}
+                figures={
+                  <>
+                    <When at={q.lastAskedAt} />
+                    <Times count={q.count} f={f} />
+                  </>
+                }
+                actions={
+                  corrects || config ? (
+                    <GapActions
+                      question={text}
+                      write={corrects ? { done: written, saved: done.get(`gap:${text}`)?.written, open: write } : null}
+                      test={config ? { done: tested, open: test } : null}
+                    />
+                  ) : null
+                }
+              />
             );
           })}
         </ListCard>,
@@ -481,41 +497,44 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           {ins.downvoted.map((d) => {
             const asked = d.question ? maskedText(t, d.question) : null;
             return (
-              <li key={d.messageId} className={ROW}>
-                <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1">
-                  <p dir="auto" className="line-clamp-3 font-medium wrap-anywhere @lg/list:line-clamp-2" title={asked?.slice(0, 1000)}>
-                    {asked ?? t("(question not found)")}
-                  </p>
-                  <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                    {maskedText(t, d.answer)}
-                  </p>
-                  {d.comment ? (
-                    <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                      «{d.comment}»
-                    </p>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
+              <QuestionRow
+                key={d.messageId}
+                question={asked ?? t("(question not found)")}
+                className="font-medium"
+                figures={
+                  <>
+                    <When at={d.createdAt} />
                     {/* Corrected since: said to everyone. */}
                     {d.corrected ? <WrittenMark>{t("Corrected on {0}", dateTime(lang, d.corrected.at))}</WrittenMark> : null}
-                  </div>
-                </div>
-                <RowActions className="ms-auto empty:hidden">
-                  {/* From the reply without its citation marks, as in the classic console. */}
-                  {asked && corrects && !d.corrected ? (
-                    <RowAction
-                      action="edit"
-                      name={t("Correct this answer")}
-                      done={said(`rated:${d.messageId}`)}
-                      aria-label={actionName(said(`rated:${d.messageId}`) ?? t("Correct this answer"), asked)}
-                      onClick={() =>
-                        setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
-                      }
-                    />
-                  ) : null}
-                  {see(d.corrected ?? done.get(`rated:${d.messageId}`)?.written, asked ?? "")}
-                </RowActions>
-              </li>
+                  </>
+                }
+                actions={
+                  <RowActions className="ms-auto empty:hidden">
+                    {/* From the reply without its citation marks, as in the classic console. */}
+                    {asked && corrects && !d.corrected ? (
+                      <RowAction
+                        action="edit"
+                        name={t("Correct this answer")}
+                        done={said(`rated:${d.messageId}`)}
+                        aria-label={actionName(said(`rated:${d.messageId}`) ?? t("Correct this answer"), asked)}
+                        onClick={() =>
+                          setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
+                        }
+                      />
+                    ) : null}
+                    {see(d.corrected ?? done.get(`rated:${d.messageId}`)?.written, asked ?? "")}
+                  </RowActions>
+                }
+              >
+                <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
+                  {maskedText(t, d.answer)}
+                </p>
+                {d.comment ? (
+                  <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
+                    «{d.comment}»
+                  </p>
+                ) : null}
+              </QuestionRow>
             );
           })}
         </ListCard>,
@@ -549,10 +568,16 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             empty={t("Every search found something.")}
           >
             {ins.searches.gaps.map((q, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
-                <Asked text={maskedText(t, q.question)} at={q.lastAskedAt} />
-                <Times count={q.count} f={f} />
-              </li>
+              <QuestionRow
+                key={i}
+                question={maskedText(t, q.question)}
+                figures={
+                  <>
+                    <When at={q.lastAskedAt} />
+                    <Times count={q.count} f={f} />
+                  </>
+                }
+              />
             ))}
           </ListCard>
         ) : null,
