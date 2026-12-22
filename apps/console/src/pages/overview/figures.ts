@@ -54,10 +54,10 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
   };
 }
 
-/** One line of "Needs attention": how many, what, where it is dealt with, and a detail for one thing. */
+/** One line of "Needs attention": how many ("!" for a state nothing counts), what, where it is dealt with, and a detail for one thing. */
 export interface AttentionLine {
   kind: string;
-  count: number;
+  count: number | "!";
   text: string;
   link: { pageId: string; open?: string; query?: Record<string, string | number> } | null;
   /** For a single thing: what the server said (folded as technical) or a line under it. */
@@ -144,7 +144,7 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
   if (a.nobodyAlerted)
     lines.push({
       kind: "alerts",
-      count: 1,
+      count: "!",
       text: t("Nobody who answers requests has alerts on now"),
       link: { pageId: "team" },
       detail: t("With the console closed, no computer says that a request came. Each person turns alerts on from their own computer and gets them while signed in there."),

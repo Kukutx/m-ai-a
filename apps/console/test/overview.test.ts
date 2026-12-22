@@ -143,7 +143,7 @@ describe("what needs a person", () => {
 
   it("says that nobody has alerts on, opening the people's page; nothing when somebody has, or when it is not said", () => {
     const lines = (nobodyAlerted?: boolean) => attentionLines(lineWords, f, { attention: { ...quiet, ...(nobodyAlerted === undefined ? {} : { nobodyAlerted }) }, notReady: [], toApprove: [], alerts: [], can: every, days: 7 });
-    expect(lines(true)).toMatchObject([{ kind: "alerts", count: 1, text: "Nobody who answers requests has alerts on now", link: { pageId: "team" } }]);
+    expect(lines(true)).toMatchObject([{ kind: "alerts", count: "!", text: "Nobody who answers requests has alerts on now", link: { pageId: "team" } }]);
     expect([lines(false), lines()]).toEqual([[], []]);
   });
 
