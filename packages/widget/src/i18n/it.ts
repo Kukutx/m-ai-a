@@ -62,6 +62,8 @@ export default {
   approvalNeeded: "Consentire questa operazione?",
   allow: "Consenti",
   deny: "Non consentire",
+  valueYes: "Sì",
+  valueNo: "No",
   declined: "Non consentita",
   approved: "Consentita",
   related: "Domande correlate",

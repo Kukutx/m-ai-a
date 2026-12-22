@@ -62,6 +62,8 @@ export default {
   approvalNeeded: "Дозволити цю дію?",
   allow: "Дозволити",
   deny: "Не дозволяти",
+  valueYes: "Так",
+  valueNo: "Ні",
   declined: "Не дозволено",
   approved: "Дозволено",
   related: "Пов’язані запитання",

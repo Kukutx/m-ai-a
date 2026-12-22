@@ -803,9 +803,23 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   const c = vm.confirm!;
   const t = d.env.t;
   const dl = h("dl");
+  // Yes and No in the visitor's language; an empty value (an empty list too) as «—», so a field to be emptied shows; a
+  // list of plain values as one line, its items apart by «·» (a comma may be inside one); anything else as written.
+  const shown = (v: unknown): string =>
+    v == null || v === "" || (Array.isArray(v) && !v.length)
+      ? "—"
+      : typeof v === "boolean"
+        ? v ? t.valueYes : t.valueNo
+        : typeof v === "string"
+          ? v
+          : Array.isArray(v) && v.every((x) => !x || typeof x !== "object")
+            ? v.map(shown).join(" · ")
+            : JSON.stringify(v);
+  // Each argument by the title the tool's schema gives it, else by its name.
+  const labels = c.labels ?? {};
   for (const [k, v] of Object.entries(c.input).slice(0, 10)) {
-    const text = typeof v === "string" ? v : JSON.stringify(v);
-    dl.append(h("dt", { text: k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
+    const text = shown(v);
+    dl.append(h("dt", { text: Object.prototype.hasOwnProperty.call(labels, k) ? labels[k]! : k }), h("dd", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }));
   }
   const allow = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: t.allow, disabled: c.busy });
   const deny = h("button", { class: "ga-btn", type: "button", text: t.deny, disabled: c.busy });

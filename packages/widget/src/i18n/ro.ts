@@ -62,6 +62,8 @@ export default {
   approvalNeeded: "Permiteți această operațiune?",
   allow: "Permiteți",
   deny: "Nu permiteți",
+  valueYes: "Da",
+  valueNo: "Nu",
   declined: "Nepermisă",
   approved: "Permisă",
   related: "Întrebări similare",
