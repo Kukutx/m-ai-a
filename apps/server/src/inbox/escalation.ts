@@ -14,6 +14,7 @@ import type { Sql } from "../db/pool.js";
 import { tenantOperatorHours, VISITOR_WAITING } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
+import type { OperatorHours } from "@m-ai-a/protocol";
 import { hoursStatus, type HoursState } from "../runs/hours.js";
 import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
@@ -29,10 +30,40 @@ const ARRIVED =
   "to_char(GREATEST(conversations.handoff_at, (SELECT max(e.created_at) FROM team_events e WHERE e.tenant_id = conversations.tenant_id " +
   "AND e.conversation_id = conversations.id AND e.kind = 'transferred')) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
 
-/** Whether the group's hours (its own, or the organization's) are open now, and when they open; null: always open. */
-async function groupHours(sql: Tx, tenantId: string, teamId: string): Promise<HoursState | null> {
-  const hours = hoursForTeam(await getTeam(sql, tenantId, teamId), await tenantOperatorHours(sql, tenantId));
-  return hours ? hoursStatus(hours, new Date()) : null;
+/** The group's hours (its own, or the organization's); null: always open. */
+async function groupHours(sql: Tx, tenantId: string, teamId: string): Promise<OperatorHours | null> {
+  return hoursForTeam(await getTeam(sql, tenantId, teamId), await tenantOperatorHours(sql, tenantId));
+}
+
+/** Whether the group's hours are open now; null: always open. */
+const openNow = (hours: OperatorHours | null): HoursState | null => (hours ? hoursStatus(hours, new Date()) : null);
+
+/** Open spans walked at most: a reminder longer than this many openings and closings is not looked for. */
+const MAX_SPANS = 400;
+
+/**
+ * When `minutes` of the hours' open time have passed since `from` (1.0.55): the time counts only while they are open,
+ * and what is left at a closing carries over to the next opening (each span read with hoursStatus, so time zones and
+ * daylight saving hold). Always open (no hours): `minutes` later. Null when an opening is not in sight.
+ */
+export function dueAt(hours: OperatorHours | null, minutes: number, from: Date): Date | null {
+  let left = minutes * 60_000;
+  let t = from.getTime();
+  if (!hours) return new Date(t + left);
+  for (let i = 0; i < MAX_SPANS; i++) {
+    const s = hoursStatus(hours, new Date(t));
+    if (!s.open) {
+      if (!s.opensAt) return null;
+      t = s.opensAt.getTime();
+      continue;
+    }
+    // Open with no closing in sight: the rest runs out within it.
+    const end = s.closesAt?.getTime() ?? Infinity;
+    if (t + left <= end) return new Date(t + left);
+    left -= end - t;
+    t = end;
+  }
+  return null;
 }
 
 /** What an escalation job carries: the request, the group it waits in and when it came there. */
@@ -67,10 +98,9 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
   if (!r?.team_id) return;
   const minutes = (await readHandoffMail(tx, conv.tenant_id, false)).reminderMinutes;
   if (minutes === null) return;
-  // While the group is closed, the time counts from its opening (none in sight: none).
-  const hours = await groupHours(tx, conv.tenant_id, r.team_id);
-  if (hours && !hours.open && !hours.opensAt) return;
-  const closedFor = hours && !hours.open ? Math.max(0, (hours.opensAt!.getTime() - Date.now()) / 1000) : 0;
+  // The reminder time counts within the group's hours from the arrival, carried over its closings (none in sight: none).
+  const due = dueAt(await groupHours(tx, conv.tenant_id, r.team_id), minutes, new Date(r.since));
+  if (!due) return;
   const payload: EscalationPayload = { conversationId: conv.id, teamId: r.team_id, since: r.since };
   // Two queuing one for the same request take turns, so it is queued once.
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`operator_escalation:${conv.id}`}, 0))`;
@@ -78,13 +108,14 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
     SELECT 1 FROM jobs WHERE tenant_id = ${conv.tenant_id} AND type = 'operator_escalation' AND payload->>'conversationId' = ${payload.conversationId}
       AND payload->>'teamId' = ${payload.teamId} AND payload->>'since' = ${payload.since}
     LIMIT 1`;
-  if (!queued) await enqueueJob(tx, conv.tenant_id, "operator_escalation", { ...payload }, { afterSeconds: closedFor + minutes * 60 });
+  if (!queued) await enqueueJob(tx, conv.tenant_id, "operator_escalation", { ...payload }, { afterSeconds: Math.max(0, (due.getTime() - Date.now()) / 1000) });
 }
 
 /**
  * The `operator_escalation` job: sends the request alert to the administrators it did not reach, only while the request
  * still waits, nobody has it, in the same group since the same arrival, within the group's hours (or the organization's;
- * none: always). Sent at most once: a failure is not tried again. Returns how many computers it reached.
+ * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. Sent at most
+ * once: a failure is not tried again. Returns how many computers it reached.
  */
 export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
   const { sql } = deps;
@@ -92,20 +123,33 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRo
   if (!p.conversationId || !p.teamId || !p.since) return 0;
   const keys = await pushKeys(deps);
   if (!keys) return 0;
-  const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
-    SELECT c.*, w.name AS site FROM (
-      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, ${sql.unsafe(ARRIVED)} AS since FROM conversations
-      WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId} AND deleted_at IS NULL AND ${sql.unsafe(VISITOR_WAITING)}
-    ) c JOIN widgets w ON w.id = c.widget_id`;
-  // Taken, closed, handed back (and asked again), or moved: nothing; a move queued its own.
-  if (!conv || conv.assignee_id || conv.team_id !== p.teamId || conv.since !== p.since) return 0;
-  // Outside the group's hours (closed again since it was queued) nobody is expected to take it.
-  const hours = await groupHours(sql, conv.tenant_id, p.teamId);
-  if (hours && !hours.open) return 0;
-  const users = await escalationRecipients(sql, conv);
-  const devices = await liveDevices(sql, conv.tenant_id, users, deps.cfg.CONSOLE_IDLE_MINUTES);
+  /** The request now, while the escalation still holds; null once it does not. */
+  const holding = async () => {
+    const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
+      SELECT c.*, w.name AS site FROM (
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, ${sql.unsafe(ARRIVED)} AS since FROM conversations
+        WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!} AND deleted_at IS NULL AND ${sql.unsafe(VISITOR_WAITING)}
+      ) c JOIN widgets w ON w.id = c.widget_id`;
+    // Taken, closed, handed back (and asked again), or moved: nothing; a move queued its own.
+    if (!conv || conv.assignee_id || conv.team_id !== p.teamId || conv.since !== p.since) return null;
+    // «No reminder» chosen since it was queued: none, as the office e-mail's reminder.
+    if ((await readHandoffMail(sql, conv.tenant_id, false)).reminderMinutes === null) return null;
+    // Outside the group's hours (closed again since it was queued) nobody is expected to take it.
+    const hours = openNow(await groupHours(sql, conv.tenant_id, p.teamId!));
+    if (hours && !hours.open) return null;
+    return conv;
+  };
+  const reachable = async (conv: AlertConversation) => liveDevices(sql, conv.tenant_id, await escalationRecipients(sql, conv), deps.cfg.CONSOLE_IDLE_MINUTES);
+  const conv = await holding();
+  if (!conv) return 0;
+  const devices = await reachable(conv);
   if (!devices.length) return 0;
-  return pushToDevices(deps, keys, devices, (language) => alertPayload("request", language, conv.site, conv.id));
+  // Read again before each batch of computers, as the request alert: one taken meanwhile sends no more.
+  const still = async () => {
+    const now = await holding();
+    return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
+  };
+  return pushToDevices(deps, keys, devices, (language) => alertPayload("request", language, conv.site, conv.id), still);
 }
 
 /** What an administrator may do: change the settings and answer visitors. */

@@ -16,7 +16,8 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
-import { deliverOperatorEscalation, escalationRecipients, queueEscalation } from "../src/inbox/escalation.js";
+import type { OperatorHours } from "@m-ai-a/protocol";
+import { deliverOperatorEscalation, dueAt, escalationRecipients, queueEscalation } from "../src/inbox/escalation.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -51,6 +52,45 @@ function browser(endpoint: string) {
   };
   return { subscription, open };
 }
+
+describe("an escalation's reminder time counts within the group's hours", () => {
+  const range = [{ from: "09:00", to: "12:30" }];
+  const weekdays = { mon: range, tue: range, wed: range, thu: range, fri: range, sat: [], sun: [] };
+  const office = (more: Partial<OperatorHours> = {}) => ({ timeZone: "Europe/Rome", weekly: weekdays, exceptions: [], ...more }) as unknown as OperatorHours;
+  const at = (iso: string, hours: OperatorHours | null) => dueAt(hours, 15, new Date(iso))?.toISOString() ?? null;
+
+  it("inside the hours with enough time left: the reminder time later", () => {
+    // Tuesday 10:00 in Rome (UTC+1): 10:15.
+    expect(at("2026-12-15T09:00:00Z", office())).toBe("2026-12-15T09:15:00.000Z");
+  });
+
+  it("10 minutes before closing: the 5 minutes left after the next opening", () => {
+    // Tuesday 12:20: 10 minutes until 12:30, then Wednesday 09:05.
+    expect(at("2026-12-15T11:20:00Z", office())).toBe("2026-12-16T08:05:00.000Z");
+  });
+
+  it("at night: the reminder time after the next opening", () => {
+    expect(at("2026-12-15T21:00:00Z", office())).toBe("2026-12-16T08:15:00.000Z");
+  });
+
+  it("closed days in between: a holiday and a weekend are skipped", () => {
+    const holiday = office({ exceptions: [{ date: "2026-12-16", yearly: false, ranges: [], note: null }] } as never);
+    expect(at("2026-12-15T11:20:00Z", holiday)).toBe("2026-12-17T08:05:00.000Z");
+    // Friday 12:20: Monday 09:05.
+    expect(at("2026-12-18T11:20:00Z", office())).toBe("2026-12-21T08:05:00.000Z");
+  });
+
+  it("over a night the clocks change: the next opening in local time", () => {
+    const daily = office({ weekly: { mon: range, tue: range, wed: range, thu: range, fri: range, sat: range, sun: range } } as never);
+    // Saturday 24 October 12:20 summer time (UTC+2); Sunday 09:05 winter time (UTC+1).
+    expect(at("2026-10-24T10:20:00Z", daily)).toBe("2026-10-25T08:05:00.000Z");
+  });
+
+  it("no hours: the reminder time later; hours that never open: none", () => {
+    expect(at("2026-12-15T11:20:00Z", null)).toBe("2026-12-15T11:35:00.000Z");
+    expect(at("2026-12-15T11:20:00Z", office({ weekly: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] } } as never))).toBeNull();
+  });
+});
 
 // Each test makes several requests and moves through the API: more than the default time on a busy machine.
 describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", { timeout: 60_000 }, () => {
@@ -286,5 +326,76 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     await computer("agnes", agnes);
     expect(await runDue()).toEqual(["/olga"]);
     await admin("DELETE", `/teams/${empty}`, undefined, 204);
+  });
+  it("a request that comes shortly before the group closes is due the rest of its reminder time after it opens again", async () => {
+    const now = new Date();
+    const m = now.getUTCHours() * 60 + now.getUTCMinutes();
+    // Open from an hour ago until 5 minutes from now, every day (not near midnight UTC, where the range would wrap).
+    if (m < 61 || m > 1430) return;
+    const hhmm = (x: number) => `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+    const r = [{ from: hhmm(m - 60), to: hhmm(m + 5) }];
+    const week = { mon: r, tue: r, wed: r, thu: r, fri: r, sat: r, sun: r };
+    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [] })} WHERE id = ${teams.anagrafe}`;
+    const { conv } = await waiting(teams.anagrafe);
+    // What is left after the closing (15 minutes less the open time before it) runs from tomorrow's opening, 23 h 55 min
+    // after the closing less the hour before: 82,500 s plus 900 s from the arrival.
+    const [job] = await escalations(conv);
+    expect(job!.due_in).toBeGreaterThan(82_500 + 900 - 15);
+    expect(job!.due_in).toBeLessThanOrEqual(82_500 + 900);
+  });
+
+  it("sends nothing once «No reminder» is chosen after it was queued", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    expect((await escalations(conv)).length).toBe(1);
+    await admin("PUT", "/handoff-mail", { addresses: [], reminderMinutes: null });
+    expect(await runDue()).toEqual([]);
+  });
+
+  it("concurrent queuing for one arrival queues one job", async () => {
+    for (let round = 0; round < 4; round++) {
+      const { conv } = await waiting(teams.anagrafe);
+      await sql`DELETE FROM jobs`;
+      await Promise.all(Array.from({ length: 4 }, () => queueEscalation(sql, { id: conv, tenant_id: tenantId }, deps.log)));
+      expect((await escalations(conv)).length, `round ${round}`).toBe(1);
+    }
+  });
+
+  it("sends nothing for a deleted conversation, and queues nothing where nobody turned alerts on", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    await sql`UPDATE conversations SET deleted_at = now() WHERE id = ${conv}`;
+    expect(await runDue()).toEqual([]);
+    await sql`DELETE FROM operator_push_devices WHERE tenant_id = ${tenantId}`;
+    try {
+      const quiet = await waiting(teams.anagrafe);
+      expect(await escalations(quiet.conv)).toEqual([]);
+    } finally {
+      for (const name of ["tina", "otto", "olga", "aldo"] as const) await computer(name, people[name]);
+    }
+  });
+
+  it("reads the request again before each batch of computers: one taken while slow push services answer sends no more", async () => {
+    const more: Person[] = [];
+    for (let i = 0; i < 8; i++) {
+      const p = await person(`amm${i}`, "admin");
+      await computer(`amm${i}`, p);
+      more.push(p);
+    }
+    try {
+      const { conv } = await waiting(teams.anagrafe);
+      const [job] = await sql<{ tenant_id: string; payload: Record<string, unknown> }[]>`
+        DELETE FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv} RETURNING tenant_id, payload`;
+      // Otto and the eight: nine computers, two batches. Aldo takes it while the first batch is sent.
+      let first = true;
+      const send: NonNullable<AlertDeps["send"]> = async () => {
+        if (first) {
+          first = false;
+          await sql`UPDATE conversations SET mode = 'human', assignee_id = ${people.aldo.id} WHERE id = ${conv}`;
+        }
+        return 201;
+      };
+      expect(await deliverOperatorEscalation({ ...deps, send }, job!)).toBe(8);
+    } finally {
+      await sql`UPDATE console_users SET disabled = true WHERE id = ANY(${more.map((p) => p.id)})`;
+    }
   });
 });
