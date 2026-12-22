@@ -52,6 +52,15 @@ describe("operator hours' texts in the assistant's form of address", () => {
     expect(messages("it", "formal").handoffRecordedSoon).toBe(text);
   });
 
+  it("a request to a group names it, with when it is back (1.0.56); the name as written", () => {
+    expect(recordedText(office, closed, "it", now, undefined, "Ufficio Anagrafe")).toBe(
+      "Ho inoltrato la richiesta a: Ufficio Anagrafe. Al momento non c'è nessuno disponibile. Il servizio riprende lunedì alle 9:00: la risposta arriverà qui.",
+    );
+    expect(recordedText(office, closed, "en", now, undefined, "Front $& desk {when}")).toBe(
+      "I've passed your request to: Front $& desk {when}. Nobody there is available right now: they are back on Monday at 9:00 and will answer you here.",
+    );
+  });
+
   it("a request moved while nobody can answer says where it went and when they are back; a name is put in as it is (1.0.56)", () => {
     const away = { open: false, opensAt: null, closesAt: null };
     expect(movedText(office, closed, "it", now, undefined, "Anagrafe")).toBe(
