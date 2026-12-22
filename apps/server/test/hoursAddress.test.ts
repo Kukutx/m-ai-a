@@ -56,7 +56,7 @@ describe("operator hours' texts in the assistant's form of address", () => {
     const { out, ...reads } = texts();
     expect(reads).toEqual({ formal: 0, informal: 0 });
     expect(out).toEqual({
-      recorded: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna lunedì alle 9:00 e ti risponderà qui.",
+      recorded: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team torna lunedì alle 9:00: la risposta arriverà qui.",
       closed: "Al momento non c'è nessuno del team disponibile. Il team torna lunedì alle 9:00.",
       availability: "Il team torna lunedì alle 9:00.",
     });

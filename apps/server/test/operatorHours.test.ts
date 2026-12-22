@@ -245,7 +245,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     }
     // The default form: the usual texts, as before.
     await setHours(closedNow("message"));
-    expect((await handoff(await visitor())).message).toMatch(/^Ho inoltrato la tua richiesta al team\./);
+    expect((await handoff(await visitor())).message).toMatch(/^Ho inoltrato la richiesta al team\./);
     await setHours(null);
   });
 
