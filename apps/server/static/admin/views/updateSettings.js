@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings: updates of the installation
 import { tx } from "../lib/i18n.js";
 import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, viewerZone } from "../lib/ui.js";
-import { check, field, row } from "../lib/form.js";
+import { check, field, narrow, row } from "../lib/form.js";
 import { timeSelect, zoneSelect } from "./hours.js";
 
 /** A host script that asks every quarter of an hour counts as set up while it asked within the last hour. */
@@ -87,9 +87,9 @@ export function updatesCard(view) {
     ),
     hostOff,
     checkWarning,
-    // The window, then the clock it is read on (two fields side by side at most).
+    // The window, then the clock it is read on: a short value alone, so one column wide (as in the operators' hours).
     row(field(tx("Window start"), from), field(tx("Window end"), to)),
-    row(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
+    narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,
     last,
     msg,
