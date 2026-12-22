@@ -1,9 +1,9 @@
 ### Before you upgrade
 
-- **Quality tests score two kinds of case differently.**
-  - A case with no checks (a plain question, imported one per line) passes only when the assistant answered it, as Insights count a question with an answer. It no longer passes with any text. A refusal or a handoff does not count. Nor, for an assistant with knowledge sources, does an answer whose search found nothing and that cites nothing, or one that, answering only from its sources, searched again and still cites none. The console's results say why such a case failed.
-  - An expected answer too short to have key terms («No.», «?») is compared by all its words when no judge model scores it; before, it matched any answer.
-  - Suites whose cases have checks, and answers that are answers, keep their grades: run a suite once after the update to see where these two cases stand.
+- **Quality tests score some cases differently.** Suites whose cases have checks, and answers that are answers, keep their grades: run a suite once after the update to see where these cases stand.
+  - A case with no checks (a plain question, imported one per line) passes only when the assistant answered it, as Insights count a question with an answer. It no longer passes with any text. A refusal or a handoff does not count. Nor, for an assistant with knowledge sources, does an answer whose search found nothing and that cites nothing, or one that, answering only from its sources, looked in them again and still cites none. A greeting or a thank-you asks nothing, so any answer to it counts. The console's results say why such a case failed.
+  - An expected answer too short to have key terms («No.») is compared by all its words when no judge model scores it; before, it matched any answer. One without a letter or a digit («?») matches no answer, and the judge model is not asked.
+  - When the judge's reply gives two different scores and one of them is a fail, the case no longer passes by its key terms alone.
 
 ### Fixes
 
@@ -18,4 +18,4 @@
 
 ### Correzioni
 
-- **Test di qualità: il voto del giudice è letto in modo più sicuro.** Se la risposta del giudice contiene due voti diversi, non ne vale nessuno e si confrontano le parole chiave. Il testo valutato non può più alterare le istruzioni date al giudice.
+- **Test di qualità: il voto del giudice è letto in modo più sicuro.** Se la risposta del giudice contiene due voti diversi, non ne vale nessuno: si confrontano le parole chiave, e la domanda non passa se uno dei due voti è insufficiente. Il testo valutato non può più alterare le istruzioni date al giudice.

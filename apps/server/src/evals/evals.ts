@@ -464,12 +464,8 @@ const SCORE = /\bscore[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/gi;
 const SCORE_LINE = /^[\s>*_#-]*score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/i;
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
 
-/**
- * The judge's score: the one its score lines give; in a reply without one, the one it names. Null when the reply names no
- * score, or names different ones: the prompt asks for one score line, and a reply that gives two may be quoting a score
- * from the texts it grades (no guess is made). `end`: where the first score line (or score) ends, for the reason after it.
- */
-export function judgeScore(reply: string): { score: number; end: number } | null {
+/** The scores a judge's reply gives, each with where it ends: those of its score lines; in a reply without one, those it names. */
+function scoresIn(reply: string): { score: number; end: number }[] {
   const found: { score: number; end: number }[] = [];
   let at = 0;
   for (const line of reply.split("\n")) {
@@ -478,15 +474,31 @@ export function judgeScore(reply: string): { score: number; end: number } | null
     at += line.length + 1;
   }
   if (!found.length) for (const m of reply.matchAll(SCORE)) found.push({ score: Number(m[1]), end: m.index + m[0].length });
-  if (!found.length || found.some((f) => f.score !== found[0]!.score)) return null;
-  return found[0]!;
+  return found;
 }
 
 /**
- * The judge prompt's own tags written inside a text it quotes become plain text (`</answer>` as `&lt;/answer>`), also
- * with invisible characters (a zero-width space, a soft hyphen) or spaces inside, or in full-width form (`＜／answer＞`).
+ * The judge's score. Null when the reply gives no score, or different ones: the prompt asks for one score line, and a
+ * reply that gives two may be quoting a score from the texts it grades (no guess is made). `end`: where the first score
+ * line (or score) ends, for the reason after it.
  */
-const PROMPT_TAG = /[<＜](?=[\s\p{Cf}]*[/／]?[\s\p{Cf}]*(?:question|reference|answer)\b)/giu;
+export function judgeScore(reply: string): { score: number; end: number } | null {
+  const found = scoresIn(reply);
+  return found.length && found.every((f) => f.score === found[0]!.score) ? found[0]! : null;
+}
+
+/** Characters that show nothing (a zero-width space, a soft hyphen, a variation selector): a tag reads the same with them. */
+const UNSEEN = "\\p{Default_Ignorable_Code_Point}\\p{Cf}";
+/** A tag's name with unseen characters between its letters and in full-width form (`ａｎｓｗｅｒ`). */
+const tagName = (name: string) => [...name].map((c) => `[${c}${String.fromCodePoint(c.codePointAt(0)! + 0xfee0)}]`).join(`[${UNSEEN}]*`);
+/**
+ * The judge prompt's own tags written inside a text it quotes become plain text (`</answer>` as `&lt;/answer>`), also
+ * with unseen characters or spaces inside, or in full-width form (`＜／answer＞`).
+ */
+const PROMPT_TAG = new RegExp(
+  `[<＜﹤](?=[\\s${UNSEEN}]*(?:[/／][\\s${UNSEEN}]*)?(?:${["question", "reference", "answer"].map(tagName).join("|")})(?![${UNSEEN}]*[\\p{L}\\p{N}_]))`,
+  "giu",
+);
 export const quotedForJudge = (text: string): string => text.replace(PROMPT_TAG, "&lt;");
 
 /** Why a judge model gave no score: its call failed or ran out of time, or its reply had none. */
@@ -496,6 +508,8 @@ export async function judgeAnswer(
   models: ModelRegistry,
   p: { alias: string; question: string; reference: string; answer: string; signal?: AbortSignal; log?: Pick<Logger, "warn"> },
 ): Promise<Check> {
+  // A reference without a letter or a digit («?») states nothing a judge could compare: no answer matches it.
+  if (!/[\p{L}\p{N}]/u.test(p.reference)) return lexicalCheck(p.answer, p.reference);
   const out = await models.completeWithReason(p.alias, {
     system: JUDGE_SYSTEM,
     // The texts cannot open or close the prompt's tags; one without them is quoted as it is.
@@ -526,8 +540,12 @@ export async function judgeAnswer(
   const status = out.text === null ? out.status : undefined;
   p.log?.warn({ alias: p.alias, reason: miss, ...(status ? { status } : {}) }, "quality test: the judge model gave no score, key terms compared instead");
   const check = lexicalCheck(p.answer, p.reference, " (judge did not answer)", miss);
+  if (!out.text) return check;
+  // Different scores, one of them a fail: the judge may have failed the answer, so its key terms do not pass it.
+  const lowest = Math.min(1, ...scoresIn(out.text).map((f) => (f.score - 1) / 4));
+  const doubt = lowest < JUDGE_PASS ? { passed: false, score: Math.min(check.score, lowest) } : {};
   // The start of a reply without a score, so the console shows why (test content; never logged).
-  return out.text ? { ...check, params: { ...check.params, reply: out.text.replace(/\s+/g, " ").slice(0, JUDGE_REPLY_CHARS) } } : check;
+  return { ...check, ...doubt, params: { ...check.params, reply: out.text.replace(/\s+/g, " ").slice(0, JUDGE_REPLY_CHARS) } };
 }
 
 /** The judge check by key terms only: without a judge model, or `judge` says why the judge model gave no score. */

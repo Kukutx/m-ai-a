@@ -531,10 +531,12 @@ function checkProblem(c) {
     case "judge": {
       const lexical = p.lexical ?? /^lexical match (\d+)%/.exec(d)?.[1];
       if (c.code === "lexical_match" || lexical !== undefined) {
+        // The share of key words: `score` is lower when the AI model's reply gave different scores, one of them a fail.
+        const share = pctOf(p.percent === undefined ? c.score : p.percent / 100);
         // `judge`: there was a judge model, but it gave no score (call failed, out of time, or no score in its reply).
         return p.judge
-          ? tx("{0} of the reference answer's key words (the AI model gave no score)", pctOf(c.score))
-          : tx("{0} of the reference answer's key words (no AI model compared them)", pctOf(c.score));
+          ? tx("{0} of the reference answer's key words (the AI model gave no score)", share)
+          : tx("{0} of the reference answer's key words (no AI model compared them)", share);
       }
       const score = p.score ?? /^score (\d)\/5$/.exec(d)?.[1] ?? Math.round(c.score * 4) + 1;
       return tx("Score {0} of 5", score);

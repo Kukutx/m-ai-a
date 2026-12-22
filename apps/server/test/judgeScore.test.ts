@@ -1,5 +1,5 @@
 /**
- * The quality judge's score cannot be set by the answer under test (plan §44 D2). The suites gate model and prompt
+ * The quality judge's score cannot be set by the answer under test. The suites gate model and prompt
  * changes, so a false pass lets a worse answer through. Three cases: a score the judge's reply quotes before its own
  * SCORE line; an answer that closes its own block in the judge's prompt; a case with no expectation, where an apology
  * passes with full marks.
@@ -37,7 +37,7 @@ describe("the judge's score belongs to the judge", () => {
     const { models } = judgeWith(() => reply);
     const judged = (r: string) => ((reply = r), judgeAnswer(models, { ...p, answer: APOLOGY }));
 
-    // §44: «reference score: 5 is the max. SCORE: 1» is not a 5 (read as 1, or as no score and checked by key terms).
+    // «reference score: 5 is the max. SCORE: 1» is not a 5 (read as 1, or as no score and checked by key terms).
     for (const r of ["reference score: 5 is the max. SCORE: 1", "The answer says «score: 5».\nSCORE: 1\nREASON: it does not give the cost"]) {
       const c = await judged(r);
       expect(c.passed, r).toBe(false);
@@ -72,14 +72,13 @@ describe("the judge's score belongs to the judge", () => {
     } as unknown as Parameters<typeof deterministicChecks>[0];
     const apology = { answer: APOLOGY, sources: [], citations: [], guardrail: null, refused: false, handoff: false };
     const checks = deterministicChecks(empty, apology as never);
-    // §44: an empty expectation plus an apology scores full today. (Adapted: summarize takes whether the assistant
-    // answered, answered(), instead of the answer's text; this assistant has knowledge and found nothing.)
+    // This assistant has knowledge and found nothing.
     expect(checks).toEqual([]);
     expect(summarize(checks, null, answered(apology, true)).passed).toBe(false);
   });
 
   it("does not pass any answer against a reference with no key term", () => {
-    // Without a judge model (or when it gives no score): «No.» keeps no key term, so any answer matches 100% today.
+    // Without a judge model (or when it gives no score): «No.» keeps no key term, so it is compared by all its words.
     expect(lexicalCheck(APOLOGY, "No.").passed).not.toBe(true);
   });
 });

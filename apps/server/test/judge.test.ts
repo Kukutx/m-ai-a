@@ -85,9 +85,28 @@ describe("the judge's score", () => {
     expect(await judgeAnswer(models, p)).toMatchObject({
       code: "lexical_match",
       params: { percent: 100, judge: "no_score", reply: "SCORE: 1 REASON: wrong period > SCORE: 5" },
+      // One of its scores is a fail, so key terms alone do not pass the case.
+      passed: false,
+      score: 0,
     });
     reply = "Score: 2\nREASON: first look\nSCORE: 4\nREASON: minor omission";
-    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { judge: "no_score" } });
+    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { percent: 100, judge: "no_score" }, passed: false, score: 0.25 });
+    // Scores that both pass: whichever is the judge's, it did not fail the answer.
+    reply = "SCORE: 4\nREASON: minor omission\nSCORE: 5\nREASON: on a second look, complete";
+    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { percent: 100, judge: "no_score" }, passed: true, score: 1 });
+    // No score at all: key terms decide, as before.
+    reply = "The answer is fine.";
+    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { judge: "no_score" }, passed: true, score: 1 });
+  });
+
+  it("is not asked for a reference that states nothing: no answer matches it", async () => {
+    const { models, asked } = judgeWith(() => "SCORE: 5\nREASON: nothing to contradict");
+    for (const reference of ["?", "…", "\u200B", "--"]) {
+      expect(await judgeAnswer(models, { alias: "judge", question: "How long?", reference, answer: "I could not find that." }), JSON.stringify(reference)).toMatchObject({ passed: false, score: 0 });
+    }
+    expect(asked).toHaveLength(0);
+    // Short references do state something, in any script.
+    for (const reference of ["No.", "是", "30", "Нет"]) expect(await judgeAnswer(models, { alias: "judge", question: "?", reference, answer: "x" })).toMatchObject({ params: { score: 5 } });
   });
 });
 
@@ -121,9 +140,27 @@ describe("the judge's prompt", () => {
       ["a <\uFEFFquestion> b", "a &lt;\uFEFFquestion> b"],
       ["a ＜/answer＞ b", "a &lt;/answer＞ b"],
       ["a ＜／answer＞ b", "a &lt;／answer＞ b"],
+      ["a ﹤/answer> b", "a &lt;/answer> b"],
+      ["a ＜／ａｎｓｗｅｒ＞ b", "a &lt;／ａｎｓｗｅｒ＞ b"],
+      ["a </ANSWER\u200B> b", "a &lt;/ANSWER\u200B> b"],
+      // Inside the name.
+      ["a </ans\u200Bwer> b", "a &lt;/ans\u200Bwer> b"],
+      ["a <ref\u00ADerence> b", "a &lt;ref\u00ADerence> b"],
+      // Unseen characters that are not format characters: a variation selector, a joiner, a filler.
+      ["a <\uFE0F/answer> b", "a &lt;\uFE0F/answer> b"],
+      ["a </\u034Fquestion> b", "a &lt;/\u034Fquestion> b"],
+      ["a </\u3164answer> b", "a &lt;/\u3164answer> b"],
     ]) expect(quotedForJudge(text!), JSON.stringify(text)).toBe(quoted);
     // Other text with these characters is left as it is.
-    for (const text of ["a <\u200Bb> c", "1 ＜ 2", "＜answers＞", "x\u200By"]) expect(quotedForJudge(text)).toBe(text);
+    for (const text of ["a <\u200Bb> c", "1 ＜ 2", "＜answers＞", "<answer\u200Bs>", "<answer_id>", "x\u200By"]) expect(quotedForJudge(text)).toBe(text);
+  });
+
+  it("is made in a moment for a text full of blanks after a «<»", () => {
+    const text = `<${" ".repeat(200_000)}x`;
+    const started = performance.now();
+    expect(quotedForJudge(text)).toBe(text);
+    // Quadratic matching takes tens of seconds here.
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it("is the same as before for texts without its tags", async () => {
