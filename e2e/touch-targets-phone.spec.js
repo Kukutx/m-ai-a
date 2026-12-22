@@ -100,13 +100,14 @@ test("a tap near a field's «?» opens its text, a tap on the field's edge goes 
   await signIn(page, { lang: "it" });
   const shown = await open(page, "actions");
   await shown.getByRole("button", { name: "Nuova azione" }).first().click();
-  const line = page.locator("dialog[open] .label-line").filter({ hasText: "URL" });
-  const more = line.locator(".hint-more");
-  const field = page.locator("dialog[open] label", { has: line }).locator("input");
+  const label = page.locator("dialog[open] label", { has: page.locator(".label-line", { hasText: /^URL/ }) });
+  const more = label.locator(".hint-more");
+  const field = label.locator("input");
   await field.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const [q, f] = [await more.boundingBox(), await field.boundingBox()];
   const x = q.x + q.width / 2;
-  await page.touchscreen.tap(x, f.y + 2);
+  // On the first 4 to 6 px Chrome itself gives a finger's tap to the smaller target beside, as it did with the target of before.
+  await page.touchscreen.tap(x, f.y + 8);
   await expect(field).toBeFocused();
   await expect(more).toHaveAttribute("aria-expanded", "false");
   // 26 px above the circle's middle: past the circle and the target of before, inside the one of 44 px.

@@ -100,9 +100,7 @@ export function presenceBox() {
 /** «Away» by the name in the account menu, on every page, while the person is away; nothing for those who do not answer. */
 export function awayMark() {
   const mark = h("span", { class: "role who-away", hidden: true, text: tx("Away") });
-  const draw = (state) => (mark.hidden = !(state.answers && state.away));
-  views.add({ el: mark, draw });
-  if (last) draw(last);
+  views.add({ el: mark, draw: (state) => (mark.hidden = !(state.answers && state.away)) });
   read();
   return mark;
 }
