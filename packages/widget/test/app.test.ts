@@ -903,10 +903,13 @@ describe("focus", () => {
       await until(() => w.$(".ga-confirm"));
       expect([...w.$$(".ga-confirm > p")].map((p) => p.textContent)).toEqual([STRINGS.it.approvalNeeded, ...(sent ? [sent] : [])]);
       expect(w.$(".ga-confirm > p + b")!.nextElementSibling!.textContent).toBe(sent ?? "orderA-1");
+      expect(!!w.$(".ga-confirm > b + .ga-confirm-note")).toBe(!!sent);
       const said = `${STRINGS.it.approvalNeeded} Rimborso${sent ? ` ${sent}` : ""}`;
       await until(() => [...w.$$("[aria-live]")].some((x) => x.textContent === said));
       w.handle.destroy();
     }
+    // Read as the values are: the card's text colour and their size, not the small grey of its label.
+    expect(STYLES).toContain(".ga-confirm .ga-confirm-note{margin-bottom:8px;font-size:var(--ga-fs-sm);color:inherit}");
   });
   const decided = (w: ReturnType<typeof mount>) => w.sent.filter((r) => r.path === "/v1/runs/run_1/tool-results").map((r) => r.body);
 
