@@ -91,11 +91,6 @@ const named = (page) => page.locator("details.account summary .name");
  * sign in again over the page (as it does for a session that just ended), not what these tests look at.
  */
 const steadyCount = (page) => page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
-/** The page on screen has loaded: a slow one shows its title above "Loading…", with more of its reads still to come. */
-const pageLoaded = async (page) => {
-  await expect(page.locator("section.page:not(.pending, [aria-busy])")).toHaveCount(1);
-  await expect(page.locator("section.page[aria-busy], section.page.pending")).toHaveCount(0);
-};
 /** The tab is looked at again. */
 const lookAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
@@ -265,7 +260,6 @@ test("the same person signed in again after their role or sites were lowered: an
 
   // Elsewhere an editor is made an agent (their sessions end) and signs in again in this browser: the tab looked at
   // again shows what an agent may open, not the editor's pages.
-  await pageLoaded(page);
   expect((await admin(request, "PATCH", `/users/${id}`, { role: "agent" })).status()).toBe(200);
   await cookieOf(context, baseURL, email);
   await lookAgain(page);
@@ -275,7 +269,6 @@ test("the same person signed in again after their role or sites were lowered: an
 
   // Their sites are narrowed and they sign in again: the same role, yet the page is drawn afresh for one site (nothing
   // typed: drawn again in place, not reloaded).
-  await pageLoaded(page);
   await page.evaluate(() => {
     document.querySelector(".nav").setAttribute("data-drawn-before", "");
     window.__samePage = true;
