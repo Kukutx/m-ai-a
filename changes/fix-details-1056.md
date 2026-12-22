@@ -51,7 +51,7 @@
 - **The Overview's chart** has whole numbers on its lines and each date under its own bar (it showed two dates at the two
   ends and lines without a number). It is as tall as the list beside it, up to a height that is easy to read; a longer
   list goes across the page, under the chart, and without conversations the card is as short as its sentence. What needs
-  attention says in words what is wrong with a source or a connected tool (the server's own words are under «Technical details»).
+  attention says in words what is wrong with a source or a connected tool.
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
   On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's
