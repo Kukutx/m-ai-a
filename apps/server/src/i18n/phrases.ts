@@ -14,8 +14,17 @@ const languageFor = (language: string | null | undefined): Language => languageO
 const localeFor = (language: Language) => FORMAT_LOCALE[language] ?? language;
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (all, key: string) => values[key] ?? all);
 
+/** Formats made once per locale, time zone and parts: making one takes far longer than using it, and the public config says a return in every language. */
+const formats = new Map<string, Intl.DateTimeFormat>();
+function format(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.DateTimeFormat(locale, options)));
+  return f;
+}
+
 /** A day in a time zone as YYYY-MM-DD. */
-const dayIn = (at: Date, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+const dayIn = (at: Date, timeZone: string) => format("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
 
 export type WhenKind = keyof WhenTexts;
 
@@ -29,7 +38,7 @@ export function whenKind(at: Date, now: Date, timeZone: string): WhenKind {
 
 /** A time as the language writes it ("9:00"), and whether it is from 1:00 to 1:59 (said in the singular in some languages). */
 function clock(language: Language, at: Date, timeZone: string): { time: string; one: boolean } {
-  const f = new Intl.DateTimeFormat(localeFor(language), { hour: "numeric", minute: "2-digit", hourCycle: "h23", timeZone });
+  const f = format(localeFor(language), { hour: "numeric", minute: "2-digit", hourCycle: "h23", timeZone });
   const hour = Number(f.formatToParts(at).find((p) => p.type === "hour")?.value);
   return { time: f.format(at), one: hour === 1 };
 }
@@ -37,7 +46,7 @@ function clock(language: Language, at: Date, timeZone: string): { time: string; 
 /** The day and month ("14 dicembre"), with the language's form of the first day ("1er décembre"). */
 function dateOf(language: Language, at: Date, timeZone: string): string {
   const first = messages(language).when.firstDay;
-  return new Intl.DateTimeFormat(localeFor(language), { day: "numeric", month: "long", timeZone })
+  return format(localeFor(language), { day: "numeric", month: "long", timeZone })
     .formatToParts(at)
     .map((p) => (p.type === "day" && first && Number(p.value) === 1 ? first : p.value))
     .join("");
@@ -52,7 +61,7 @@ export function whenText(language: string | null | undefined, at: Date, now: Dat
   const w = messages(l).when;
   const { time, one } = clock(l, at, timeZone);
   const texts: WhenTexts = one ? { ...w.at, ...w.atOne } : w.at;
-  const weekday = new Intl.DateTimeFormat(localeFor(l), { weekday: "long", timeZone }).format(at);
+  const weekday = format(localeFor(l), { weekday: "long", timeZone }).format(at);
   return fill(texts[whenKind(at, now, timeZone)], { time, weekday, date: dateOf(l, at, timeZone) });
 }
 
