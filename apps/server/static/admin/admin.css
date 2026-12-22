@@ -153,6 +153,14 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
   .grid>.stat:not(.kpi){padding:var(--space-4)}
   .grid>.stat:not(.kpi) .v{font-size:min(1.5rem,20cqi)}
 }
+/* The figures with an icon and lines of detail need their room in the reader's text size, not in px (1.0.56): the steps
+   for three and for five to a row again in rem (542 and 914 px at the browser's usual 16 px, so nothing changes there).
+   At 125 % text a 1366 px laptop shows Overview's five as three and two, where five in a row cut their words. */
+@container tiles (max-width:33.874rem){.grid.grid:has(>.kpi)>*:nth-child(n){--cols:1}}
+@container tiles (min-width:33.875rem) and (max-width:57.124rem){
+  .grid.grid:has(>.kpi:nth-child(5):last-child)>*:nth-child(n){--cols:2}
+  .grid.grid:has(>.kpi:nth-child(5):last-child)>*:nth-child(-n+3){--cols:3}
+}
 .grid>.card{margin:0}
 /* A detail too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
@@ -162,6 +170,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    tile narrower than its longest one is as wide as it, so it takes a row of its own rather than splitting it. */
 .stat .v,.stat .k{overflow-wrap:normal}
 .grid>.stat{min-width:min-content}
+/* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
+.grid>.kpi{overflow-wrap:break-word}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -1044,6 +1054,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 td.row .btn.row-more{padding:4px 6px}
+/* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
+td.row .btn.row-more>.icon{margin-block:-1px}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}

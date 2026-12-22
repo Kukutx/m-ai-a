@@ -1,0 +1,148 @@
+// What can be done with a row of a list (1.0.56, lib/ui.js rowAction): a word on a large screen, an icon on a small laptop
+// (on a phone: row-actions-phone.spec.js), always with the word as its name; what deletes keeps its word. The row looks
+// the same whether it is pointed at or not.
+import { expect, openPage, seed, signIn, test } from "./helpers.js";
+
+const PAGE = "section.page:not(.pending)";
+const shown = (page) => page.locator(PAGE);
+const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
+
+/** Each action of the rows shown: its name, whether its word and its icon are seen, its box. */
+const actions = (page) =>
+  page.evaluate((sel) =>
+    [...document.querySelectorAll(`${sel} tbody>tr>td.row`)].map((cell) =>
+      [...cell.querySelectorAll("button")]
+        .filter((b) => b.checkVisibility() && !b.closest(".row-menu"))
+        .map((b) => {
+          const word = b.querySelector(".row-act-name") ?? b;
+          const style = getComputedStyle(word);
+          const box = b.getBoundingClientRect();
+          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: !b.querySelector(".icon") || b.querySelector(".icon").getBBox().width > 0, width: box.width, height: box.height, top: box.top };
+        }),
+    ), PAGE);
+
+/** A webhook, so its list has a row; removed after the test. */
+async function withWebhook(page, run) {
+  const res = await page.request.post("/v1/admin/webhooks", { headers: headers(), data: { url: "https://hooks.example.com/row", events: ["handoff.requested"] } });
+  expect(res.status(), await res.text()).toBe(201);
+  try {
+    await run();
+  } finally {
+    await page.request.delete(`/v1/admin/webhooks/${(await res.json()).id}`, { headers: headers() });
+  }
+}
+
+const LISTS = {
+  assistants: ["Edit", "History", "Delete"],
+  widgets: ["Embed", "Edit", "Pause"],
+  webhooks: ["Edit", "Send test", "Deliveries", "Delete"],
+};
+
+for (const [width, height, small] of [
+  [1366, 768, true],
+  [1526, 790, false],
+  [2576, 1300, false],
+]) {
+  test.describe(`${width} px`, () => {
+    test.use({ viewport: { width, height } });
+
+    test(`a row's actions are ${small ? "icons that say their word on focus and on hover" : "words"}, on one line and as tall as each other`, async ({ page }) => {
+      await signIn(page);
+      await withWebhook(page, async () => {
+        for (const [view, names] of Object.entries(LISTS)) {
+          await openPage(page, view);
+          const rows = await actions(page);
+          expect(rows.length, view).toBeGreaterThan(0);
+          for (const row of rows) {
+            const own = row.filter((a) => !a.menu);
+            expect(own.map((a) => a.name), view).toEqual(names);
+            for (const a of own) {
+              const keepsWord = a.name === "Delete";
+              expect({ name: a.name, word: a.word, icon: a.icon }, view).toEqual({ name: a.name, word: keepsWord || !small, icon: small && !keepsWord });
+              expect(a.drawn, `${view} ${a.name}: its icon has a drawing`).toBe(true);
+              expect(a.width, `${view} ${a.name}`).toBeGreaterThanOrEqual(32);
+            }
+            expect(Math.max(...row.map((a) => a.top)) - Math.min(...row.map((a) => a.top)), `${view}: one line`).toBeLessThan(1);
+            expect(Math.max(...row.map((a) => a.height)) - Math.min(...row.map((a) => a.height)), `${view}: one height`).toBeLessThan(1);
+          }
+        }
+      });
+    });
+
+    test("a row pointed at looks like the others: only the action pointed at is drawn as a button", async ({ page }) => {
+      await signIn(page);
+      await openPage(page, "widgets");
+      const row = shown(page).locator("tbody>tr").first();
+      const look = () => row.locator("td.row button:not(.row-menu button)").evaluateAll((els) => els.filter((b) => b.checkVisibility()).map((b) => { const s = getComputedStyle(b); return [s.borderColor, s.backgroundColor, s.color, s.width].join(" "); }));
+      await page.mouse.move(0, 0);
+      const still = await look();
+      await row.locator("td").first().hover();
+      // Longer than the buttons' own transition.
+      await page.waitForTimeout(300);
+      expect(await look()).toEqual(still);
+      const edit = row.getByRole("button", { name: "Edit", exact: true });
+      await edit.hover();
+      await page.waitForTimeout(300);
+      const now = await look();
+      expect(now.filter((l, i) => l !== still[i])).toHaveLength(1);
+      // The word on hover: the browser's tip, over the icon only.
+      await expect(edit).toHaveAttribute("title", small ? "Edit" : "");
+    });
+  });
+}
+
+test.describe("with the keyboard on a small laptop", () => {
+  test.use({ viewport: { width: 1366, height: 768 } });
+
+  test("an icon shows its word over it while it has the focus, whole and inside the window, until Escape", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "assistants");
+    const row = shown(page).locator("tbody>tr").first();
+    const edit = row.getByRole("button", { name: "Edit", exact: true });
+    const word = edit.locator(".row-act-name");
+    await expect(word).toHaveCSS("opacity", "0");
+    await row.getByRole("button", { name: "History", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(edit).toBeFocused();
+    await expect(word).toHaveCSS("opacity", "1");
+    const [w, b] = [await word.boundingBox(), await edit.boundingBox()];
+    expect(w.y + w.height).toBeLessThanOrEqual(b.y + 1);
+    expect(w.x).toBeGreaterThan(0);
+    expect(w.x + w.width).toBeLessThanOrEqual(1366);
+    // Nothing drawn over it: not cut by its cell, its card or the row above.
+    expect(await word.evaluate((el) => { el.style.pointerEvents = "auto"; const r = el.getBoundingClientRect(); const hit = [0.1, 0.5, 0.9].map((x) => document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2) === el); el.style.pointerEvents = ""; return hit; })).toEqual([true, true, true]);
+    await page.keyboard.press("Escape");
+    await expect(word).toHaveCSS("opacity", "0");
+    await expect(edit).toBeFocused();
+  });
+});
+
+for (const [width, height] of [
+  [1093, 614],
+  [1366, 768],
+  [1920, 1080],
+  [2576, 1300],
+]) {
+  test.describe(`API keys, ${width} px`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("a key's actions are on one line, each under the same action of the row above", async ({ page }) => {
+      await page.route("**/v1/admin/keys", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json: ["Website", "A key with quite a long name for reports", "Chat"].map((name, i) => ({ id: `0000000${i}`, name, prefix: `key_${i}`, scopes: ["chat:write"], access: ["public"], createdAt: "2026-12-01T08:00:00Z", lastUsedAt: i ? null : "2026-12-20T08:00:00Z" })) })
+          : route.continue());
+      await signIn(page, { lang: "it" });
+      await page.evaluate(() => (location.hash = "#/settings"));
+      const keys = shown(page).locator(".set-keys");
+      await expect(keys.locator("tbody>tr")).toHaveCount(3);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      const boxes = await keys.locator("tbody>tr").evaluateAll((rows) => rows.map((tr) => [...tr.querySelectorAll("td.row button")].map((b) => { const r = b.getBoundingClientRect(); return { name: b.textContent, left: Math.round(r.left), top: Math.round(r.top) }; })));
+      for (const row of boxes) {
+        expect(row.map((b) => b.name)).toEqual(["Rinomina", "Revoca"]);
+        expect(row[0].top).toBe(row[1].top);
+        expect(row.map((b) => b.left)).toEqual(boxes[0].map((b) => b.left));
+      }
+      expect(await keys.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  });
+}

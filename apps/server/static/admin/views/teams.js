@@ -6,7 +6,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, formActions, guardUnsaved, h, helpToggle, markUnsaved, modal, notice, present, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
+import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, formActions, guardUnsaved, h, helpToggle, markUnsaved, modal, notice, present, rowAction, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
 import { check, field, narrow, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
@@ -258,7 +258,7 @@ export async function teams(main) {
             { class: "rp-tools" },
             h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
             h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
+            rowAction("edit", tx("Edit"), { class: "ghost", "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
             h("button", {
               class: "btn ghost danger",
               type: "button",
