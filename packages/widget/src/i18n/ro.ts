@@ -50,6 +50,7 @@ export default {
   approved: "Permisă",
   related: "Întrebări similare",
   handoffFailed: "Nu a fost posibilă contactarea unui operator. Încercați din nou.",
+  handoffLimited: "Prea multe solicitări de a vorbi cu o persoană de la această conexiune. Încercați din nou mai târziu.",
   agentJoined: "Vă răspunde {name}",
   backToAssistant: "Acum vă răspunde din nou asistentul virtual",
   handoffClosed: "Solicitarea dumneavoastră a fost închisă. Puteți continua să adresați întrebări asistentului virtual.",

@@ -50,6 +50,7 @@ export default {
   approved: "已允许",
   related: "相关问题",
   handoffFailed: "无法联系工作人员，请重试。",
+  handoffLimited: "此网络发出的转人工请求过多，请稍后再试。",
   agentJoined: "{name} 已加入对话",
   backToAssistant: "已切换回 AI 助手",
   handoffClosed: "您的人工服务请求已结束，可以继续向 AI 助手提问。",

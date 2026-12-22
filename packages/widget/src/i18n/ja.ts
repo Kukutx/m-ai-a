@@ -50,6 +50,7 @@ export default {
   approved: "許可しました",
   related: "関連する質問",
   handoffFailed: "チームに連絡できませんでした。もう一度お試しください。",
+  handoffLimited: "この接続から担当者への依頼が多すぎます。しばらくしてからもう一度お試しください。",
   agentJoined: "{name} が会話に参加しました",
   backToAssistant: "アシスタントとの会話に戻りました",
   handoffClosed: "お問い合わせは終了しました。引き続きアシスタントにご質問いただけます。",

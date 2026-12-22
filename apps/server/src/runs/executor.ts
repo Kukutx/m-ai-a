@@ -609,19 +609,22 @@ export class RunExecutor {
         const card = messages(spoken.language).handoffCard;
         await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
       };
+      /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
+      let allowed: Promise<boolean> | undefined;
+      const newRequestAllowed = () =>
+        (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
       const onHandoff = async (reason: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
         // one (none, or it ended meanwhile: cancelled, at the limit, closed) the visitor is offered a person instead.
-        // Without asking first, a request counts against the person button's limits; past them the visitor is offered a
-        // person instead, and their «Sì» meets the same limits.
-        const limited = !askFirst && !!job.limits && !!this.opts.handoffAllowed && !(await this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }));
-        const r = limited
-          ? null
-          : askFirst
-            ? await requestHandoff({ sql, models, log: this.log, bus: this.bus }, { ...asked, onlyOpen: true })
-            : await requestHandoff({ sql, models, log: this.log, bus: this.bus }, asked);
+        // Without asking first, an open request is reminded as when asking first; only a new one counts against the
+        // person button's limits, once per answer. Past them the visitor is offered a person instead, and their «Sì»
+        // meets the same limits.
+        const deps = { sql, models, log: this.log, bus: this.bus };
+        const r =
+          (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
+          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
           await propose(reason || null);
           return proposalResult(answerIn);

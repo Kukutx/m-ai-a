@@ -2064,7 +2064,14 @@ class App {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();
       // Asked in another tab meanwhile: nothing to try again.
-      else if (!this.chat.ackRefused(err) && !this.chat.human.pending) this.failed = this.showBanner(err instanceof ApiError && err.code === "rate_limited" ? errorText(this.env.t, err) : this.env.t.handoffFailed);
+      else if (!this.chat.ackRefused(err) && !this.chat.human.pending) {
+        const t = this.env.t;
+        const limited = err instanceof ApiError && err.code === "rate_limited";
+        this.failed = this.showBanner(limited ? t.handoffLimited : t.handoffFailed);
+        // Past the limits (up to an hour): the contact page the site set, when it set one.
+        const href = limited && this.env.cfg?.handoff?.url ? webUrl(this.env.cfg.handoff.url) : null;
+        if (href) this.failed?.querySelector(".ga-banner-text")?.append(" ", link(t, href, "inline", {}, t.contactPage));
+      }
       return false;
     }
   }

@@ -50,6 +50,7 @@ export default {
   approved: "U lejua",
   related: "Pyetje të ngjashme",
   handoffFailed: "Nuk u arrit kontakti me një operator. Ju lutemi provoni sërish.",
+  handoffLimited: "Shumë kërkesa për të folur me një person nga kjo lidhje. Ju lutemi provoni sërish më vonë.",
   agentJoined: "Ju përgjigjet {name}",
   backToAssistant: "Tani ju përgjigjet sërish asistenti virtual",
   handoffClosed: "Kërkesa juaj u mbyll. Mund të vazhdoni t'i bëni pyetje asistentit virtual.",

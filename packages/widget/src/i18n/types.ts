@@ -59,6 +59,8 @@ export interface Strings {
   approved: string;
   related: string;
   handoffFailed: string;
+  /** Past the limits of requests for a person (per visitor and per connection, up to an hour; 1.0.55). */
+  handoffLimited: string;
   /** `{name}` is replaced with the person's name. */
   agentJoined: string;
   backToAssistant: string;

@@ -50,6 +50,7 @@ export default {
   approved: "Erlaubt",
   related: "Ähnliche Fragen",
   handoffFailed: "Das Team ist nicht erreichbar. Bitte erneut versuchen.",
+  handoffLimited: "Zu viele Anfragen nach einer Person von dieser Verbindung. Bitte später erneut versuchen.",
   agentJoined: "{name} ist dem Gespräch beigetreten",
   backToAssistant: "Sie chatten wieder mit dem Assistenten",
   handoffClosed: "Ihre Anfrage wurde abgeschlossen. Sie können dem Assistenten weiterhin Fragen stellen.",

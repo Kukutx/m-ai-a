@@ -50,6 +50,7 @@ export default {
   approved: "Allowed",
   related: "Related questions",
   handoffFailed: "Couldn't reach the team. Please try again.",
+  handoffLimited: "Too many requests to talk to a person from this connection. Please try again later.",
   agentJoined: "{name} joined the conversation",
   backToAssistant: "You are chatting with the assistant again",
   handoffClosed: "Your request has been closed. You can keep asking the assistant.",

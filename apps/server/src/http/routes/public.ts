@@ -309,12 +309,11 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // Its sessions end with its days too.
       if (closure) maxExp = Math.min(maxExp ?? Number.MAX_SAFE_INTEGER, Math.floor(closure.until.getTime() / 1000));
       // The id the tab held before, by its session: one visitor counted once (visitor_links). Anything else is ignored,
-      // and so is an id the visitor ended (Delete, or No to keeping): what they gave up is not carried on.
+      // and an id the visitor ended (Delete, or No to keeping) is never linked (linkVisitor, revokeIdentity).
       if (subjectKind === "anonymous" && body.previousSession) {
         const before = await s.sessions.verify(body.previousSession).catch(() => null);
         if (before?.subjectKind === "anonymous" && before.tenantId === widget.tenant_id && before.widgetId === widget.id) {
-          const prev = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: before.subjectId };
-          if (!(await identityClosure(s.sql, prev))?.ended) await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
+          await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
         }
       }
 

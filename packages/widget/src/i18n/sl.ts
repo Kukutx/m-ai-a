@@ -50,6 +50,7 @@ export default {
   approved: "Dovoljeno",
   related: "Sorodna vprašanja",
   handoffFailed: "Operaterja ni bilo mogoče doseči. Poskusite znova.",
+  handoffLimited: "Preveč zahtev za pogovor z osebo s te povezave. Poskusite znova pozneje.",
   agentJoined: "Odgovarja vam {name}",
   backToAssistant: "Zdaj vam znova odgovarja virtualni pomočnik",
   handoffClosed: "Vaša zahteva je bila zaprta. Virtualnemu pomočniku lahko še naprej postavljate vprašanja.",

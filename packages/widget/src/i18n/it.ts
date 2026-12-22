@@ -50,6 +50,7 @@ export default {
   approved: "Consentita",
   related: "Domande correlate",
   handoffFailed: "Non è stato possibile contattare un operatore. Riprova.",
+  handoffLimited: "Troppe richieste di parlare con una persona da questa connessione. Si può riprovare più tardi.",
   agentJoined: "Ti risponde {name}",
   backToAssistant: "Ora ti risponde di nuovo l'assistente virtuale",
   handoffClosed: "La tua richiesta è stata chiusa. Puoi continuare a fare domande all'assistente virtuale.",

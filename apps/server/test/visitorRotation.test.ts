@@ -21,7 +21,8 @@ import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { registerTracing } from "../src/lib/telemetry.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel } from "../src/models/types.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { HANDOFF_TOOL } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 import { ANSWERS_MIN_VISITORS, mostUsedAnswers } from "../src/suggestions/answersUsed.js";
 
@@ -40,8 +41,11 @@ class Eye implements ChatModel {
   available() {
     return true;
   }
-  async *stream(): AsyncIterable<ChatChunk> {
-    yield { type: "text", text: "ok" };
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    // Asked to hand over "due volte": two calls of the hand-over tool in one step.
+    if (req.tools?.some((t) => t.name === HANDOFF_TOOL) && /due volte/.test(req.question ?? "") && req.messages.at(-1)?.role !== "tool") {
+      for (const id of ["call-1", "call-2"]) yield { type: "tool_call", call: { id, name: HANDOFF_TOOL, input: { reason: "wants a person" } } };
+    } else yield { type: "text", text: "ok" };
     yield { type: "usage", inputTokens: 1, outputTokens: 1 };
   }
 }
@@ -117,6 +121,8 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
       TRUST_PROXY: "true",
       RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: "4",
       HANDOFFS_PER_HOUR_IP: "2",
+      // A visitor asks more than ten times a minute in one test.
+      RATE_LIMIT_RUNS_PER_MINUTE: "100",
       MESSAGES_PER_MINUTE_IP: "2",
       UPLOAD_BYTES_PER_DAY_IP: String(PNG.length * 2),
     });
@@ -171,27 +177,54 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     await json(ask(address()), 200);
   });
 
-  it("the assistant's own requests for a person, not asked first, count against the same limits as the person button", async () => {
-    const own = (await admin("POST", "/assistants", { name: "At once", followUps: false, queryRewrite: false, handoff: { enabled: true, message: "Una persona ti scriverà qui.", url: null, label: null, confirm: false } }, 201)).id as string;
-    const site = (await admin("POST", "/widgets", { assistantId: own, name: "At once", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
-    const ip = address();
-    /** A new id at `from` asks only for a person (handled at once, no model): the events its run sent. */
-    const ask = async (from = ip) => {
-      const v = await visitor(from, { widget: site });
-      const c = await conversation(v.token, from);
-      const run = (await json(req("POST", `/v1/conversations/${c}/runs`, { token: v.token, ip: from, body: { content: "Voglio parlare con una persona" } }), 202)).run.id as string;
+  describe("the assistant's own requests for a person, not asked first", () => {
+    let site: string;
+    beforeAll(async () => {
+      const own = (await admin("POST", "/assistants", { name: "At once", followUps: false, queryRewrite: false, handoff: { enabled: true, message: "Una persona ti scriverà qui.", url: null, label: null, confirm: false } }, 201)).id as string;
+      site = (await admin("POST", "/widgets", { assistantId: own, name: "At once", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
+    });
+    /** Asks in a conversation (a new id and conversation at `from` unless `at` is given): the events of the run. */
+    const ask = async (from: string, at?: { v: { token: string }; c: string }, content = "Voglio parlare con una persona") => {
+      const v = at?.v ?? (await visitor(from, { widget: site }));
+      const c = at?.c ?? (await conversation(v.token, from));
+      const run = (await json(req("POST", `/v1/conversations/${c}/runs`, { token: v.token, ip: from, body: { content } }), 202)).run.id as string;
       const text = await (await req("GET", `/v1/runs/${run}/events`, { token: v.token, ip: from })).text();
-      return text.split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7).trim());
+      return { v, c, events: text.split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7).trim()) };
     };
-    expect(await ask()).toContain("handoff.requested");
-    expect(await ask()).toContain("handoff.requested");
-    // Past the limit of the address: offered a person instead, whose «Sì» meets the same limit.
-    const third = await ask();
-    expect(third).not.toContain("handoff.requested");
-    expect(third).toContain("handoff.proposed");
-    const v = await visitor(ip, { widget: site });
-    expect((await json(req("POST", `/v1/conversations/${await conversation(v.token, ip)}/handoff`, { token: v.token, ip, body: {} }), 429)).error.code).toBe("rate_limited");
-    expect(await ask(address())).toContain("handoff.requested");
+    const button = async (v: { token: string }, ip: string) => req("POST", `/v1/conversations/${await conversation(v.token, ip)}/handoff`, { token: v.token, ip, body: {} });
+
+    it("count against the person button's limits per address; one already waiting is reminded, past them too", async () => {
+      const ip = address();
+      const first = await ask(ip);
+      expect(first.events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      // Past the limit of the address: offered a person instead, whose «Sì» meets the same limit.
+      const third = await ask(ip);
+      expect(third.events).not.toContain("handoff.requested");
+      expect(third.events).toContain("handoff.proposed");
+      expect((await json(button(third.v, ip), 429)).error.code).toBe("rate_limited");
+      // Already waiting: only reminded (a reminder is no new request), and not offered a person.
+      const again = await ask(ip, first);
+      expect(again.events).toContain("handoff.requested");
+      expect(again.events).not.toContain("handoff.proposed");
+      expect((await ask(address())).events).toContain("handoff.requested");
+    });
+
+    it("count against the person button's limit per visitor, 10 an hour, from any address", async () => {
+      const v = await visitor(address(), { widget: site });
+      for (let i = 0; i < 10; i++) expect((await ask(address(), { v, c: await conversation(v.token, address()) })).events, String(i)).toContain("handoff.requested");
+      const eleventh = await ask(address(), { v, c: await conversation(v.token, address()) });
+      expect(eleventh.events).not.toContain("handoff.requested");
+      expect(eleventh.events).toContain("handoff.proposed");
+      expect((await json(button(v, address()), 429)).error.code).toBe("rate_limited");
+    });
+
+    it("one answer that hands over twice uses one of the address's requests", async () => {
+      const ip = address();
+      expect((await ask(ip, undefined, "Passatemi a una persona, due volte")).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.proposed");
+    });
   });
 
   it("messages to a person per widget and address: a new id does not start them afresh", async () => {
@@ -260,14 +293,30 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     // Nor an id the visitor ended (Delete, or No to keeping it): what they gave up is not carried on.
     const declined = await visitor(address());
     const declinedIn = await conversation(declined.token, address());
-    const end = await app.request("/v1/sessions/end", {
-      method: "POST",
-      headers: { origin: ORIGIN, "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": address() },
-      body: JSON.stringify({ widgetId, anonymousId: declined.anonymousId, conversationId: declinedIn }),
-    });
-    expect(end.status).toBe(204);
+    const end = async (anonymousId: string, conversationId: string) =>
+      (
+        await app.request("/v1/sessions/end", {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": address() },
+          body: JSON.stringify({ widgetId, anonymousId, conversationId }),
+        })
+      ).status;
+    expect(await end(declined.anonymousId, declinedIn)).toBe(204);
     const after = await visitor(address(), { previousSession: declined.token });
     expect(await rootOf(after.subjectId)).toBeNull();
+    // Nor one ended after the next id was linked to it: the link goes, and no id made later is linked to it.
+    const early = await visitor(address());
+    const earlyIn = await conversation(early.token, address());
+    const next = await visitor(address(), { previousSession: early.token });
+    expect(await rootOf(next.subjectId)).toBe(early.subjectId);
+    expect(await end(early.anonymousId, earlyIn)).toBe(204);
+    expect(await rootOf(next.subjectId)).toBeNull();
+    const later = await visitor(address(), { previousSession: next.token });
+    expect(await rootOf(later.subjectId)).toBe(next.subjectId);
+    // Nor through an id past its days: a link to it stays (counted once already), none is made through it.
+    await sql`INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until) VALUES (${tenantId}, ${widgetId}, ${next.subjectId}, ${newId("conv")}, now() - interval '1 day')`;
+    const past = await visitor(address(), { previousSession: later.token });
+    expect(await rootOf(past.subjectId)).toBeNull();
     // A link holds once made: a later session of the id naming another before it changes nothing.
     await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: two.anonymousId, previousSession: four.token } }), 201);
     expect(await rootOf(two.subjectId)).toBe(one.subjectId);
