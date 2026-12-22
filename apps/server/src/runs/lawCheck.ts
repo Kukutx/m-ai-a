@@ -338,7 +338,7 @@ type Deontic = {
   object: string[];
   /** Each head's complement («il rifiuto dell'accesso»: rifiu → acces). */
   of: Map<string, string>;
-  /** What it is said of is a pronoun («può limitarlo», «lo può differire», «lo consente»): not known. */
+  /** What it is said of is a pronoun with no object named («può limitarlo», «lo può differire», «lo consente»): not known. */
   unresolved: boolean;
   /** No noun phrase before it in its clause: it may take the subject of the clause or word before. */
   orphan: boolean;
@@ -412,6 +412,8 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
         }
         object = objectAt(ws, v, true);
         for (let j = v + 1; !object.length && j < ws.length && !SUBJECT_STOP.test(ws[j]!); j++) if (leadArticle(ws, j)) object = objectAt(ws, j - 1);
+        // With its object named («gli può rifiutare l'accesso», «può limitarne l'accesso»), a pronoun leaves nothing unknown.
+        if (object.length) unresolved = false;
       }
       const heads = modal ? (passive ? subject : []) : [...subject, ...objectAt(ws, at, !before.length, of)];
       deontic.push({ cls, verb, passive, subject, heads, verbs, object, of, unresolved, orphan: nounBefore(ws, at) < 0 });
@@ -463,16 +465,15 @@ const clauseTurns = (text: string) => {
 };
 const qualifiedAs = (unit: Turns, line: string) => {
   const own = turnsIn(line);
-  // What the sentence says may or must be done of a pronoun: nothing backs it.
-  if (unit.deontic.some((d) => d.unresolved)) return false;
   if (![...unit.words].every((w) => own.words.has(w))) return false;
   if (!unit.deontic.length) return true;
-  // Nor a line with such a modal backs what may or must be done.
-  if (own.words.has("unknown") || own.deontic.some((d) => d.unresolved)) return false;
-  const clauses = clauseTurns(line);
   // Each word of the sentence with its own clause's subject, in order («il rifiuto è ammesso e il ricorso è consentito»).
   const mine = clauseTurns(unit.clauses.join(". ")).flatMap((c) => c.deontic);
   if (mine.length !== unit.deontic.length) return false;
+  // What may or must be done of a pronoun, clause by clause, in the sentence or the line, or a modal not read in the
+  // line: nothing backs it.
+  const clauses = clauseTurns(line);
+  if (mine.some((d) => d.unresolved) || own.words.has("unknown") || clauses.some((c) => c.deontic.some((d) => d.unresolved))) return false;
   return mine.every((m) => {
     // A modal active verb by the line's word of the same class with the same verb and the same object: «può rifiutare
     // l'accesso», «l'accesso può essere rifiutato», «il rifiuto dell'accesso è ammesso»; never «può limitare il rifiuto»

@@ -1028,6 +1028,9 @@ describe("what may or must be done, said of what the article says it of (one cas
     // nothing: an object pronoun, a modal not read, a «va» whose participle is not found.
     [`${P} il rifiuto, il Comune può limitarlo [7].`, ART25],
     [`${P} il rifiuto, il Comune lo può differire [7].`, ART25],
+    [`${P} il Comune lo può rifiutare [7].`, ART25],
+    // «lo consente»: what it permits is the pronoun; «il rifiuto» is who permits it.
+    [`${P} il rifiuto lo consente [7].`, ART25],
     [`${P} occorre limitare il rifiuto [7].`, ART25],
     [`${P} è possibile rifiutare l'esame dei documenti [7].`, ART25],
     [`${P} l'amministrazione è tenuta a motivare l'esame dei documenti [7].`, ART25],
@@ -1060,6 +1063,8 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} la copia deve essere allegata [9].`, line("la copia va tutta allegata alla domanda.")],
     [`${P} il differimento deve essere notificato [9].`, line("Il rifiuto deve essere motivato; è consentito il differimento e deve essere notificato nei casi previsti dall'articolo 24.")],
     [`${P} è possibile rifiutare l'accesso [7].`, ART25],
+    // A pronoun with the object named: by the object.
+    [`${P} il Comune gli può rifiutare l'accesso [7].`, ART25],
     [`${P} l'amministrazione è tenuta a motivare il rifiuto [7].`, ART25],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, a pena di inammissibilità e decadenza, presentata per iscritto.")],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, di regola, presentata per iscritto.")],
