@@ -89,6 +89,15 @@ async function nextTab(page) {
   return next;
 }
 
+/** The offices closed (they open in three days), and a request left for the team in the conversation on screen. */
+async function leaveRequest(w, panel) {
+  const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
+  await panel.locator('button[aria-label^="Parla con un operatore"]').click();
+  await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
+  await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata");
+}
+
 test("the first close asks; Yes: another tab finds that conversation and no other, for 7 days, then neither the device nor the server gives it", async ({ page, request }) => {
   const w = await presetWidget(request);
   noDialogs(page);
@@ -250,17 +259,13 @@ for (const choice of ["No", "Sì, conserva"])
     const w = await presetWidget(request);
     noDialogs(page);
     try {
-      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-      await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
       const panel = await openChat(page, w.id);
       await ask(panel, FIRST);
       const id = await inTab(page, w.id, "conversation");
       const anon = await inTab(page, w.id, "anon");
-      await panel.locator('button[aria-label^="Parla con un operatore"]').click();
-      await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
-      await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata");
+      await leaveRequest(w, panel);
       await closeButton(panel).click();
-      await expect(card(panel)).toContainText("La richiesta resta attiva in ogni caso.");
+      await expect(card(panel)).toContainText("La richiesta resta comunque attiva.");
       await answer(panel, choice).click();
       await closed(panel);
       const open = async () => expect(await w.admin("GET", `/conversations/${id}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
@@ -298,6 +303,25 @@ for (const choice of ["No", "Sì, conserva"])
       await w.remove();
     }
   });
+
+test.describe("a phone, 390 px with the text at 125 % (Chrome zooms the page by it), the browser's bars in sight", () => {
+  test.use({ viewport: { width: 312, height: 531 }, deviceScaleFactor: 2.5, isMobile: true, hasTouch: true });
+
+  test("offices closed, a request left: the question at the close, its whole line and both answers are in sight", async ({ page, request }) => {
+    const w = await presetWidget(request);
+    try {
+      const panel = await openChat(page, w.id);
+      await ask(panel, FIRST);
+      await leaveRequest(w, panel);
+      await closeButton(panel).click();
+      for (const part of [panel.locator(".ga-resume-q"), answer(panel, "Sì, conserva"), answer(panel, "No")]) await expect(part).toBeInViewport({ ratio: 1 });
+      expect(await panel.locator(".ga-keep-text").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    } finally {
+      await w.admin("PUT", "/operator-hours", { hours: null });
+      await w.remove();
+    }
+  });
+});
 
 test("the browser's storage full: Yes says it did not work, the card stays and nothing is written; No still lets it go", async ({ page, request }) => {
   const w = await presetWidget(request);

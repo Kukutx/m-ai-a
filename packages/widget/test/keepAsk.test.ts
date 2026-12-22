@@ -613,7 +613,7 @@ describe("the question at the first close whether to keep the conversation (keep
     it("the close asks, as the reply comes into this conversation, and says that neither answer cancels the request; Yes keeps it", async () => {
       const { w, sent } = await waits(LEFT);
       await closeAsks(w);
-      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskLeft} ${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer}`);
+      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskLeft} ${IT.keepAskOwn} ${IT.keepServer}`);
       yes(w).click();
       await closed(w);
       expect(kept().map((k) => k.c)).toEqual(["conv_1"]);

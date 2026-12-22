@@ -233,6 +233,6 @@ export default {
   keepAskNo: "Nein",
   keepAskOwn: "Wählen Sie „Ja“ nur auf Ihrem eigenen Gerät, nicht an einem öffentlichen Computer.",
   keepAskReplaces: "Damit wird die zuvor hier aufbewahrte Unterhaltung ersetzt.",
-  keepAskLeft: "Die Anfrage bleibt in jedem Fall bestehen. Wird die Unterhaltung nicht aufbewahrt, ist die Antwort nur lesbar, solange dieser Tab geöffnet ist.",
+  keepAskLeft: "Sonst ist die Antwort nur lesbar, solange dieser Tab geöffnet ist. Die Anfrage bleibt in jedem Fall bestehen.",
   conversationGone: "Diese Unterhaltung ist nicht mehr verfügbar.",
 } satisfies Strings;

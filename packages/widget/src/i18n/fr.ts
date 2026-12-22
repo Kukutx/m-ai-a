@@ -233,6 +233,6 @@ export default {
   keepAskNo: "Non",
   keepAskOwn: "Choisissez « Oui » uniquement sur votre propre appareil, pas sur un ordinateur public.",
   keepAskReplaces: "Elle remplace la conversation conservée ici auparavant.",
-  keepAskLeft: "La demande reste active dans tous les cas. Si la conversation n’est pas conservée, la réponse ne pourra être lue que tant que cet onglet est ouvert.",
+  keepAskLeft: "Sinon, la réponse ne pourra être lue que tant que cet onglet est ouvert. La demande reste active dans tous les cas.",
   conversationGone: "Cette conversation n’est plus disponible.",
 } satisfies Strings;

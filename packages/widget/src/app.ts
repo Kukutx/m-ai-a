@@ -2033,7 +2033,7 @@ class App {
     const own = (v: string | null | undefined) => v?.trim() || null;
     const question = own(theme?.keepAskQuestion)?.replace("{n}", String(days)) ?? (days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)));
     const left = (this.keepLeft = chat.human.left);
-    const line = [...(left ? [t.keepAskLeft] : []), own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
+    const line = [...(left ? [t.keepAskLeft] : []), own(theme?.keepAskText) ?? (left ? "" : `${t.keepAskWho} `) + t.keepAskOwn, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
     const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: own(theme?.keepAskYes) ?? t.keepAskYes, "aria-describedby": "ga-keep-d" });
     const no = h("button", { class: "ga-btn", type: "button", text: own(theme?.keepAskNo) ?? t.keepAskNo });
     const card = (this.keepCard = h(

@@ -233,6 +233,6 @@ export default {
   keepAskNo: "いいえ",
   keepAskOwn: "「はい」は自分の端末でのみ選び、公共のパソコンでは選ばないでください。",
   keepAskReplaces: "以前ここに保存した会話と置き換わります。",
-  keepAskLeft: "どちらを選んでもリクエストは取り消されません。会話を保存しない場合、返信を読めるのはこのタブを開いている間だけです。",
+  keepAskLeft: "保存しない場合、返信を読めるのはこのタブを開いている間だけです。どちらを選んでもリクエストは取り消されません。",
   conversationGone: "この会話はもう利用できません。",
 } satisfies Strings;

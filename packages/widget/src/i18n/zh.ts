@@ -233,7 +233,7 @@ export default {
   keepAskNo: "否",
   keepAskOwn: "只在你自己的设备上选择“是”，不要在公共电脑上选择。",
   keepAskReplaces: "它会替换此前保留在这里的对话。",
-  keepAskLeft: "无论选择哪一项，请求都不会取消。如果不保留此对话，只有在此标签页打开期间才能看到回复。",
+  keepAskLeft: "否则，只有在此标签页打开期间才能看到回复。无论选择哪一项，请求都不会取消。",
   conversationGone: "此对话已不可用。",
 } satisfies Strings;
 

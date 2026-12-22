@@ -378,7 +378,7 @@ for (const choice of ["No", "Sì, conserva"])
       await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata al team");
 
       await closeButton(panel).click();
-      await expect(card(panel)).toContainText("La richiesta resta attiva in ogni caso. Se la conversazione non viene conservata, la risposta si potrà leggere solo finché questa scheda è aperta.");
+      await expect(card(panel)).toContainText("Altrimenti la risposta si legge solo finché questa scheda è aperta. La richiesta resta comunque attiva.");
       await card(panel).getByRole("button", { name: choice, exact: true }).click();
       await expect(panel).not.toHaveClass(/ga-open/);
       expect(await kept(page, wid)).toEqual(choice === "No" ? [] : [waiting]);

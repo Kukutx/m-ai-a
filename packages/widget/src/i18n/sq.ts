@@ -233,6 +233,6 @@ export default {
   keepAskNo: "Jo",
   keepAskOwn: "Zgjidhni «Po» vetëm në pajisjen tuaj, jo në një kompjuter publik.",
   keepAskReplaces: "Zëvendëson bisedën e ruajtur këtu më parë.",
-  keepAskLeft: "Kërkesa mbetet aktive në çdo rast. Nëse biseda nuk ruhet, përgjigjja mund të lexohet vetëm sa kohë që kjo skedë është e hapur.",
+  keepAskLeft: "Ndryshe, përgjigjja mund të lexohet vetëm sa kohë që kjo skedë është e hapur. Kërkesa mbetet aktive në çdo rast.",
   conversationGone: "Kjo bisedë nuk është më e disponueshme.",
 } satisfies Strings;

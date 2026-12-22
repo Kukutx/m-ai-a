@@ -233,6 +233,6 @@ export default {
   keepAskNo: "No",
   keepAskOwn: "Choose “Yes” only on your own device, not on a public computer.",
   keepAskReplaces: "It replaces the conversation kept here before.",
-  keepAskLeft: "Your request stays active either way. If this conversation is not kept, the reply can be read only while this tab is open.",
+  keepAskLeft: "Otherwise the reply can be read only while this tab is open. Your request stays active either way.",
   conversationGone: "This conversation is no longer available.",
 } satisfies Strings;
