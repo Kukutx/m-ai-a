@@ -14,7 +14,7 @@ import { consoleAccent } from "./accent.ts";
 import { contrast, luminance, mix, toHex } from "./color.ts";
 import { HEADING_FONT, TEXT_FONT } from "./fonts.ts";
 import { applyStep, hexToOklch, oklchToHex, stepBetween, type OklchStep } from "./oklch.ts";
-import { MONO_FONT, SYSTEM_FONT } from "./roles.ts";
+import { DEFAULT_ACCENT, MONO_FONT, SYSTEM_FONT } from "./roles.ts";
 
 export type ThemeName = "m-ai-a" | "institutional";
 export type Scheme = "light" | "dark";
@@ -144,8 +144,8 @@ export interface ConsoleTheme {
   shadow: Readonly<Record<ShadowStep, string>>;
 }
 
-/** The designer's primary, from which her gradients are steps. */
-const MAIA_ACCENT = "#0b7f86";
+/** The designer's primary, from which her gradients are steps: the product's accent. */
+const MAIA_ACCENT = DEFAULT_ACCENT;
 const maiaGradient: Gradient = {
   angle: 120,
   via: 55,
