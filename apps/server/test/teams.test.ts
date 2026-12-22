@@ -337,7 +337,18 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       return conv;
     };
 
-    afterEach(removeTeams);
+    // People of one test only: anyone who may answer and is online counts in the tests that follow.
+    const added: string[] = [];
+    const colleague = async (name: string) => {
+      const p = await person(tenantId, name, "agent");
+      added.push(p.id);
+      return p;
+    };
+
+    afterEach(async () => {
+      await removeTeams();
+      await sql`DELETE FROM console_users WHERE id = ANY(${added.splice(0)})`;
+    });
 
     it("holds what one handles, whatever its group, in the list and in the counts", async () => {
       const [tina, aldo] = [people.tributi, people.anagrafe];
@@ -360,8 +371,8 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
 
     it("holds the requests of a group where nobody may answer, the same ones that alert everybody", async () => {
       const [tina, aldo] = [people.tributi, people.anagrafe];
-      const left = await person(tenantId, "Ivo", "agent");
-      const elsewhere = await person(tenantId, "Sara", "agent");
+      const left = await colleague("Ivo");
+      const elsewhere = await colleague("Sara");
       const groups = {
         sport: await team("Sport", { memberIds: [tina.id] }),
         culture: await team("Cultura", { memberIds: [aldo.id] }),
@@ -399,7 +410,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     });
 
     it("holds nothing of a site the person does not work on: neither what they handle there nor a group with nobody", async () => {
-      const limited = await person(tenantId, "Lia", "agent");
+      const limited = await colleague("Lia");
       const sport = await team("Sport", { memberIds: [limited.id] });
       const empty = await team("Biblioteca");
       const here = (await waiting("main", empty.id)).conv;
