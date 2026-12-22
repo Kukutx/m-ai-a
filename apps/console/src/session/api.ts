@@ -43,6 +43,9 @@ export class ApiError extends Error {
   }
 }
 
+/** A 401 that refuses a mistyped or already used code (My account's authenticator app), not the session. */
+const CODE_REFUSED = ["code_wrong", "code_used"];
+
 /** Called once when a signed-in request is refused as unauthenticated: the session ended. */
 let onEnded: (() => void) | null = null;
 export function onSessionEnded(fn: (() => void) | null): void {
@@ -97,7 +100,7 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened.
   const gateway = res.status === 504 ? "timeout" : res.status === 502 || res.status === 503 ? "unreachable" : "unknown";
   const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
-  if (res.status === 401 && sentFor !== null && sentFor === bridge) {
+  if (res.status === 401 && !CODE_REFUSED.includes(err.reason ?? "") && sentFor !== null && sentFor === bridge) {
     bridge = null;
     onEnded?.();
   }

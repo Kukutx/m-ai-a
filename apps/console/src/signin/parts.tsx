@@ -72,7 +72,7 @@ export function AccountChip({ email, onChange }: { email: string; onChange: () =
   const { t } = useI18n();
   return (
     // "Change account" goes under the address where both do not fit (a phone, large text), so the address shows whole.
-    <div className="mb-5.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5">
+    <div data-account="" className="mb-5.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2.5">
       <div className="flex min-w-0 grow basis-52 items-center gap-3">
         <Avatar className="size-9" aria-hidden="true">
           <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
