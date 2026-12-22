@@ -706,6 +706,54 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
   });
 
+  it("keeps a page holding the glossary's term first when it says the question's other word otherwise, in another form or another word", async () => {
+    const cie = group(["CIE", "carta d'identità elettronica", "carta di identità"]);
+    const firstAfter = async (docs: { title: string; content: string }[], q: string) => {
+      const t = await tenant(docs);
+      expect(marked(await find(t.tenantId, q))[0]).toBe(docs[0]!.title);
+      expect((await t.save([cie])).status).toBe(200);
+      return marked(await find(t.tenantId, q))[0];
+    };
+    // Another word: the other service's page names the term by another name and something else («Ristampa PIN»).
+    expect(
+      await firstAfter(
+        [
+          { title: "Rilascio carta d'identità elettronica", content: "Quando posso fissare l'appuntamento per il rilascio della carta d'identità elettronica? Entro sei mesi dalla scadenza." },
+          { title: "Ristampa PIN della CIE", content: "Clicca qui per prenotare un appuntamento allo sportello." },
+        ],
+        "prenotare carta d'identità elettronica",
+      ),
+    ).toBe("Rilascio carta d'identità elettronica");
+    // Another form: «appuntamenti» for «appuntamento».
+    expect(
+      await firstAfter(
+        [
+          { title: "Rilascio carta d'identità elettronica", content: "Gli appuntamenti per il rilascio della carta d'identità elettronica si fissano online." },
+          { title: "Ristampa PIN della CIE", content: "Per la ristampa del PIN serve un appuntamento allo sportello." },
+        ],
+        "appuntamento carta d'identità elettronica",
+      ),
+    ).toBe("Rilascio carta d'identità elettronica");
+  });
+
+  it("keeps a page holding the glossary's term above an office's page when it holds the question's other word in another form", async () => {
+    const t = await tenant([
+      { title: "Anagrafe", content: "All'anagrafe gli appuntamenti si fissano online: anagrafe, anagrafe." },
+      { title: "Ufficio servizi demografici", content: "Per prendere un appuntamento allo sportello." },
+    ]);
+    const q = "come prendere un appuntamento all'anagrafe";
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+    // Without that word in any form, the office's page goes first.
+    const u = await tenant([
+      { title: "Anagrafe", content: "All'anagrafe: elenco dei servizi, anagrafe, anagrafe." },
+      { title: "Ufficio servizi demografici", content: "Per prendere un appuntamento allo sportello." },
+    ]);
+    expect((await u.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(u.tenantId, q))[0]).toBe("Ufficio servizi demografici");
+  });
+
   it("puts a page above one that only names the question's glossary term, such as a listing of an office's services", async () => {
     const t = await tenant([
       { title: "Library", content: "Hours: nine to twelve. Hours in summer: nine to eleven. Hours on Saturday: closed." },

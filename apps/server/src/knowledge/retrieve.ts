@@ -92,16 +92,42 @@ const plainHeld = (c: PassageText, plain: readonly string[]): number => {
 };
 /** Whether a passage holds every one of the question's other words (plainHeld); true without any. */
 export const holdsEveryPlainWord = (c: PassageText, plain: readonly string[]): boolean => plainHeld(c, plain) === plain.length;
+/** What keeps a passage above one the glossary moves (keepsAbove): the question's glossary terms and other words. */
+interface GlossaryGuard {
+  /** The question's glossary terms (unitKey). */
+  units: readonly string[];
+  /** The question's other words (plainHeld). */
+  plain: readonly string[];
+  /** The same words also without the question language's ending of number and gender, matched by prefix. */
+  forms: readonly string[];
+  alternatives: Parameters<typeof heldAlternatives>[0];
+}
 /**
- * Whether a passage is about the question as it was asked: it holds one of the question's glossary terms (`units`,
- * unitKey) itself, not by an alternative, and one of its other words (`plain`), or any passage holding the term when the
- * question has no other words. The glossary never moves a passage above it (withGlossaryPassages). A passage that only
- * names the term, such as a listing of an office's services for "orari dell'anagrafe", is not.
+ * Whether the glossary never moves `mover` above passage `c` (withGlossaryPassages): `c` holds one of the question's
+ * glossary terms itself, not by an alternative, and the question has no other words, or `c` holds one of them in any
+ * form the keyword count would credit or more ("appuntamenti" for "appuntamento"), or the mover's title and heading
+ * are not only the alternative. So an office's page that is the term under another name ("Ufficio Servizi Demografici"
+ * for "anagrafe") may go above a page that only names the term, such as a listing of the office's services; a page
+ * whose heading names something else about the term ("Ristampa PIN della CIE") stays below every page holding it.
  */
-const aboutAsAsked = (c: PassageText, units: readonly string[], plain: readonly string[]): boolean => {
-  if (!units.length) return false;
+const keepsAbove = (c: PassageText, mover: PassageText, g: GlossaryGuard): boolean => {
+  if (!g.units.length) return false;
   const words = new Set(searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`));
-  return units.some((t) => holdsItself(t, words)) && (!plain.length || plainHeld(c, plain) > 0);
+  if (!g.units.some((t) => holdsItself(t, words))) return false;
+  if (!g.plain.length || !namesOnlyAlternative(mover, g)) return true;
+  return plainHeld(c, g.plain) > 0 || g.forms.some((t) => termMatches(t, words));
+};
+/**
+ * Whether a passage's title and heading say only an alternative of a term the question holds, with the question's other
+ * words and words that say nothing of a topic: "Ufficio Servizi Demografici" for "anagrafe", not "Ristampa PIN della
+ * CIE" for "carta d'identità elettronica".
+ */
+const namesOnlyAlternative = (c: PassageText, g: GlossaryGuard): boolean => {
+  const head = `${c.title} ${c.heading ?? ""}`;
+  const held = heldAlternatives(g.alternatives, searchTokens(head));
+  if (!held.length) return false;
+  const alternative = new Set(held.flatMap((a) => [...a.words, ...a.folded]).map((w) => stem(w.toLowerCase())));
+  return queryParts(head).words.every((w) => alternative.has(w) || g.plain.includes(w));
 };
 
 /**
@@ -131,19 +157,18 @@ export function glossaryHits<T extends PassageText>(found: T[], terms: Set<strin
  * retrieve(): its title or heading names a term only by an alternative, it holds every other word of the question, and
  * the list was not ranked by meaning). A passage that moves goes before the first of the question's own that does not and holds
  * fewer (an office's page for "anagrafe opening hours" before pages that only have "opening hours"), never before one
- * about the question as it was asked (`holdsTerm`, aboutAsAsked: the page about booking a "carta d'identità
- * elettronica" stays above the one that names it "CIE"); one of the question's own only ever moves up, so its place does not depend on
+ * that keeps it below (`holdsTerm`, keepsAbove: the page about booking a "carta d'identità elettronica" stays above
+ * the one that names it "CIE"); one of the question's own only ever moves up, so its place does not depend on
  * whether its own search or the glossary's found it. The others keep their order; a glossary passage that does not move
  * goes after them. On a tie the question's own come first; the glossary's keep their order.
  */
-export function withGlossaryPassages<T>(own: T[], extra: T[], held: (x: T) => number, moves: (x: T) => boolean, holdsTerm: (x: T) => boolean): T[] {
+export function withGlossaryPassages<T>(own: T[], extra: T[], held: (x: T) => number, moves: (x: T) => boolean, holdsTerm: (x: T, mover: T) => boolean): T[] {
   const out = [...own];
   const stays = new Set(own.filter((x) => !moves(x)));
   const counts = new Map([...own, ...extra].map((x) => [x, held(x)] as const));
-  const holding = new Set([...own, ...extra].filter(holdsTerm));
   const target = (x: T, before: number) => {
     let from = 0;
-    for (let j = 0; j < before; j++) if (out[j] !== x && holding.has(out[j]!)) from = j + 1;
+    for (let j = 0; j < before; j++) if (out[j] !== x && holdsTerm(out[j]!, x)) from = j + 1;
     for (let j = from; j < before; j++) if (stays.has(out[j]!) && counts.get(out[j]!)! < counts.get(x)!) return j;
     return -1;
   };
@@ -497,7 +522,9 @@ export async function retrieve(
     const plain = [...new Set(queryParts(p.query).words.filter((t) => !standing.has(t)))];
     const units = [...new Set(expansion.units.map((u) => unitKey(u, fold)))];
     const terms = new Set([...plain, ...units]);
-    return { found, terms, plain, units, credit: glossaryCredit(expansion.alternatives, fold), alternatives: expansion.alternatives };
+    const language = foldLanguage(p.query);
+    const forms = [...new Set(plain.map((w) => stem(w, language)))];
+    return { found, terms, plain, forms, units, credit: glossaryCredit(expansion.alternatives, fold), alternatives: expansion.alternatives };
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
   // searched at once without an embeddings model, else once the vector search found nothing and was not off-topic.
@@ -708,7 +735,8 @@ export async function retrieve(
   // "telefono servizi demografici"; a page on refuse collection for "rubbish timetable" when nothing else). A passage whose title
   // or heading names a term of the question only by an alternative, and that holds every other word of the question,
   // goes before the question's own that hold fewer of its terms, never before one that holds the glossary's term itself
-  // and another word of the question (withGlossaryPassages), unless the list was ranked by meaning: the best passage of the vector search or the
+  // unless the mover is only the term under another name and that one holds none of the question's other words
+  // (keepsAbove, withGlossaryPassages), unless the list was ranked by meaning: the best passage of the vector search or the
   // reranker often holds few words.
   const fromGlossary = new Set<string>();
   const raised = new Set<string>();
@@ -745,7 +773,7 @@ export async function retrieve(
         added,
         (x) => termsHeld(x.c, glossary.terms, glossary.credit),
         (x) => moves(x.c),
-        (x) => aboutAsAsked(x.c, glossary.units, glossary.plain),
+        (x, mover) => keepsAbove(x.c, mover.c, glossary),
       );
       // The question's own that the glossary placed above one its own search ranked higher.
       const rank = new Map(picked.map((x, i) => [x.c.id, i] as const));
