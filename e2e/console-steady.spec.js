@@ -15,12 +15,15 @@ const LANES = 6;
 const HEIGHT = 790;
 const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 /**
- * The Inbox measures its own layout and changes it (views/inbox.js), so its widths go in small steps, and each of the
- * four tests starts its own a quarter of a step further on: an open request, whose header asks whether its reason is cut,
- * and the bar the channels are in from 901 to 1180 px, where a loop can be as narrow as the width of one digit.
+ * An open request: its header shows «Show all» when it finds a line cut (views/inbox.js measureWhy), so its widths go in
+ * small steps, and each of the four tests starts its own a quarter of a step further on.
  */
 const REQUEST = (quarter) => [890, 960, 1040, 1120, ...range(1188 + 12 * quarter, 2000, 48), 2200, 2576];
-const BAR = (quarter) => [...range(901 + quarter, 1181, 4), 1281, 1440, 1760, 2576];
+/**
+ * The bar the Inbox's channels are in from 901 to 1180 px, which measures how many fit (fitBar): every pixel, as a loop
+ * there can be as narrow as the difference between two digits of «More channels (3)». In three parts, read at once.
+ */
+const BAR = [range(901, 993, 1), range(994, 1086, 1), range(1087, 1181, 1)];
 /** The other pages: the ranges between the breakpoints of the console's style sheets, and common screens. */
 const COARSE = [700, 890, 940, 1024, 1110, 1190, 1281, 1366, 1440, 1526, 1760, 2210, 2576];
 
@@ -91,8 +94,7 @@ test.beforeAll(async ({ request }) => {
     // Two of those waiting have a limit: «ends at … if nobody joins» goes with the wait.
     for (const name of ["waiting, long reason", "waiting, one-line reason"])
       await sql`INSERT INTO handoff_waits (conversation_id, tenant_id, requested_at, expires_at) SELECT id, tenant_id, handoff_at, now() + interval '3 hours' FROM conversations WHERE id = ${made.requests[name][1]}`;
-    // Requests waiting on every channel, so those the bar puts behind «More channels» are said in its words.
-    for (let i = 0; i < 24; i++) await add(i % made.widgets.length, 2 * HOUR + i * 7 * MIN, `Richiesta in attesa ${i + 1}`, i % 2 ? { handoff_reason: i % 4 === 1 ? LONG : SHORT } : {});
+    for (let i = 0; i < 24; i++) await add(4 + (i % 6), 2 * HOUR + i * 7 * MIN, `Richiesta in attesa ${i + 1}`, i % 2 ? { handoff_reason: i % 4 === 1 ? LONG : SHORT } : {});
   });
 });
 
@@ -106,7 +108,8 @@ test.afterAll(async ({ request }) => {
 /** What people keep open: every page of the menu, the two outside it, the editors, a conversation, the Inbox's requests. */
 const targets = (views, quarter) => [
   ...Object.entries(made.requests).map(([name, [tab, cid]]) => ({ name: `inbox, ${name}`, hash: `#/inbox?tab=${tab}&c=${cid}`, widths: REQUEST(quarter), polls: 9000 })),
-  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: v === "inbox" ? BAR(quarter) : COARSE, polls: v === "inbox" ? 9000 : 2000 })),
+  ...BAR.map((widths) => ({ name: "inbox, the bar of channels", hash: "#/inbox?tab=waiting", widths, frames: [1, 5, 0], polls: 0 })),
+  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: COARSE, polls: v === "inbox" ? 9000 : 2000 })),
   { name: "an assistant", hash: `#/assistants?open=${made.assistant.id}`, dialog: true, widths: COARSE, polls: 2000 },
   { name: "a widget", hash: `#/widgets?open=${made.widgets[0].id}`, dialog: true, widths: COARSE, polls: 2000 },
   { name: "a conversation", hash: "#/conversations", dialog: true, open: (shown) => shown.locator("tbody .cell-btn").first().click(), widths: COARSE, polls: 2000 },
@@ -216,7 +219,7 @@ for (const [quarter, { lang, frame, bars }] of [
       for (const width of t.widths) {
         await page.setViewportSize({ width, height: HEIGHT });
         // Two frames to lay out the new width, then eight (with them about 170 ms) in which it must hold.
-        const r = await page.evaluate(record, [2, 8, 0]);
+        const r = await page.evaluate(record, t.frames ?? [2, 8, 0]);
         const [first, ...others] = looping(r);
         if (first) loops.set(width, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
       }
@@ -229,6 +232,7 @@ for (const [quarter, { lang, frame, bars }] of [
 test("left alone while it reads again, no page moves", async ({ playwright, browser, baseURL, request }, testInfo) => {
   await setFrame(request, true);
   const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang: "it", bars: true, stopClock: true }, async (page, t) => {
+    if (!t.polls) return [];
     if (!(await show(page, t))) return [`${t.name}: never still after opening`];
     const r = await page.evaluate(record, [0, 10, t.polls]);
     return r.changed.length ? [`${t.name}, in ${r.moved} of ${r.frames} frames: ${r.changed.slice(0, 3).map(said).join("; ")}${r.changed.length > 3 ? `, and ${r.changed.length - 3} more elements` : ""}`] : [];
