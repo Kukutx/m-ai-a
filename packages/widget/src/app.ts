@@ -191,6 +191,8 @@ class App {
   private clearBtn!: HTMLButtonElement;
   /** The card asking whether to keep the conversation on this device, while it shows (features.keepAsk, 1.0.55). */
   private keepCard: HTMLElement | null = null;
+  /** Whether a request left for the team waited when that card was drawn (1.0.56). */
+  private keepLeft = false;
   /** This tab's id was the one of a conversation kept on this device when the page was hidden (onPageShow). */
   private heldKept = false;
   /** This tab's anonymous id and identity tag when the page was hidden (onPageShow): "-" before it ever was. */
@@ -463,8 +465,9 @@ class App {
       syncHandoff: () => this.syncHandoff(),
       modeChanged: () => {
         if (!this.built) return;
-        // A person answers, or a request for one waits: nothing asked about keeping (leave).
-        if (this.helped()) this.dropKeepCard();
+        // A person answers, or a request for one waits: nothing asked about keeping (leave). The same once a request
+        // left is waited for no more, or one is left: the card says otherwise.
+        if (this.helped() || this.chat.human.left !== this.keepLeft) this.dropKeepCard();
         this.composer.syncPlaceholder();
         this.composer.syncNotice();
         this.syncHandoff();
@@ -793,10 +796,13 @@ class App {
     this.keepCard = null;
   }
 
-  /** A person is asked for (also a request still on its way) or answers in the conversation on screen. */
+  /**
+   * A person is waited for (also a request still on its way) or answers in the conversation on screen. Not a request left
+   * while nobody could answer (1.0.56): nobody is waited for then.
+   */
   private helped(): boolean {
     const { human } = this.chat;
-    return human.mode === "human" || human.pending || human.requesting;
+    return human.mode === "human" || human.requesting || (human.pending && !human.left);
   }
 
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
@@ -1641,12 +1647,13 @@ class App {
     // is there), and outside the hours when the team is back.
     const team = availability(this.env);
     const closed = team && !team.open ? team.text : null;
-    const left = this.chat.human.left;
-    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
+    const { left } = this.chat.human;
+    const text = left ? this.chat.human.leftText(t) : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
     Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    // The settings' availability is in the interface's language.
-    const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
+    // The settings' availability is in the interface's language. Not for a request to a group (1.0.56), which may have
+    // hours of its own: its notice says when it is back.
+    const more = left ? !this.chat.human.team && this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
     this.waitMore.textContent = more || "";
     this.waitMore.lang = more === closed ? this.env.lang : l;
     this.waitMore.hidden = !more || this.nav.view === "paused";
@@ -1968,7 +1975,9 @@ class App {
    * The visitor closes the chat (`close`) or starts a new conversation (1.0.55, features.keepAsk). The first time for a
    * conversation with a question and its answer, a card in the panel asks whether to keep it on this device: Yes keeps it
    * (as the menu does), No is Delete conversation (this device only; the server keeps it under the site's rules); either
-   * then goes on. Never while a request for a person waits or a person answers, once kept, or asked before: closing again
+   * then goes on. While a request left for the team waits (nobody could answer; 1.0.56) it asks too, as the reply comes
+   * into this conversation: No then only goes on, and the conversation and the request stay as they are. Never while a
+   * person is waited for or answers, once kept, or asked before: closing again
    * without choosing goes on at once. Nor while the open still decides, on the paused screen, or in a widget in the page.
    * Each conversation is kept on its own: asked only once the server says this tab's id owns it alone (a moment; pressed
    * again meanwhile, it goes on). A tab or browser closed asks nothing: the storage setting decides.
@@ -2009,11 +2018,9 @@ class App {
       this.nav.view !== "paused" &&
       !!id &&
       !chat.isHeld &&
-      chat.human.mode !== "human" &&
-      !chat.human.pending &&
-      !chat.human.requesting &&
+      !this.helped() &&
       // An answer (the assistant's or a person's) means a question before it.
-      chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content) &&
+      (chat.human.left || chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content)) &&
       this.client.mayAskKeep(id)
     );
   }
@@ -2031,7 +2038,8 @@ class App {
     // The site's own texts in the visitor's language where it set them (theme.keepAsk…); the server's line always.
     const own = (v: string | null | undefined) => v?.trim() || null;
     const question = own(theme?.keepAskQuestion)?.replace("{n}", String(days)) ?? (days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)));
-    const line = [own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
+    const left = (this.keepLeft = chat.human.left);
+    const line = [...(left ? [t.keepAskLeft] : []), own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
     const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: own(theme?.keepAskYes) ?? t.keepAskYes, "aria-describedby": "ga-keep-d" });
     const no = h("button", { class: "ga-btn", type: "button", text: own(theme?.keepAskNo) ?? t.keepAskNo });
     const card = (this.keepCard = h(
@@ -2069,6 +2077,7 @@ class App {
       });
     });
     no.addEventListener("click", () => {
+      if (left) return go();
       // A person took it up meanwhile, or was asked for: it stays.
       const human = this.helped() || chat.human.began !== began;
       if (!human && chat.conversationId === id) this.clearChat();

@@ -359,6 +359,47 @@ test("a request for a person, then New conversation: both in History, and the pe
   }
 });
 
+for (const choice of ["No", "Sì, conserva"])
+  test(`a request left while nobody can answer, the chat closed with «${choice}»: the request stays with the team, and its reply is there ${choice === "No" ? "in this tab" : "in a new tab"} (1.0.56)`, async ({ page, context, request }) => {
+    const w = await handoffWidget(request);
+    const wid = w.widget.id;
+    noDialogs(page);
+    try {
+      const current = await w.admin("GET", `/widgets/${wid}`);
+      await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
+      // Outside the hours: open only in three days; a request is taken all the same.
+      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
+      const panel = await openChat(page, wid);
+      await ask(panel, FIRST);
+      const waiting = await conversation(page, wid);
+      await panel.locator('button[aria-label^="Parla con un operatore"]').click();
+      await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
+      await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata al team");
+
+      await closeButton(panel).click();
+      await expect(card(panel)).toContainText("La richiesta resta attiva in ogni caso. Se la conversazione non viene conservata, la risposta si potrà leggere solo finché questa scheda è aperta.");
+      await card(panel).getByRole("button", { name: choice, exact: true }).click();
+      await expect(panel).not.toHaveClass(/ga-open/);
+      expect(await kept(page, wid)).toEqual(choice === "No" ? [] : [waiting]);
+      expect(await w.admin("GET", `/conversations/${waiting}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
+
+      let tab = page;
+      if (choice !== "No") {
+        tab = await context.newPage();
+        await page.close();
+      }
+      await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
+      await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
+      if (choice === "No") await tab.getByRole("button", { name: /^Assistente virtuale/ }).click();
+      else await openChat(tab, wid);
+      await expect(tab.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    } finally {
+      await w.admin("PUT", "/operator-hours", { hours: null });
+      await w.remove();
+    }
+  });
+
 test("No in one tab: a duplicated tab's copy of the conversation's id and session reads nothing more", async ({ page, request }) => {
   const w = await askWidget(request);
   const wid = w.widget.id;

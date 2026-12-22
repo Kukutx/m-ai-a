@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Bis dahin können Sie dem Assistenten schreiben: Die Antwort des Teams erscheint hier.",
   handoffWaitingFor: "Warten auf das Team seit {n} Min.",
   requestLeft: "Anfrage beim Team hinterlegt",
+  requestLeftTo: "Anfrage hinterlegt bei: {team}",
   writeNeed: "Schreiben Sie, was Sie brauchen…",
   cancelRequest: "Anfrage abbrechen",
   handoffCancelled: "Sie haben Ihre Anfrage abgebrochen.",
@@ -231,5 +232,6 @@ export default {
   keepAskNo: "Nein",
   keepAskOwn: "Wählen Sie „Ja“ nur auf Ihrem eigenen Gerät, nicht an einem öffentlichen Computer.",
   keepAskReplaces: "Damit wird die zuvor hier aufbewahrte Unterhaltung ersetzt.",
+  keepAskLeft: "Die Anfrage bleibt in jedem Fall bestehen. Wird die Unterhaltung nicht aufbewahrt, ist die Antwort nur lesbar, solange dieser Tab geöffnet ist.",
   conversationGone: "Diese Unterhaltung ist nicht mehr verfügbar.",
 } satisfies Strings;

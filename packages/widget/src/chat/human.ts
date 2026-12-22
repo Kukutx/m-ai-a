@@ -115,6 +115,8 @@ export class Human {
   contactGiven = false;
   /** The server's answer to the request: nobody from the team could answer then (1.0.54), until it says the wait's times. */
   private away = false;
+  /** Where the open request was moved (1.0.56): a group's name, null for the general queue; undefined: not moved. */
+  private to: string | null | undefined;
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
@@ -156,6 +158,19 @@ export class Human {
     return this.waiting && this.mode !== "human" && (this.contactGiven || unlimited);
   }
 
+  /** The name of the group the open request is with (1.0.56): where it was moved, else the one chosen on the card. */
+  get team(): string | null | undefined {
+    if (this.to !== undefined) return this.to;
+    const id = [...this.chat.messages].reverse().find((m) => m.handoff?.team !== undefined)?.handoff!.team;
+    return id && this.d.env.cfg?.handoff?.teams?.find((g) => g.id === id)?.name;
+  }
+
+  /** What is said of a request left (`t`: its language's texts): with its group's name when it has one (1.0.56). */
+  leftText(t: { requestLeft: string; requestLeftTo: string }): string {
+    const { team } = this;
+    return team ? t.requestLeftTo.replace("{team}", () => team) : t.requestLeft;
+  }
+
   /**
    * Requests for a person begun in this page, by the visitor, the contact form or the assistant (1.0.55): a choice to keep
    * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
@@ -187,7 +202,10 @@ export class Human {
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     this.began++;
     if (this.mode === "human") return;
-    if (!this.waiting) this.contactGiven = this.away = false;
+    if (!this.waiting) {
+      this.contactGiven = this.away = false;
+      this.to = undefined;
+    }
     if (r?.available !== undefined) this.away = r.available === false;
     this.waiting = true;
     this.lastEnded = null;
@@ -345,6 +363,9 @@ export class Human {
   private times(conv: Conversation) {
     this.waitingSince = Date.parse(conv.handoffWaitingSince ?? "") || null;
     this.expiresAt = Date.parse(conv.handoffExpiresAt ?? "") || null;
+    // An update without it (a contact left) moves nothing.
+    if (!this.waitingSince) this.to = undefined;
+    else if (conv.handoffTransfer) this.to = conv.handoffTransfer.team;
   }
 
   /**
@@ -770,7 +791,7 @@ export class Human {
     // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
     // left for the team (1.0.54), in the request's language (1.0.54).
     const [t, lang] = this.d.env.in?.(langOf(handoff)) ?? [this.d.env.t];
-    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? t.requestLeft : t.handoffWaiting}.`, lang }]);
+    view.announce(this.mode === "human" ? handoffParts(handoff) : [...handoffParts(handoff), { text: `${this.left ? this.leftText(t) : t.handoffWaiting}.`, lang }]);
     this.follow(conversationId);
     return true;
   }

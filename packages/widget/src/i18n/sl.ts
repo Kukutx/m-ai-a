@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "Medtem lahko pišete pomočniku: odgovor operaterja se bo prikazal tukaj.",
   handoffWaitingFor: "Čakanje na operaterja: {n} min",
   requestLeft: "Zahteva puščena ekipi",
+  requestLeftTo: "Zahteva puščena: {team}",
   writeNeed: "Tukaj napišite, kaj potrebujete …",
   cancelRequest: "Prekliči zahtevo",
   handoffCancelled: "Preklicali ste zahtevo.",
@@ -231,5 +232,6 @@ export default {
   keepAskNo: "Ne",
   keepAskOwn: "»Da« izberite samo na svoji napravi, ne na javnem računalniku.",
   keepAskReplaces: "Nadomesti pogovor, ki je bil tu shranjen prej.",
+  keepAskLeft: "Zahteva v vsakem primeru ostane aktivna. Če pogovor ni shranjen, bo odgovor mogoče prebrati le, dokler je ta zavihek odprt.",
   conversationGone: "Ta pogovor ni več na voljo.",
 } satisfies Strings;

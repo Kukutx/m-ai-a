@@ -190,6 +190,7 @@ export default {
   handoffMeanwhile: "在此期间，您可以继续向 AI 助手提问，工作人员的回复会显示在这里。",
   handoffWaitingFor: "正在等待工作人员（已等待 {n} 分钟）",
   requestLeft: "已把请求留给工作人员",
+  requestLeftTo: "已把请求留给：{team}",
   writeNeed: "在这里写下您的需求…",
   cancelRequest: "取消请求",
   handoffCancelled: "您已取消人工服务请求。",
@@ -231,6 +232,7 @@ export default {
   keepAskNo: "否",
   keepAskOwn: "只在你自己的设备上选择“是”，不要在公共电脑上选择。",
   keepAskReplaces: "它会替换此前保留在这里的对话。",
+  keepAskLeft: "无论选择哪一项，请求都不会取消。如果不保留此对话，只有在此标签页打开期间才能看到回复。",
   conversationGone: "此对话已不可用。",
 } satisfies Strings;
 
