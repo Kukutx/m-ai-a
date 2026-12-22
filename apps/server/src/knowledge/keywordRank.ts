@@ -17,7 +17,7 @@ import { cjkPairs, isSearchWord, queryParts, searchTokens, stem, stripAccents, t
 export interface SearchTerm {
   /** As queryTokens gives it (folded, found by prefix). */
   word: string;
-  /** Its other number ("orari", "orario"), found as a whole word. */
+  /** Its other number ("orari", "orario"), found as a whole word; not the forms its prefix finds. */
   forms: string[];
   /** What a passage that holds it gains; 0 for a word without a topic. */
   weight: number;
@@ -42,7 +42,7 @@ export function searchTerms(question: string, language: string | null = null): S
     const word = stem(token, language);
     if (terms.has(word)) continue;
     if (terms.size >= MAX_TERMS) break;
-    terms.set(word, { word, forms: numberForms(word), weight: !topic.has(word) ? 0 : ATTRIBUTES.has(token) ? ATTRIBUTE_WEIGHT : 1 });
+    terms.set(word, { word, forms: numberForms(word).filter((f) => !f.startsWith(word)), weight: !topic.has(word) ? 0 : ATTRIBUTES.has(token) ? ATTRIBUTE_WEIGHT : 1 });
   }
   const list = [...terms.values()];
   // Only what is asked, no subject ("opening hours?"): those words are what the question is about.

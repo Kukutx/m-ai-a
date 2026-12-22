@@ -170,7 +170,16 @@ describe("model rules by sector", () => {
     expect(general.parameters).toEqual(handoffToolFor(true, groups).parameters);
     expect(general.description).toBe(handoffToolFor(true, [], "general").description);
     for (const d of [general.description, handoffToolFor(false, [], "general").description]) expect(d).not.toContain("the office's contacts");
-    expect(handoffToolFor(false, groups, "general")).toBe(handoffToolFor(false, [], "general"));
+    // Topics add to a group's line (1.0.56); a group without any reads as before.
+    const told = (topics?: string[]) => (handoffToolFor(true, groups.map((g) => ({ ...g, ...(topics ? { topics } : {}) }))).parameters as any).properties.team.description;
+    const before = "The group of the team that handles what the user needs, only when one clearly fits; \"None of them\" when unsure. The groups: Anagrafe: certificati; Tributi.";
+    expect([told(), told([])]).toEqual([before, before]);
+    expect(told(["TARI", "IMU"])).toContain("The groups: Anagrafe: certificati (TARI, IMU); Tributi: (TARI, IMU).");
+    // Handing over at once: with groups when a request finds its group by itself (1.0.56), else the tool as it was.
+    const direct = handoffToolFor(false, groups, "general");
+    expect(direct.description).toBe(handoffToolFor(false, [], "general").description);
+    expect(direct.parameters).toEqual(general.parameters);
+    expect(handoffToolFor(false, [], "general").parameters.properties).not.toHaveProperty("team");
   });
 
   it("the result of a request outside hours names the office for public, the organization for general", () => {

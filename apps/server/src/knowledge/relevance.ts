@@ -86,6 +86,26 @@ export function sameWord(term: string, token: string, _language?: string | null)
   return NUMBER_ENDINGS.some(([one, many]) => numberPair(t, d, one, many) || numberPair(d, t, one, many)) || compound(t, d) || compound(d, t);
 }
 
+/**
+ * Every other form sameWord takes for the same word, compounds aside, for looking a word up instead of comparing it with
+ * each (inbox/teamFit.ts). `word` in lower case, without accents. `shortest`: the least letters left before an ending that
+ * has two or more ("buca" and "buche" with 2); sameWord asks for three.
+ */
+export function numberForms(word: string, shortest = 3): string[] {
+  if (word.length < 4 || !/^[a-z]+$/.test(word)) return [];
+  const forms = new Set<string>();
+  for (const [one, many] of NUMBER_ENDINGS)
+    for (const [from, to] of [[one, many], [many, one]] as const) {
+      if (!word.endsWith(from)) continue;
+      const root = word.slice(0, word.length - from.length);
+      const single = from === one ? word : root + one;
+      if (one !== "" && one.length === many.length && single.length < 5) continue;
+      if (root.length >= (one.length > 1 ? shortest : 3) && root.length + to.length >= 4) forms.add(root + to);
+    }
+  forms.delete(word);
+  return [...forms];
+}
+
 /** Whether `long` is a compound that ends in `word` ("schulmensa", "mensa"): a word of five letters or more after four or more. */
 const compound = (word: string, long: string) => word.length >= 5 && long.length - word.length >= 4 && long.endsWith(word);
 
@@ -96,25 +116,6 @@ function numberPair(a: string, b: string, one: string, many: string): boolean {
   // A vowel swap needs a word of five letters or more ("tari" is no plural of "taro"); an added -s or -es, four.
   if (one !== "" && one.length === many.length && a.length < 5) return false;
   return root.length >= 3 && root === b.slice(0, b.length - many.length);
-}
-
-/**
- * The other number of a word, as sameWord knows it, for searches that match whole words ("orari" and "orario", "multa" and
- * "multe", "library" and "libraries"). Not the forms a search by prefix finds already (an added -s or -es). Some are no
- * word at all ("orarii"): they find nothing. None for a word of three letters: numberPair keeps a root of three.
- */
-export function numberForms(word: string): string[] {
-  if (!/^[a-z]+$/.test(word)) return [];
-  const forms = new Set<string>();
-  for (const [one, many] of NUMBER_ENDINGS) {
-    if (one === "") continue;
-    for (const [from, to] of [[one, many], [many, one]] as const) {
-      const other = word.slice(0, word.length - from.length) + to;
-      if (numberPair(word, other, from, to)) forms.add(other);
-    }
-  }
-  forms.delete(word);
-  return [...forms];
 }
 
 /** A word of the question as the search folds it without a language (`word`), and its root in the question's `language`. */

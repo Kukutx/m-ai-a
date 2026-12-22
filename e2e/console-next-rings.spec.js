@@ -1,5 +1,6 @@
-// Analisi's rings: one design at every width, small at the top right by the figure's name (as the classic tiles' icons),
-// never hidden on a narrow tile and never over the name, whose words stay whole (pages/insights/InsightsPage.tsx).
+// Analisi's rings: small at the top right by the figure's name (as the classic tiles' icons), by its value in a tile too
+// narrow for a long word beside it (a phone with large text); never hidden and never over the name, whose words stay
+// whole; none on a share of 0, which reads as a radio button (pages/insights/InsightsPage.tsx).
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -32,21 +33,33 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-const RINGED = ["Resolved by the assistant", "Answered from knowledge", "Satisfaction"];
+const RINGED = ["Resolved by the assistant", "Answered from knowledge"];
+const EMPTY = "Satisfaction";
+
+/** The period's figures, whatever the database holds: two shares above 0, and one of 0. */
+const shares = (page) =>
+  page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const resolution = { engaged: 10, resolved: 7, rate: 0.7, handedOff: 1, downvoted: 2, noKnowledge: 0 };
+    await route.fulfill({ response: res, json: { ...body, conversations: 10, questions: 20, unanswered: 8, satisfaction: 0, feedbackUp: 0, feedbackDown: 2, resolution } });
+  });
 
 /** What is off with each ringed figure's ring. */
-const rings = (page, names) =>
-  page.evaluate((names) => {
+const rings = (page, names, byValue) =>
+  page.evaluate(({ names, byValue }) => {
     const wrong = [];
     let seen = 0;
     for (const card of document.querySelectorAll("main .tile-grid [data-slot=card]")) {
       const name = card.querySelector("[data-slot=card-description]");
-      const title = name?.textContent.trim();
-      if (!names.includes(title)) continue;
+      // The name's own words: a «?» may follow them.
+      const title = names.find((n) => name?.textContent.trim().startsWith(n));
+      if (!title) continue;
       seen++;
-      const ring = card.querySelector("[data-slot=progress-ring]");
-      if (!ring?.checkVisibility()) {
-        wrong.push(`«${title}»: no ring`);
+      const drawn = [...card.querySelectorAll("[data-slot=progress-ring]")].filter((x) => x.checkVisibility());
+      const ring = drawn[0];
+      if (drawn.length !== 1) {
+        wrong.push(`«${title}»: ${drawn.length} rings`);
         continue;
       }
       const r = ring.getBoundingClientRect();
@@ -62,9 +75,9 @@ const rings = (page, names) =>
           range.setEnd(n, m.index + m[0].length);
           words.push({ word: m[0], rects: [...range.getClientRects()].filter((x) => x.width) });
         }
-      const first = words[0]?.rects[0];
+      const beside = byValue ? card.querySelector("[data-slot=card-title]").getBoundingClientRect() : words[0]?.rects[0];
       if (Math.abs(r.right - right) > 2) wrong.push(`«${title}»: ring ${Math.round(right - r.right)} px from the right`);
-      if (first && (r.top > first.bottom || r.bottom < first.top)) wrong.push(`«${title}»: ring not beside the name's first line`);
+      if (beside && (r.top > beside.bottom || r.bottom < beside.top)) wrong.push(`«${title}»: ring not beside ${byValue ? "the value" : "the name's first line"}`);
       if (r.width > 32) wrong.push(`«${title}»: ring ${Math.round(r.width)} px wide`);
       for (const w of words) {
         if (new Set(w.rects.map((x) => Math.round(x.top))).size > 1) wrong.push(`«${title}»: «${w.word}» broken inside`);
@@ -73,7 +86,7 @@ const rings = (page, names) =>
       }
     }
     return { seen, wrong };
-  }, names);
+  }, { names, byValue });
 
 for (const [width, height, text] of [
   [390, 844, 1.25],
@@ -83,15 +96,19 @@ for (const [width, height, text] of [
   [1920, 1080, 1],
   [2576, 1354, 1],
 ]) {
-  test(`${width} px, text at ${text * 100} %: Analisi's rings at the top right by the name`, async ({ page }) => {
+  test(`${width} px, text at ${text * 100} %: Analisi's rings at the right, by the ${text > 1 ? "value" : "name"}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     if (text !== 1)
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page);
+    await shares(page);
     await openFromMenu(page, "insights");
-    const { seen, wrong } = await rings(page, RINGED);
-    expect(seen, "ringed figures were measured").toBeGreaterThan(1);
+    const { seen, wrong } = await rings(page, RINGED, text > 1);
+    expect(seen, "ringed figures were measured").toBe(RINGED.length);
     expect(wrong).toEqual([]);
+    const empty = page.locator("main .tile-grid [data-slot=card]").filter({ hasText: EMPTY });
+    await expect(empty).toContainText("0%");
+    await expect(empty.locator("[data-slot=progress-ring]")).toHaveCount(0);
   });
 }
