@@ -311,6 +311,8 @@
   "URL (optional)": "URL (facoltativo)",
   "Choose one or more files.": "Scegli uno o più file.",
   "It already reads these answers.": "Legge già queste risposte.",
+  "Replace the answer this question already has? It is in “{0}”: yours takes its place.": "Sostituire la risposta che questa domanda ha già? È in «{0}»: la tua prende il suo posto.",
+  "Replace": "Sostituisci",
   "{0} gave this reply: without the tick it goes on answering as before.": "{0} ha dato questa risposta: senza la spunta continuerà a rispondere come prima.",
   "The question was asked to {0}: without the tick it stays open there.": "La domanda è stata fatta a {0}: senza la spunta lì resta aperta.",
   "Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.": "Risposta verificata salvata alle {0}, ma non è stato possibile segnarla come scritta per questa domanda: salvala di nuovo per segnarla.",

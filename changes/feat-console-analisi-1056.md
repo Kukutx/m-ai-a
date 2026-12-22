@@ -20,7 +20,7 @@
 - **The new console (preview): Insights knows what was already answered.** A gap, or an answer rated not helpful, that
   got a verified answer still offered «Scrivi la risposta» or «Correggi questa risposta» once the page was opened
   again. Those gaps are now folded under «Risolte (3)» with the date their answer was written, as in the classic
-  console, and the card says how many open gaps it does not list; the rating says «Salvata come risposta verificata».
+  console, and the card says how many open gaps it does not list; the rating says «Corretta il 22/12/2026, 10:30».
   A site or an assistant chosen in a shared address shows in the filters even when it was deleted since or is the only
   one, so it can be taken off; the page said «Tutti i siti» while it was filtered.
 - **The new console (preview): an answer written for a question counts for that question.** «Scrivi la risposta» and
@@ -28,6 +28,11 @@
   a reply reads «Corretta il 22/12/2026, 10:30» even when the question was rewritten, which the window asks for. The
   assistants the question was asked in (or the one that gave the reply) are ticked, and the window says what happens
   when one is left out. Everyone who reads a conversation or Insights sees that a reply was corrected.
+- **The new console (preview): a verified answer is never replaced unseen.** When the question already had one, the
+  window opened on the assistant's reply, or empty, and saving put that text in its place. It now opens on the answer
+  that is there, and asks, its text in view, before it replaces one it did not show; one that someone else changed
+  meanwhile is not overwritten. A visitor's message of several lines is one question, no longer the one of its first
+  line («Buongiorno»).
 - **The new console (preview): a request for a person says how it stands.** A request the team closed or took over
   still read «Operatore richiesto» in the warning colour; it is now «Richiesta risolta» or «In carico a Maria», the
   conversation says when and by whom, and an open request links to its page. «Correggi questa risposta» is only on

@@ -186,6 +186,9 @@ describe("verified answers", () => {
     const answers = [{ id: "a", question: "How do I pay?\nPayment methods" }];
     expect(answerFor(answers, "payment   METHODS")?.id).toBe("a");
     expect(answerFor(answers, "Opening hours")).toBeUndefined();
+    // No question matches none, not an answer with a blank line; masked data matches as it is shown.
+    expect(answerFor([{ id: "b", question: "A\n\nB" }], " ")).toBeUndefined();
+    expect(answerFor([{ id: "c", question: "Write to [email]" }], "write to (hidden)", (l) => l.replace("[email]", "(hidden)"))?.id).toBe("c");
     expect(mergeLines("How do I pay?\nPayment methods", "# payment methods\nCan I pay by card?")).toBe("How do I pay?\nPayment methods\nCan I pay by card?");
   });
 

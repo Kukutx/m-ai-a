@@ -4,8 +4,9 @@
  * rated not helpful. Opened by Conversations, Insights and the Inbox as they move to this console.
  *
  * The answer goes into an answers source (or a new one); a question that source already answers, in any wording,
- * gets its answer replaced instead of a second one. The assistants chosen read the source from then on, and a test
- * set can check the answer on every run. Trying again after a later step failed updates the answer saved the first
+ * gets its answer replaced instead of a second one, never unseen: the window opens on the answer that is there, and
+ * asks before it replaces one it did not show (another wording typed here, one saved meanwhile). The assistants chosen
+ * read the source from then on, and a test set can check the answer on every run. Trying again after a later step failed updates the answer saved the first
  * time, never a second one. A save someone else's save overtook (409 `changed`) keeps what was typed and offers to read
  * the answer again.
  *
@@ -14,7 +15,7 @@
  * when one will not.
  */
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   VERIFIED_ANSWER_MAX,
   VERIFIED_QUESTION_MAX,
@@ -41,7 +42,7 @@ import { CheckField, FORM_STACK, Note } from "../../../shell/form";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { useTestSets } from "../../../testSets";
 import { AreaField, focusRefused, labelsIn, refusedOf, SelectField } from "../../../shell/formFields";
-import { listOf } from "../../../words";
+import { listOf, maskedText } from "../../../words";
 import { ANSWERS_FIRST, QUESTION_LINES, QUESTION_LINES_MORE } from "./words";
 
 const FORM = "verify";
@@ -96,10 +97,39 @@ export function VerifyAnswerDialog({
   const suites = useTestSets(config);
 
   const answerSources = React.useMemo(() => (sources.data ?? []).filter((s) => s.type === "answers"), [sources.data]);
+  // Each source's answers, for the one the question already has. A list that cannot be read counts as empty here: the
+  // save reads it again.
+  const lists = useQueries({
+    queries: answerSources.map((s) => ({
+      queryKey: key("sources", s.id, "answers"),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api<VerifiedAnswer[]>(`/v1/admin/sources/${s.id}/answers`, { signal }),
+    })),
+  });
+  const answerIn = (list: readonly VerifiedAnswer[] | undefined, text: string) => answerFor(list ?? [], text, (line) => maskedText(t, line));
+  // A visitor's message is one question, whatever its lines (a greeting on the first): one line here, as the server
+  // compares it, so it neither opens on another question's answer nor adds to it.
+  const [prefill] = React.useState(() => (fromVisitor ? mergeLines(asked, "").replaceAll("\n", " ") : asked));
+  const [question, setQuestion] = React.useState(prefill);
+  /** The question whose answer the window shows: as it opened, then as it is when another source is picked. */
+  const [lookup, setLookup] = React.useState(prefill);
+  const had = answerSources.map((s, i) => ({ sourceId: s.id, answer: answerIn(lists[i]?.data, lookup) }));
   const [pick, setPick] = React.useState<string | null>(null);
-  const sourceId = pick ?? answerSources[0]?.id ?? NEW;
-  const [question, setQuestion] = React.useState(asked);
-  const [answer, setAnswer] = React.useState(suggested);
+  const sourceId = pick ?? had.find((x) => x.answer)?.sourceId ?? answerSources[0]?.id ?? NEW;
+  /** The answer the question already has in that source: its text is in the field until the person types. */
+  const shown = had.find((x) => x.sourceId === sourceId)?.answer;
+  const filled = shown?.answer ?? suggested;
+  const [typed, setTyped] = React.useState<string | null>(null);
+  const answer = typed ?? filled;
+  /**
+   * The answers whose text this window showed, or that the person agreed to replace, each with the revision it had then:
+   * a save goes over no other, and one saved since by someone else is refused (409 `changed`).
+   */
+  const seen = React.useRef(new Map<string, number>());
+  React.useEffect(() => {
+    if (typed === null && shown) seen.current.set(shown.id, shown.revision);
+  }, [typed, shown]);
+  /** An answer the question has that this window did not show: replaced only once the person agrees, its text in view. */
+  const [replacing, setReplacing] = React.useState<{ answer: VerifiedAnswer; source: string } | null>(null);
   /** The assistants chosen by hand, by id; the others follow the default for the source picked. */
   const [chosen, setChosen] = React.useState<Record<string, boolean>>({});
   const [suite, setSuite] = React.useState(NEW);
@@ -117,13 +147,13 @@ export function VerifyAnswerDialog({
   const [kept, setKept] = React.useState<{ question: string; answer: string } | null>(null);
   /** Saved, with something still to say: not marked as written for the question, or not read by the reply's assistant. */
   const [after, setAfter] = React.useState<{ kind: "unmarked" | "unread"; at: string; source: string } | null>(null);
-  const afterRef = React.useRef<HTMLDivElement>(null);
+  const noticeRef = React.useRef<HTMLDivElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   /** The answer a save found saved by someone else meanwhile (409 `changed`), to read again. */
   const [overtaken, setOvertaken] = React.useState<{ sourceId: string; id: string } | null>(null);
   const [reloaded, setReloaded] = React.useState<"kept" | "gone" | null>(null);
   const box = React.useRef<HTMLFormElement>(null);
-  const dirty = question !== (kept?.question ?? asked) || answer !== (kept?.answer ?? suggested);
+  const dirty = question !== (kept?.question ?? prefill) || answer !== (kept?.answer ?? filled);
   const guard = useUnsavedGuard(dirty && !saving);
 
   const reads = (a: Assistant) => (added.current.get(a.id) ?? a.sourceIds).includes(sourceId);
@@ -133,7 +163,7 @@ export function VerifyAnswerDialog({
   // assistant for a new source).
   const uses = (a: Assistant) => reads(a) || (chosen[a.id] ?? (concerned.length ? concerned.includes(a) : sourceId === NEW));
   const left = concerned.filter((a) => !uses(a)).map((a) => a.name);
-  const visitors = fromVisitor && firstQuestion(question) === firstQuestion(asked);
+  const visitors = fromVisitor && firstQuestion(question) === firstQuestion(prefill);
 
   const words = error ? (error instanceof TooLong ? { text: error.message, technical: null, fields: [] } : errorWords({ t, lang }, error, labels)) : null;
   const refused = refusedOf(words);
@@ -144,8 +174,8 @@ export function VerifyAnswerDialog({
   React.useEffect(() => {
     // The form gives way to the note: the focus goes to the button left.
     if (after?.kind === "unread") closeRef.current?.focus();
-    else if (after) afterRef.current?.scrollIntoView?.({ block: "center" });
-  }, [after]);
+    else if (after || replacing) noticeRef.current?.scrollIntoView?.({ block: "center" });
+  }, [after, replacing]);
 
   const reload = useMutation({
     mutationFn: (o: { sourceId: string; id: string }) =>
@@ -154,6 +184,7 @@ export function VerifyAnswerDialog({
       // An answer an earlier try saved is someone else's too now: the next save adds these question lines to it, as to
       // an answer the source had. Any other is read again when saving.
       if (earlier.current?.saved.id === o.id) earlier.current = fresh ? { saved: fresh, made: false } : null;
+      if (fresh) seen.current.set(fresh.id, fresh.revision);
       setReloaded(fresh ? "kept" : "gone");
       setError(null);
     },
@@ -163,11 +194,13 @@ export function VerifyAnswerDialog({
     e.preventDefault();
     if (saving) return;
     setReloaded(null);
+    setReplacing(null);
     reload.reset();
     let writing: { sourceId: string; id: string } | null = null;
     // What was submitted, even if the fields change while the requests run.
     const q = question;
     const text = answer;
+    setTyped(text);
     // The assistants as ticked now: a source made below is then picked, and the ticks stay as they are.
     const wanted = Object.fromEntries((assistants.data ?? []).map((a) => [a.id, uses(a)]));
     setSaving(true);
@@ -183,22 +216,28 @@ export function VerifyAnswerDialog({
         });
         target = made.current.id;
         setChosen(wanted);
-        setPick(target);
       }
+      setPick(target);
+      const source = made.current?.id === target ? made.current.name : (answerSources.find((s) => s.id === target)?.name ?? "");
       const again = earlier.current?.saved.sourceId === target ? earlier.current : null;
-      const existing = again?.saved ?? answerFor(await api<VerifiedAnswer[]>(`/v1/admin/sources/${target}/answers`), q);
+      const existing = again?.saved ?? answerIn(await api<VerifiedAnswer[]>(`/v1/admin/sources/${target}/answers`), q);
+      if (existing && !again && !seen.current.has(existing.id) && existing.answer.trim() !== text.trim()) {
+        setSaving(false);
+        return setReplacing({ answer: existing, source });
+      }
+      const revision = existing && !again ? (seen.current.get(existing.id) ?? existing.revision) : existing?.revision;
       // The one an earlier try made is saved as written now, its first line and mark too.
       const own = Boolean(again?.made);
       const merged = existing && !own ? mergeLines(existing.question, q) : q;
       if (merged.length > VERIFIED_QUESTION_MAX) throw new TooLong(t("The question lines are too long together ({0} of {1} characters): remove some.", merged.length.toLocaleString(lang), VERIFIED_QUESTION_MAX.toLocaleString(lang)));
       // Added to an answer the source has: its first line stays, and so does its mark.
-      const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: fromVisitor && firstQuestion(q) === firstQuestion(asked) } : {};
+      const mark = fromVisitor && (own || !existing) ? { questionFromVisitor: firstQuestion(q) === firstQuestion(prefill) } : {};
       writing = existing ? { sourceId: target, id: existing.id } : null;
-      // With the revision it was read at: a save of someone else's since then is not written over.
+      // With the revision it was shown at: a save of someone else's since then is not written over.
       const saved = await api<VerifiedAnswerSaved>(`/v1/admin/sources/${target}/answers`, {
         method: "PUT",
         body: {
-          ...(existing ? { id: existing.id, revision: existing.revision } : {}),
+          ...(existing ? { id: existing.id, revision } : {}),
           question: merged,
           answer: text,
           ...(fromVisitor ? { fromVisitor } : {}),
@@ -226,7 +265,7 @@ export function VerifyAnswerDialog({
       await Promise.all([queryClient.invalidateQueries({ queryKey: key("sources") }), queryClient.invalidateQueries({ queryKey: key("assistants") })]);
       setSaving(false);
       setKept({ question: q, answer: text });
-      const said = { at: new Date(saved.updatedAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), source: made.current?.id === target ? made.current.name : (answerSources.find((s) => s.id === target)?.name ?? "") };
+      const said = { at: new Date(saved.updatedAt).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), source };
       // Saved, but not linked to the reply or the gap: the window stays, and Save sends the same answer again, which
       // links it.
       if (saved.origin?.linked === false) return setAfter({ kind: "unmarked", ...said });
@@ -248,7 +287,8 @@ export function VerifyAnswerDialog({
     }
   };
 
-  const loading = sources.isPending || (config && assistants.isPending);
+  // The answers only as the window opens: a list read after a save leaves the form where it is.
+  const loading = sources.isPending || (config && assistants.isPending) || (!saving && !kept && lists.some((l) => l.isPending));
   return (
     <>
       <Dialog open onOpenChange={(o) => o || saving || guard.leave(onClose)}>
@@ -279,7 +319,12 @@ export function VerifyAnswerDialog({
                 path="sourceId"
                 label={t("Save in")}
                 value={sourceId}
-                onChange={setPick}
+                onChange={(id) => {
+                  // Another source: its answer to the question as it is now, unless the text here was edited.
+                  if (typed === filled) setTyped(null);
+                  setLookup(question);
+                  setPick(id);
+                }}
                 options={[...answerSources.map((s) => [s.id, s.name] as const), [NEW, t("New: {0}", t("Verified answers"))] as const]}
               />
               {/* The note on visitors' words belongs to the question: no gap of its own while it is empty. */}
@@ -310,7 +355,7 @@ export function VerifyAnswerDialog({
                 dir="auto"
                 hint={t("As the assistant should give it. Markdown is fine.")}
                 value={answer}
-                onChange={setAnswer}
+                onChange={setTyped}
                 refused={refused}
               />
               {assistants.data?.length ? (
@@ -380,8 +425,26 @@ export function VerifyAnswerDialog({
                   <ErrorNotice error={error} labels={labels} />
                 )
               ) : null}
+              {replacing ? (
+                <div ref={noticeRef} role="alert" className="flex flex-col items-start gap-3">
+                  <Note id="verify-replace">{t("Replace the answer this question already has? It is in “{0}”: yours takes its place.", replacing.source)}</Note>
+                  <p dir="auto" className="line-clamp-6 text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                    {replacing.answer.answer}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      seen.current.set(replacing.answer.id, replacing.answer.revision);
+                      box.current?.requestSubmit();
+                    }}
+                  >
+                    {t("Replace")}
+                  </Button>
+                </div>
+              ) : null}
               {after ? (
-                <div ref={afterRef} role="alert">
+                <div ref={noticeRef} role="alert">
                   <Note id="verify-after">
                     {t("Verified answer saved at {0}, but it could not be marked as written for this question: save it again to mark it.", after.at)}
                   </Note>

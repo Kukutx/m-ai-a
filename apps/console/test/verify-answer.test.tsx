@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// Saving a verified answer from another page (VerifyAnswerDialog): the answer it adds to is sent with the revision it
-// was read at, and a save someone else's overtook (409 `changed`) keeps what was typed and offers to read it again. It
+// Saving a verified answer from another page (VerifyAnswerDialog): it opens on the answer the question already has, asks
+// before it replaces one it did not show, and sends the revision it showed, so a save someone else's overtook (409
+// `changed`) is refused, keeps what was typed and offers to read the answer again. It
 // is sent with what it is written for (a reply, a gap), the assistants concerned ticked; the window says it when one of
 // them will not read the answer, and when the server could not mark the reply or the gap.
 import * as React from "react";
@@ -47,7 +48,7 @@ const ANSWERS = "/v1/admin/sources/src_1/answers";
 const stored = (revision: number, question: string) => ({ id: "ans_1", sourceId: "src_1", question, answer: "Mornings.", revision, documentId: "doc_1" });
 
 describe("saving a verified answer from another page", () => {
-  it("sends the revision it read; overtaken, it keeps the typed text, reads the answer again and saves over the new one", async () => {
+  it("sends the revision it opened on; overtaken, it keeps the typed text, reads the answer again and saves over the new one", async () => {
     let now = stored(3, "When is the desk open?");
     let reads = 0;
     const puts: Record<string, unknown>[] = [];
@@ -58,7 +59,7 @@ describe("saving a verified answer from another page", () => {
       if (path === "/v1/admin/evals") return { items: [] };
       if (path === ANSWERS && !opts.method) {
         const read = now;
-        // Someone else adds a wording just after the dialog's first read, before its save.
+        // Someone else adds a wording once the window is open, before its save.
         if (++reads === 1) now = stored(4, "When is the desk open?\nDesk hours");
         return [read];
       }
@@ -73,12 +74,15 @@ describe("saving a verified answer from another page", () => {
     const onClose = vi.fn();
     show(<VerifyAnswerDialog question="When is the desk open?" answer="From nine." onClose={onClose} />);
     const typed = "From nine to one, Monday to Friday.";
-    fireEvent.change(await screen.findByLabelText("Answer"), { target: { value: typed } });
+    // Open on the answer that is there, not on the text the page suggests.
+    expect(((await screen.findByLabelText("Answer")) as HTMLTextAreaElement).value).toBe("Mornings.");
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: typed } });
     const save = () => fireEvent.submit(document.getElementById("verify-form")!);
 
     save();
     expect(await screen.findByText("Someone else saved a change meanwhile, so this was not saved.", { exact: false })).toBeTruthy();
-    expect(puts).toEqual([{ id: "ans_1", revision: 3, question: "When is the desk open?", answer: typed }]);
+    expect(puts).toEqual([{ id: "ans_1", revision: 3, question: "When is the desk open?\nDesk hours", answer: typed }]);
+    expect(now.answer).toBe("Mornings.");
     expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe(typed);
     expect(onClose).not.toHaveBeenCalled();
 
@@ -92,6 +96,100 @@ describe("saving a verified answer from another page", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(puts[1]).toEqual({ id: "ans_1", revision: 4, question: "When is the desk open?\nDesk hours", answer: typed });
     expect(now).toMatchObject({ question: "When is the desk open?\nDesk hours", answer: typed, revision: 5 });
+  });
+});
+
+describe("a question that already has an answer", () => {
+  const typed = "From nine to one.";
+  /** Two answers sources, the second with one answer; `put` are the saves. `meanwhile`: the lists as the save reads them. */
+  function server(question: string, meanwhile?: { src_1: unknown[]; src_2: unknown[] }) {
+    const put: Record<string, unknown>[] = [];
+    let saving = false;
+    const lists = { src_1: [] as unknown[], src_2: [{ ...stored(7, question), sourceId: "src_2" }] as unknown[] };
+    api.mockImplementation(async (path: string, opts: { method?: string; body?: Record<string, unknown> } = {}) => {
+      if (path === "/v1/admin/sources") return [{ id: "src_1", name: "FAQ", type: "answers" }, { id: "src_2", name: "Desk", type: "answers" }, { id: "src_3", name: "Site", type: "website" }];
+      if (path === "/v1/admin/assistants") return [];
+      if (path === "/v1/admin/evals") return { items: [] };
+      const source = /^\/v1\/admin\/sources\/(src_[12])\/answers$/.exec(path)?.[1] as "src_1" | "src_2" | undefined;
+      if (!source) throw new Error(`unexpected ${opts.method ?? "GET"} ${path}`);
+      if (opts.method !== "PUT") return (saving && meanwhile ? meanwhile : lists)[source];
+      put.push({ source, ...opts.body });
+      return { ...stored(8, String(opts.body!.question)), answer: opts.body!.answer, updatedAt: "2026-12-22T10:00:00Z" };
+    });
+    return { put, save: () => ((saving = true), fireEvent.submit(document.getElementById("verify-form")!)) };
+  }
+  const field = async (label: string) => (await screen.findByLabelText(label)) as HTMLTextAreaElement & HTMLSelectElement;
+  const asks = /^Replace the answer this question already has\? It is in “(.+)”: yours takes its place\.$/;
+
+  it("opens on it, in the source that has it, whatever its wording there; edited, it is replaced with no question asked", async () => {
+    const { put, save } = server("Opening hours\nWhen is the   DESK open?");
+    const onClose = vi.fn();
+    show(<VerifyAnswerDialog question="When is the desk open?" answer="From nine." fromVisitor onClose={onClose} />);
+    expect((await field("Answer")).value).toBe("Mornings.");
+    expect((await field("Save in")).value).toBe("src_2");
+    // Another source, which does not have the question: the text the page suggests; back: the answer again.
+    fireEvent.change(await field("Save in"), { target: { value: "src_1" } });
+    expect((await field("Answer")).value).toBe("From nine.");
+    fireEvent.change(await field("Save in"), { target: { value: "src_2" } });
+    expect((await field("Answer")).value).toBe("Mornings.");
+    fireEvent.change(await field("Answer"), { target: { value: typed } });
+    save();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(put).toEqual([{ source: "src_2", id: "ans_1", revision: 7, question: "Opening hours\nWhen is the   DESK open?", answer: typed, fromVisitor: true }]);
+  });
+
+  it("asks, its text in view, before it replaces one it did not show: another wording typed here", async () => {
+    const { put, save } = server("Desk hours");
+    const onClose = vi.fn();
+    show(<VerifyAnswerDialog question="When is the desk open?" answer={typed} onClose={onClose} />);
+    expect((await field("Answer")).value).toBe(typed);
+    fireEvent.change(await field("Save in"), { target: { value: "src_2" } });
+    fireEvent.change(await field("Question"), { target: { value: "desk hours" } });
+    save();
+    expect((await screen.findByText(asks)).textContent).toContain("“Desk”");
+    expect(screen.getByText("Mornings.")).toBeTruthy();
+    expect(put).toEqual([]);
+    // Saved again without agreeing: asked again, nothing sent.
+    save();
+    expect(await screen.findByText(asks)).toBeTruthy();
+    expect(put).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(put).toEqual([{ source: "src_2", id: "ans_1", revision: 7, question: "Desk hours", answer: typed }]);
+  });
+
+  it("asks before it replaces one written while the window was open, and one whose source was picked after typing", async () => {
+    const other = { ...stored(1, "When is the desk open?"), id: "ans_9", sourceId: "src_1", answer: "Closed." };
+    const first = server("Something else", { src_1: [other], src_2: [] });
+    show(<VerifyAnswerDialog question="When is the desk open?" answer={typed} onClose={noop} />);
+    await field("Answer");
+    first.save();
+    expect(await screen.findByText(asks)).toBeTruthy();
+    expect(screen.getByText("Closed.")).toBeTruthy();
+    expect(first.put).toEqual([]);
+    cleanup();
+    const second = server("Desk hours");
+    show(<VerifyAnswerDialog question="When is the desk open?" onClose={noop} />);
+    fireEvent.change(await field("Answer"), { target: { value: typed } });
+    fireEvent.change(await field("Question"), { target: { value: "Desk hours" } });
+    fireEvent.change(await field("Save in"), { target: { value: "src_2" } });
+    // What was typed stays, so that source's answer is not in sight.
+    expect((await field("Answer")).value).toBe(typed);
+    second.save();
+    expect(await screen.findByText(asks)).toBeTruthy();
+    expect(second.put).toEqual([]);
+  });
+
+  it("takes a visitor's message of several lines as one question, and finds one kept with masked data", async () => {
+    server("Good morning");
+    show(<VerifyAnswerDialog question={"Good morning\n\nWhen is the desk open?"} answer={typed} fromVisitor onClose={noop} />);
+    expect((await field("Question")).value).toBe("Good morning When is the desk open?");
+    // Not the answer to a greeting.
+    expect((await field("Answer")).value).toBe(typed);
+    cleanup();
+    server("Who reads [email]?");
+    show(<VerifyAnswerDialog question="Who reads [e-mail hidden]?" answer={typed} fromVisitor onClose={noop} />);
+    expect((await field("Answer")).value).toBe("Mornings.");
   });
 });
 
