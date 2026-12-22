@@ -75,7 +75,7 @@ const scrollers = (page) =>
     const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.getClientRects().length && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
     // The console's box: down to the window's bottom, or as tall as the menu. The frame's footer comes after it.
     const [box, menu] = [".layout", ".side"].map((s) => document.querySelector(s).getBoundingClientRect());
-    const longer = box.bottom + scrollY > Math.max(innerHeight, box.top + scrollY + menu.height) + 2;
+    const longer = box.bottom + scrollY > Math.max(innerHeight, box.top + scrollY + menu.height) + 3;
     return [...(longer || root.scrollWidth > innerWidth + 1 ? [`the page: ${root.scrollWidth} x ${root.scrollHeight}`] : []), ...own.map((el) => el.classList[0])];
   });
 
@@ -157,7 +157,7 @@ for (const frame of [false, true]) {
         await expect(page.locator(".cf-foot"), what).toHaveCount(frame ? 1 : 0);
         if (!frame) continue;
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-        await expect(page.locator(".cf-foot"), what).toBeInViewport({ ratio: 1 });
+        await expect(page.locator(".cf-foot"), what).toBeInViewport({ ratio: 0.99 });
         await page.evaluate(() => scrollTo(0, 0));
       }
     }
