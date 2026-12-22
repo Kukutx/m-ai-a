@@ -220,6 +220,8 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
     ...(r.available !== undefined ? { available: r.available } : {}),
     ...(r.recorded !== undefined ? { recorded: r.recorded } : {}),
     ...(r.opensAt !== undefined ? { opensAt: r.opensAt } : {}),
+    // A group request's own contacts (1.0.55), as the visitor's own request answers: shown at the end of its wait.
+    ...(r.contacts ? { contacts: r.contacts } : {}),
   };
 }
 

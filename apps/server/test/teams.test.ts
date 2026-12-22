@@ -581,6 +581,9 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const { token, conv, result } = await waiting("main", tributi.id);
       expect(result).toMatchObject({ available: true, url: own.url, contacts: { phone: own.phone, email: own.email } });
       expect(result.expiresAt).not.toBeNull();
+      // A run's reminder of it carries the same page and contacts: the end of the wait after it shows the group's.
+      const reminded = await ask(token, conv, "Vorrei parlare con una persona");
+      expect(reminded.of("handoff.requested")?.data).toMatchObject({ url: own.url, contacts: { phone: own.phone, email: own.email } });
       // Nobody of the group online, someone of another: a reminder, or another choice sent with the open request, answers
       // as the request's group, which stays.
       await online(people.tributi.id, false);
@@ -631,6 +634,28 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(await sql`SELECT 1 FROM team_events WHERE conversation_id = ${conv}`).toHaveLength(0);
     } finally {
       deleting.release();
+      await removeTeams();
+    }
+  });
+
+  it("a move to a group deleted at that moment is 404, never a server error, and the request stays where it was", async () => {
+    const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
+    const doomed = await team("Temporaneo", { memberIds: [people.anagrafe.id] });
+    const { conv } = await waiting("main", tributi.id);
+    // The group's deletion is under way (not committed) when the move arrives, and commits while it is read.
+    const deleting = await sql.reserve();
+    try {
+      await deleting`BEGIN`;
+      await deleting`DELETE FROM teams WHERE tenant_id = ${tenantId} AND id = ${doomed.id}`;
+      const moving = req("POST", `/v1/admin/conversations/${conv}/transfer`, { token: people.tributi.token, body: { teamId: doomed.id }, origin: null });
+      await new Promise((r) => setTimeout(r, 300));
+      await deleting`COMMIT`;
+      const res = await moving;
+      expect(res.status, await res.clone().text()).toBe(404);
+      expect((await row(conv)).team_id).toBe(tributi.id);
+    } finally {
+      deleting.release();
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
       await removeTeams();
     }
   });
