@@ -27,7 +27,9 @@ export async function signedIn() {
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
-  if (!VIEWS[current] || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}`;
+  // An address without a page's name keeps what follows (the days: #/?days=30), as route() does (admin.js).
+  const rest = current ? "" : location.hash.replace(/^#?\/?/, "");
+  if (!Object.hasOwn(VIEWS, current) || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
   render();
 }
 
