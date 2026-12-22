@@ -237,7 +237,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     expect(listed.items.find((x: { widget: { id: string } }) => x.widget.id === widgetId).connection).toMatchObject({ provider: "simulator", enabled: true });
     expect(listed.items.find((x: { widget: { id: string } }) => x.widget.id === w.widget.id).connection).toMatchObject({ provider: "whatsapp", enabled: false });
     const adapters = await admin("GET", "/channels/adapters", undefined, 200);
-    expect(adapters.items.map((x: { id: string }) => x.id)).toEqual(["whatsapp", "telegram", "simulator"]);
+    expect(adapters.items.map((x: { id: string }) => x.id)).toEqual(["whatsapp", "telegram", "messenger", "instagram", "simulator"]);
   });
 
   it("is off until switched on: stores what arrives, says once that it is off, never answers it later; hidden says nothing", async () => {
