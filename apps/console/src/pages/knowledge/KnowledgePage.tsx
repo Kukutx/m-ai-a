@@ -19,10 +19,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, Ellipsis, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
+import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
@@ -77,14 +79,15 @@ export function KnowledgePage() {
         description={t("What your assistants answer from: websites, files, APIs and the answers your team checked.")}
         actions={
           <>
+            {/* Their words wrap where the screen is narrower than one (a phone at 200 % text): never wider than the page. */}
             {assistants.data?.length ? (
-              <Button variant="outline" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
+              <Button variant="outline" wrap className="max-w-full" onClick={(e) => show({ kind: "search" }, e.currentTarget)}>
                 <Search aria-hidden="true" />
                 {t("Test search")}
               </Button>
             ) : null}
             {rights.edit ? (
-              <Button onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
                 <Plus aria-hidden="true" />
                 {t("Add knowledge")}
               </Button>
@@ -112,7 +115,7 @@ export function KnowledgePage() {
           </EmptyHeader>
           {rights.edit ? (
             <EmptyContent>
-              <Button onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
+              <Button wrap className="max-w-full" onClick={(e) => show({ kind: "add" }, e.currentTarget)}>
                 <Plus aria-hidden="true" />
                 {t("Add knowledge")}
               </Button>
@@ -163,29 +166,32 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
   const items: { icon: typeof BookOpen; value: string; label: string }[] = [
     { icon: BookOpen, value: f.num(sources.length), label: plural(sources.length, "source", "sources") },
     { icon: FileText, value: f.num(documents), label: plural(documents, "document", "documents") },
-    { icon: RefreshCw, value: sync, label: t("automatic update") },
+    { icon: RefreshCw, value: sync, label: t("update") },
     // A figure starts with a capital, as in her screen ("Oggi, 09:45").
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];
   return (
-    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll.
-    <ul className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label={t("Summary")}>
-      {items.map((it) => (
-        <li key={it.label} className="@container/figure">
-          <Card size="sm" className="h-full">
-            <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
-              <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                <it.icon className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
-                <p className="text-sm text-muted-foreground">{it.label}</p>
+    // Two by two up to a wide screen, so a phone shows the four figures without a long scroll; one under the other
+    // where two would not hold their words (a phone at 150 % text or more: the page under 16rem, @3xs).
+    <div className="@container">
+      <ul className="grid grid-cols-1 gap-3 @3xs:grid-cols-2 xl:grid-cols-4" aria-label={t("Summary")}>
+        {items.map((it) => (
+          <li key={it.label} className="@container/figure">
+            <Card size="sm" className="h-full">
+              <div className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:px-4.5">
+                <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
+                  <it.icon className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-heading text-xl leading-tight font-bold break-words text-heading tabular-nums">{it.value}</p>
+                  <p className="text-sm text-muted-foreground">{it.label}</p>
+                </div>
               </div>
-            </div>
-          </Card>
-        </li>
-      ))}
-    </ul>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -434,11 +440,13 @@ function RowActions({ source: s, show }: { source: KnowledgeSource; show: Show }
         ) : null}
         {menu.length ? (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", s.name)}>
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
+            <IconTip name={t("More actions for {0}", s.name)}>
+              <DropdownMenuTrigger asChild>
+                <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", s.name)} className={TOUCH_ICON}>
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+            </IconTip>
             <DropdownMenuContent align="end">
               {menu.map((m, i) => (
                 <React.Fragment key={m.id}>
@@ -480,7 +488,11 @@ function DeleteDialog({ source: s, onClose, onCloseAutoFocus }: { source: Knowle
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>{t("Delete \"{0}\" and all its documents?", s.name)}</DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}

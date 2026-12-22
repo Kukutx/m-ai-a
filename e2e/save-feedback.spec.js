@@ -3,7 +3,7 @@
 // on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
 // and a corrected reply says so in Conversations, also once the page is read again, its toast usable in the open dialog.
 // An Inbox view is said saved only once stored. A Team row shows one action and «⋯».
-import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -43,6 +43,47 @@ async function holdPatches(page, bodies = []) {
     return route.fallback();
   });
   return () => waiting.shift()?.();
+}
+
+/** Presses `button` where it stands, as a hand does: the page does not scroll to it first. */
+async function press(page, button) {
+  const box = await button.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/**
+ * Looks at the toast in every frame drawn from now on, as it is drawn: where its top was, one after the other, and how
+ * much of a bar (a form's Save and what it says) it covered at most. Returns what was seen, and stops, when called.
+ */
+async function watchToast(page) {
+  await page.evaluate(() => {
+    const seen = { tops: [], covers: 0, frames: 0 };
+    window.__toast = seen;
+    const look = () => {
+      const host = document.querySelector(".toast-host");
+      if (host && !host.hidden && host.offsetHeight) {
+        const t = host.getBoundingClientRect();
+        seen.frames++;
+        if (seen.tops.at(-1) !== Math.round(t.top)) seen.tops.push(Math.round(t.top));
+        for (const el of document.querySelectorAll(".save-bar, .form-actions, .sf-foot")) {
+          const b = el.getBoundingClientRect();
+          if (Math.min(t.right, b.right) > Math.max(t.left, b.left)) seen.covers = Math.max(seen.covers, Math.round(Math.min(t.bottom, b.bottom) - Math.max(t.top, b.top)));
+        }
+      }
+    };
+    // An observer is told after the frame's own callbacks and layout, right before it is painted.
+    const frame = () => {
+      if (window.__toast !== seen) return;
+      const drawn = new ResizeObserver(() => {
+        drawn.disconnect();
+        look();
+      });
+      drawn.observe(document.body);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  return () => page.evaluate(() => { const seen = window.__toast; window.__toast = null; return seen; });
 }
 
 test.describe.configure({ mode: "serial" });
@@ -109,6 +150,43 @@ test("a page form says what its save did: nothing to save, unsaved, refused with
   }
 });
 
+test("the type of organization is saved as the other forms of Settings are, with its state beside Save", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "settings");
+  const form = shown(page).locator(".set-sector form");
+  const save = form.locator('.save-bar button[type="submit"]');
+  await expect(save).toHaveText("No changes");
+  const type = form.getByLabel("Type of organization");
+  await type.selectOption((await type.inputValue()) === "public" ? "general" : "public");
+  await expect(form.locator(".save-status")).toHaveText("Unsaved changes");
+  await expect(save).toHaveText("Save");
+  await page.route("**/v1/admin/settings", (route) => (route.request().method() === "PATCH" ? route.fulfill({ json: {} }) : route.fallback()));
+  await save.click();
+  await expect(form.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+  await expect(toast(page)).toHaveText("Saved.");
+});
+
+test("a message goes with its page, not with the page's filters; one with a button stays", async ({ page }) => {
+  await fromSources(page);
+  await signIn(page);
+  await openPage(page, "insights");
+  /** What the message says right after the address changes to `hash`. */
+  const after = (hash, action = false) =>
+    page.evaluate(async ([hash, action]) => {
+      const { toast, toastText } = await import("/admin/lib/saving.js");
+      toast("Saved.", action ? { action: { label: "See the answer", run: () => {} } } : {});
+      await new Promise((changed) => {
+        addEventListener("hashchange", () => setTimeout(changed), { once: true });
+        location.hash = hash;
+      });
+      return toastText();
+    }, [hash, action]);
+  expect(await after("#/insights?days=30")).toBe("Saved.");
+  expect(await after("#/hours")).toBe("");
+  await expect(shown(page)).toHaveAttribute("data-route", /^#\/hours/);
+  expect(await after("#/settings", true)).toBe("Saved.");
+});
+
 test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
   const before = await adminApi(page, "GET", "/settings");
   const ask = page.getByRole("dialog", { name: "Save your changes before leaving?" });
@@ -151,6 +229,8 @@ test("leaving a changed form offers Save: a refused save stays on the page with 
     answer();
     await expect(wait).toHaveCount(0);
     await expect(shown(page)).toHaveAttribute("data-route", /^#\/overview/);
+    // Said on the next page: the message belongs to the save made on the way out.
+    await expect(toast(page)).toHaveText("Saved.");
     await expect(page).toHaveURL(/#\/overview$/);
     expect((await adminApi(page, "GET", "/settings")).weeklyDigest).toBe(!before.weeklyDigest);
   } finally {
@@ -315,7 +395,52 @@ test("the greeting on taking over: a changed text asks before leaving, and its s
 test.describe("in a short window", () => {
   test.use({ viewport: { width: 1440, height: 600 } });
 
-  test("Save stays in view: a long page form's bar at the bottom of the window, a dialog's actions at the bottom of the dialog", async ({ page }) => {
+  test("a saved form's bar says when it was saved before it goes back to the form's end", async ({ page }) => {
+    const before = await adminApi(page, "GET", "/settings");
+    try {
+      await signIn(page);
+      await openPage(page, "settings");
+      const form = dataForm(page);
+      const bar = form.locator(".save-bar");
+      await expect(bar).toHaveCSS("position", "static");
+      await form.getByRole("checkbox", { name: "Weekly insights digest" }).click();
+      await expect(bar).toHaveCSS("position", "sticky");
+      const save = bar.locator('button[type="submit"]');
+      await press(page, save);
+      await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+      await expect(bar).toHaveCSS("position", "sticky");
+      await expect(save).toBeFocused();
+      // With the focus still on Save the bar lets go too: nothing on the page moves for it, and the focus stays there.
+      const places = () => page.evaluate(() => [scrollY, ...[...document.querySelectorAll("section.page:not(.pending) :is(input, select, .card)")].map((el) => Math.round(el.getBoundingClientRect().top))]);
+      const before = await places();
+      await expect(bar).toHaveCSS("position", "static", { timeout: 8000 });
+      await expect(save).toBeFocused();
+      expect(await places()).toEqual(before);
+      await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    } finally {
+      await adminApi(page, "PATCH", "/settings", { weeklyDigest: before.weeklyDigest });
+    }
+  });
+
+  test("the field changed at the very bottom of the window stays above the bar its change brings up", async ({ page }) => {
+    await signIn(page);
+    await openPage(page, "settings");
+    const form = dataForm(page);
+    // A box ticked with the mouse: the browser scrolls to what is typed in, not to what is pressed.
+    const box = form.getByRole("checkbox", { name: "Weekly insights digest" });
+    // The box is near the page's start: the window ends right under it.
+    const { y, height } = await box.boundingBox();
+    await page.setViewportSize({ width: page.viewportSize().width, height: Math.round(y + height) + 3 });
+    await expect(form.locator(".save-bar")).not.toBeInViewport();
+    expect(await box.evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(3);
+    await press(page, box);
+    await expect(form.locator(".save-bar")).toHaveCSS("position", "sticky");
+    await expect.poll(() => form.evaluate((el) => Math.round(document.activeElement.getBoundingClientRect().bottom - el.querySelector(".save-bar").getBoundingClientRect().top))).toBeLessThanOrEqual(0);
+    await expect(box).toBeFocused();
+    await expect(box).toBeInViewport({ ratio: 1 });
+  });
+
+  test("Save stays in view: a changed page form's bar at the bottom of the window, a dialog's actions at the bottom of the dialog", async ({ page }) => {
     await signIn(page);
     await openPage(page, "settings");
     // The longest page form with a bar that stays in view.
@@ -325,12 +450,30 @@ test.describe("in a short window", () => {
     expect(Math.max(...heights)).toBeGreaterThan(600);
     await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
     const bar = longest.locator(".save-bar.sticky");
+    // With nothing changed it rests at its form's end, over no field (1.0.56).
+    const places = () => longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom].map(Math.round));
+    const [restBottom, endBottom] = await places();
+    expect(Math.abs(restBottom - endBottom)).toBeLessThanOrEqual(2);
+    expect(endBottom).toBeGreaterThan(600);
+    // A field at the window's very bottom: the bar that comes up with its first change does not cover it.
+    const field = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio]):not(:disabled):not([readonly])").filter({ visible: true }).last();
+    await field.evaluate((el) => (el.focus({ preventScroll: true }), scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 2, behavior: "instant" })));
+    const typed = (await field.getAttribute("type")) === "number" ? "7" : "x";
+    await field.press(typed);
+    await expect(bar.locator(".save-status")).toHaveText("Unsaved changes");
+    await expect.poll(() => longest.evaluate((el) => Math.round(document.activeElement.getBoundingClientRect().bottom - el.querySelector(".save-bar.sticky").getBoundingClientRect().top))).toBeLessThanOrEqual(0);
+    await expect(field).toBeInViewport({ ratio: 1 });
+    // Changed: at the bottom of the window, while the form goes on below it.
+    await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await expect(bar).toBeInViewport({ ratio: 1 });
     await expect(bar.locator('button[type="submit"]')).toBeInViewport({ ratio: 1 });
-    // At the bottom of the window, while the form goes on below it.
-    const [barBottom, formBottom] = await longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom]);
+    const [barBottom, formBottom] = await places();
     expect(Math.abs(barBottom - 600)).toBeLessThanOrEqual(2);
     expect(formBottom).toBeGreaterThan(600);
+    // As it was again: back at the form's end.
+    await field.press("Backspace");
+    await expect(bar.locator(".save-status")).toBeHidden();
+    expect((await places())[0]).toBeGreaterThan(600);
 
     // A dialog whose form is longer than the window: its actions stay at the bottom of its body.
     await openPage(page, "models");
@@ -350,6 +493,101 @@ test.describe("in a short window", () => {
     await expect(actions.locator(".save-status")).toBeVisible();
   });
 });
+
+/** The organization's frame, on for this page only: its footer comes after the last form. */
+const withFrame = (page) =>
+  page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    await route.fulfill({ response: res, json: { ...me, brand: { ...me.brand, frame: { enabled: true, footerText: "A project of the example region" } } } });
+  });
+
+for (const [width, height, text, frame] of [
+  [390, 844, 20, true],
+  [1093, 614, 16, false],
+  [1366, 768, 16, true],
+  [1526, 790, 16, true],
+  [2576, 1300, 16, false],
+])
+  test(`the message of a save covers no bar, stays where it is when the bar comes and goes, and goes at the next change: ${width} px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await fromSources(page);
+    const settings = await adminApi(page, "GET", "/settings");
+    const hours = await adminApi(page, "GET", "/operator-hours");
+    await page.setViewportSize({ width, height });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    if (frame) await withFrame(page);
+    // The same answer to every save: the server keeps what it has.
+    await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "PUT" ? route.fulfill({ json: hours }) : route.fallback()));
+    try {
+      await signIn(page);
+      await expect(page.locator("footer.cf-foot")).toHaveCount(frame ? 1 : 0);
+      for (const [view, formOf, change] of [
+        ["settings", dataForm, (form) => form.getByRole("checkbox", { name: "Weekly insights digest" })],
+        ["hours", (p) => shown(p).locator("form:has(.save-bar.sticky)").first(), (form) => form.locator("input[type=checkbox]:not(:disabled), input[type=radio]:not(:checked, :disabled)").filter({ visible: true }).first()],
+      ]) {
+        await page.evaluate((v) => (location.hash = `#/${v}`), view);
+        await expect(shown(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
+        await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+        const form = formOf(page);
+        const bar = form.locator(".save-bar");
+        // Saved, and changed again while the message shows: the state beside Save is read the whole time, and «Saved.»
+        // does not stand over a form changed again.
+        await change(form).click();
+        await expect(bar).toHaveCSS("position", "sticky");
+        await form.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+        let seen = await watchToast(page);
+        await press(page, bar.locator('button[type="submit"]'));
+        await expect(toast(page)).toHaveText("Saved.");
+        await page.waitForTimeout(300);
+        await change(form).click();
+        await expect(bar.locator(".save-status")).toHaveText("Unsaved changes");
+        await expect(toast(page)).toBeHidden({ timeout: 500 });
+        expect(await seen(), `${view}: saved, then changed again`).toEqual({ tops: [expect.any(Number)], covers: 0, frames: expect.any(Number) });
+        // A message with something to press stays when a first change brings the bar up, and when the bar goes again.
+        await press(page, bar.locator('button[type="submit"]'));
+        await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+        const say = () => page.evaluate(async () => (await import("/admin/lib/saving.js")).toast("Verified answer saved: in use from the next question.", { action: { label: "See the answer", run: () => {} } }));
+        await expect(bar).toHaveCSS("position", "static", { timeout: 8000 });
+        await say();
+        seen = await watchToast(page);
+        await change(form).click();
+        await expect(bar).toHaveCSS("position", "sticky");
+        await page.waitForTimeout(200);
+        if (view === "settings") {
+          await change(form).click();
+          await expect(bar).toHaveCSS("position", "static");
+        }
+        await expect(toast(page)).toBeVisible();
+        expect(await seen(), `${view}: the bar came and went`).toEqual({ tops: [expect.any(Number)], covers: 0, frames: expect.any(Number) });
+        // The form's end, where the bar rests, scrolled through the message's place, down to the end of the page.
+        await form.evaluate((el) => scrollBy({ top: el.querySelector(".save-bar").getBoundingClientRect().top - innerHeight, behavior: "instant" }));
+        await say();
+        seen = await watchToast(page);
+        // One step a frame, from the page itself, before the frame as a hand scrolls, not among its callbacks.
+        await page.evaluate(async () => {
+          for (let i = 0; i < 40; i++) {
+            scrollBy({ top: 10, behavior: "instant" });
+            await new Promise((next) => requestAnimationFrame(() => setTimeout(next)));
+          }
+        });
+        await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+        await page.waitForTimeout(200);
+        const end = await seen();
+        expect(end.covers, `${view}: scrolled to the end of the page`).toBe(0);
+        expect(end.frames, view).toBeGreaterThan(30);
+        // The next page starts with no message: this one stays nine seconds, also over another page.
+        await page.evaluate(() => {
+          document.querySelector(".toast-host:not([hidden]) .toast-close")?.click();
+          scrollTo(0, 0);
+        });
+        await expect(toast(page)).toBeHidden();
+      }
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await adminApi(page, "PATCH", "/settings", { weeklyDigest: settings.weeklyDigest });
+    }
+  });
 
 test("a knowledge gap answered moves to «Answered» with the date and the answer, also when Insights is read again", async ({ page, baseURL }) => {
   const word = unique();

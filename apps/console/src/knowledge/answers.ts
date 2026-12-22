@@ -32,14 +32,18 @@ export function mergeLines(a: string, b: string): string {
     .join("\n");
 }
 
-/** An answer of `answers` that already answers this question, in any of its wordings. */
-export function answerFor<A extends { question: string }>(answers: readonly A[], question: string): A | undefined {
-  const key = questionKey(firstQuestion(question));
-  return answers.find((a) => a.question.split("\n").some((l) => questionKey(l) === key));
+/**
+ * An answer of `answers` that already answers this question, in any of its wordings. `said`: how a line is shown (masked
+ * personal data in words), so a question kept with the server's markers matches the one on screen.
+ */
+export function answerFor<A extends { question: string }>(answers: readonly A[], question: string, said: (line: string) => string = (line) => line): A | undefined {
+  const keyOf = (line: string) => questionKey(said(line));
+  const key = keyOf(firstQuestion(question));
+  return key ? answers.find((a) => a.question.split("\n").some((l) => keyOf(l) === key)) : undefined;
 }
 
-/** Said while the first question line is still a visitor's words. */
-export const VISITOR_WORDS = msg("A visitor's words: rewrite them as the team would ask. Until then the answer is not offered as a suggested question.");
+/** Said while the first question line is still a visitor's words (VisitorWords.tsx). */
+export const VISITOR_WORDS = msg("These are a visitor's words: rewrite them as your team would say them.");
 
 /** A file that is not text (a spreadsheet saved as such, or a binary file). */
 export const NOT_TEXT = msg("This is not a text file. Save the spreadsheet as \"CSV UTF-8\" and import that file.");

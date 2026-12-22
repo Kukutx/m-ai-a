@@ -61,6 +61,7 @@ export default {
       leaveNote: "Falls Sie Ihre Anfrage hinterlassen, antwortet Ihnen das Team hier, wenn jemand erreichbar ist.",
     },
     teamCard: { pick: "An wen möchten Sie schreiben?", suggested: "Empfohlen", unavailable: "Gerade nicht erreichbar", any: "Weiß nicht" },
+    teamAuto: { by: "Zuständig: {team}.", change: "Empfänger ändern", keep: "So lassen" },
     contactNames: { page: "Kontaktseite", call: "Anrufen", mail: "E-Mail schreiben", newTab: "(öffnet in einem neuen Tab)" },
     handoffUnavailable: "Im Moment ist niemand aus dem Team erreichbar.",
     nextAvailable: "Das Team ist {when} wieder da.",

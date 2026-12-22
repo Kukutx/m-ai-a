@@ -108,9 +108,10 @@ test("No deletes it from this device only: the panel closes, a reload shows noth
     await page.reload();
     const again = await openChat(page, w.widget.id);
     await expect(again.locator(".ga-msg-user")).toHaveCount(0);
-    // History on this device does not list it.
+    // History on this device does not list it, once the server's list is there.
     await again.locator("[aria-haspopup=menu]").click();
     await again.getByRole("menuitem", { name: "Conversazioni" }).click();
+    await expect(again.locator(".ga-history .ga-empty")).toHaveText("Ancora nessuna conversazione.");
     await expect(again.locator(".ga-history-open")).toHaveCount(0);
 
     // The server keeps it under the site's rules (the console's conversation list).
@@ -442,7 +443,8 @@ for (const how of ["told", "cut", "failed"])
         // On its way: the card says so. Refused: no more, and the conversation ends as asked.
         await expect(stays).toBeVisible();
         refuse();
-        await expect(stays).toHaveCount(0);
+        // Some seconds after its last word.
+        await expect(stays).toHaveCount(0, { timeout: 15_000 });
         await card(panel).getByRole("button", { name: "No", exact: true }).click();
         await expect(panel).not.toHaveClass(/ga-open/);
         await expect.poll(() => conversation(page, wid)).toBeNull();
@@ -506,7 +508,7 @@ test("No in one tab: a duplicated tab's copy of the conversation's id and sessio
     await panel2.locator("[aria-haspopup=menu]").click();
     await panel2.getByRole("menuitem", { name: "Conversazioni" }).click();
     // The list as the server gave it: under a new id, without the conversation.
-    await expect(panel2.locator(".ga-history")).toBeVisible({ timeout: 15_000 });
+    await expect(panel2.locator(".ga-history .ga-empty")).toHaveText("Ancora nessuna conversazione.", { timeout: 15_000 });
     await expect(panel2.locator(".ga-history-open").filter({ hasText: "carta d'identità" })).toHaveCount(0);
     expect(await twin.evaluate((x) => sessionStorage.getItem(`m-ai-a:${x}:anon`), wid)).not.toBe(anonymousId);
     await expect(panel2.locator(".ga-msg-user").filter({ hasText: FIRST })).toHaveCount(0);

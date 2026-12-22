@@ -75,7 +75,7 @@ describe("assistant templates", () => {
     expect(words).not.toMatch(/dai del tu/);
   });
 
-  it("the public services template keeps conversations in the open tab only, for public computers; the other templates keep the general defaults", () => {
+  it("the public services template keeps conversations in the open tab only and asks at the close whether to keep them on the device; the other templates keep the general defaults", () => {
     for (const locale of ["en", "it", "zh"] as const)
       for (const t of listTemplates(locale)) {
         if (t.id !== "public-services") {
@@ -83,8 +83,9 @@ describe("assistant templates", () => {
           expect(t.widget.theme, t.id).toBeUndefined();
           continue;
         }
-        // Tab storage, no keeping on the device (as the console recommends on public computers); a reopened chat starts a new one.
-        expect(t.widget.features).toEqual({ storage: "session" });
+        // Tab storage; kept on the device only where the visitor says yes, for the default days (1.0.56); a reopened chat
+        // starts a new one.
+        expect(t.widget.features).toEqual({ storage: "session", keep: true, keepAsk: true });
         expect(t.widget.theme).toEqual({ resumeConversation: "new" });
         // Values the widget API takes as they are.
         expect(() => WidgetInput.parse({ assistantId: "ast_1", name: "Sito", allowedOrigins: [], theme: { ...t.widget.theme }, features: { ...t.widget.features } })).not.toThrow();
@@ -193,6 +194,8 @@ describe.skipIf(!DB)("demo gallery", () => {
     const [paWidget] = await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[pa]!.widgetId}`;
     expect(paWidget!.theme.preset).toBe("institutional");
     expect((await sql<{ theme: { preset?: string } }[]>`SELECT theme FROM widgets WHERE id = ${first[1]!.widgetId}`)[0]!.theme.preset).toBe("default");
+    // New widgets: the AI tag beside the name, no notice (1.0.56), whatever the template.
+    expect((await sql<{ at: string }[]>`SELECT DISTINCT theme->>'aiNotice' AS at FROM widgets WHERE tenant_id = ${tenantId}`).map((r) => r.at)).toEqual(["off"]);
 
     // An operator's assistant with the same name and source is never taken over.
     await sql`UPDATE assistant_versions SET created_by = 'someone' WHERE assistant_id = ${first[2]!.assistantId}`;

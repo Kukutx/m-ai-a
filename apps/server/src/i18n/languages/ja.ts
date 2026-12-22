@@ -61,6 +61,7 @@ export default {
       leaveNote: "リクエストを残すと、対応できる担当者がいるときに、こちらで返信します。",
     },
     teamCard: { pick: "どちらに連絡しますか？", suggested: "おすすめ", unavailable: "現在は対応できません", any: "わからない" },
+    teamAuto: { by: "担当：{team}。", change: "連絡先を変更", keep: "このままにする" },
     contactNames: { page: "お問い合わせページ", call: "電話する", mail: "メールを送る", newTab: "（新しいタブで開きます）" },
     handoffUnavailable: "現在、対応できる担当者がいません。",
     nextAvailable: "担当者は{when}に対応を再開します。",

@@ -1,3 +1,4 @@
+import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
@@ -27,6 +28,8 @@ export async function overview(main) {
   };
   // A zone the server does not know (an alias, a newer one): days in UTC, as before.
   const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
+  // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
+  const joining = registering();
   const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
@@ -73,11 +76,27 @@ export async function overview(main) {
       { class: "card stat kpi", href },
       h("div", { class: "k", text: title }),
       h("div", { class: "v", text: String(value) }),
-      detail ? h("div", { class: "small muted", text: detail }) : null,
+      h("div", { class: "small muted", text: detail }),
       change,
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
+  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
+  let unheard = !!ov.attention.nobodyAlerted && !joining;
+  let needs = attention(unheard);
+  /** Read again once this computer is registered, or could not be; and again while it still tries. */
+  const readAlerted = async () => {
+    const still = registering();
+    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
+    if (!now || !needs.isConnected) return;
+    if (!!now.attention.nobodyAlerted !== unheard) {
+      const before = needs;
+      needs = attention((unheard = !unheard));
+      before.replaceWith(needs);
+    }
+    if (unheard) void still?.then(readAlerted);
+  };
+  if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
   main.append(
     ...present(
       first,
@@ -89,14 +108,12 @@ export async function overview(main) {
       ),
       update,
       setup,
-      h(
-        "div",
-        { class: "grid" },
+      figures(
         kpi(tx("Conversations"), fmtNumber(cur.conversations), plural(cur.questions, tx("{0} question", fmtNumber(cur.questions)), tx("{0} questions", fmtNumber(cur.questions))), delta(cur.conversations, prev.conversations), can("conversations:read") ? "#/conversations" : null),
         kpi(
           tx("Resolved by the assistant"),
           pct(rate(cur.resolved, cur.engaged)),
-          tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged)),
+          plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
           delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
           `#/insights?days=${days}`,
         ),
@@ -110,13 +127,13 @@ export async function overview(main) {
         kpi(
           tx("Questions without an answer"),
           pct(rate(cur.unanswered, cur.questions)),
-          tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions)),
+          plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
           delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
           `#/insights?days=${days}`,
         ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("{0} positive · {1} negative", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
-      h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
+      h("div", { class: "split" }, dailyChart(ov.daily), needs),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
@@ -128,6 +145,9 @@ export async function overview(main) {
     if (allowed("config:write")) opener((e, signal) => quickStart(signal))();
   }
 }
+
+/** Figures side by side, their numbers on one line whatever the length of their names (admin.css .figures). */
+const figures = (...tiles) => h("div", { class: "figures" }, h("div", { class: "grid" }, ...tiles));
 
 /** The usage export (GET /usage/export) as a CSV download, in the separator spreadsheets expect in the console's language. */
 function exportButton(title, query) {
@@ -210,6 +230,9 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.nobodyAlerted
+      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
+      : null,
     ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
     ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
@@ -420,7 +443,7 @@ function alertText(a, days) {
     case "alias_missing":
       return {
         title: tx("No model serves the alias \"{0}\": its assistants use the standard models", p.alias),
-        meaning: p.count > 5 ? tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5)) : tx("Used by {0}.", p.assistants),
+        meaning: p.count > 5 ? plural(p.count - 5, tx("Used by {0} and 1 more.", p.assistants), tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5))) : tx("Used by {0}.", p.assistants),
         action: tx("Connect a model for this alias, or give these assistants another alias. Only the private alias keeps the data on your network."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
@@ -473,7 +496,7 @@ function alertText(a, days) {
         link: allowed("config:read") ? ["#/widgets", tx("Widgets")] : null,
       };
     case "secret_unreadable": {
-      const names = p.count > 5 ? tx("{0} and {1} more", p.names, num(p.count - 5)) : p.names;
+      const names = p.count > 5 ? plural(p.count - 5, tx("{0} and 1 more", p.names), tx("{0} and {1} more", p.names, num(p.count - 5))) : p.names;
       const [title, action, [view, page, perm]] = UNREADABLE[p.kind]?.(names) ?? [tx("Saved keys or secrets cannot be read: {0}", names), tx("Enter them again where they are set"), []];
       return {
         title,
@@ -549,22 +572,18 @@ function healthError(err) {
 
 function healthSection(cap, days) {
   const cur = cap.current;
-  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), ...detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d }))));
+  const stat = (k, v, ...detail) => h("div", { class: "card stat kpi" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: String(v) }), h("div", { class: "figure-more" }, detail.filter(Boolean).map((d) => (d instanceof Node ? d : h("div", { class: "small muted", text: d })))));
   const kinds = cur.byKind;
   const answered = kinds.cloud + kinds.local + kinds.extractive + kinds.other;
-  const who = h(
-    "div",
-    { class: "card stat kpi" },
-    h("div", { class: "k", text: tx("Who answered") }),
-    answered
-      ? h(
-          "ul",
-          { class: "kinds" },
-          Object.keys(KIND)
-            .filter((k) => kinds[k])
-            .map((k) => h("li", {}, h("span", { text: KIND[k]() }), h("b", { text: share(kinds[k], answered) }))),
-        )
-      : h("div", { class: "v", text: "—" }),
+  // Who answered most is the figure; the others are listed under it with their shares.
+  const [most, ...others] = Object.keys(KIND)
+    .filter((k) => kinds[k])
+    .sort((a, b) => kinds[b] - kinds[a]);
+  const who = stat(
+    tx("Who answered"),
+    most ? share(kinds[most], answered) : "—",
+    most ? KIND[most]() : null,
+    others.length ? h("ul", { class: "kinds small muted" }, others.map((k) => h("li", {}, h("span", { text: KIND[k]() }), h("b", { text: share(kinds[k], answered) })))) : null,
   );
   const byBudget = cap.budgets.filter((b) => b.budget);
   const top = byBudget[0];
@@ -599,9 +618,7 @@ function healthSection(cap, days) {
     h("h2", { id: "health-title", text: tx("Health and forecast") }),
     h("p", { class: "muted small", text: tx("Last {0} days", days) }),
     alertList(cap.alerts, days),
-    h(
-      "div",
-      { class: "grid" },
+    figures(
       stat(tx("Answers"), num(cur.answers), tx("Failed: {0} ({1})", num(cur.failed), share(cur.failed, cur.answers)), tx("Previous {0} days: {1}", days, num(cap.previous.answers))),
       who,
       stat(

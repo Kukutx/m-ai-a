@@ -51,8 +51,8 @@ stays formal and plain.
 9. **A save says what it did, and Save stays in reach.** Before a change the button says «No changes» (a click saves
    nothing and says so), after one «Unsaved changes» beside it; a refused save keeps every value and shows the reason;
    a save that worked shows «Saved.» at the bottom of the screen and «Saved at 15:32» beside the button, never only
-   to screen readers. A long page form keeps its bar at the bottom of the window (`saveBar`); a dialog keeps its
-   actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
+   to screen readers. A long page form keeps its bar at the bottom of the window while it has changes to save, and at
+   its own end while it has none (`saveBar`); a dialog keeps its actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
    without saving», «Keep editing» and «Save» focused; «Save» only where the form's button saves (a reply or an
    invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a card per row, a
    `data-label` on each cell after the first), with what is not needed at a glance marked `data-detail` behind
@@ -73,9 +73,17 @@ stays formal and plain.
 | `unit(input, text)` | A control with its unit at its end; `.setUnit(next)` changes it, `null` hides it (rule 8). |
 | `note(text, more?)` | A line in the warning colour, with an optional «?» (rule 6). |
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
-| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window (rule 9). `saved()` after a save that worked. |
+| `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). A refusal takes a third of the window at most, then it scrolls. On a phone the bar is one row, the state and the button; `extra` (a restore, a remove) stands above it, at the form's end. `saved()` after a save that worked. |
 
-Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line and the time), `formActions(primary)` and `rowDetails(name)` in `lib/ui.js` (a dialog's Cancel and main button with the save state; a phone row's «Details»).
+Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change or with its page; and the time), `formActions(primary, { msg })` and `rowDetails(name)` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`; a phone row's «Details»).
+
+In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
+its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
+in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
+list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
+a card of 40rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
+look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
+two or three columns that end together on a wide screen; Settings uses it.
 
 A group of fields under one name (a price in and out) is a `fieldset.fm-group` with a `legend`, holding a `row()`.
 A row holds at most two fields: with three, a narrower screen would leave an empty cell on the second line. A field

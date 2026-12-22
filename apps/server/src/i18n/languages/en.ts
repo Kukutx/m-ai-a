@@ -61,6 +61,7 @@ export default {
       leaveNote: "If you leave your request, the team will answer you here when someone is available.",
     },
     teamCard: { pick: "Who would you like to write to?", suggested: "Suggested", unavailable: "Not available now", any: "Not sure" },
+    teamAuto: { by: "Handled by: {team}.", change: "Change who receives it", keep: "Leave it as it is" },
     contactNames: { page: "Contact page", call: "Call", mail: "Send an e-mail", newTab: "(opens in a new tab)" },
     handoffUnavailable: "Nobody from the team is available right now.",
     nextAvailable: "The team is back {when}.",

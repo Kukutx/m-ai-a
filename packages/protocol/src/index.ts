@@ -285,6 +285,12 @@ export const PublicWidgetConfig = z.object({
   /** `mainLocale` and each key of `texts`, with what a client shows for it (1.0.43). Absent on older servers. */
   languages: z.record(z.string(), PublicLanguage).optional(),
   /**
+   * The AI notices of this config (`assistant.disclaimer`, the versions') that the product wrote, a template's or a new
+   * assistant's saved unchanged (1.0.56), each with its short line; "" = the client's own. A client may show that line,
+   * the whole text on a press. Absent when there are none; any other notice is the site's, shown as written.
+   */
+  stockNotices: z.record(z.string(), z.string()).optional(),
+  /**
    * The only languages the widget answers in, in order, the first being the main one (1.0.47); absent = the
    * visitor's language. A client offers only these, and the server answers only in them.
    */
@@ -323,7 +329,8 @@ export const PublicWidgetConfig = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the visitor may keep a conversation on their device for `keepDays` days from
-     * when they choose it (localStorage), so it reopens after the browser is closed. Absent before 1.0.49 = false.
+     * when they choose it (localStorage), so it reopens after the browser is closed. One at a time; since 1.0.56 each
+     * conversation has an anonymous id of its own, which the server closes to it before it is kept. Absent before 1.0.49 = false.
      */
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
@@ -398,10 +405,16 @@ export const PublicWidgetConfig = z.object({
        */
       teams: z.array(PublicTeam).optional(),
       /**
-       * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups offered (by
-       * name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
+       * A request goes to the group that fits it by itself (1.0.56): in a conversation the person button asks the server
+       * (POST /v1/conversations/{id}/handoff with `ask`), whose card lists the groups only when none clearly fits. A client
+       * that does not know this shows the groups in `teams`, and the visitor's choice holds. Absent otherwise.
+       */
+      auto: z.literal(true).optional(),
+      /**
+       * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups it may go to
+       * (by name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
        * hours (null: within them, or not within 400 days); `texts`: that as a line, in every language the server has texts
-       * in, also those the site has none in. Only with operator hours; absent on older servers and while each can answer.
+       * in, also those the site has none in (a client says none once `at` has passed). Only with operator hours; absent on older servers and while each can answer.
        */
       returns: z
         .array(z.object({ teams: z.array(z.string().nullable()), at: Timestamp.nullable(), texts: z.record(z.string(), z.string()) }))
@@ -473,7 +486,7 @@ export const CreateSessionRequest = z.object({
   locale: z.string().max(35).optional(),
   /**
    * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
-   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   * `features.keep`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
    */
   previousSession: z.string().max(4096).optional(),
 });
@@ -481,12 +494,21 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 
 /**
  * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
- * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`). While a
+ * person is asked for in a conversation of the id (1.0.56, 409 `request_waiting`) it ends later, after the widget's days.
  */
 export const EndIdentityRequest = z.object({
   widgetId: Id,
   anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
   conversationId: Id,
+  /**
+   * 1.0.56: the conversation goes on under this new anonymous id, never used before (the visitor keeps it on the device no
+   * more, and goes on with it in the open tab). Absent: no id reaches it any more.
+   */
+  nextAnonymousId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{22,64}$/)
+    .optional(),
 });
 export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 
@@ -894,6 +916,18 @@ export const HandoffRequest = z.object({
    * recorded; the widget asks again with the groups of now.
    */
   teamId: Id.nullable().optional(),
+  /**
+   * The visitor pressed the person button and this client shows a card when one is needed (1.0.56, with `handoff.auto` in the
+   * settings; else ignored). When they must still be asked, whether they want a person (`confirm`) or which group, nothing is
+   * recorded: 409 with `reason` `handoff_ask` and the `card` (HandoffCard). Without `ask`, a request no group clearly fits
+   * goes to the general queue.
+   */
+  ask: z.boolean().optional(),
+  /**
+   * The visitor waits (1.0.56): a `teamId` moves only their waiting request, as chosen on its `change` card. When it waits
+   * no longer (cancelled, ended, handed back), nothing is recorded: 409 `handoff_not_waiting`.
+   */
+  change: z.boolean().optional(),
 });
 export type HandoffRequest = z.infer<typeof HandoffRequest>;
 
@@ -960,6 +994,52 @@ const HandoffAvailability = {
  */
 export const HandoffContacts = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
 
+const CardParts = z.object({
+  question: z.string(),
+  line: z.string(),
+  yes: z.string(),
+  no: z.string(),
+  lang: z.string().optional(),
+  availability: z.string().optional(),
+  away: z.string().optional(),
+  leave: z.string().optional(),
+  stay: z.string().optional(),
+  leaveNote: z.string().optional(),
+  contacts: ContactNames.optional(),
+  /**
+   * The groups the request may go to (1.0.55), as `handoff.teams` in the config, and the one the assistant proposes
+   * from the visitor's words (absent: none fits clearly). The visitor chooses with a tap; "yes" without a group is the
+   * general queue. Absent without groups.
+   */
+  teams: z.array(PublicTeam).optional(),
+  proposedTeamId: Id.optional(),
+  teamTexts: TeamTexts.optional(),
+  /**
+   * The group the request goes to by itself with "yes" (1.0.56, `handoff.auto`), which `line` names; no `teams` then: the
+   * visitor is not asked which.
+   */
+  team: z.object({ id: Id, name: z.string() }).optional(),
+});
+
+/**
+ * The card that asks the visitor about a person, in their language: what `handoff.proposed` carries besides its message
+ * (see there), and as the `card` of a 409 `handoff_ask` or the `change` of a request (1.0.56). `change`, with `team` while
+ * there is another group: the card with every group, which a button (`changeLabel`) shows in this one's place when the
+ * visitor wants another group than `team` before they say "yes"; its answer is this card's, with the chosen `teamId`.
+ */
+export const HandoffCard = CardParts.extend({ change: CardParts.optional(), changeLabel: z.string().optional() });
+export type HandoffCard = z.infer<typeof HandoffCard>;
+
+/**
+ * The group the request is with (1.0.56; absent: the general queue) and, where it went by itself (`handoff.auto`) and there
+ * is another to choose, the card to change it (`label`: the words of the button that opens it). The choice is
+ * POST /v1/conversations/{id}/handoff with its `teamId` and `change` while nobody has taken the request.
+ */
+const HandoffAssigned = {
+  team: z.object({ id: Id, name: z.string() }).optional(),
+  change: CardParts.extend({ label: z.string() }).optional(),
+};
+
 export const HandoffResult = z.object({
   /** Text to show the visitor (configured per assistant). */
   message: z.string(),
@@ -970,6 +1050,7 @@ export const HandoffResult = z.object({
   ...HandoffParts,
   ...HandoffAvailability,
   contacts: HandoffContacts.optional(),
+  ...HandoffAssigned,
 });
 export type HandoffResult = z.infer<typeof HandoffResult>;
 
@@ -1093,34 +1174,13 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("handoff.proposed"),
-    data: z.object({
-      messageId: Id,
-      question: z.string(),
-      line: z.string(),
-      yes: z.string(),
-      no: z.string(),
-      lang: z.string().optional(),
-      availability: z.string().optional(),
-      away: z.string().optional(),
-      leave: z.string().optional(),
-      stay: z.string().optional(),
-      leaveNote: z.string().optional(),
-      contacts: ContactNames.optional(),
-      /**
-       * The groups the request may go to (1.0.55), as `handoff.teams` in the config, and the one the assistant proposes
-       * from the visitor's words (absent: none fits clearly). The visitor chooses with a tap; "yes" without a group is the
-       * general queue. Absent without groups.
-       */
-      teams: z.array(PublicTeam).optional(),
-      proposedTeamId: Id.optional(),
-      teamTexts: TeamTexts.optional(),
-    }),
+    data: HandoffCard.extend({ messageId: Id }),
   }),
   /** The assistant handed the conversation to a human. */
   z.object({
     ...base,
     type: z.literal("handoff.requested"),
-    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional() }),
+    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional(), ...HandoffAssigned }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;

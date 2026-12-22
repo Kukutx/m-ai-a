@@ -26,12 +26,19 @@ test("a viewer opens every page of their menu without a refusal", async ({ page 
   await expect(page.getByRole("heading", { name: "Knowledge gaps" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Top questions" })).toHaveCount(0);
   await expectAccessible(page);
-  // A page outside the menu, typed in the address bar, shows the first page instead.
-  await page.goto("/admin/#/conversations");
-  await expect(title(page)).toHaveText("Overview");
-  await page.goto("/admin/#/settings");
-  await page.reload();
-  await expect(title(page)).toHaveText("Overview");
+  // A page outside the menu, typed in the address bar: the first page opens instead, whole, and the address, the menu and
+  // the line above its title are its own, not those of the page asked for.
+  for (const asked of ["conversations", "settings", "nowhere"]) {
+    await page.goto(`/admin/#/${asked}`);
+    if (asked === "settings") await page.reload();
+    await expect(title(page), asked).toHaveText("Overview");
+    await expect(page, asked).toHaveURL(/#\/overview$/);
+    await expect(page.locator('.nav [aria-current="page"]'), asked).toHaveText("Overview");
+    const shown = page.locator("section.page:not(.pending)");
+    await expect(shown, asked).toHaveAttribute("data-route", "#/overview");
+    await expect(shown.locator(".eyebrow"), asked).toHaveCount(0);
+    await openPage(page, "insights");
+  }
   expect(failed).toEqual([]);
 });
 
@@ -157,7 +164,7 @@ test("saves a visitor's question copied from Insights with personal data masked"
 test("offers to confirm or withdraw a readiness item only to those who may change the configuration", async ({ page, browser }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name: "Readiness roles e2e", disclaimer: "Replies from the front office.", followUps: false, queryRewrite: false } })).json();
-  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e" } })).json()).widget.id;
+  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e", theme: { aiNotice: "always" } } })).json()).widget.id;
   const shown = (await (await page.request.get(`/v1/admin/widgets/${widgetId}/readiness`, { headers: auth })).json()).items.find((i) => i.id === "privacy_review");
   expect((await page.request.post(`/v1/admin/widgets/${widgetId}/readiness/confirm`, { headers: auth, data: { check: "privacy_review", note: "DPO", fingerprint: shown.fingerprint, revision: shown.revision } })).status()).toBe(200);
   const panelOf = async (p) => {

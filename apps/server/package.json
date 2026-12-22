@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/bundleConsole.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "node dist/main.js",
@@ -51,6 +51,7 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/web-push": "3.6.4",
+    "esbuild": "^0.28.0",
     "happy-dom": "^21.0.4",
     "tsx": "^4.20.0",
     "typescript": "~7.0.2",
