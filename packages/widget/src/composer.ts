@@ -333,12 +333,11 @@ export class Composer {
     const { env } = this.d;
     const { cfg, t } = env;
     if (!cfg) return;
-    // The public config leaves `always` out.
-    const { aiNotice, humanNotice, privacyUrl } = cfg.theme;
+    const { aiNotice = "always", humanNotice, privacyUrl } = cfg.theme;
     const person = this.d.chat.human.mode === "human" && (humanNotice?.trim() || t.personFooter);
     const d = this.disclaimer;
     const url = webUrl(privacyUrl);
-    const line = h("p", {}, ...(person ? [person] : aiNotice ? [] : noticeText(env)));
+    const line = h("p", {}, ...(person ? [person] : aiNotice === "always" ? noticeText(env) : []));
     if (line.firstChild && url) line.append(" ", link(t, url, "inline", {}, t.privacy));
     // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
     // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).

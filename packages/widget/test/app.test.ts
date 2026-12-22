@@ -1297,7 +1297,7 @@ describe("language and direction", () => {
   const labels = (w: ReturnType<typeof mount>) => ({
     sections: [w.$(".ga-suggestions")!.getAttribute("aria-label"), ...w.$$(".ga-section-title").map((e) => e.textContent)],
     privacy: w.$(".ga-disclaimer a")!.textContent,
-    ai: w.$("#ga-ai .ga-sr")!.textContent,
+    ai: w.$("#ga-ai")!.textContent,
   });
   const labelsIn = (lang: string) => {
     const t = STRINGS[lang.toLowerCase().split(/[-_]/)[0] as Locale] ?? STRINGS.en;
@@ -1358,7 +1358,7 @@ describe("language and direction", () => {
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     expect(w.$(".ga-panel")!.lang).toBe("ar");
-    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(STRINGS.ar.aiAssistant);
+    expect(w.$("#ga-ai")!.textContent).toBe(STRINGS.ar.aiAssistant);
     expect(w.host.dir).toBe("");
     expect(w.$(".ga-launcher")!.dir).toBe("");
     expect(w.$(".ga-panel")!.dir).toBe("rtl");
@@ -1371,15 +1371,15 @@ describe("language and direction", () => {
     expect(w.$(".ga-panel")!.lang).toBe("fa");
     expect(w.$(".ga-panel")!.dir).toBe("rtl");
     // Read with the voice of the language they are written in, not as Persian.
-    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
-    expect(w.$("#ga-ai > .ga-ai")!.lang).toBe("it");
+    expect(w.$("#ga-ai")!.textContent).toBe(IT.aiAssistant);
+    expect(w.$("#ga-ai")!.lang).toBe("it");
     const tag = w.$(".ga-msg-assistant .ga-meta .ga-ai")!;
     expect(tag.textContent).toBe(IT.aiTag + IT.aiAssistant);
     expect(tag.lang).toBe("it");
     // A shipped language: the same as the panel.
     const b = mount(undefined, {}, undefined, { locale: "de" });
     await ask(b);
-    expect([b.$(".ga-panel")!.lang, b.$("#ga-ai > .ga-ai")!.lang, b.$(".ga-msg-assistant .ga-ai")!.lang]).toEqual(["de", "de", "de"]);
+    expect([b.$(".ga-panel")!.lang, b.$("#ga-ai")!.lang, b.$(".ga-msg-assistant .ga-ai")!.lang]).toEqual(["de", "de", "de"]);
   });
 
   it("with no language named anywhere, the page's own direction", async () => {
@@ -2753,13 +2753,13 @@ describe("the AI notice", () => {
     const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? helpConfig() : path === "/v1/help/collections" ? json({ items: [] }) : undefined));
     w.handle.open();
     await until(() => w.$(".ga-ask"));
+    expect(w.$(".ga-header .ga-ai")).toBeNull();
     expect(w.$(".ga-header [data-ai]")).toBeNull();
     expect(w.$(".ga-title-sub")!.hidden).toBe(true); // no subtitle: nothing under the name
     const desc = w.$("#ga-ai")!;
     expect(desc.className).toBe("ga-sr");
     expect(desc.closest(".ga-header")).not.toBeNull();
-    // Its short word, drawn with the AI notice off only, is hidden from who listens too.
-    expect([...desc.querySelectorAll(".ga-ai > span")].map((x) => [x.getAttribute("aria-hidden"), x.textContent])).toEqual([["true", IT.aiTag], [null, IT.aiAssistant]]);
+    expect(desc.textContent).toBe(IT.aiAssistant);
     expect(w.$(".ga-panel")!.getAttribute("aria-describedby")).toBe(desc.id);
   });
 
@@ -3066,7 +3066,7 @@ describe("review fixes", () => {
     const w = mount(undefined, {}, undefined, { strings: { aiTag: "Staff", aiAssistant: "​", newChat: "Ricomincia" } });
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
-    expect(w.$("#ga-ai .ga-sr")!.textContent).toBe(IT.aiAssistant);
+    expect(w.$("#ga-ai")!.textContent).toBe(IT.aiAssistant);
     expect(w.$$(".ga-menu-item span").map((s) => s.textContent)).toContain("Ricomincia");
     // The tag under an answer too.
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
@@ -6280,13 +6280,11 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
   });
 
   const PRIVACY = "https://www.comune.example.com/privacy";
-  /** `aiNotice` as the public config has it: `always` is left out (routes/public.ts), as in a widget saved before 1.0.56. */
-  const place = (aiNotice: string | undefined): Json => (!aiNotice || aiNotice === "always" ? {} : { aiNotice });
-  /** The widget with the notice shown at `aiNotice` and a privacy page. */
+  /** The widget with the notice shown at `aiNotice` (undefined: a widget saved before 1.0.56) and a privacy page. */
   const told = (aiNotice: string | undefined, disclaimer: string | null = null, theme: Json = {}, route?: Route) =>
     mount(undefined, {}, (path, method, body, init) =>
       path.endsWith("/config")
-        ? json({ ...config({ privacyUrl: PRIVACY, ...place(aiNotice), ...theme }), assistant: { ...(config().assistant as Json), disclaimer } })
+        ? json({ ...config({ privacyUrl: PRIVACY, ...(aiNotice ? { aiNotice } : {}), ...theme }), assistant: { ...(config().assistant as Json), disclaimer } })
         : (route?.(path, method, body, init) ?? answeredAt(Date.now())(path, method, body, init)),
     );
   const menuLink = (w: ReturnType<typeof mount>) => w.$<HTMLAnchorElement>(".ga-menu a[role=menuitem]")!;
@@ -6354,7 +6352,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
 
   it.each([["start", ""], ["always", ""], ["start", "L'IA può sbagliare. Non inserire dati personali."], ["always", "L'IA può sbagliare. Non inserire dati personali."]])("aiNotice %s: a notice the product wrote (config stockNotices, a template's) is one short line too, «%s», its own whole text on a press", async (aiNotice, brief) => {
     const STOCK = "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.";
-    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config({ ...place(aiNotice), privacyUrl: PRIVACY }), assistant: { ...(config().assistant as Json), disclaimer: STOCK }, stockNotices: { [STOCK]: brief } }) : undefined));
+    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config({ aiNotice, privacyUrl: PRIVACY }), assistant: { ...(config().assistant as Json), disclaimer: STOCK }, stockNotices: { [STOCK]: brief } }) : undefined));
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     const line = w.$(aiNotice === "start" ? ".ga-body .ga-told" : ".ga-footer .ga-disclaimer")!;
@@ -6443,7 +6441,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
   });
 
   it("aiNotice start, always and absent: no tag in the header", async () => {
-    for (const aiNotice of ["start", "always"]) {
+    for (const aiNotice of ["start", "always", undefined]) {
       const w = told(aiNotice);
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
@@ -6474,8 +6472,9 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     }
   });
 
-  it("aiNotice always, and a widget saved before the setting: one line under the input box, nothing at the start", async () => {
-    const w = told("always");
+  // The public config leaves `always` out (routes/public.ts); a server put back to 1.0.55 sends it as it was saved.
+  it.each(["always", undefined])("aiNotice %s, as in a widget saved before the setting: one line under the input box, nothing at the start", async (aiNotice) => {
+    const w = told(aiNotice);
     await ask(w);
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     expect(w.$(".ga-told")).toBeNull();
