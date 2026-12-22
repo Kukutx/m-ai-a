@@ -353,8 +353,7 @@ test.describe("in a short window", () => {
     expect(Math.abs(restBottom - endBottom)).toBeLessThanOrEqual(2);
     expect(endBottom).toBeGreaterThan(600);
     // A field at the window's very bottom: the bar that comes up with its first change does not cover it.
-    const fields = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio]):not(:disabled):not([readonly])");
-    const field = fields.nth((await fields.count()) - 1);
+    const field = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio]):not(:disabled):not([readonly])").filter({ visible: true }).last();
     await field.evaluate((el) => (el.focus({ preventScroll: true }), scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 2, behavior: "instant" })));
     const typed = (await field.getAttribute("type")) === "number" ? "7" : "x";
     await field.press(typed);

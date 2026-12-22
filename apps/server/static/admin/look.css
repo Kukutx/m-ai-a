@@ -108,7 +108,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 @media (min-width:90rem){
   .btn.row-act,td.row .btn.row-act{padding:4px 10px}
   .btn.row-act>.icon,.btn.row-act::after{display:none}
-  .btn.row-act>.row-act-name:last-child{position:static;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
+  .btn.row-act>.row-act-name:last-child{position:static;z-index:auto;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
   .btn.row-act>.row-act-short{display:inline}
 }
 
@@ -120,7 +120,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 }
 
 /* API keys (Settings): a key's actions on one line, and each under the one of the row above; the key in use has one less. */
-@media (min-width:761px){.set-keys td.row{white-space:nowrap;text-align:start}}
+@media (min-width:761px){.set-keys td.row{width:1%;white-space:nowrap;text-align:start}}
 
 /* ---------------------------------------------------------------- Overview */
 /* The period as one control: the three buttons side by side, the current one tinted. */
@@ -246,7 +246,7 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
-fieldset.box{min-width:0}
+fieldset.box{min-width:0;margin-inline:0}
 /* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
 @media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 
@@ -271,8 +271,8 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
    heights and whichever cards the account sees, and the columns end together. What is not in a column goes across them. */
 .card-col{display:contents}
 @media (min-width:1600px){
-  .content.card-columns{display:grid;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));gap:0 var(--space-4)}
-  .content.card-columns>:not(.card-col){grid-column:1/-1}
+  .card-columns{display:grid;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));gap:0 var(--space-4)}
+  .card-columns>:not(.card-col){grid-column:1/-1}
   .card-col{display:flex;flex-direction:column;gap:var(--space-5);min-width:0;margin-bottom:var(--space-4)}
   .card-col>.card{margin-bottom:0}
   .card-col.level>.card:nth-last-child(1 of :not([hidden])){flex:1 0 auto}

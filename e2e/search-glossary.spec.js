@@ -253,7 +253,7 @@ test("a refresh that read the glossary before a save does not put the older one 
 
 for (const [width, height, wide] of [
   [1920, 1080, true],
-  [1366, 768, false],
+  [1366, 768, true],
   [390, 844, false],
 ]) {
   test.describe(`at ${width} px`, () => {

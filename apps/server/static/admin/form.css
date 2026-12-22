@@ -7,8 +7,15 @@
    «?»'s room at its end (its gap and width), which wraps with the last word, and the «?» moves back into that room,
    as a help line's does (look.css), centred on its words without making the line taller (e2e/label-hint.spec.js). */
 .fm-label{display:block;min-width:0}
+/* Values the server sets, shown beside the fields a person can change: a name as a field's label, its value whole. */
+dl.readout dt{font-weight:550;font-size:.8125rem}
+dl.readout dd{margin:0;overflow-wrap:anywhere}
 :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
 :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
+
+/* An address in a hint breaks after its punctuation, any other long word at the end of its line. */
+.hint{overflow-wrap:break-word}
+.hint .addr wbr{display:inline}
 
 /* Fields side by side. auto-fit makes as many columns as fit and drops the ones no field uses, so a hidden field
    leaves no empty cell (its neighbour spans the row). Each field takes the rows of the grid as its own (subgrid):
@@ -162,6 +169,11 @@ fieldset{min-width:0}
    where the bar comes up with the first change in it. */
 html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
 :where(.dlg-body:has(.form-actions,.save-bar.sticky,form>.row.end:last-child)){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
+/* What Save answers (formActions' msg), on its own line above the buttons. At most about a third of the dialog, then it
+   scrolls: the field it speaks of stays in sight above it, on a phone held sideways too. Empty, it takes no room. */
+.form-actions>.form-answer{flex:1 0 100%;min-width:0;max-height:calc(33dvh - 2rem);overflow:auto;overflow-wrap:anywhere}
+.form-actions>.form-answer:empty{position:absolute}
+.form-answer>.notice{margin:0}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}
 

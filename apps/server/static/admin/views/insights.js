@@ -235,7 +235,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        allowed("config:write") ? act("plus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);
@@ -325,8 +325,7 @@ async function addSuggestionDialog(question) {
     field(tx("Suggested question"), text, mark),
     current,
     h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Add to suggested questions"), form);

@@ -192,8 +192,7 @@ function webhookForm(w) {
     field(tx("Description (optional)"), description),
     events,
     check(enabled, tx("Webhook enabled")),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") })) : null,
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }), { msg }) : null,
   );
   const saved = write ? guardUnsaved(form) : null;
   if (!write) readOnly(form);
