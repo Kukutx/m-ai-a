@@ -151,7 +151,7 @@ describe.skipIf(!DB)("second readiness review: API (postgres)", () => {
     call("POST", `/widgets/${widgetId}/readiness/withdraw`, { check, revision: (shown ?? (await item(widgetId, check))).revision });
   const widget = async (assistant: Record<string, unknown>) => {
     const a = await admin("POST", "/assistants", assistant, 201);
-    return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN] }, 201)).widget };
+    return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN], theme: { aiNotice: "always" } }, 201)).widget };
   };
 
   /** Runs `fn` with an admin key of a new tenant. */

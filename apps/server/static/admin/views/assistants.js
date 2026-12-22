@@ -25,7 +25,7 @@ import {
   versionTexts,
   versionValue,
 } from "../lib/languages.js";
-import { showsAssistantTexts } from "../lib/versionRules.js";
+import { showsAssistantTexts, showsNotice } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { advanced, check as tick, field, narrow, row, setHint } from "../lib/form.js";
 import { sourcesSection } from "./assistantSources.js";
@@ -367,6 +367,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     return !v || v === standardShown()[kind] || isStandardText(kind, v) || selfTranslating(kind, v) ? "" : v;
   };
   const handoffOn = () => f.handoffEnabled.checked;
+  // The AI notice shows on a widget or a channel of this assistant, as last read: only then a version is asked for it.
+  const noticeShown = !!a && widgetList.some((w) => w.assistantId === a.id && showsNotice(w));
   // A version: the same visitor texts in one more language, each over its main text. Named after their place in the API.
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
@@ -391,7 +393,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         empty: tx("Empty: no suggested questions in this language."),
       }),
       placeholder: line("placeholder", tx("Input placeholder"), 120, typed(f.placeholder), { builtIn: BUILT_IN() }),
-      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer)),
+      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer), { counts: () => noticeShown && !!f.disclaimer.value.trim() }),
       handoffLabel: line("handoffLabel", tx("“Talk to a person” button text"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
       handoffUrlLabel: line("handoffUrlLabel", tx("Contact link text"), 60, typed(f.handoffUrlLabel), {
         builtIn: BUILT_IN(),
