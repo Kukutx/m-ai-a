@@ -129,7 +129,7 @@ test("a contrast theme: every control of the kit shows the keyboard's place, and
 });
 
 for (const colorScheme of ["light", "dark"]) {
-  test(`a contrast theme, ${colorScheme}: the ring of the sign-in's field and of a page's filters; without one, their own as before`, async ({ page, context }) => {
+  test(`a contrast theme, ${colorScheme}: the ring of the sign-in's field, a page's filters and the side menu; without one, the fields' own as before`, async ({ page, context }) => {
     const blank = await context.newPage();
     await page.emulateMedia({ forcedColors: "active", colorScheme });
     await openSignIn(page, "/console/conversations");
@@ -141,10 +141,12 @@ for (const colorScheme of ["light", "dark"]) {
     expect(await outlinedAtRest(page), "outlined without the focus").toEqual([]);
     const search = page.getByRole("searchbox", { name: "Search titles and visitors" });
     const period = page.getByRole("combobox", { name: "Last activity" });
-    for (const field of [search, period]) {
-      await field.focus();
-      expect(await focused(page), "a filter").toMatchObject({ outlined: true });
-      expect(await ringShown(page, blank), "a filter, on the screen").toBeGreaterThan(0.9);
+    // The first entry of the side menu too: the list it is in clips what is outside it, right above it.
+    const entry = page.getByRole("link", { name: "Overview", exact: true });
+    for (const [name, control] of Object.entries({ search, period, entry })) {
+      await control.focus();
+      expect(await focused(page), name).toMatchObject({ outlined: true });
+      expect(await ringShown(page, blank), `${name}, on the screen`).toBeGreaterThan(0.9);
     }
     // A title that takes the focus for screen readers is not a control: no outline.
     await page.getByRole("heading", { level: 1 }).focus();

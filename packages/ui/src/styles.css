@@ -81,7 +81,8 @@
     outline-offset: var(--focus-offset);
   }
 }
-/* Inside menus and lists that clip their overflow (the pointer gives an item the focus too, seen in a contrast theme). */
-:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]):focus {
+/* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item
+   the pointer gave the focus to). */
+:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [data-sidebar="menu-button"]):focus {
   outline-offset: calc(var(--focus-width) * -1);
 }
