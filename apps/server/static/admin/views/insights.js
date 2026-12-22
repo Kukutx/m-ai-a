@@ -27,7 +27,7 @@ export async function insights(main) {
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
   const pct = (n, d) => (d ? percent.format(n / d) : "—");
-  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers. */
+  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; whole on a phone (admin.css). */
   const question = (text) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }));
   /** A button that opens a dialog after loading: pressed once, failures shown. */
   // A row's action: its icon on a small screen, its word on a large one (rowAction), as on every list.
@@ -152,7 +152,7 @@ function quoteLists(ins, { list, question, act }) {
     list(
       tx("Top questions"),
       // What «+» does, said once under the title for those who may: no heading over the buttons, as in every list.
-      allowed("config:write") && ins.topQuestions.length ? tx("Add a question to those the chat suggests to visitors.") : null,
+      allowed("config:write") && ins.topQuestions.length ? tx("Add a question to those the chat suggests to people.") : null,
       ins.topQuestions.map((q) =>
         h(
           "tr",
