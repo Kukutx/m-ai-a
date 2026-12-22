@@ -140,6 +140,17 @@ describe("the Help panel and whoever signs in next", () => {
   });
 });
 
+describe("the Help panel's search", () => {
+  it("searches with the whole question, a character outside the basic plane included (never cut in half)", async () => {
+    const question = `${"a".repeat(499)}😀 ${"b".repeat(300)}`;
+    await askAndAnswer(question, { answer: null, reason: "no_match", sources: [], more: [] });
+    const search = requests.find((r) => r.url === "/v1/admin/help/search")!;
+    expect((search.body as { q: string }).q).toBe(question);
+    // Well formed: no half of a surrogate pair left alone.
+    expect((search.body as { q: string }).q.isWellFormed()).toBe(true);
+  });
+});
+
 describe("the Help panel for the keyboard and screen readers", () => {
   it("says on both buttons whether it is open, takes the focus and gives it back", async () => {
     help.mountHelp();

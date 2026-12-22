@@ -271,6 +271,20 @@ describe("the prompt and the connection's context window", () => {
     expect(call.messages[0]!.content).toContain("[1] Guida › Collegare un modello");
   });
 
+  it("counts a page title in another script in the instructions, so a small window still holds them", async () => {
+    const guide = longGuide();
+    const { view, own } = reg(1024);
+    // A console page named in Chinese (up to the 120 characters a page title may have).
+    const page = "知识库与网站来源的设置页面".repeat(9);
+    expect(page.length).toBeLessThanOrEqual(120);
+    await answerHelp(guide, view, { ...q, page }, { timeoutMs: 5000 });
+    const call = own.calls[0]!;
+    expect(call.system).toContain(`«${page}»`);
+    const text = call.system + call.messages.map((m) => ("content" in m ? String(m.content) : "")).join("");
+    const nonAscii = [...text].filter((ch) => ch.charCodeAt(0) >= 128).length;
+    expect(Math.ceil((text.length - nonAscii) / 3) + nonAscii + call.maxOutputTokens!).toBeLessThanOrEqual(1024);
+  });
+
   it("gives the smallest window a part cut to fit and a shorter answer; without a window set, the usual sizes", async () => {
     const guide = longGuide();
     const small = reg(1024);
