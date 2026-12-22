@@ -26,8 +26,9 @@ const api = (request) => async (method, path, data) => {
 test.beforeAll(async ({ request }) => {
   const admin = api(request);
   made.assistant = await admin("POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it" });
-  // Twelve channels: requests wait on four, two of them with names of two lines in the column.
-  for (let i = 1; i <= 12; i++) {
+  // Channels: requests wait on four, two of them with names of two lines in the column. As many idle ones as a large
+  // organization has: the list behind «Altri canali» is longer than its box.
+  for (let i = 1; i <= 40; i++) {
     const name = i === 2 ? "Portale dei servizi online del Comune" : i === 4 ? "Sportello unico per l'edilizia privata" : `Canale finestra ${i}`;
     made.widgets.push((await admin("POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);
   }
@@ -65,11 +66,11 @@ async function inboxAt(page, hash) {
   return shown;
 }
 
-/** What scrolls up and down on the page, the side menu apart. */
+/** What scrolls up and down in sight on the page, the side menu apart (not the list of «Altri canali» while it is closed). */
 const scrollers = (page) =>
   page.evaluate(() => {
     const root = document.scrollingElement;
-    const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.getClientRects().length && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
+    const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.checkVisibility() && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
     return [...(root.scrollHeight > innerHeight + 1 || root.scrollWidth > innerWidth + 1 ? [`the page: ${root.scrollWidth} x ${root.scrollHeight}`] : []), ...own.map((el) => el.classList[0])];
   });
 
@@ -174,6 +175,11 @@ test("the channel chosen stays in the column, marked, also when nothing waits th
     return { inside: r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, menu: r.left >= document.querySelector(".side").getBoundingClientRect().right };
   });
   expect(place).toEqual({ inside: true, menu: true });
+  // Open and longer than its box, it scrolls inside, and it alone: its last channel is reached, the page stays.
+  expect((await scrollers(page)).filter((s) => s !== "ib-list")).toEqual(["ib-views"]);
+  await shown.locator(".ib-more .ib-site").last().scrollIntoViewIfNeeded();
+  await expect(shown.locator(".ib-more .ib-site").last()).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => scrollY)).toBe(0);
   await link.click();
   const chosen = shownAt(page, `#/inbox?tab=waiting&site=${last.id}`);
   await expect(chosen.locator(".ib-sites > .ib-views > .ib-site.current")).toHaveText(last.name);

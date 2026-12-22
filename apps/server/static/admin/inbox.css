@@ -194,7 +194,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-line3 .badge{font-size:.75rem;padding:0 7px}
 .ib-waited{flex:0 1 auto}
 .ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}
-.ib-empty>.btn{display:table;margin:12px auto 0}
+.ib-empty>.btn{display:flex;width:max-content;max-width:100%;margin:12px auto 0}
 .ib-empty>.btn[hidden]{display:none}
 
 /* ------------------------------------------------------------ conversation */

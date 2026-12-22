@@ -14,6 +14,8 @@ let reading = null;
 let boxes = 0;
 /** The state as last read or set: a page drawn again shows it at once, so the switch does not go and come back (1.0.56). */
 let last = null;
+/** How many times it was set: a read asked before that says what was, and is not shown. */
+let sets = 0;
 onIdentityChange(() => (last = null));
 const drawAll = (state) => {
   last = state;
@@ -22,9 +24,10 @@ const drawAll = (state) => {
 
 /** Reads the state once (a read on its way is shared) and shows it everywhere. */
 function read() {
+  const before = sets;
   reading ??= api("GET", "/me/presence")
     .then(
-      drawAll,
+      (state) => before === sets && drawAll(state),
       () => views.forEach((v) => v.failed?.()),
     )
     .finally(() => (reading = null));
@@ -51,6 +54,7 @@ export function presenceBox() {
   let known = false;
   const draw = (state) => {
     known = true;
+    input.hidden = input.disabled = false;
     box.hidden = !state.answers;
     if (!saving) input.checked = !state.away;
     box.dataset.away = String(state.away);
@@ -58,36 +62,41 @@ export function presenceBox() {
     hint.hidden = !state.away;
     error.hidden = true;
   };
-  // Not read: the switch shows with the reason, never hidden as if there were nothing to set.
+  // Not read: the row shows with the reason, never hidden as if there were nothing to set. The switch only once its state
+  // is known: off, it would say «away» of someone who may be available.
   const failed = () => {
-    if (!known) box.hidden = false;
+    if (!known) {
+      box.hidden = false;
+      input.hidden = input.disabled = true;
+    }
     error.textContent = tx("Whether you are available could not be read. Try again later.");
     error.hidden = false;
   };
   // While a change is saved the switch keeps the focus (as lib/ui.js busy: a disabled control drops it to the page), and
-  // a press meanwhile changes nothing.
-  input.addEventListener("click", (e) => {
-    if (saving) e.preventDefault();
-  });
+  // a press meanwhile counts: the last one is saved next.
   input.addEventListener("change", async () => {
-    const away = !input.checked;
+    if (saving) return;
     saving = true;
     input.setAttribute("aria-busy", "true");
     error.hidden = true;
+    let away;
+    let failure = false;
     try {
-      const state = await api("PUT", "/me/presence", { away });
-      saving = false;
-      drawAll(state);
-      announce(away ? tx("You are away.") : tx("You are available."));
+      do {
+        away = !input.checked;
+        last = await api("PUT", "/me/presence", { away });
+        sets++;
+      } while (input.checked === away);
     } catch {
-      // Not saved: the switch shows what is stored.
-      input.checked = !away;
-      error.textContent = tx("Not saved. Try again.");
-      error.hidden = false;
-    } finally {
-      saving = false;
-      input.removeAttribute("aria-busy");
+      failure = true;
     }
+    saving = false;
+    input.removeAttribute("aria-busy");
+    // What is stored, everywhere: after a save that failed, as before it.
+    if (last) drawAll(last);
+    if (!failure) return announce(away ? tx("You are away.") : tx("You are available."));
+    error.textContent = tx("Not saved. Try again.");
+    error.hidden = false;
   });
   // A row like the others at the foot of the column of views (inbox.css .ib-foot-link), the switch at its end.
   box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, icon("account"), h("span", { class: "ib-foot-text" }, h("span", { class: "ib-foot-name", text: tx("Available") })), input), hint, error);

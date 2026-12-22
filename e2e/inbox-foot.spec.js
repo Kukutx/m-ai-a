@@ -115,3 +115,109 @@ for (const [width, height] of [
     expect(await page.evaluate(() => (cancelAnimationFrame(window.__frame), window.__moved))).toEqual([]);
   });
 }
+
+// The switch says what is stored, or nothing: never a state it does not know, and never one that a press has left behind.
+const PRESENCE = "**/v1/admin/me/presence";
+/** Holds the answers of `method` until `free()`; `sent` gets the bodies. */
+async function hold(page, method) {
+  const held = { sent: [], free: null };
+  const freed = new Promise((r) => (held.free = r));
+  await page.route(PRESENCE, async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    held.sent.push(route.request().postDataJSON());
+    const response = await route.fetch();
+    await freed;
+    await route.fulfill({ response });
+  });
+  return held;
+}
+const stored = (page) => page.evaluate(async () => (await (await fetch("/v1/admin/me/presence", { headers: { authorization: `Bearer ${sessionStorage.getItem("m-ai-a-admin-key")}` } })).json()).away);
+
+test("«Disponibile» pressed again while the first press is being saved: the last press counts", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  const shown = await inbox(page, 1509, 790);
+  const available = shown.getByRole("switch", { name: "Disponibile" });
+  await expect(available).toBeChecked();
+  const put = await hold(page, "PUT");
+  await available.click();
+  await expect(available).not.toBeChecked();
+  await expect(available).toHaveAttribute("aria-busy", "true");
+  await available.click();
+  await expect(available).toBeChecked();
+  put.free();
+  await expect(available).not.toHaveAttribute("aria-busy", /.*/);
+  await expect(available).toBeChecked();
+  expect(put.sent).toEqual([{ away: true }, { away: false }]);
+  await page.unroute(PRESENCE);
+  expect(await stored(page)).toBe(false);
+});
+
+test("«Disponibile» not saved: it goes back to what is stored, and says so", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  const shown = await inbox(page, 1509, 790);
+  const available = shown.getByRole("switch", { name: "Disponibile" });
+  await page.route(PRESENCE, (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } }) : route.fallback()));
+  await available.click();
+  await expect(shown.getByText("Non salvato. Riprova.")).toBeVisible();
+  await expect(available).toBeChecked();
+  await page.unroute(PRESENCE);
+  expect(await stored(page)).toBe(false);
+  // Pressed again, it is saved.
+  await available.click();
+  await expect(shown.getByText("Non salvato. Riprova.")).toBeHidden();
+  await expect(available).not.toBeChecked();
+  await expect.poll(() => stored(page)).toBe(true);
+});
+
+test("«Disponibile» pressed before the page has read it again: the late answer does not undo the press", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  let shown = await inbox(page, 1509, 790);
+  await expect(shown.getByRole("switch", { name: "Disponibile" })).toBeChecked();
+  // Another view: the page is drawn anew with the state it knows, and reads it again.
+  const get = await hold(page, "GET");
+  await shown.locator('.ib-view[data-view="resolved"]').click();
+  await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route*="tab=resolved"]')).toBeVisible();
+  shown = page.locator("section.page:not(.pending):not([aria-busy])");
+  const available = shown.getByRole("switch", { name: "Disponibile" });
+  await expect(available).toBeChecked();
+  await expect.poll(() => get.sent.length).toBeGreaterThan(0);
+  // The read has its answer («available») on the way.
+  await page.waitForTimeout(500);
+  const saved = page.waitForResponse((r) => r.url().includes("/me/presence") && r.request().method() === "PUT");
+  await available.click();
+  await saved;
+  await expect(available).not.toHaveAttribute("aria-busy", /.*/);
+  const late = page.waitForResponse((r) => r.url().includes("/me/presence") && r.request().method() === "GET");
+  get.free();
+  expect((await (await late).json()).away).toBe(false);
+  await page.waitForTimeout(300);
+  await expect(available).not.toBeChecked();
+  await page.unroute(PRESENCE);
+  expect(await stored(page)).toBe(true);
+});
+
+test("«Disponibile» that could not be read shows no state, and the switch once it is read", async ({ page }) => {
+  await signInAs(page, "admin", { lang: "it" });
+  let sets = 0;
+  await page.route(PRESENCE, (route) => {
+    if (route.request().method() === "PUT") sets++;
+    return route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } });
+  });
+  await page.setViewportSize({ width: 1509, height: 790 });
+  await page.goto("/admin/#/inbox");
+  await page.reload();
+  const shown = page.locator("section.page:not(.pending):not([aria-busy])");
+  const row = shown.locator(".ib-presence-switch");
+  await expect(shown.getByText("Non è stato possibile leggere se sei disponibile. Riprova più tardi.")).toBeVisible();
+  await expect(row).toBeVisible();
+  await expect(shown.getByRole("switch", { name: "Disponibile" })).toHaveCount(0);
+  // Pressing the row sets nothing.
+  await row.click();
+  await page.waitForTimeout(300);
+  expect(sets).toBe(0);
+  // The window seen again reads it.
+  await page.unroute(PRESENCE);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(shown.getByRole("switch", { name: "Disponibile" })).toBeChecked();
+  await expect(shown.getByText("Non è stato possibile leggere se sei disponibile. Riprova più tardi.")).toBeHidden();
+});

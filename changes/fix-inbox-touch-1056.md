@@ -40,6 +40,9 @@
   had before and was laid out again on every frame. The panel of views replaces it.
 - **The knob of «Available» is in the middle of its switch**, and turning it off moves nothing: what «away» means shows
   over the rows, and screen readers read it with the switch.
+- **«Available» always says what is stored.** Pressed again while the first press was being saved, the second was lost:
+  the last one counts now. A change that could not be saved left the switch as pressed: it goes back. While the state
+  could not be read the switch showed as off, as if one were away: the row says so, without a switch.
 - **The keyboard's focus stays on a view of the Inbox when the list updates.** It was lost every 8 seconds.
 - **On a touch screen the «?» of a help text answers on 44 × 44 px** (it was 42 × 34) and takes no tap from the field,
   button or link beside it: its circle looks as before. Between two fields with the text at 100 %, where they leave less
@@ -73,6 +76,7 @@
 - **Selezionare più richieste non sposta più l'elenco**: le azioni prendono il posto del titolo e della ricerca, e sul
   telefono stanno in fondo allo schermo. Così il secondo clic cade sulla richiesta giusta.
 - **Le risposte rapide si aprono in un solo passo e «Mostra tutto» resta sotto il puntatore.**
-- **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.**
+- **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.** Mostra sempre lo stato salvato:
+  conta l'ultima pressione anche se la prima si sta ancora salvando, e se il salvataggio non riesce torna com'era.
 - **Dal telefono il «?» di un testo di aiuto si tocca più facilmente**, senza premere per errore il campo o il pulsante
   accanto.

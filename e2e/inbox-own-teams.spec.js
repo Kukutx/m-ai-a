@@ -229,3 +229,29 @@ test("on a phone one's own offices are named above the list, and × shows every 
   await page.goto("/admin/#/replies");
   await expect((await inbox(page)).locator(".ib-chip")).toHaveCount(0);
 });
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("the way to every office, where nobody waits for one's own, is a button of 44 px with its text in the middle", async ({ page, request }) => {
+    await operatorOf(page, request, [1]);
+    const added = await add("Rimborso mai arrivato", 0, 50 * 60);
+    try {
+      const shown = await inbox(page, "#/inbox?tab=unanswered");
+      test.skip((await titles(shown)).length > 0, "requests of the general queue left by another file");
+      const others = shown.locator(".ib-empty .btn");
+      await expect(others).toBeVisible();
+      const at = await others.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const [b, t] = [el.getBoundingClientRect(), text.getBoundingClientRect()];
+        return { height: b.height, off: Math.abs(b.top + b.height / 2 - (t.top + t.height / 2)), beside: Math.abs(b.left + b.width / 2 - (t.left + t.width / 2)) };
+      });
+      expect(at.height).toBeGreaterThanOrEqual(44);
+      expect(at.off).toBeLessThanOrEqual(1);
+      expect(at.beside).toBeLessThanOrEqual(1);
+    } finally {
+      await remove(added);
+    }
+  });
+});
