@@ -29,7 +29,7 @@ test("the person button asks first: Escape and No send nothing, Yes asks; the wa
     await person.click();
     const card = panel.getByRole("group", { name: CARD });
     await expect(card).toBeFocused();
-    await expect(card).toHaveAccessibleDescription("La richiesta arriva al personale dell'ufficio.");
+    await expect(card).toHaveAccessibleDescription("La richiesta arriva a una persona del team.");
     await expectAccessible(page);
     // Escape is No: the card goes, nothing said yet so no line (the start as it was), the chat stays open, the focus goes
     // back to the input.

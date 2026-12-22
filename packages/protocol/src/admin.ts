@@ -237,7 +237,7 @@ export const HandoffConfig = z.object({
   /** What the visitor gets after the limit (1.0.47). Omitted on create: `contacts`; on update: unchanged. Always present in responses. */
   afterWait: HandoffAfterWait.optional(),
   /** The office's phone number, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
-  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().optional(),
+  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +1 202 555 0100").nullable().optional(),
   /** The office's e-mail address, offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().optional(),
 });
@@ -245,7 +245,7 @@ export type HandoffConfig = z.infer<typeof HandoffConfig>;
 
 /** The longest message a visitor leaves with the leave-a-contact form (1.0.49). */
 export const CONTACT_MESSAGE_MAX = 500;
-const ContactPhone = z.string().trim().max(30).refine((v) => /^\+?[0-9][0-9 ()./-]*[0-9]$/.test(v) && v.replace(/\D/g, "").length >= 5, because("a phone number such as +39 06 1234 5678", "contact_phone"));
+const ContactPhone = z.string().trim().max(30).refine((v) => /^\+?[0-9][0-9 ()./-]*[0-9]$/.test(v) && v.replace(/\D/g, "").length >= 5, because("a phone number such as +1 202 555 0100", "contact_phone"));
 const ContactEmail = z.string().trim().toLowerCase().max(254).refine((v) => z.email().safeParse(v).success, because("an e-mail address such as name@example.com", "contact_email"));
 const ContactMessage = z.string().trim().max(CONTACT_MESSAGE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable"));
 

@@ -1,0 +1,130 @@
+/**
+ * The built-in wording by the organization's sector (1.0.55): `public` keeps every text of before, word for word;
+ * `general` (a new organization) uses neutral words.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { LANGUAGES } from "../src/i18n/languages/index.js";
+import { messages } from "../src/i18n/messages.js";
+import { buildSystemPrompt } from "../src/runs/prompt.js";
+import { handoffResult, handoffToolDef, handoffToolFor, proposeToolDef } from "../src/runs/tools.js";
+import { checkById, setPrivacyReviewMode } from "../src/readiness/checks.js";
+import { toSector } from "../src/lib/sector.js";
+
+/** The handoff card's line and the «nothing found» text of 1.0.54, in every language. */
+const BEFORE: Record<string, { line: string; nothing: string }> = {
+  en: { line: "Your request goes to the office staff.", nothing: "I couldn't find anything about that in the documentation I have access to. Try rephrasing your question, or contact the support team." },
+  it: { line: "La richiesta arriva al personale dell'ufficio.", nothing: "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente." },
+  zh: { line: "请求将发送给办公室工作人员。", nothing: "在我能查阅的文档中没有找到相关内容。请换一种方式提问，或联系客服团队。" },
+  es: { line: "La solicitud llega al personal de la oficina.", nothing: "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Prueba a reformular la pregunta o contacta con el equipo de soporte." },
+  fr: { line: "La demande est transmise au personnel du bureau.", nothing: "Je n'ai rien trouvé à ce sujet dans la documentation à laquelle j'ai accès. Essayez de reformuler votre question ou contactez l'équipe d'assistance." },
+  de: { line: "Die Anfrage geht an die Mitarbeiter des Büros.", nothing: "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team." },
+  ja: { line: "リクエストは窓口の担当者に届きます。", nothing: "参照できるドキュメントには、この件に関する情報が見つかりませんでした。質問の言い方を変えてお試しいただくか、担当窓口にお問い合わせください。" },
+  pt: { line: "A solicitação vai para a equipe do escritório.", nothing: "Não encontrei nada sobre isso na documentação que posso consultar. Tente reformular a pergunta ou entre em contato com a equipe de atendimento." },
+  sl: { line: "Zahteva bo posredovana osebju urada.", nothing: "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad." },
+  ro: { line: "Solicitarea ajunge la personalul biroului.", nothing: "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent." },
+  sq: { line: "Kërkesa i shkon stafit të zyrës.", nothing: "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse." },
+  ar: { line: "يصل الطلب إلى موظفي المكتب.", nothing: "لم أجد أي معلومات عن هذا الموضوع في المصادر التي يمكنني الاطلاع عليها. يرجى إعادة صياغة السؤال أو التواصل مع المكتب المختص." },
+  uk: { line: "Запит буде передано працівникам установи.", nothing: "У джерелах, до яких я маю доступ, нічого не знайдено на цю тему. Спробуйте переформулювати запитання або зверніться до відповідного відділу." },
+};
+
+/** Words of the public-administration wording that a general organization never reads in these two texts. */
+const OFFICE_WORDS = /ufficio|office|办公室|oficina|bureau|Büro|窓口|escritório|urad|birou|zyr|المكتب|установ|відділ/i;
+
+describe("server texts by sector", () => {
+  it("lists every language", () => {
+    expect(Object.keys(BEFORE).sort()).toEqual([...LANGUAGES].sort());
+  });
+
+  it.each(Object.keys(BEFORE))("public: %s keeps the texts of before, word for word", (l) => {
+    const t = messages(l, undefined, "public");
+    expect(t.handoffCard.line).toBe(BEFORE[l]!.line);
+    expect(t.extractiveNothing).toBe(BEFORE[l]!.nothing);
+  });
+
+  it.each(Object.keys(BEFORE))("general: %s names no office", (l) => {
+    for (const t of [messages(l), messages(l, undefined, "general")]) {
+      expect(t.handoffCard.line).not.toBe(BEFORE[l]!.line);
+      expect(t.handoffCard.line).not.toMatch(OFFICE_WORDS);
+      expect(t.extractiveNothing).not.toMatch(OFFICE_WORDS);
+    }
+  });
+
+  it("the other texts of the card are the same in both", () => {
+    const { line: _a, ...pub } = messages("it", undefined, "public").handoffCard;
+    const { line: _b, ...gen } = messages("it").handoffCard;
+    expect(pub).toEqual(gen);
+    expect(messages("it", "formal", "public").takeoverGreeting).toBe(messages("it", "formal").takeoverGreeting);
+  });
+
+  it("reads anything but public as general", () => {
+    expect([toSector("public"), toSector("general"), toSector(null), toSector("x")]).toEqual(["public", "general", "general", "general"]);
+  });
+});
+
+describe("model rules by sector", () => {
+  const base = { assistantName: "Aiuto", instructions: "Rispondi.", groundedOnly: true };
+  const all = { search: true, handoff: true, actions: true, official: true, law: true, page: true };
+  const prompts = (sector?: "public" | "general") => [
+    buildSystemPrompt({ ...base, tools: all, handoffConfirm: true, sector }),
+    buildSystemPrompt({ ...base, tools: all, handoffConfirm: false, sector }),
+    buildSystemPrompt({ ...base, sector }),
+  ];
+  /** Sentences of the rules of before 1.0.55 that speak of an office. */
+  const OLD = [
+    "Keep this organization's own part (booking, offices, local fees and local steps) from its sources.",
+    "and never for this organization's own facts (its offices, opening hours, local services, events, people). ",
+    "When they ask to talk to or write to an office or service, give its official contacts from the sources and call handoff_to_human too. ",
+    "When they ask to talk to or write to an office or service, give its official contacts from the sources and offer to pass the request to a person. ",
+    "A question about an office (opening hours, address, what it does) is not a request for a person: answer it.",
+    "Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
+  ];
+
+  it("public is the prompt of a caller that does not know the sector, with every sentence of before", () => {
+    expect(prompts("public")).toEqual(prompts());
+    const [confirm, offer, plain] = prompts("public");
+    for (const s of [OLD[0]!, OLD[1]!, OLD[2]!, OLD[4]!, OLD[5]!]) expect(confirm).toContain(s);
+    expect(offer).toContain(OLD[3]);
+    expect(plain).toContain(OLD[5]);
+  });
+
+  it("general says «the organization, or one of its offices or services» and none of the office sentences", () => {
+    const [confirm, offer, plain] = prompts("general");
+    for (const p of [confirm!, offer!, plain!]) for (const s of OLD) expect(p).not.toContain(s);
+    expect(confirm).toContain("When they ask to talk to or write to the organization, or one of its offices or services, give its contacts from the sources and call handoff_to_human too.");
+    expect(offer).toContain("offer to pass the request to a person");
+    expect(confirm).toContain("A question about the organization, or one of its offices or services (opening hours, address, what it does), is not a request for a person: answer it.");
+    // Only the wording changes: the same rules, in the same order.
+    expect(confirm!.split("\n- ").length).toBe(prompts("public")[0]!.split("\n- ").length);
+  });
+
+  it("the handoff tool: public or absent as before, general in neutral words", () => {
+    expect(handoffToolFor(true)).toBe(proposeToolDef);
+    expect(handoffToolFor(false, "public")).toBe(handoffToolDef);
+    const offer = handoffToolFor(true, "general").description;
+    const hand = handoffToolFor(false, "general").description;
+    expect(offer).toContain("when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve");
+    expect(hand).toContain("When they ask for the organization, or one of its offices or services, or you cannot solve");
+    expect(offer).not.toContain("write to an office or");
+    expect(hand).not.toContain("ask for an office,");
+    expect(handoffToolFor(true, "general").parameters).toEqual(proposeToolDef.parameters);
+  });
+
+  it("the result of a request outside hours names the office for public, the organization for general", () => {
+    const r = { message: "M", url: null, recorded: false };
+    expect(handoffResult(r, "Italian")).toContain("If the sources give the office's own contacts or opening hours, give them, in Italian");
+    expect(handoffResult({ ...r, sector: "public" }, "Italian")).toBe(handoffResult(r, "Italian"));
+    const general = handoffResult({ ...r, sector: "general" }, "Italian");
+    expect(general).toContain("If the sources give the contacts or opening hours of the organization, or of the office or service concerned, give them, in Italian");
+    expect(general).not.toContain("the office's own");
+  });
+});
+
+describe("privacy review (READINESS_PRIVACY_REVIEW)", () => {
+  afterEach(() => setPrivacyReviewMode("advice"));
+  it("is advice by default and blocking when the installation says so", () => {
+    const def = checkById("privacy_review")!;
+    expect(def.severityNow?.() ?? def.severity).toBe("advice");
+    setPrivacyReviewMode("block");
+    expect(def.severityNow?.()).toBe("blocking");
+  });
+});

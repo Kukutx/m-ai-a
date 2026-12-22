@@ -48,7 +48,8 @@ const ORIGIN = "https://www.comune.example";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.comune.example/contatti", label: null };
 const IT = {
   question: "Vuoi parlare con un operatore?",
-  line: "La richiesta arriva al personale dell'ufficio.",
+  // A new organization is general (1.0.55): the neutral line (sectorWording.test.ts has the public one).
+  line: "La richiesta arriva a una persona del team.",
   yes: "Sì, parla con un operatore",
   no: "No, continua con l'assistente",
   cancel: "Annulla la richiesta",
