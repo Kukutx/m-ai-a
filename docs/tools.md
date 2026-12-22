@@ -366,6 +366,22 @@ Three handoff settings (1.0.47; an assistant saved before reads as the defaults,
 
 **Cancelling.** `POST /v1/conversations/{id}/handoff/cancel` (the visitor's session) ends a waiting request as `cancelled` («Annulla la richiesta» in the widget): `conversation.updated` to every tab and the `handoff.cancelled` webhook. Without a waiting request (none, ended, or a person joined) nothing changes; it answers with the conversation either way.
 
+### The groups an assistant offers
+
+With [groups of people who answer requests](api.md) set up, every assistant offers all of them. `handoff.teamIds` (1.0.56) limits one assistant to some, for example a tourism assistant to the tourism office:
+
+| `teamIds` | |
+|---|---|
+| `null` (default, and assistants saved before 1.0.56) | Every group, those added later too. |
+| A list of group ids (up to 50) | Only these, in the organization's order; a group added later is not offered until it is listed. |
+| `[]` | None: the card has no groups, and requests go to the general queue. |
+
+The limit holds wherever a group is offered or accepted: the public settings (`handoff.teams`), the card, the group the visitor's words or the model suggest, the numbered choices of a messaging channel, and a `teamId` sent by hand to `POST /v1/conversations/{id}/handoff` or `…/handoff/contact` (409 `team_not_offered`, nothing recorded). What counts is the assistant the site has now, also in a conversation started while it had another. An id that is no group of the organization is a 400 with `path: "handoff.teamIds"`, `reason: "unknown_team"` and `missing`, except one already in the saved list that has since gone: the save leaves it out. An update without the field keeps it. Groups are offered only while the assistant asks first (`confirm`).
+
+- **An open request whose group is no longer offered** stays in that group's queue, with that group's hours, contacts and alerts, also when the visitor asks again or leaves a contact. A person can transfer a request to any group of the organization, offered or not.
+- **A chosen group that is deleted** leaves the list, saved as a new version of the assistant; its open requests go to the general queue. Restoring an older version leaves out the groups deleted since.
+- **An assistant whose chosen groups are all gone** has an empty list: it offers no group and its requests go to the general queue. It never goes back to every group by itself, which would show the ones the limit kept out.
+
 ### While nobody from the team can answer
 
 With operator hours set (1.0.49), nobody from the team can answer outside the hours, and within them while nobody who answers in the Inbox is online. Since 1.0.54 the assistant and the widget then say so instead of offering a person:
@@ -377,6 +393,7 @@ With operator hours set (1.0.49), nobody from the team can answer outside the ho
 - The leave-a-contact form promises no call back: it says the team can also answer at the contact left, and its confirmation that the team will answer in the chat or at that contact when someone is available.
 - After a contact left with the form, the chat shows one state: the confirmation in the chat and «Richiesta inviata» in the header (short enough for a phone with large text in every language), without the waiting line; after a reload, and in other tabs open on the conversation, the confirmation in place of the form. A request made again after a hand-back keeps that contact and has no limit either.
 - While a person answers, the footer says so («Risponde una persona del team, non l'intelligenza artificiale.», or the widget's own line, `theme.humanNotice`, 1.0.55) in place of the AI notices, the widget's and the assistant's own.
+- A request a person moves to a group where nobody can answer now (1.0.56), waiting or already taken, tells the visitor where it went and when that group is back, by the group's own hours and in the conversation's language («La richiesta è stata passata a: Anagrafe. Al momento non c'è nessuno disponibile. Il servizio riprende domani alle 9:00: la risposta arriverà qui.»), with its contacts; within its hours with nobody online, that the answer comes when someone is available. The messaging channels send the same line and contacts.
 - On a messaging channel the card is the same, as text: the line, the contacts, the note on what leaving the request leads to, and the options to leave the request or go on with the assistant. The contact page's line uses the assistant's **Contact link text** in the person's language when it is set (its main text in the main language, its version in another), else the channel's own words.
 
 ### Live takeover from the console (or your helpdesk)

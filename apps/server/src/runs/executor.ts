@@ -24,7 +24,7 @@ import { listMemories, memorySession, touchMemories } from "../memory/memories.j
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff, teamNow } from "./handoff.js";
-import { listTeams, logTeamEvent, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { logTeamEvent, offeredTeams, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
 import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import { LAW_TOOL, carriedLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, readEarlierLaw, type EarlierTurn } from "./lawArticles.js";
@@ -691,7 +691,7 @@ export class RunExecutor {
       const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date(), null, job.widgetId) : null;
       // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
       // is away while one of them can.
-      const groups = confirm ? await listTeams(sql, job.tenantId) : [];
+      const groups = confirm ? await offeredTeams(sql, a) : [];
       const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
       const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
       const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;

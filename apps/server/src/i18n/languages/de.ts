@@ -68,6 +68,11 @@ export default {
     availableUntil: "Jemand aus dem Team ist bis {time} Uhr erreichbar.",
     handoffRecorded: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar: Das Team ist {when} wieder da und antwortet Ihnen hier.",
     handoffRecordedSoon: "Ich habe Ihre Anfrage an das Team weitergeleitet. Im Moment ist niemand erreichbar. Das Team antwortet Ihnen hier, wenn jemand erreichbar ist.",
+    handoffTo: {
+      sent: "Ich habe Ihre Anfrage weitergeleitet an: {team}. Sie erhalten so schnell wie möglich eine Antwort.",
+      back: "Ich habe Ihre Anfrage weitergeleitet an: {team}. Im Moment ist dort niemand erreichbar: Es ist {when} wieder jemand da und antwortet Ihnen hier.",
+      soon: "Ich habe Ihre Anfrage weitergeleitet an: {team}. Im Moment ist dort niemand erreichbar. Sie erhalten hier eine Antwort, wenn jemand erreichbar ist.",
+    },
     when: {
       at: { today: "heute um {time} Uhr", tomorrow: "morgen um {time} Uhr", weekday: "am {weekday} um {time} Uhr", date: "am {weekday}, {date}, um {time} Uhr" },
     },
@@ -119,6 +124,10 @@ export default {
       released: "Der Assistent antwortet wieder. Ihre Anfrage bleibt in der Warteschlange: Das Team kann Ihnen hier weiterhin antworten.",
       moved: "Ihre Anfrage wurde weitergegeben an: {team}. Sie erhalten hier so bald wie möglich eine Antwort.",
       movedQueue: "Ihre Anfrage wurde an eine andere Person im Team weitergegeben. Sie erhalten hier so bald wie möglich eine Antwort.",
+      movedBack: "Ihre Anfrage wurde weitergegeben an: {team}. Im Moment ist dort niemand erreichbar: Es ist {when} wieder jemand da und antwortet Ihnen hier.",
+      movedSoon: "Ihre Anfrage wurde weitergegeben an: {team}. Im Moment ist dort niemand erreichbar. Sie erhalten hier eine Antwort, wenn jemand erreichbar ist.",
+      movedQueueBack: "Ihre Anfrage wurde an das Team weitergegeben. Im Moment ist niemand erreichbar: Das Team ist {when} wieder da und antwortet Ihnen hier.",
+      movedQueueSoon: "Ihre Anfrage wurde an das Team weitergegeben. Im Moment ist niemand erreichbar. Das Team antwortet Ihnen hier, wenn jemand erreichbar ist.",
       cancelled: "Sie haben Ihre Anfrage abgebrochen.",
       offerNo: "Sie haben sich entschieden, mit dem Assistenten weiterzumachen.",
       contactPage: "Kontaktseite",

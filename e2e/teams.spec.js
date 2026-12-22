@@ -70,10 +70,89 @@ test("the offices page: none at first, one added with its members and own hours,
   expect((await call("GET", "/teams")).teams[0].hours).toBeNull();
 
   await item.getByRole("button", { name: "Elimina: Tributi" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
+  const remove = page.getByRole("dialog", { name: "Eliminare l'ufficio «Tributi»?" });
+  await expect(remove).toContainText("Un assistente che propone solo questo ufficio non ne proporrà più nessuno.");
+  await remove.getByRole("button", { name: "Elimina" }).click();
   await expect(page.getByText("Nessuno per ora: tutte le richieste sono nella coda generale.")).toBeVisible();
   await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
 });
+
+test("a request left to a closed office, kept, the tab closed: a new tab names that office and when it is back, not another's hours (1.0.56)", async ({ page, context, request }) => {
+  const call = api(request);
+  const w = await handoffWidget(request);
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const hours = (n, from, to) => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: day(n), ranges: [{ from, to }] }] });
+  const weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 86_400_000).getUTCDay()];
+  try {
+    const { features } = await call("GET", `/widgets/${w.widget.id}`);
+    await call("PATCH", `/widgets/${w.widget.id}`, { features: { ...features, storage: "session", history: true, keep: true, keepDays: 7, keepAsk: true } });
+    // The general queue is back tomorrow at 13:00 (in its week: its special days hold for the offices too), the office in
+    // three days at 9:00.
+    await call("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [weekday]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" } });
+    await call("POST", "/teams", { name: "Ufficio Anagrafe", description: "Certificati e residenza", hours: hours(3, "09:00", "10:00"), memberIds: [] });
+    await page.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await page.getByRole("button", { name: "Assistente virtuale" }).click();
+    const panel = page.locator(".ga-panel");
+    // Its name says when the team is back too.
+    await panel.locator('button[aria-label^="Parla con un operatore"]').click();
+    await panel.getByRole("button", { name: /^Ufficio Anagrafe/ }).click();
+    const strip = (p) => p.locator(".ga-wait");
+    await expect(strip(panel)).toContainText("Richiesta lasciata a: Ufficio Anagrafe");
+    // Nothing was answered: the reply still comes into this conversation, so the close asks.
+    await panel.getByRole("button", { name: "Chiudi la chat" }).click();
+    await panel.getByRole("button", { name: "Sì, conserva" }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+
+    const next = await context.newPage();
+    await page.close();
+    await next.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await next.getByRole("button", { name: "Assistente virtuale" }).click();
+    const again = next.locator(".ga-panel");
+    await expect(strip(again)).toContainText("Richiesta lasciata a: Ufficio Anagrafe");
+    await expect(strip(again)).toContainText("9:00");
+    await expect(strip(again)).not.toContainText("13:00");
+  } finally {
+    await call("PUT", "/operator-hours", { hours: null });
+    await w.remove();
+  }
+});
+
+for (const [what, locale, person, choice, own, other] of [
+  ["not to an office reads when the team is back, not when the first office is", "it", "Parla con un operatore", /^Non so/, /^Il team torna .+ alle 15:00\.$/, "10:00"],
+  ["by an English visitor of a site with Italian texts only reads it in English", "en", "Talk to a person", /^Ufficio Anagrafe/, /^The team is back .+ at 10:00\.$/, "15:00"],
+])
+  test(`a request ${what} (1.0.56)`, async ({ page, request }) => {
+    const call = api(request);
+    const w = await handoffWidget(request);
+    const day = new Date(Date.now() + 2 * 86_400_000);
+    const weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 3 * 86_400_000).getUTCDay()];
+    try {
+      // The office is back in two days at 10:00, the general queue in three at 15:00.
+      await call("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [weekday]: [{ from: "15:00", to: "16:00" }] }, exceptions: [], outsideHours: "message" } });
+      const hours = { timeZone: "UTC", weekly: {}, exceptions: [{ date: day.toISOString().slice(0, 10), ranges: [{ from: "10:00", to: "11:00" }] }] };
+      await call("POST", "/teams", { name: "Ufficio Anagrafe", description: "Certificati e residenza", hours, memberIds: [] });
+      await page.goto(`/demo?widget=${w.widget.id}&locale=${locale}`);
+      await page.locator(".ga-launcher").click();
+      const panel = page.locator(".ga-panel");
+      await panel.locator(`button[aria-label^="${person}"]`).click();
+      // The card is in the site's language.
+      await panel.getByRole("button", { name: choice }).click();
+      const more = panel.locator(".ga-wait-more");
+      await expect(more).toHaveText(own);
+      expect(await more.evaluate((e) => e.closest("[lang]").lang)).toBe(locale);
+      // The same time as the message says; the other destination's nowhere under the card.
+      const time = own.source.includes("15:00") ? "15:00" : "10:00";
+      await expect(panel.locator(".ga-handoff").last()).toContainText(time);
+      await expect(panel.locator(".ga-handoff").last()).not.toContainText(other);
+      await expect(panel.locator(".ga-wait")).not.toContainText(other);
+      await page.reload();
+      await page.locator(".ga-launcher").click();
+      await expect(more).toHaveText(own);
+    } finally {
+      await call("PUT", "/operator-hours", { hours: null });
+      await w.remove();
+    }
+  });
 
 test("a visitor picks an office, the operator moves it with a note, the other office's person reads the note", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
@@ -123,7 +202,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await expect.poll(async () => (await call("GET", `/conversations/${id}`)).team?.name).toBe("Anagrafe");
     // The visitor reads where it went, and still waits, now for the other office, with no limit.
     await expect(panel.getByRole("log").getByText("La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.")).toBeVisible();
-    await expect(panel.locator(".ga-wait")).toBeVisible();
+    await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata a: Anagrafe");
 
     // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the
     // offices were made: his next step in it (here «In attesa») finds them, without a reload.

@@ -27,6 +27,9 @@ const BACK = "Gli operatori sono disponibili da lunedì alle 9:00.";
 const PAGE = "https://www.comune.example.com/contatti";
 
 function config(handoff: Json = {}, it: Json = {}): Json {
+  // As the server: while nobody can answer, when someone of the general queue is back (`returns`, 1.0.56).
+  const a = handoff.availability as Json | undefined;
+  const returns = a?.open === false && it.availability ? { returns: [{ teams: [null], at: a.opensAt ?? null, texts: { it: it.availability } }] } : {};
   return {
     widgetId: "wgt_1",
     assistant: { name: "Assistente del Comune", greeting: "Buongiorno", suggestions: ["Orari dell'anagrafe"], placeholder: null, disclaimer: null },
@@ -36,7 +39,7 @@ function config(handoff: Json = {}, it: Json = {}): Json {
     languages: { it: { name: "Italiano", handoff: HO, ...it } },
     features: { feedback: true, sources: true, history: true },
     protocolVersion: "1",
-    handoff: { enabled: true, url: PAGE, label: null, confirm: true, waitMinutes: 3, afterWait: "contacts", phone: "+39 06 1234 5678", email: "urp@comune.example.com", ...handoff },
+    handoff: { enabled: true, url: PAGE, label: null, confirm: true, waitMinutes: 3, afterWait: "contacts", phone: "+39 06 1234 5678", email: "urp@comune.example.com", ...returns, ...handoff },
   };
 }
 
@@ -1433,6 +1436,14 @@ describe("operator hours (1.0.49)", () => {
     }
   });
 
+  it("an English visitor of a site with Italian texts only: the start screen's line is marked as Italian (1.0.56)", async () => {
+    server({ config: closed() });
+    const w = tab("en");
+    await until(() => row(w));
+    const state = w.$(".ga-team-text > span")!;
+    expect([state.textContent, state.getAttribute("lang")]).toEqual([BACK, "it"]);
+  });
+
   it("the start screen's row asks for a person as the header's button does, and goes while the request is open", async () => {
     // Asked first: the card in the conversation.
     server({ config: closed() });
@@ -2710,8 +2721,9 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => w.$(".ga-msg-assistant .ga-propose"));
     // Proposed and closed: both said, each a line of its own under the name, both in the button's name.
     expect(labels(w)).toEqual(["Tributi Consigliato Non disponibile ora", "Anagrafe", WORDS.any, HO.no]);
-    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Tributi Consigliato Non disponibile ora"]);
-    expect(w.$$(".ga-teams .ga-btn-primary small").map((m) => m.textContent)).toEqual([WORDS.suggested, WORDS.unavailable]);
+    expect(w.$$(".ga-teams .ga-btn")[0]!.querySelectorAll("small")).toHaveLength(2);
+    // Closed, it looks as the others: in the primary colour it looked open, or chosen already (1.0.56).
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
     w.$$(".ga-propose button")[1]!.click();
     await until(() => s.handoffs().length === 1);
     expect(s.handoffs()[0]!.body).toEqual({ proposalId: "msg_a", teamId: "team_a" });
@@ -2720,6 +2732,24 @@ describe("groups to write to (1.0.55)", () => {
     await until(() => v.person()?.hidden === false);
     v.person()!.click();
     await until(() => v.$(".ga-team-pick"));
+  });
+
+  it("a proposed group someone of which can answer is the primary button", async () => {
+    server({
+      config: withTeams(),
+      runs: [[
+        ["run.started", {}],
+        ["message.started", { messageId: "msg_a" }],
+        ["handoff.proposed", { messageId: "msg_a", ...HO, lang: "it", teams: TEAMS, proposedTeamId: "team_a", teamTexts: WORDS }],
+        ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000), handoffProposed: true } }],
+        ["run.completed", { usage: null }],
+      ]],
+    });
+    const w = tab();
+    await until(() => w.$(".ga-input"));
+    w.type("Mi serve un certificato");
+    await until(() => w.$(".ga-msg-assistant .ga-propose"));
+    expect(w.$$(".ga-teams .ga-btn-primary").map((b) => b.textContent)).toEqual(["Anagrafe Consigliato"]);
   });
 
   const HANDOFF = "/v1/conversations/conv_1/handoff";
@@ -2990,6 +3020,177 @@ describe("groups to write to (1.0.55)", () => {
     expect(w.$(".ga-busy")).toBeNull();
   });
 
+  describe("a request left to a group names it above the input (1.0.56)", () => {
+    const LEFT_TO = (name: string) => IT.requestLeftTo.replace("{team}", () => name);
+    /** The general hours closed, with a time of their own. */
+    const generalClosed = () => config({ teams: TEAMS, availability: { open: false, opensAt: iso(3600_000), closesAt: null, recorded: true } }, { availability: BACK, handoff: { ...HO, teams: WORDS } });
+    const left = (more: Json = {}): Json => ({ message: "Ho inoltrato la richiesta a: Tributi.", url: null, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: iso(7200_000), ...more });
+    const waiting = (more: Json = {}): Json => ({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, ...more });
+    const strip = (w: Tab) => [w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.hidden];
+
+    it("the one chosen on the card, read out so too, without the general hours, which may not be its own; also after a reload", async () => {
+      const s = server({ config: generalClosed(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(left()) : undefined) });
+      const w = tab();
+      listen(w);
+      await choose(w, "Tributi");
+      await until(() => !w.waitBar().hidden);
+      expect(strip(w)).toEqual([LEFT_TO("Tributi"), true]);
+      await until(() => w.said.join(" ").includes(`${LEFT_TO("Tributi")}.`));
+      await until(() => s.follows.length === 1);
+      s.update(waiting());
+      await tick(60);
+      expect(strip(w)).toEqual([LEFT_TO("Tributi"), true]);
+      // After a reload the server says it.
+      s.state.conversation = conv(waiting({ handoffTeam: "Tributi" }));
+      const again = reload();
+      await until(() => !again.waitBar().hidden);
+      expect(strip(again)).toEqual([LEFT_TO("Tributi"), true]);
+    });
+
+    it("«not sure»: the team, and when it is back by the general hours, as before", async () => {
+      server({ config: generalClosed(), route: (path, method) => (path === HANDOFF && method === "POST" ? json(left()) : undefined) });
+      const w = tab();
+      await until(() => w.person()?.hidden === false);
+      w.person()!.click();
+      await until(() => w.button(WORDS.any));
+      w.button(WORDS.any)!.click();
+      await until(() => !w.waitBar().hidden);
+      expect([...strip(w), w.$(".ga-wait-more")!.textContent]).toEqual([IT.requestLeft, false, BACK]);
+    });
+
+    it("moved to another group: that one, also after an update that does not say so again and a reload; to the general queue: the team", async () => {
+      const s = server({ config: generalClosed(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(left()) : undefined) });
+      const w = tab();
+      await choose(w, "Tributi");
+      await until(() => s.follows.length === 1 && !w.waitBar().hidden);
+      s.update(waiting({ handoffTransfer: { at: iso(-500), team: "Anagrafe" } }));
+      await until(() => strip(w)[0] === LEFT_TO("Anagrafe"));
+      s.update(waiting());
+      await tick(60);
+      expect(strip(w)[0]).toBe(LEFT_TO("Anagrafe"));
+      s.update(waiting({ handoffTransfer: { at: iso(-400), team: "Anagrafe" } }));
+      const again = reload();
+      await until(() => !again.waitBar().hidden);
+      expect(strip(again)[0]).toBe(LEFT_TO("Anagrafe"));
+      s.update(waiting({ handoffTransfer: { at: iso(-300), team: null } }));
+      await until(() => strip(again)[0] === IT.requestLeft);
+      // Closed, then a new request: the group chosen now, not where the last one went.
+      s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+      await until(() => again.waitBar().hidden);
+      await choose(again, "Tributi");
+      await until(() => !again.waitBar().hidden);
+      expect(strip(again)[0]).toBe(LEFT_TO("Tributi"));
+    });
+
+    const THURSDAY = { it: "Il team torna gioved\u00ec alle 9:00.", en: "The team is back on Thursday at 9:00." };
+    const FRIDAY = { it: "Il team torna venerd\u00ec alle 15:00.", en: "The team is back on Friday at 15:00." };
+    /** Closed by their hours, the general queue and Tributi each with its own return; the settings' line (BACK) is the first of all. */
+    const withBack = () => {
+      const cfg = generalClosed();
+      (cfg.handoff as Json).returns = [
+        { teams: [null], at: iso(9_000_000), texts: FRIDAY },
+        { teams: ["Tributi", "Sociale"], at: iso(7_200_000), texts: THURSDAY },
+      ];
+      return cfg;
+    };
+
+    it("the tab closed and opened again (nothing of the request kept in it): the group the server names, back by its own hours only", async () => {
+      const s = server({ config: withBack(), conversation: conv(waiting({ handoffTeam: "Tributi" })), messages: [question] });
+      vi.stubGlobal("sessionStorage", memoryStorage());
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => !w.waitBar().hidden);
+      expect([...strip(w), w.$(".ga-wait-more")!.textContent]).toEqual([LEFT_TO("Tributi"), false, THURSDAY.it]);
+      // Another group, whose return is not known: none is said, and never the general one.
+      await until(() => s.follows.length === 1);
+      s.update(waiting({ handoffTeam: "Anagrafe" }));
+      await until(() => strip(w)[0] === LEFT_TO("Anagrafe"));
+      expect([strip(w)[1], w.$(".ga-wait-more")!.textContent]).toEqual([true, ""]);
+      // The general queue, as the server says: the team, by the general hours, not by the first of all to be back.
+      s.update(waiting({ handoffTeam: null }));
+      await until(() => strip(w)[0] === IT.requestLeft);
+      expect(w.$(".ga-wait-more")!.textContent).toBe(FRIDAY.it);
+    });
+
+    it("the general queue chosen on the card: back by its own hours at once; an older server says no time, not another's", async () => {
+      const cfg = withBack();
+      const older = { ...(cfg.handoff as Json) };
+      delete older.returns;
+      for (const [config, line] of [
+        [cfg, FRIDAY.it],
+        [{ ...cfg, handoff: older }, ""],
+      ] as const) {
+        server({ config, messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(left({ message: "Ho inoltrato la richiesta al team." })) : undefined) });
+        vi.stubGlobal("sessionStorage", memoryStorage());
+        vi.stubGlobal("localStorage", memoryStorage());
+        const w = tab();
+        await choose(w, WORDS.any);
+        await until(() => !w.waitBar().hidden);
+        expect(strip(w)).toEqual([IT.requestLeft, !line]);
+        expect(w.$(".ga-wait-more")!.textContent).toBe(line);
+        for (const handle of mounted.splice(0)) handle.destroy();
+      }
+    });
+
+    it("an English visitor of a site with Italian texts only: the line in English, as marked; nothing in Italian passes for English", async () => {
+      const s = server({ config: withBack(), conversation: conv(waiting({ handoffTeam: "Tributi" })), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab("en");
+      await until(() => !w.waitBar().hidden);
+      const more = w.$(".ga-wait-more")!;
+      await until(() => more.textContent);
+      expect([more.textContent, more.closest("[lang]")!.getAttribute("lang")]).toEqual([THURSDAY.en, "en"]);
+      // Before a request: the person button's name says no Italian line in English.
+      s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+      await until(() => w.waitBar().hidden);
+      const button = w.person()!;
+      expect(button.lang).toBe("en");
+      expect(button.getAttribute("aria-label")).not.toContain(BACK);
+    });
+
+    it("left in another tab: the group the event names; an older server names none, and the strip says the team as before", async () => {
+      const s = server({ config: withBack(), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => s.follows.length === 1);
+      s.update(waiting({ handoffTeam: "Tributi" }));
+      await until(() => strip(w)[0] === LEFT_TO("Tributi"));
+      s.update({ handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
+      await until(() => w.waitBar().hidden);
+      // The next one, unnamed: never the one before.
+      s.update(waiting());
+      await until(() => !w.waitBar().hidden);
+      expect(strip(w)[0]).toBe(IT.requestLeft);
+    });
+
+    it("a new conversation after a request moved to a group: \u00abnot sure\u00bb there is the team", async () => {
+      const s = server({ config: generalClosed(), messages: [question], conversation: conv(waiting({ handoffTeam: "Anagrafe" })), route: (path, method) => (path === HANDOFF && method === "POST" ? json(left()) : undefined) });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => !w.waitBar().hidden && strip(w)[0] === LEFT_TO("Anagrafe"));
+      s.state.conversation = conv();
+      w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+      w.$$("[role=menuitem]").find((b) => b.textContent === IT.newChat)!.click();
+      await until(() => w.waitBar().hidden);
+      await until(() => w.person()?.hidden === false);
+      w.person()!.click();
+      await until(() => w.button(WORDS.any));
+      w.button(WORDS.any)!.click();
+      await until(() => !w.waitBar().hidden);
+      expect(strip(w)[0]).toBe(IT.requestLeft);
+    });
+
+    it("a name with signs a replacement would read is shown as written", async () => {
+      const cfg = generalClosed();
+      ((cfg.handoff as Json).teams as Json[])[1]!.name = "Tributi $& {team}";
+      server({ config: cfg, route: (path, method) => (path === HANDOFF && method === "POST" ? json(left()) : undefined) });
+      const w = tab();
+      await choose(w, "Tributi");
+      await until(() => !w.waitBar().hidden);
+      expect(strip(w)[0]).toBe("Richiesta lasciata a: Tributi $& {team}");
+    });
+  });
+
   it("a contact left at the limit of a group's wait sends no group: the server keeps the request's own, also after a move", async () => {
     const s = server({ config: withForm(), conversation: conv(), messages: [question], route: (path, method) => (path === HANDOFF && method === "POST" ? json(waitTeam()) : path === CONTACT && method === "POST" ? json({ message: "Grazie", url: null, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: true, opensAt: null }) : undefined) });
     vi.stubGlobal("localStorage", memoryStorage(STORED));
@@ -3024,6 +3225,65 @@ describe("groups to write to (1.0.55)", () => {
     fill(w);
     await until(() => sent().length === 1);
     expect(sent()).toEqual([{ email: "mario.rossi@example.com" }]);
+  });
+
+  it("moved to another group while no page showed it: told once when the conversation is opened again, not at every reload (1.0.56)", async () => {
+    const moved = (at: number, team: string): Json => conv({ handoffRequestedAt: iso(-60_000), handoffWaitingSince: iso(-60_000), handoffExpiresAt: null, handoffTeam: team, handoffTransfer: { at: new Date(at).toISOString(), team } });
+    const s = server({ config: withTeams(), conversation: moved(Date.now() - 30_000, "Anagrafe"), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const line = (team: string) => IT.handoffMoved.replace("{team}", team);
+    const told = (w: Tab, team: string) => w.notices().filter((n) => n === line(team)).length;
+    const reload = async () => {
+      for (const handle of mounted.splice(0)) handle.destroy();
+      const w = tab();
+      await until(() => !w.waitBar().hidden);
+      return w;
+    };
+    const first = await reload();
+    expect(told(first, "Anagrafe")).toBe(1);
+    // Its event read again, then reloads: still once.
+    await until(() => s.follows.length);
+    s.update(moved(Date.parse((s.state.conversation as { handoffTransfer: { at: string } }).handoffTransfer.at), "Anagrafe"));
+    await tick(60);
+    expect(told(first, "Anagrafe")).toBe(1);
+    expect(told(await reload(), "Anagrafe")).toBe(1);
+    // Moved again while closed: that one too, once.
+    s.state.conversation = moved(Date.now() - 1000, "Tributi");
+    for (let i = 0; i < 2; i++) {
+      const w = await reload();
+      expect([told(w, "Anagrafe"), told(w, "Tributi")]).toEqual([1, 1]);
+    }
+  });
+
+  it("moved to a closed group, waiting or taken: the server's line, in its language, with when they are back, in place of the widget's (1.0.56)", async () => {
+    const away = (at: number, message: string) => ({
+      mode: "assistant" as const,
+      agentName: null,
+      handoffRequestedAt: iso(-60_000),
+      handoffWaitingSince: iso(at),
+      handoffExpiresAt: null,
+      handoffTeam: "Anagrafe",
+      handoffTransfer: { at: iso(at), team: "Anagrafe", available: false, opensAt: iso(3_600_000), url: null, contacts: { phone: "+39 06 3333 4444", email: null }, message, lang: "en" },
+    });
+    const line = "Your request has been passed to: Anagrafe. Nobody there is available right now: they are back tomorrow at 9:00 and will answer you here.";
+    const s = server({ config: withForm(), conversation: conv({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-60_000), handoffWaitingSince: null, handoffExpiresAt: null }), messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage(STORED));
+    const w = tab();
+    await until(() => s.follows.length === 1);
+    // A person had it.
+    s.update(away(-1000, line));
+    await until(() => w.$(".ga-contact-form"));
+    const box = w.$$(".ga-handoff").at(-1)!;
+    expect(box.firstElementChild!.textContent).toBe(line);
+    expect(box.firstElementChild!.getAttribute("lang")).toBe("en");
+    expect(box.querySelector(".ga-contacts")!.textContent).toContain("+39 06 3333 4444");
+    expect(w.root.textContent).not.toContain(IT.handoffMoved.replace("{team}", "Anagrafe"));
+    // The line above the input names the same group.
+    expect(w.$(".ga-wait-text")!.textContent).toContain("Anagrafe");
+    // Moved again while it waits.
+    const next = line.replace("tomorrow", "on Monday");
+    s.update(away(-500, next));
+    await until(() => w.$$(".ga-handoff").at(-1)!.firstElementChild!.textContent === next);
   });
 
   it("a request the person moves to another group: the visitor reads where it went, then waits again", async () => {

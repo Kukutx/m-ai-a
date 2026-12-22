@@ -7,6 +7,7 @@ import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange,
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
 import { bareLabel } from "./labels.js";
+import { MENU_ICONS } from "./tokens.js";
 
 export const KEY = "m-ai-a-admin-key";
 export const app = document.getElementById("app");
@@ -180,9 +181,55 @@ let sessionEnded = () => false;
 /**
  * What happens when the server no longer accepts the key of a signed-in session (401); auth.js sets
  * it. It returns true when it took over: the page stays as it is, so nothing typed is lost. It is given the key the
- * request was sent with and, without one, the id of the browser's console session it was sent on (null: none).
+ * request was sent with, without one the id of the browser's console session it was sent on (null: none), and whether
+ * the person caused the request (personAsks).
  */
 export const onSessionEnd = (handler) => (sessionEnded = handler);
+
+/** Whether `el` is where a person writes. */
+const writesIn = (el) => !!el?.matches?.("textarea, [contenteditable], input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image],[type=file],[type=range],[type=color])");
+let typedAt = 0;
+document.addEventListener("input", (e) => e.isTrusted && writesIn(e.target) && (typedAt = Date.now()), true);
+/** Whether the person is writing: the focus is in a text field and, with `ms`, something was typed in that time and nothing done since. */
+export const writing = (ms = Infinity) => writesIn(document.activeElement) && Date.now() - typedAt < ms;
+/**
+ * The person's acts being handled now: a click that is not one into a text, a form sent, a choice made, Enter (which
+ * sends what is written where the page takes it). Each lasts until the last listener has it, with what they awaited that
+ * was ready; the timer is for one that stops it on the way.
+ */
+let acts = 0;
+for (const type of ["click", "submit", "change", "keydown"])
+  document.addEventListener(
+    type,
+    (e) => {
+      if (!e.isTrusted || (type === "keydown" ? e.key !== "Enter" : type !== "submit" && writesIn(e.target))) return;
+      acts++;
+      let over = false;
+      const end = () => {
+        if (over) return;
+        over = true;
+        acts--;
+        if (type !== "keydown" || e.defaultPrevented) typedAt = 0;
+      };
+      window.addEventListener(type, end, { once: true });
+      setTimeout(end);
+    },
+    true,
+  );
+/** What the page sends by itself: how far a request was read, this computer's alerts, the news seen. */
+const BY_ITSELF = /^\/me\/(?:reads|alerts\/device|whats-new\/seen)$/;
+/**
+ * Whether the person causes a request that starts now: one made while an act of theirs is handled (it opens, sends or
+ * saves something), or one that changes something (a Save goes after its question was answered). Not what the page reads
+ * by itself, whatever is clicked or typed meanwhile, nor what it looks up while they write.
+ */
+const personAsks = (method, path) => acts > 0 || (method !== "GET" && !BY_ITSELF.test(path) && !writing(1500));
+
+/**
+ * Whether an answer says the sign-in is no longer accepted: a 401, but for one that refuses the code of an authenticator
+ * app typed while signed in (My account): that one is about the code, and its message goes beside the field.
+ */
+const signInRefused = (res, data) => res.status === 401 && !["code_wrong", "code_used"].includes(data?.error?.details?.reason);
 
 let confirmAgain = null;
 /**
@@ -192,6 +239,8 @@ let confirmAgain = null;
 export const onConfirmRequired = (handler) => (confirmAgain = handler);
 
 const unreachable = () => new ApiError(0, { error: { code: "unreachable", message: "network error" } });
+/** What a request throws once the console asks to sign in again (see onSessionEnd). */
+const signedOut = (data) => new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
 
 /**
  * A call of the admin API by whoever is signed in. Signed out or in as someone else before it answers, it never
@@ -202,6 +251,7 @@ export async function api(method, path, body, again = false) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const sentOn = key ? null : (cookieSession()?.id ?? null);
+  const asked = personAsks(method, path);
   const signal = identitySignal();
   const { res, data } = await requestAs(
     `/v1/admin${path}`,
@@ -230,28 +280,33 @@ export async function api(method, path, body, again = false) {
       if (confirmed) return api(method, path, body, true);
     }
   }
-  if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 
 /**
- * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
- * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
- * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers).
+ * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data }, data read with `read` when
+ * the answer is ok and the error's JSON when not. A session that ended, and on the browser's console session a 409
+ * session_changed, are met as api() meets them: the console asks to sign in again (`asked`: the person asked for the
+ * file) and this throws; the same person goes on with the new session, anyone else gets the page afresh (and this never
+ * answers).
  */
-export async function requestFile(path, read) {
+export async function requestFile(path, read, asked = personAsks("GET", path)) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
   };
+  const answered = ({ res, data, sentOn }) => {
+    if (res && signInRefused(res, data) && sessionEnded(key, sentOn, asked)) throw signedOut(data);
+    return { res, data };
+  };
   const first = await once();
   const details = first.data?.error?.details;
-  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
-  if (sameOwner(details.session)) return once();
+  if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return answered(first);
+  if (sameOwner(details.session)) return answered(await once());
   changeIdentity();
   location.reload();
   return NEVER;
@@ -259,13 +314,9 @@ export async function requestFile(path, read) {
 
 /** Downloads a file the API makes (an export) under the server's file name; errors are thrown as by api(). */
 export async function downloadFile(path, fallbackName) {
-  const key = getKey();
-  const { res, data, sentOn } = await requestFile(path, (r) => r.blob());
+  const { res, data } = await requestFile(path, (r) => r.blob(), true);
   if (!res) throw unreachable();
-  if (!res.ok) {
-    if (res.status === 401 && sessionEnded(key, sentOn)) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
-    throw new ApiError(res.status, data);
-  }
+  if (!res.ok) throw new ApiError(res.status, data);
   // The answer broke off while it was read.
   if (!data) throw unreachable();
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
@@ -279,6 +330,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -681,7 +734,7 @@ function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
-  nextFrame(() => clearOfFooter(el));
+  nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -691,8 +744,8 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
  * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
  * footer holds the notice and can take half the dialog).
  */
-export function clearOfFooter(el) {
-  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+export function clearOfFooter(el, footer = ".sf-foot") {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
   let scroller = foot.parentElement;
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -1414,6 +1467,25 @@ export function rowMenu(label, items) {
 }
 
 /**
+ * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
+ * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
+ * Escape. `short`: a shorter word to show on a large screen (a part of `text`, so who speaks what they read reaches it);
+ * `text` is then the name there too, on hover and on focus. What deletes or revokes keeps its word (a plain `btn danger`,
+ * or an item of rowMenu). `props` as h()'s: onclick, disabled, data-…
+ */
+export function rowAction(glyph, text, { class: cls = "", short = null, ...props } = {}) {
+  const name = h("span", { class: "row-act-name", text });
+  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name, short ? h("span", { class: "row-act-short", "aria-hidden": "true", text: short }) : null);
+  // The browser's own tip, as on «⋯»; none where the whole text is in view.
+  button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
+  button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
+  // On focus the word opens towards the middle of the window, so it is never cut at its edge.
+  button.addEventListener("focus", () => button.classList.toggle("row-act-start", button.getBoundingClientRect().left < innerWidth / 2));
+  button.addEventListener("blur", () => button.classList.remove("row-act-quiet"));
+  return button;
+}
+
+/**
  * The same menu behind a button with a text (`text`, e.g. «Export»), else behind «⋯» named `label`. `head`: a line at the
  * menu's top that says what its items share (read with the menu's name, `label`).
  */
@@ -1567,7 +1639,11 @@ export async function savedMeanwhile(method, path, body, base, texts, msg) {
 export function showError(what) {
   const id = `dlg-msg-${++dialogMessages}`;
   const deleted = what instanceof DeletedMeanwhile;
-  const body = deleted ? h("p", { class: "notice pre", text: what.message }) : what instanceof Error ? errorNotice(what) : h("p", { class: "notice error pre", text: what });
+  const body = deleted
+    ? h("p", { class: "notice pre", text: what.message })
+    : what instanceof Error
+      ? errorNotice(what)
+      : h("p", { class: "notice error pre", "data-session-ended": what === ERROR_TEXTS().session_ended, text: what });
   body.id = id;
   // A refusal by a rule (the last owner, an owner-only action, a clash) is not a failure: its title and a plain notice
   // say so, and the Close in the title bar is the only button. Nor is an item someone else deleted meanwhile.
@@ -1918,13 +1994,35 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
- * and the primary button, bottom-right.
+ * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
  */
-export function formActions(primary) {
+export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+  if (msg) formAnswer(msg, ".form-actions");
+  return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
+}
+/**
+ * `msg`, where a form writes what Save answers, in the bar that stays in view (`bar`, its selector): at most a third of
+ * the window, then it scrolls (form.css .form-answer), from its first line at every new answer.
+ */
+export function formAnswer(msg, bar) {
+  msg.classList.add("form-answer");
+  if (typeof MutationObserver === "function") new MutationObserver(() => (msg.scrollTop = 0)).observe(msg, { childList: true });
+  if (typeof ResizeObserver !== "function") return;
+  let tall = 0;
+  new ResizeObserver(() => {
+    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+    if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+    else msg.removeAttribute("tabindex");
+    // Longer than it was (its technical details opened): a refused field it would cover moves up with it.
+    const grown = tall && msg.offsetHeight - tall;
+    tall = msg.offsetHeight;
+    const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+    if (refused && refused.getBoundingClientRect().bottom <= msg.parentElement.getBoundingClientRect().top + grown) clearOfFooter(refused, bar);
+  }).observe(msg);
 }
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
@@ -1994,28 +2092,13 @@ export function copyButton(text) {
 }
 
 
-// Line icons (24×24, drawn with the current text color).
+// Line icons (24×24, drawn with the current text color): the menu's pages, «Help» and the phone's menu button, drawn once for
+// both consoles (packages/tokens/src/icons.ts), then this console's own.
 const ICONS = {
-  overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
-  hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
-  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
-  conversations: "M4 5h16v11H9.5L5 20v-4H4z",
-  insights: "M5 20V11M12 20V4M19 20v-6",
+  ...MENU_ICONS,
+  // Under this name the assistants' work (a draft with AI); their page has the robot.
+  robot: MENU_ICONS.assistants,
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
-  knowledge: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3",
-  actions: "M13 2L4.5 13.5H11L10 22l8.5-11.5H12z",
-  playbooks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
-  models: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
-  mcp: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-  widgets: "M3 5h18v14H3zM3 9h18M10 13l-2 2 2 2M14 13l2 2-2 2",
-  channels: "M7 3h10v18H7zM11 17.5h2M10 6h4",
-  evals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5",
-  webhooks: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  team: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21a6.5 6.5 0 0 1 13 0M16 3.3a4 4 0 0 1 0 7.4M18 14.2a6.5 6.5 0 0 1 3.5 6.8",
-  audit: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2",
-  settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-  menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",
   // Alerts on this computer (1.0.55): on and off.
   bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
@@ -2027,6 +2110,21 @@ const ICONS = {
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0 4.1-4.1m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4",
   globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9",
   down: "M6 9l6 6 6-6",
+  // What a row's actions do (rowAction).
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  code: "M8.5 7l-5 5 5 5M15.5 7l5 5-5 5",
+  play: "M7 4.5v15l12-7.5z",
+  pause: "M8.5 5v14M15.5 5v14",
+  send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  plus: "M12 5v14M5 12h14",
+  copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
+  power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
+  tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.
   back: "M15 18l-6-6 6-6",
   phone: "M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18h2",
@@ -2085,13 +2183,13 @@ export function drawFrame(b = currentBrand()) {
   const f = b.frame;
   const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
   mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
-  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  // On a phone the bar at the top is the band: the frame's first logo at its end, before «Help».
   const bar = box.querySelector(".mobilebar");
   bar?.querySelector(".cf-bar-logo")?.remove();
   if (bar && f?.bandLogo) {
     const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
     img.addEventListener("error", () => img.remove(), { once: true });
-    bar.append(img);
+    bar.insertBefore(img, bar.querySelector(".help-open"));
   }
 }
 

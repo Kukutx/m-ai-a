@@ -68,6 +68,11 @@ export default {
     availableUntil: "Someone from the team is available until {time}.",
     handoffRecorded: "I've passed your request to the team. Nobody is available right now: the team is back {when} and will answer you here.",
     handoffRecordedSoon: "I've passed your request to the team. Nobody is available right now. The team will answer you here when someone is available.",
+    handoffTo: {
+      sent: "I've passed your request to: {team}. We'll get back to you as soon as possible.",
+      back: "I've passed your request to: {team}. Nobody there is available right now: they are back {when} and will answer you here.",
+      soon: "I've passed your request to: {team}. Nobody there is available right now. They will answer you here when someone is available.",
+    },
     when: {
       at: { today: "today at {time}", tomorrow: "tomorrow at {time}", weekday: "on {weekday} at {time}", date: "on {weekday} {date} at {time}" },
     },
@@ -119,6 +124,10 @@ export default {
       released: "The assistant is answering again. Your request is still in the queue: a person can still reply here.",
       moved: "Your request has been passed to: {team}. They will answer you here as soon as they can.",
       movedQueue: "Your request has been passed to someone else on the team. They will answer you here as soon as they can.",
+      movedBack: "Your request has been passed to: {team}. Nobody there is available right now: they are back {when} and will answer you here.",
+      movedSoon: "Your request has been passed to: {team}. Nobody there is available right now. They will answer you here when someone is available.",
+      movedQueueBack: "Your request has been passed to the team. Nobody is available right now: the team is back {when} and will answer you here.",
+      movedQueueSoon: "Your request has been passed to the team. Nobody is available right now. The team will answer you here when someone is available.",
       cancelled: "You cancelled your request.",
       offerNo: "You chose to continue with the assistant.",
       contactPage: "Contact page",

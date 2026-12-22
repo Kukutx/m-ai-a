@@ -68,6 +68,11 @@ export default {
     availableUntil: "Hay alguien del equipo disponible hasta las {time}.",
     handoffRecorded: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve {when} y te responderá aquí.",
     handoffRecordedSoon: "He pasado tu solicitud al equipo. Ahora mismo no hay nadie disponible. El equipo te responderá aquí cuando haya alguien disponible.",
+    handoffTo: {
+      sent: "He pasado la solicitud a: {team}. La respuesta llegará lo antes posible.",
+      back: "He pasado la solicitud a: {team}. Ahora mismo no hay nadie disponible: la atención se reanuda {when} y la respuesta llegará aquí.",
+      soon: "He pasado la solicitud a: {team}. Ahora mismo no hay nadie disponible. La respuesta llegará aquí cuando haya alguien disponible.",
+    },
     when: {
       at: { today: "hoy a las {time}", tomorrow: "mañana a las {time}", weekday: "el {weekday} a las {time}", date: "el {weekday} {date} a las {time}" },
       atOne: { today: "hoy a la {time}", tomorrow: "mañana a la {time}", weekday: "el {weekday} a la {time}", date: "el {weekday} {date} a la {time}" },
@@ -121,6 +126,10 @@ export default {
       released: "Vuelve a responderte el asistente. Tu solicitud sigue en cola: un operador aún puede responderte aquí.",
       moved: "Tu solicitud se ha pasado a: {team}. Te responderán aquí lo antes posible.",
       movedQueue: "Tu solicitud se ha pasado a otra persona del equipo. Te responderán aquí lo antes posible.",
+      movedBack: "Tu solicitud se ha pasado a: {team}. Ahora mismo no hay nadie disponible: la atención se reanuda {when} y la respuesta llegará aquí.",
+      movedSoon: "Tu solicitud se ha pasado a: {team}. Ahora mismo no hay nadie disponible. La respuesta llegará aquí cuando haya alguien disponible.",
+      movedQueueBack: "Tu solicitud se ha pasado al equipo. Ahora mismo no hay nadie disponible: el equipo vuelve {when} y te responderá aquí.",
+      movedQueueSoon: "Tu solicitud se ha pasado al equipo. Ahora mismo no hay nadie disponible. El equipo te responderá aquí cuando haya alguien disponible.",
       cancelled: "Has cancelado tu solicitud.",
       offerNo: "Has elegido seguir con el asistente.",
       contactPage: "Página de contacto",

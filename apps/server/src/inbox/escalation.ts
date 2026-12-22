@@ -6,7 +6,8 @@
  * after it opens. One per request, group and arrival in that group: a request moved to another group starts a new one
  * there, and one queued before the request was taken, closed, handed back or moved sends nothing.
  *
- * What it says is the request alert's: «New request» and the site's name, never a visitor's words. Requests in the
+ * What it says is the request alert's: «New request» («Request still waiting» once it came more than an hour ago) and the
+ * site's name, never a visitor's words. Requests in the
  * general queue have none: their alert already reached everyone who may answer them, the administrators too.
  */
 import type { Logger } from "pino";
@@ -16,7 +17,7 @@ import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { hoursStatus } from "../runs/hours.js";
-import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps } from "./alerts.js";
+import { alertGivenUp, alertPayload, alertRecipients, liveDevices, meantFor, pushKeys, pushToDevices, stillWaiting, type AlertConversation, type AlertDeps, type AlertJob, type AlertLanguage } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { getTeam, hoursForTeam } from "./teams.js";
 
@@ -48,6 +49,15 @@ export function openFor(hours: OperatorHours | null, due: Date | null, now: Date
   if (!due || now.getTime() - due.getTime() >= LATE_GRACE_MS) return false;
   return hoursStatus(hours, new Date(due.getTime() - 1)).open;
 }
+
+/**
+ * How much of the group's open time after its due moment an escalation may still go: its own time counts so too, so one
+ * due on Friday evening still goes on Monday morning. Later than that (a server stopped for a day) it no longer reminds
+ * anyone in time, and the Inbox's list and the office e-mail's reminder say how long the request has waited.
+ */
+export const LATE_MINUTES = 60;
+/** A request that came longer ago than this is «still waiting», not «new»: over a night or a weekend, or a long reminder time. */
+const NEW_MS = 60 * 60_000;
 
 /** Open spans walked at most: a reminder longer than this many openings and closings is not looked for. */
 const MAX_SPANS = 400;
@@ -129,15 +139,15 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
 /**
  * The `operator_escalation` job: sends the request alert to the administrators it did not reach, only while the request
  * still waits, nobody has it, in the same group since the same arrival, within the group's hours (or the organization's;
- * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. Sent at most
- * once: a failure is not tried again. Returns how many computers it reached.
+ * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. One too late
+ * (LATE_MINUTES) is given up, saying so. Returns how many computers it reached before its job went on (pushToDevices).
  */
-export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
+export async function deliverOperatorEscalation(deps: AlertDeps, job: AlertJob): Promise<number> {
   const { sql } = deps;
   const p = job.payload as Partial<EscalationPayload>;
   if (!p.conversationId || !p.teamId || !p.since) return 0;
-  const keys = await pushKeys(deps);
-  if (!keys) return 0;
+  /** The group is closed: nobody is expected to take the request now. */
+  let closed = false;
   /** The request now, while the escalation still holds; null once it does not. */
   const holding = async () => {
     const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
@@ -151,20 +161,37 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRo
     if ((await readHandoffMail(sql, conv.tenant_id, false)).reminderMinutes === null) return null;
     // Outside the group's hours (closed again since it was queued) nobody is expected to take it; one due at a closing,
     // or picked up a little after it, still sends.
-    if (!openFor(await groupHours(sql, conv.tenant_id, p.teamId!), p.due ? new Date(p.due) : null, new Date())) return null;
+    closed = !openFor(await groupHours(sql, conv.tenant_id, p.teamId!), p.due ? new Date(p.due) : null, new Date());
+    if (closed) return null;
     return conv;
   };
-  const reachable = async (conv: AlertConversation) => liveDevices(sql, conv.tenant_id, await escalationRecipients(sql, conv), deps.cfg.CONSOLE_IDLE_MINUTES);
+  const reachable = async (conv: AlertConversation) => meantFor(job, await liveDevices(sql, conv.tenant_id, await escalationRecipients(sql, conv), deps.cfg.CONSOLE_IDLE_MINUTES));
   const conv = await holding();
-  if (!conv) return 0;
+  if (!conv) {
+    if (closed) alertGivenUp(deps.log, job, "its group closed before it went");
+    return 0;
+  }
   const devices = await reachable(conv);
   if (!devices.length) return 0;
+  const over = p.due ? dueAt(await groupHours(sql, conv.tenant_id, p.teamId), LATE_MINUTES, new Date(p.due)) : null;
+  if (over && over.getTime() < Date.now()) {
+    alertGivenUp(deps.log, job, `due more than ${LATE_MINUTES} minutes of the group's hours ago`, { computers: devices.length });
+    return 0;
+  }
+  // After the request: one already taken or ended closes the job quietly, also where the key pair cannot be read.
+  const keys = await pushKeys(deps, { toSend: true });
+  if (!keys) return 0;
   // Read again before each batch of computers, as the request alert: one taken meanwhile sends no more.
   const still = async () => {
     const now = await holding();
     return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
   };
-  return pushToDevices(deps, keys, devices, (language) => alertPayload("request", language, conv.site, conv.id), still);
+  const old = Date.now() - Date.parse(p.since) > NEW_MS;
+  const payloadOf = (language: AlertLanguage) => ({
+    ...alertPayload("request", language, conv.site, conv.id, `reminder:${conv.id}:${p.teamId}:${p.since}`),
+    ...(old ? { title: stillWaiting(language) } : {}),
+  });
+  return pushToDevices(deps, keys, devices, payloadOf, still, job);
 }
 
 /** What an administrator may do: change the settings and answer visitors. */

@@ -68,6 +68,11 @@ export default {
     availableUntil: "Quelqu'un de l'équipe est disponible jusqu'à {time}.",
     handoffRecorded: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour {when} et vous répondra ici.",
     handoffRecordedSoon: "J'ai transmis votre demande à l'équipe. Personne n'est disponible pour le moment. L'équipe vous répondra ici quand quelqu'un sera disponible.",
+    handoffTo: {
+      sent: "J'ai transmis votre demande à : {team}. Vous recevrez une réponse dès que possible.",
+      back: "J'ai transmis votre demande à : {team}. Personne n'y est disponible pour le moment : le service reprend {when} et on vous répondra ici.",
+      soon: "J'ai transmis votre demande à : {team}. Personne n'y est disponible pour le moment. On vous répondra ici quand quelqu'un sera disponible.",
+    },
     when: {
       at: { today: "aujourd'hui à {time}", tomorrow: "demain à {time}", weekday: "{weekday} à {time}", date: "le {weekday} {date} à {time}" },
       firstDay: "1er",
@@ -120,6 +125,10 @@ export default {
       released: "L’assistant vous répond de nouveau. Votre demande reste en file d’attente : un conseiller peut encore vous répondre ici.",
       moved: "Votre demande a été transmise à : {team}. On vous répondra ici dès que possible.",
       movedQueue: "Votre demande a été transmise à une autre personne de l'équipe. On vous répondra ici dès que possible.",
+      movedBack: "Votre demande a été transmise à : {team}. Personne n'y est disponible pour le moment : le service reprend {when} et on vous répondra ici.",
+      movedSoon: "Votre demande a été transmise à : {team}. Personne n'y est disponible pour le moment. On vous répondra ici quand quelqu'un sera disponible.",
+      movedQueueBack: "Votre demande a été transmise à l'équipe. Personne n'est disponible pour le moment : l'équipe est de retour {when} et vous répondra ici.",
+      movedQueueSoon: "Votre demande a été transmise à l'équipe. Personne n'est disponible pour le moment. L'équipe vous répondra ici quand quelqu'un sera disponible.",
       cancelled: "Vous avez annulé votre demande.",
       offerNo: "Vous avez choisi de continuer avec l’assistant.",
       contactPage: "Page de contact",

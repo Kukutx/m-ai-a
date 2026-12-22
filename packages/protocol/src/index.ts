@@ -392,11 +392,20 @@ export const PublicWidgetConfig = z.object({
       phone: z.string().nullable().optional(),
       email: z.string().nullable().optional(),
       /**
-       * The groups a request may go to (1.0.55), in their order, only when the organization has some and the card asks
-       * first (`confirm`): the card shows them as choices, and the chosen one is sent as `teamId`. `open`: whether someone
+       * The groups a request may go to (1.0.55), in their order: the organization's, or those the assistant is limited to
+       * (1.0.56); only when there is one and the card asks first (`confirm`): the card shows them as choices, and the chosen one is sent as `teamId`. `open`: whether someone
        * of it can answer now (its hours, or the organization's, and its members online), up to a minute late.
        */
       teams: z.array(PublicTeam).optional(),
+      /**
+       * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups offered (by
+       * name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
+       * hours (null: within them, or not within 400 days); `texts`: that as a line, in every language the server has texts
+       * in, also those the site has none in. Only with operator hours; absent on older servers and while each can answer.
+       */
+      returns: z
+        .array(z.object({ teams: z.array(z.string().nullable()), at: Timestamp.nullable(), texts: z.record(z.string(), z.string()) }))
+        .optional(),
     })
     .optional(),
   /**
@@ -654,11 +663,19 @@ export const Conversation = z.object({
    */
   handoffContactLeft: z.boolean().optional(),
   /**
+   * The group the visitor waits for (1.0.56): the name of the one they chose, or of the one the request was moved to;
+   * null: the general queue. Absent while the visitor does not wait, on older servers, and on an event that does not say
+   * it (nothing changed then).
+   */
+  handoffTeam: z.string().nullable().optional(),
+  /**
    * The latest request moved to another group by a person of the team (1.0.55): when, and the group's name (null: the
    * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move
    * only, while nobody of that group can answer: `available` false, `opensAt` when someone is back (null: not within 400
    * days, or only nobody online), `url` the group's page and `contacts` its phone and e-mail (absent: the assistant's),
-   * shown as for a request passed on while nobody can answer (HandoffResult).
+   * shown as for a request passed on while nobody can answer (HandoffResult); and, 1.0.56, `message`, the whole line to show
+   * in place of the client's own (where the request went and, by that group's hours, when someone is back), in the
+   * conversation's language `lang`.
    */
   handoffTransfer: z
     .object({
@@ -668,6 +685,8 @@ export const Conversation = z.object({
       opensAt: Timestamp.nullable().optional(),
       url: z.string().nullable().optional(),
       contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+      message: z.string().optional(),
+      lang: z.string().optional(),
     })
     .optional(),
   /**
@@ -871,7 +890,7 @@ export const HandoffRequest = z.object({
   proposalId: Id.optional(),
   /**
    * The group the visitor chose on the card (1.0.55), one of `handoff.teams`; absent or null: the general queue. A group
-   * the assistant does not offer (deleted since, or groups not shown for it): 409 `team_not_offered`, and nothing is
+   * the assistant does not offer (deleted since, not one of its `teamIds`, or groups not shown for it): 409 `team_not_offered`, and nothing is
    * recorded; the widget asks again with the groups of now.
    */
   teamId: Id.nullable().optional(),

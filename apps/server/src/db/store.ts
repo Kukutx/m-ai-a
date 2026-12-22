@@ -547,6 +547,7 @@ export function handoffOf(h: HandoffConfig): Assistant["handoff"] {
     phone: h.phone ?? null,
     email: h.email ?? null,
     urlLabel: h.urlLabel ?? null,
+    teamIds: h.teamIds ?? null,
   };
 }
 
@@ -655,7 +656,8 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
   // Whether the open request has a contact (1.0.54): only that, never the contact.
   ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
-  // Moved to another group while a person had it (1.0.55): the visitor waits for that group; only where its name was read.
+  // The group the visitor waits for (1.0.56), only where its name was read; and when it was moved there (1.0.55).
+  ...(visitorWaitingSince(r) && r.team !== undefined ? { handoffTeam: r.team?.name ?? null } : {}),
   ...(visitorWaitingSince(r) && r.handoff_transferred_at && r.team !== undefined ? { handoffTransfer: { at: iso(r.handoff_transferred_at), team: r.team?.name ?? null } } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
@@ -821,6 +823,17 @@ export async function getAssistant(sql: Tx, tenantId: string, id: string): Promi
   return rows[0] ?? null;
 }
 
+/**
+ * The assistant a site or channel has now. What a visitor is offered, reads and sends goes by it, as the widget's settings
+ * and the answers do; the one a conversation started with (`assistant_id`) is for the team: lists, counts, drafts.
+ */
+export async function assistantOfWidget(sql: Tx, tenantId: string, widgetId: string): Promise<AssistantRow | null> {
+  const rows = await sql<AssistantRow[]>`
+    SELECT a.* FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
+    WHERE w.tenant_id = ${tenantId} AND w.id = ${widgetId}`;
+  return rows[0] ?? null;
+}
+
 /** Who saved a configuration, and why (kept in the version history). */
 export interface ChangeMeta {
   by?: string | null | undefined;
@@ -846,7 +859,11 @@ const kept = <T extends object, K extends keyof T>(patch: T, current: T, keys: K
   Object.fromEntries(keys.filter((k) => patch[k] === undefined && current[k] !== undefined).map((k) => [k, current[k]])) as Partial<Pick<T, K>>;
 
 /** Built-in and template texts are stored in English: each visitor gets theirs (see localizedDefault). */
-const storedHandoff = <H extends { message: string }>(h: H): H => ({ ...h, message: storedText(h.message, "handoff") });
+const storedHandoff = <H extends { message: string; teamIds?: string[] | null | undefined }>(h: H): H => ({
+  ...h,
+  message: storedText(h.message, "handoff"),
+  ...(h.teamIds ? { teamIds: [...new Set(h.teamIds)] } : {}),
+});
 const storedGuardrails = (g: GuardrailConfig): GuardrailConfig => ({
   ...g,
   refusalMessage: storedText(g.refusalMessage, "guardrailRefusal"),
@@ -859,6 +876,18 @@ const suggestsAny = (r: AssistantRow) => {
   return r.suggestions.length > 0 || Object.values(r.texts ?? {}).some((v) => !!v?.suggestions?.length) || !!from.feedSourceId || from.verifiedAnswers;
 };
 
+/**
+ * Handoff settings to save with only the groups still there (1.0.56): one deleted since they were read is left out. Held
+ * until the save commits, so that a group deleted meanwhile is taken off afterwards (detachTeam); read before the
+ * assistant's row is locked, in the order a deletion takes them.
+ */
+async function withGroupsThere<H extends { teamIds?: string[] | null | undefined }>(sql: Tx, tenantId: string, h: H): Promise<H> {
+  if (!h.teamIds?.length) return h;
+  const rows = await sql<{ id: string }[]>`SELECT id FROM teams WHERE tenant_id = ${tenantId} AND id = ANY(${h.teamIds}) ORDER BY id FOR KEY SHARE`;
+  const there = new Set(rows.map((r) => r.id));
+  return { ...h, teamIds: h.teamIds.filter((id) => there.has(id)) };
+}
+
 export async function createAssistant(sql: Tx, tenantId: string, given: AssistantInput, meta: ChangeMeta = {}): Promise<AssistantRow> {
   // A suggested name is checked and inserted under one lock per tenant: two setups at once never get the same one.
   if (given.nameIsSuggestion) {
@@ -867,7 +896,7 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
     const taken = new Set((await sql<{ name: string }[]>`SELECT name FROM assistants WHERE tenant_id = ${tenantId}`).map((r) => r.name));
     given = { ...given, name: freeName(given.name, taken) };
   }
-  const input = { ...given, handoff: storedHandoff(given.handoff), guardrails: storedGuardrails(given.guardrails) };
+  const input = { ...given, handoff: storedHandoff(await withGroupsThere(sql, tenantId, given.handoff)), guardrails: storedGuardrails(given.guardrails) };
   const id = newId("ast");
   const rows = await sql<AssistantRow[]>`
     INSERT INTO assistants (id, tenant_id, name, instructions, model_alias, greeting, suggestions,
@@ -911,6 +940,7 @@ export async function updateAssistant(
   // Read and write under a row lock, so a concurrent update cannot write back fields it read before this one. Not
   // FOR UPDATE: the key never changes, and a new conversation, which only needs the row to stay, does not wait.
   if (!("savepoint" in sql)) return (sql as Sql).begin((tx) => updateAssistant(tx, tenantId, id, patch, meta));
+  if (patch.handoff) patch = { ...patch, handoff: await withGroupsThere(sql, tenantId, patch.handoff) };
   const [current] = await sql<AssistantRow[]>`SELECT * FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} FOR NO KEY UPDATE`;
   if (!current) return null;
   // An assistant's revision is its version, which every save raises.
@@ -933,7 +963,7 @@ export async function updateAssistant(
           ...patch.handoff,
           agentName: patch.handoff.agentName !== undefined ? patch.handoff.agentName : (current.handoff.agentName ?? null),
           messages: patch.handoff.messages ?? current.handoff.messages ?? {},
-          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel"]),
+          ...kept(patch.handoff, current.handoff, ["confirm", "waitMinutes", "afterWait", "phone", "email", "urlLabel", "teamIds"]),
         })
       : current.handoff,
     followUps: patch.followUps ?? current.follow_ups,
@@ -1017,6 +1047,18 @@ async function detachFeed(sql: Tx, tenantId: string, sourceId: string, meta: Cha
     await recordVersion(sql, r, meta);
     if (suggestsAny(r)) await requestSuggestionCheck(sql, tenantId, r.id);
   }
+}
+
+/**
+ * Take a deleted group (1.0.56) off the assistants limited to some, each a new version. The last one gone leaves an empty
+ * list (no group is offered), never null: every group would then be offered, also those the limit left out.
+ */
+export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta: ChangeMeta): Promise<void> {
+  const rows = await sql<AssistantRow[]>`
+    UPDATE assistants SET handoff = jsonb_set(handoff, '{teamIds}', (handoff->'teamIds') - ${teamId}::text), version = version + 1, updated_at = now()
+    WHERE tenant_id = ${tenantId} AND jsonb_typeof(handoff->'teamIds') = 'array' AND handoff->'teamIds' ? ${teamId}::text
+    RETURNING *`;
+  for (const r of rows.sort((x, y) => (x.id < y.id ? -1 : 1))) await recordVersion(sql, r, meta);
 }
 
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
@@ -1539,6 +1581,7 @@ export const toAdminConversation = (r: ConversationRow & { message_count?: strin
   handoffExpiresAt: visitorWaitingSince(r) ? isoOrNull(r.handoff_expires_at ?? null) : null,
   handoffWaitedSeconds: waitedSeconds(r),
   handoffAskedAt: isoOrNull(askedAt(r)),
+  handoffNotifiedAt: isoOrNull(r.handoff_notified_at ?? null),
   mode: r.mode,
   assignee: r.mode === "human" ? { id: r.assignee_id, name: r.assignee_name ?? "" } : null,
   assignment: assignmentOf(r),

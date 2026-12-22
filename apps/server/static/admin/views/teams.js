@@ -6,7 +6,7 @@
 import { allowed, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
-import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, formActions, guardUnsaved, h, markUnsaved, modal, notice, present, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
+import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, formActions, guardUnsaved, h, markUnsaved, modal, notice, present, safely, savedMeanwhile, viewerZone, rowAction } from "../lib/ui.js";
 import { check, field, narrow, row } from "../lib/form.js";
 import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
 
@@ -138,8 +138,7 @@ function teamForm(t, list, onSaved) {
     members,
     hours,
     contacts,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: t ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: t ? tx("Save") : tx("Add") }), { msg }),
   );
   const saved = guardUnsaved(form);
   return form;
@@ -181,19 +180,20 @@ export async function teams(main) {
       write
         ? h(
             "div",
-            { class: "rp-tools" },
-            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
-            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
-            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
+            { class: "rp-tools row-acts" },
+            h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
+            h("button", { class: "btn", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
+            rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
             h("button", {
-              class: "btn ghost danger",
+              class: "btn danger",
               type: "button",
               text: tx("Delete"),
               "aria-label": tx("Delete: {0}", t.name),
               onclick: safely(async () => {
                 const offices = list.label === "offices";
                 const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
-                if (!(await confirmAction(question, tx("Delete")))) return;
+                const limited = h("p", { text: offices ? tx("An assistant that offers only this office will offer none.") : tx("An assistant that offers only this group will offer none.") });
+                if (!(await confirmAction(question, tx("Delete"), { details: limited }))) return;
                 await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
                 announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
                 route();
@@ -272,8 +272,7 @@ export async function transferDialog(conv, done) {
     ),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
     conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Transfer the request"), form);

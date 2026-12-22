@@ -120,6 +120,12 @@ export interface Messages {
   handoffRecorded: string;
   /** A request recorded within the hours while nobody of the team is online (1.0.54): as the widget's strip says, no time. */
   handoffRecordedSoon: string;
+  /**
+   * The same confirmations for a request to the group the visitor chose (1.0.56): `sent` as `handoff`, `back` as
+   * `handoffRecorded` (by the group's own hours when it has them), `soon` as `handoffRecordedSoon`. `{team}` is the
+   * group's name as written, after a colon: no article or case ending fits every name. No «office» or «team» beside it.
+   */
+  handoffTo: { sent: string; back: string; soon: string };
   /** A day and a time inside nextAvailable and handoffRecorded. */
   when: WhenMessages;
   /** Answer languages (1.0.47): the question is in a language the widget does not answer in. `{languages}`: the list of languageInList, joined as the language joins a list. */
@@ -211,6 +217,15 @@ export interface ChannelMessages {
    */
   moved: string;
   movedQueue: string;
+  /**
+   * Moved while nobody can answer there now (1.0.56), for the widget too (`message` of the move's event): `movedBack`
+   * outside the hours, `{when}` someone is back (as handoffRecorded); `movedSoon` within them; `movedQueueBack` and
+   * `movedQueueSoon` for the general queue.
+   */
+  movedBack: string;
+  movedSoon: string;
+  movedQueueBack: string;
+  movedQueueSoon: string;
   cancelled: string;
   /** The person chose to go on with the assistant (the card's «no»). */
   offerNo: string;

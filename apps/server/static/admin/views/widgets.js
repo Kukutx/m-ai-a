@@ -3,7 +3,7 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
@@ -40,16 +40,14 @@ export async function widgets(main) {
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
-   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first. In a wide card: Embed,
-   * Edit, Pause and «⋯» with the test page and what breaks what a site already uses and asks first (Rotate secret,
-   * Delete). In a narrow one (admin.css .row-wide/.row-narrow, GitHub and Linear): Edit and one «⋯» with the rest, safe
-   * first, destructive last.
+   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first: Embed, Edit, Pause
+   * (words or icons, see rowAction) and «⋯» with the test page and what breaks what a site already uses and asks first
+   * (Rotate secret, Delete).
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
     const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
-    pause?.classList.add("row-wide");
     // In the widget's language, else the console's: the test page itself is in English.
     const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
@@ -80,19 +78,13 @@ export async function widgets(main) {
           }
         : null,
     ];
-    const wide = rowMenu(label, [tryIt, ...risky]);
-    wide?.classList.add("row-wide");
-    // The same actions as the wide set: Pause through its own button (its dialogs and its focus).
-    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pause ? { label: pause.textContent, run: () => pause.click() } : null, ...risky]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       { class: "row keep-line" },
-      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
+      rowAction("code", tx("Embed"), { onclick: embed }),
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(w, signal), forms) }),
       pause,
-      wide,
-      narrow,
+      rowMenu(label, [tryIt, ...risky]),
     );
   };
   main.append(
@@ -157,16 +149,14 @@ async function backToToggle(id) {
  * Pause or Resume (config:write), each asked first; acts at once, apart from the widget's form (the API keeps the pause
  * out of PATCH). `done(widget)`: the widget as it is after the change. `addTexts()`: opens where its notice is written,
  * after "Pause and add a notice" in the pause dialog of a widget whose main texts have none (it pauses first). `inForm`:
- * in the widget's form, where Resume points to its fields rather than to Edit.
+ * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
  */
 function pauseButton(w, done, addTexts = null, inForm = false) {
+  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
-    return h("button", {
-      class: "btn",
-      type: "button",
+    return button("play", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
       "data-focus-key": "pause",
-      text: tx("Resume"),
       onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
@@ -175,11 +165,8 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       }),
     });
   }
-  return h("button", {
-    class: "btn",
-    type: "button",
+  return button("pause", tx("Pause"), {
     "data-focus-key": "pause",
-    text: tx("Pause"),
     onclick: safely(async () => {
       const mode = await pauseDialog(w, Boolean(addTexts));
       if (!mode) return;
@@ -1178,7 +1165,7 @@ function keepAskTexts(f) {
       { class: "fm-more-body" },
       field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
       field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
-      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo, tx("With a request left for the team, No deletes nothing: the conversation stays in the open tab."))),
       field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
       h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
     ),
@@ -1538,7 +1525,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
     askTexts,

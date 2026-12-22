@@ -205,6 +205,8 @@ export const HandoffAfterWait = z.enum(["contacts"]);
 export type HandoffAfterWait = z.infer<typeof HandoffAfterWait>;
 /** The default limit on a wait for a person, in minutes (1.0.47). */
 export const DEFAULT_HANDOFF_WAIT_MINUTES = 3;
+/** At most this many groups of people who answer requests per organization (1.0.55). */
+export const MAX_TEAMS = 50;
 
 export const HandoffConfig = z.object({
   enabled: z.boolean(),
@@ -246,6 +248,15 @@ export const HandoffConfig = z.object({
   phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +1 202 555 0100").nullable().optional(),
   /** The e-mail address offered with the contacts (1.0.47); null = none. Omitted on update: unchanged. */
   email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().optional(),
+  /**
+   * The groups the assistant offers (1.0.56), by id, wherever a visitor chooses one or the model proposes one; null: every
+   * group of the organization, those added later too. An empty list offers none: the card is as without groups and requests
+   * go to the general queue. Visitors see them in the organization's order, not the list's. An id that is not a group of the
+   * organization: 400, `details` with `path` `handoff.teamIds`, `reason` `unknown_team` and `missing`; a group deleted later
+   * is taken off the list. It limits what is offered, not where a request may be: an open one stays in its group, and a
+   * person may move one to any group. Omitted on create: null; on update: unchanged. Always present in responses.
+   */
+  teamIds: z.array(Id).max(MAX_TEAMS).nullable().optional(),
 });
 export type HandoffConfig = z.infer<typeof HandoffConfig>;
 
@@ -503,8 +514,6 @@ export type HandoffMailTest = z.infer<typeof HandoffMailTest>;
 // Groups of people who answer requests (1.0.55): the offices of a public body, the teams of a company. With no group
 // every request is in the general queue, as before; the feature appears with the first group.
 
-/** At most this many groups per organization. */
-export const MAX_TEAMS = 50;
 /** The longest note sent with a request moved to another group. */
 export const TEAM_NOTE_MAX = 500;
 
@@ -2861,6 +2870,11 @@ export const AdminConversation = z.object({
    * null when nobody asked for a person.
    */
   handoffAskedAt: Timestamp.nullable().optional(),
+  /**
+   * When the team was last told of the request (1.0.56): it came, the visitor asked again after ten minutes or left a
+   * contact, or it was moved to a group; null when nobody asked for a person.
+   */
+  handoffNotifiedAt: Timestamp.nullable().optional(),
   mode: z.enum(["assistant", "human"]).optional(),
   /** The person handling the conversation in `human` mode. */
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),
@@ -4488,6 +4502,8 @@ export type OwnerAction = z.infer<typeof OwnerAction>;
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(320));
 
+/** The platform roles, from most to least privileged (platform.ts says what each may do). */
+export const PLATFORM_ROLES = ["platform_owner", "operations", "support", "billing", "viewer"] as const;
 export const ConsoleUser = z.object({
   id: Id,
   email: z.string(),
@@ -4516,6 +4532,11 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * Only for the platform organization's people (1.0.56): the platform role they hold, which `role` does not say (it is
+   * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
+   */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -4610,6 +4631,8 @@ export const Me = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   role: Role,
+  /** Only for an operator of the platform organization (1.0.56): their platform role; `role` is always `viewer` for them. */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
   permissions: z.array(Permission),
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */

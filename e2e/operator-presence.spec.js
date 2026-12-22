@@ -62,6 +62,9 @@ test("away in the Inbox: visitors are told that nobody is available, until the s
     expect(await startScreen(browser, baseURL, w.widget.id)).toEqual({ open: "true", text: "Una persona del team è disponibile ora." });
 
     // Away: said under the switch and kept on the server, so a new page of the console shows it too.
+    const card = page.locator(".side .account > .who");
+    const height = (await card.boundingBox()).height;
+    await expect(card.locator(".role")).toHaveText("Operatore");
     await available.click();
     await expect(available).not.toBeChecked();
     // The switch keeps the focus while it saves and after (never disabled meanwhile).
@@ -71,10 +74,11 @@ test("away in the Inbox: visitors are told that nobody is available, until the s
     await expectAccessible(page, { include: ".ib-rail-foot" });
     await page.reload();
     await expect(page.getByRole("switch", { name: "Disponibile" })).not.toBeChecked();
-    // Said by the name in the account menu, also on the other pages of the console.
-    await expect(page.locator(".who .who-away")).toHaveText("Assente");
+    // Said by the role in the account card, which is as tall as before; also on the other pages of the console.
+    await expect(card.locator(".role")).toHaveText("Operatore · Assente");
+    expect((await card.boundingBox()).height).toBe(height);
     await page.goto("/admin/#/account");
-    await expect(page.locator(".who .who-away")).toBeVisible();
+    await expect(card.locator(".role")).toHaveText("Operatore · Assente");
     await page.goto("/admin/#/inbox");
     expect(await startScreen(browser, baseURL, w.widget.id)).toEqual({ open: "false", text: "Al momento non c'è nessuno del team disponibile." });
 
@@ -83,12 +87,15 @@ test("away in the Inbox: visitors are told that nobody is available, until the s
     await page.keyboard.press("Space");
     await expect(page.getByRole("switch", { name: "Disponibile" })).toBeChecked();
     await expect(page.getByRole("switch", { name: "Disponibile" })).toBeFocused();
-    await expect(page.locator(".who .who-away")).toBeHidden();
+    await expect(card.locator(".role")).toHaveText("Operatore");
     await expect(page.locator(".ib-presence-hint").first()).toBeHidden();
     expect(await startScreen(browser, baseURL, w.widget.id)).toEqual({ open: "true", text: "Una persona del team è disponibile ora." });
   } finally {
     await w.admin("PUT", "/operator-hours", { hours: null });
     await w.remove();
+    // The console still open reads the waiting count and its presence on its own: closed first, so no read is refused
+    // (403, an error in its console) once its organization is suspended.
+    await page.close();
     await tenant.remove();
   }
 });

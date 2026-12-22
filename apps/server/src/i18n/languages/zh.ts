@@ -66,6 +66,11 @@ export default {
     availableUntil: "工作人员在线至{time}。",
     handoffRecorded: "已将您的请求转给工作人员。目前没有人在线，工作人员将于{when}回来，并在这里回复您。",
     handoffRecordedSoon: "已将您的请求转给工作人员。目前没有人在线。有工作人员在线时，会在这里回复您。",
+    handoffTo: {
+      sent: "请求已转给：{team}。我们会尽快回复。",
+      back: "请求已转给：{team}。目前没有人在线，工作人员将于{when}回来，并在这里回复。",
+      soon: "请求已转给：{team}。目前没有人在线。有工作人员在线时，会在这里回复。",
+    },
     when: {
       at: { today: "今天{time}", tomorrow: "明天{time}", weekday: "{weekday}{time}", date: "{date}（{weekday}）{time}" },
     },
@@ -117,6 +122,10 @@ export default {
       released: "已切换回 AI 助手。您的请求仍在排队，工作人员仍可在这里回复您。",
       moved: "你的请求已转给：{team}。对方会尽快在这里回复你。",
       movedQueue: "你的请求已转给团队的其他人员。对方会尽快在这里回复你。",
+      movedBack: "你的请求已转给：{team}。目前没有人在线，工作人员将于{when}回来，并在这里回复。",
+      movedSoon: "你的请求已转给：{team}。目前没有人在线。有工作人员在线时，会在这里回复。",
+      movedQueueBack: "你的请求已转给工作人员。目前没有人在线，工作人员将于{when}回来，并在这里回复你。",
+      movedQueueSoon: "你的请求已转给工作人员。目前没有人在线。有工作人员在线时，会在这里回复你。",
       cancelled: "您已取消人工服务请求。",
       offerNo: "您已选择继续与 AI 助手交谈。",
       contactPage: "联系页面",

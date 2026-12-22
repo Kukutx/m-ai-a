@@ -3,7 +3,7 @@
 import { OperatorHours } from "@m-ai-a/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { messages } from "../src/i18n/messages.js";
-import { availabilityText, closedText, hoursStatus, recordedText } from "../src/runs/hours.js";
+import { availabilityText, closedText, hoursStatus, movedText, recordedText } from "../src/runs/hours.js";
 
 // The real texts, with the form each read asked for.
 vi.mock("../src/i18n/messages.js", async (importOriginal) => {
@@ -50,6 +50,28 @@ describe("operator hours' texts in the assistant's form of address", () => {
     expect(text).toBe("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
     expect(text).not.toMatch(/\b(tu|ti|te|tua|tuo|lei|sua|suo)\b/i);
     expect(messages("it", "formal").handoffRecordedSoon).toBe(text);
+  });
+
+  it("a request to a group names it, with when it is back (1.0.56); the name as written", () => {
+    expect(recordedText(office, closed, "it", now, undefined, "Ufficio Anagrafe")).toBe(
+      "Ho inoltrato la richiesta a: Ufficio Anagrafe. Al momento non c'è nessuno disponibile. Il servizio riprende lunedì alle 9:00: la risposta arriverà qui.",
+    );
+    expect(recordedText(office, closed, "en", now, undefined, "Front $& desk {when}")).toBe(
+      "I've passed your request to: Front $& desk {when}. Nobody there is available right now: they are back on Monday at 9:00 and will answer you here.",
+    );
+  });
+
+  it("a request moved while nobody can answer says where it went and when they are back; a name is put in as it is (1.0.56)", () => {
+    const away = { open: false, opensAt: null, closesAt: null };
+    expect(movedText(office, closed, "it", now, undefined, "Anagrafe")).toBe(
+      "La richiesta è stata passata a: Anagrafe. Al momento non c'è nessuno disponibile. Il servizio riprende lunedì alle 9:00: la risposta arriverà qui.",
+    );
+    expect(movedText(office, away, "it", now, undefined, "Anagrafe")).toBe(
+      "La richiesta è stata passata a: Anagrafe. Al momento non c'è nessuno disponibile. La risposta arriverà qui quando qualcuno sarà disponibile.",
+    );
+    expect(movedText(office, closed, "it", now)).toBe("La richiesta è stata passata al team. Al momento non c'è nessuno disponibile. Il team torna lunedì alle 9:00: la risposta arriverà qui.");
+    expect(movedText(office, away, "it", now)).toBe("La richiesta è stata passata al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
+    expect(movedText(office, closed, "it", now, undefined, "Costi $& {when}")).toContain("passata a: Costi $& {when}. Al momento");
   });
 
   it("none given: the language's usual texts, as before", () => {
