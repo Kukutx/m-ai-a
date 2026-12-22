@@ -8,6 +8,18 @@ import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
+/**
+ * A field() whose hint is the format its control's pattern asks for (explainPattern says the same when it is broken):
+ * while the browser refuses the value for its form, the hint gives way to the error under the field, so the sentence
+ * is not shown twice; typing brings it back. Any other refusal keeps it.
+ */
+export function formatHint(label) {
+  const { control, hint } = label.fmParts;
+  control.addEventListener("invalid", () => (hint.hidden = control.validity.patternMismatch));
+  control.addEventListener("input", () => (hint.hidden = false));
+  return label;
+}
+
 export async function actions(main) {
   const list = await api("GET", "/actions");
   // Changing and testing actions needs config:write; other roles may look at them.
@@ -117,9 +129,11 @@ function actionForm(x) {
   f.method.addEventListener("change", () => {
     if (!touched) f.confirm.checked = x && (x.method !== "GET" || f.method.value === "GET") ? x.confirm : f.method.value !== "GET";
   });
-  // The format under the name, and again in the error when it is broken; its example is the placeholder.
+  // The format under the name, its example the placeholder. A name that breaks it: the error under the field says the
+  // format in the hint's place, not twice (formatHint).
   const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64).");
   explainPattern(f.name, nameRule);
+  const nameField = formatHint(field(tx("Tool name"), f.name, nameRule));
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
   const form = h(
@@ -153,7 +167,7 @@ function actionForm(x) {
           }
         }),
     },
-    row(field(tx("Tool name"), f.name, nameRule), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    row(nameField, field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
     field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
     lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
     field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),

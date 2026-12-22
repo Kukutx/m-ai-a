@@ -3078,7 +3078,7 @@
 "Their identity goes with each call as GA-User-* headers.": "La loro identità accompagna ogni chiamata come intestazioni GA-User-*.",
 "The built-in text says that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow the message.": "Il testo predefinito dice che al momento non c'è nessuno disponibile e quando il team torna. Dopo il messaggio seguono i contatti delle impostazioni di inoltro dell'assistente.",
 "Every approved tool": "Tutti gli strumenti approvati",
-"Prefix of its tools.": "Prefisso dei suoi strumenti.",
+"Prefix of its tools: lowercase letters, digits and _, starting with a letter (up to 24).": "Prefisso dei suoi strumenti: lettere minuscole, cifre e _, con una lettera come primo carattere (fino a 24).",
 "Each tool can be set apart under Tools.": "Ogni strumento si può impostare a parte in Strumenti.",
 "Tool names, comma-separated.": "Nomi degli strumenti, separati da virgole.",
 "90–180 recommended.": "Consigliati 90–180.",

@@ -3078,7 +3078,7 @@
 "Their identity goes with each call as GA-User-* headers.": "每次调用都以 GA-User-* 请求头附带其身份。",
 "The built-in text says that nobody is available now and when the team is back. The contacts of the assistant's handoff settings follow the message.": "内置文字说明当前无人在线以及工作人员何时回来，随后显示助手“联系工作人员”设置中的联系方式。",
 "Every approved tool": "所有已批准的工具",
-"Prefix of its tools.": "其工具的前缀。",
+"Prefix of its tools: lowercase letters, digits and _, starting with a letter (up to 24).": "其工具的前缀：小写字母、数字和 _，以字母开头（最多 24 个）。",
 "Each tool can be set apart under Tools.": "可在“工具”中为每个工具单独设置。",
 "Tool names, comma-separated.": "工具名称，用逗号分隔。",
 "90–180 recommended.": "建议 90–180。",

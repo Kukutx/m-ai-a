@@ -8,6 +8,7 @@ import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
 import { sentences } from "../lib/readiness.js";
 import { outboundProblem } from "./webhooks.js";
+import { formatHint } from "./actions.js";
 
 /** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
 function connectProblem(x) {
@@ -156,6 +157,8 @@ function mcpForm(x) {
   };
   const nameRule = tx("Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk.");
   explainPattern(f.name, nameRule);
+  // Its format in sight under it before anything is typed, as an action's tool name; the error takes its place.
+  const nameField = formatHint(field(tx("Name"), f.name, tx("Prefix of its tools: lowercase letters, digits and _, starting with a letter (up to 24).")));
   const msg = h("div");
   // The revision this form's edits start from: the server's as listed, or as just created here (taken at the first edit).
   let rev = null;
@@ -199,7 +202,7 @@ function mcpForm(x) {
           }
         }),
     },
-    row(field(tx("Name"), f.name, tx("Prefix of its tools.")), field(tx("Label"), f.title)),
+    row(nameField, field(tx("Label"), f.title)),
     field(tx("URL (Streamable HTTP endpoint)"), f.url),
     field(
       tx("Headers (optional)"),
