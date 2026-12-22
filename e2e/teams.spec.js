@@ -291,10 +291,10 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     const id = await w.conversation(visitor);
     expect((await call("GET", `/conversations/${id}`)).team).toEqual({ id: tributi.id, name: "Tributi" });
 
-    // Tina sees it with its office, only hers under «I miei uffici», and moves it to the registry office with a note.
+    // Tina's Inbox opens on her offices: she sees it with its office, and moves it to the registry office with a note.
     await page.reload();
     await openPage(page, "inbox");
-    await page.locator('.ib-teams [data-team="mine"]').click();
+    await expect(page.locator('.ib-teams [data-team="mine"]')).toHaveAttribute("aria-current", "true");
     const row = page.locator(".ib-item", { has: page.locator(".ib-team", { hasText: "Tributi" }) });
     await expect(row).toHaveCount(1);
     await row.locator(".ib-open").click();
@@ -311,11 +311,11 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata a: Anagrafe");
 
     // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the
-    // offices were made: his next step in it (here «In attesa») finds them, without a reload.
+    // offices were made: his next step in it (here «In attesa») finds them and shows his, without a reload.
     await expect(aldoPage.locator(".ib-rail")).toBeVisible();
     await expect(aldoPage.locator(".ib-teams")).toHaveCount(0);
     await aldoPage.locator('.ib-rail [data-view="waiting"]').click();
-    await aldoPage.locator('.ib-teams [data-team="mine"]').click();
+    await expect(aldoPage.locator('.ib-teams [data-team="mine"]')).toHaveAttribute("aria-current", "true");
     const his = aldoPage.locator(".ib-item", { has: aldoPage.locator(".ib-team", { hasText: "Anagrafe" }) });
     await his.locator(".ib-open").click();
     const pane = aldoPage.locator(".ib-pane");
