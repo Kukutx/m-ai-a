@@ -27,6 +27,8 @@ export interface TeamFit {
   team: string | null;
   /** While asking: the likelier group, marked on the card; null when none is. */
   suggested: string | null;
+  /** While asking: every group some word points to, the likeliest first: the card lists them before the others. */
+  likely: string[];
   by: FitBy | null;
   /** With `by: "topic"`: the topic, as the administrator wrote it. */
   topic: string | null;
@@ -42,7 +44,7 @@ export interface Said {
 /** How many of the visitor's messages before the request are read: older ones are about something else more often than not. */
 export const MESSAGES_READ = 4;
 
-const ASK: TeamFit = { team: null, suggested: null, by: null, topic: null };
+export const ASK: TeamFit = { team: null, suggested: null, likely: [], by: null, topic: null };
 
 /** Words for «office» in a group's name: a visitor who names the group often leaves them out («i tributi»). */
 const OFFICE = new Set("ufficio uffici sportello office offices desk department team teams group gruppo gruppi amt buro bureau oficina departamento gabinete".split(" "));
@@ -129,24 +131,30 @@ function counted(teams: readonly TeamSubject[], said: string[][]): Map<string, n
 /** A sentence shows its group with this many words of its own (its name's count twice), and no other group has one. */
 const ENOUGH_WORDS = 2;
 
-/** What some texts say: the group they clearly point to, and every group they have a word of (`near`). */
+/** The groups with a topic that shares a word with the sentences («divorzio» for «separazione e divorzio»): a hint, never a fit. */
+const hinted = (teams: readonly TeamSubject[], texts: string[]): string[] => {
+  const spoken = sentences(texts).flat();
+  return teams.filter((t) => t.topics.some((topic) => subjectWords(topic).some((w) => spoken.some((s) => sameWord(w, s))))).map((t) => t.id);
+};
+
+/** What some texts say: the group they clearly point to, and every group they have a word of (`near`, the likeliest first). */
 function fitOf(teams: readonly TeamSubject[], texts: string[]): TeamFit & { near: Set<string> } {
   const said = sentences(texts);
   if (!said.length) return { ...ASK, near: new Set() };
   const found = named(teams, said);
   const ranked = [...counted(teams, said)].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-  const near = new Set([...found.map((f) => f.id), ...ranked.map(([id]) => id)]);
   const groups = [...new Set(found.map((f) => f.id))];
+  const near = new Set([...groups, ...ranked.map(([id]) => id)]);
   if (groups.length === 1) {
     const id = groups[0]!;
     const best = found.find((f) => f.by === "topic") ?? found[0]!;
     // Another group's sentence has a word of these too («residenza per anziani»): not clear.
     if (near.size > 1) return { ...ASK, suggested: id, near };
-    return { team: id, suggested: null, by: best.by, topic: best.topic, near };
+    return { ...ASK, team: id, by: best.by, topic: best.topic, near };
   }
   const [first, second] = ranked;
   if (groups.length || !first) return { ...ASK, near };
-  if (!second && first[1] >= ENOUGH_WORDS) return { team: first[0], suggested: null, by: "words", topic: null, near };
+  if (!second && first[1] >= ENOUGH_WORDS) return { ...ASK, team: first[0], by: "words", near };
   return { ...ASK, suggested: !second || first[1] >= 2 * second[1] ? first[0] : null, near };
 }
 
@@ -156,7 +164,7 @@ function fitOf(teams: readonly TeamSubject[], texts: string[]): TeamFit & { near
  * group the assistant names itself (its handoff tool), taken only where no word points to another.
  */
 export function fitTeam(teams: readonly TeamSubject[], said: Said, choice: string | null = null): TeamFit {
-  const fit = ({ team, suggested, by, topic }: TeamFit): TeamFit => ({ team, suggested, by, topic });
+  const fit = ({ near: _near, ...found }: ReturnType<typeof fitOf>): TeamFit => found;
   const now = fitOf(teams, said.now);
   if (now.team) return fit(now);
   const known = teams.some((t) => t.id === choice) ? choice : null;
@@ -165,7 +173,9 @@ export function fitTeam(teams: readonly TeamSubject[], said: Said, choice: strin
   /** The group, when no word of the visitor's messages points to another one. */
   const alone = (id: string) => [...now.near, ...all.near].every((n) => n === id);
   if (all.team && alone(all.team) && (!known || known === all.team)) return fit(all);
-  if (known && alone(known)) return { team: known, suggested: null, by: "assistant", topic: null };
+  if (known && alone(known)) return { ...ASK, team: known, by: "assistant" };
   const latest = now.near.size ? null : before.map((t) => fitOf(teams, [t])).find((f) => f.team ?? f.suggested);
-  return { ...ASK, suggested: known ?? now.suggested ?? latest?.team ?? latest?.suggested ?? null };
+  const suggested = known ?? now.suggested ?? latest?.team ?? latest?.suggested ?? null;
+  const likely = [...(suggested ? [suggested] : []), ...now.near, ...all.near, ...hinted(teams, said.now), ...hinted(teams, before)];
+  return { ...ASK, suggested, likely: [...new Set(likely)] };
 }

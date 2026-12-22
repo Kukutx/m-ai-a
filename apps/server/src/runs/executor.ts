@@ -754,7 +754,7 @@ export class RunExecutor {
                 contacts: contactNamesIn(a, w?.default_locale, spoken.language),
               }
             : {}),
-          ...(sentTo ? cardFor(words, card.line, sentTo) : groups.length ? cardAmong(words, shown, proposed?.id) : {}),
+          ...(sentTo ? cardFor(words, card.line, sentTo) : groups.length ? cardAmong(words, shown, proposed?.id, fit?.likely) : {}),
         });
       };
       /** Whether this answer may make a new request for a person (the person button's limits), decided once. */

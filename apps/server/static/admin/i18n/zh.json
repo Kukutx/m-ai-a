@@ -3312,7 +3312,7 @@
 "Automatic, by topic": "按主题自动选择",
 "The person reads who got the request and can change it with one tap until someone answers. The topics count first, then the name and what it handles.": "对方会看到请求送到了哪里，在有人回复前可以一键更改。先看主题，再看名称和负责内容。",
 "{0} more": "另外 {0} 个",
-"Topics (optional)": "主题（选填）",
+"Topics (optional)": "主题（可选）",
 "One per line, in a few words: identity card, residence, local taxes.": "每行一个，几个词即可：身份证、户口、地方税。",
 "When the choice is automatic, a request that names one of them comes here. When the person who writes chooses, they help the assistant suggest the right one. People who write do not see them.": "自动选择时，提到其中某个主题的请求会送到这里；由对方选择时，它们帮助助手推荐合适的一个。对方看不到这些主题。",
 "“{0}” fits any request: name a subject, e.g. identity card.": "“{0}”适用于任何请求：请写具体主题，例如身份证。",

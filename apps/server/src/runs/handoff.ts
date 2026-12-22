@@ -354,7 +354,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const offered = () => publicTeams(sql, p.tenantId, d.widgetId, auto!.groups);
   if (state === "ask") {
     const to = group && { id: group.id, name: group.name, open: team?.status.open ?? true };
-    throw askFirst(askCard(await words(), to ? [] : await offered(), to, auto!.fit.team ?? auto!.fit.suggested));
+    throw askFirst(askCard(await words(), to ? [] : await offered(), to, auto!.fit));
   }
   // A contact is never thanked for when it was not stored (a person joined meanwhile).
   if (p.contact && typeof state === "object" && state?.taken) throw handoffTaken();

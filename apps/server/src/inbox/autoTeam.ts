@@ -8,7 +8,7 @@ import type { AddressForm, HandoffCard, HandoffResult, OrganizationSector, Publi
 import type { Sql } from "../db/pool.js";
 import type { AssistantRow } from "../db/store.js";
 import { messages } from "../i18n/messages.js";
-import { fitTeam, MESSAGES_READ, type FitBy, type TeamFit } from "./teamFit.js";
+import { ASK, fitTeam, MESSAGES_READ, type FitBy, type TeamFit } from "./teamFit.js";
 import { offeredTeams, teamSettings, teamsNow, type TeamRow } from "./teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -19,9 +19,6 @@ export interface CardWords {
   address?: AddressForm | undefined;
   sector?: OrganizationSector | undefined;
 }
-
-/** No group: the visitor is asked, or the request goes to the general queue. */
-const NONE: TeamFit = { team: null, suggested: null, by: null, topic: null };
 
 /** What the visitor wrote last in a conversation, newest first. */
 const latestSaid = async (sql: Tx, tenantId: string, conversationId: string): Promise<string[]> =>
@@ -38,7 +35,7 @@ async function promised(sql: Tx, p: { tenantId: string; conversationId: string }
     LEFT JOIN team_events e ON e.tenant_id = o.tenant_id AND e.conversation_id = o.conversation_id AND e.message_id = o.message_id AND e.kind = 'proposed'
     WHERE o.tenant_id = ${p.tenantId} AND o.conversation_id = ${p.conversationId} AND o.team_id IS NOT NULL ${messageId ? sql`AND o.message_id = ${messageId}` : sql``}
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
-  return r ? { team: r.team_id, suggested: null, by: (r.actor_name as FitBy | null) ?? "words", topic: r.note } : null;
+  return r ? { ...ASK, team: r.team_id, by: (r.actor_name as FitBy | null) ?? "words", topic: r.note } : null;
 }
 
 /** How a request finds its group by itself. */
@@ -64,7 +61,7 @@ export async function autoRoute(
   const groups = await offeredTeams(sql, p.assistant, true);
   if (said) return { groups, fit: said };
   if (!groups.length) return null;
-  if (p.teamId !== undefined || p.proposalId) return { groups, fit: NONE };
+  if (p.teamId !== undefined || p.proposalId) return { groups, fit: ASK };
   const fit = p.fit ?? fitTeam(groups, { now: [], before: await latestSaid(sql, p.tenantId, p.conversationId) });
   if (fit.team || !p.contact) return { groups, fit };
   const last = await promised(sql, p, null);
@@ -90,17 +87,20 @@ export const cardFor = (w: CardWords, line: string, team: PublicTeam): Pick<Hand
   team: { id: team.id, name: team.name },
 });
 
-/** The part of a card that asks which group, `suggested` marked when the visitor's words point to one. */
-export const cardAmong = (w: CardWords, teams: PublicTeam[], suggested: string | null | undefined): Pick<HandoffCard, "teams" | "proposedTeamId" | "teamTexts"> => ({
-  teams,
+/**
+ * The part of a card that asks which group, `suggested` marked when the visitor's words point to one. `likely`: the groups
+ * some word points to come first, the likeliest at the top; the others follow in the organization's order.
+ */
+export const cardAmong = (w: CardWords, teams: PublicTeam[], suggested: string | null | undefined, likely: string[] = []): Pick<HandoffCard, "teams" | "proposedTeamId" | "teamTexts"> => ({
+  teams: [...likely.flatMap((id) => teams.filter((t) => t.id === id)), ...teams.filter((t) => !likely.includes(t.id))],
   ...(suggested ? { proposedTeamId: suggested } : {}),
   teamTexts: messages(w.language, w.address).teamCard,
 });
 
 /** The card for the person button (`ask`): whether they want a person, naming the group, or which group. */
-export function askCard(w: CardWords, teams: PublicTeam[], team: PublicTeam | null, suggested: string | null): HandoffCard {
+export function askCard(w: CardWords, teams: PublicTeam[], team: PublicTeam | null, fit: TeamFit): HandoffCard {
   const { question, line, yes, no } = messages(w.language, w.address, w.sector).handoffCard;
-  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, line, team) : cardAmong(w, teams, suggested)) };
+  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, line, team) : cardAmong(w, teams, fit.team ?? fit.suggested, fit.likely)) };
 }
 
 /** The card to change the group of a request now with `team` (null: the general queue); none without another group to choose. */
