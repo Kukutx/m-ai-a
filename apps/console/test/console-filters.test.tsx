@@ -258,6 +258,6 @@ describe("Insights: the dialogs' words", () => {
     api.mockResolvedValue({ items: [{ id: "s1", name: "Frequent questions", assistantId: "a1" }] });
     show(<AddToTestSetDialog question="When is the office open?" onClose={() => {}} />, "/console/insights", "it");
     const must = await screen.findByRole("textbox", { name: "Frasi attese nella risposta (facoltative)" });
-    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Una per riga.");
+    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Una frase per riga.");
   });
 });
