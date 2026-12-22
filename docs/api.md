@@ -336,9 +336,41 @@ People sign in with a password of the console's own where their organization all
 | `PATCH /v1/admin/settings` `{ localPasswords, keepPasswords? }` | Turn the organization's passwords on or off (owners). `409 sso_required`, `sso_owner_required` |
 | `GET`/`PUT /v1/admin/sso` | Adds `passwordsOffAt` (when the set-up turned passwords off) and `ownerLinked` (an enabled owner has signed in with it since it last changed). While passwords are off: `409 passwords_off` (switching it off, a new issuer, `DELETE`) and `409 last_sso_owner` (domains that leave out every such owner; also demoting, disabling or removing the last one under `/users`) |
 
-Changes to one's own factors and password confirm with `current` (the password) or `code` (from the authenticator app): `403 step_up` otherwise, and `409 second_factor_required` when an owner or admin would remove their last factor. Calls of the `/me` routes with an admin key answer `400 not_a_user`.
+Changes to one's own factors and password confirm with `current` (the password) or `code` (from the authenticator app): `403 step_up` otherwise, and `409 second_factor_required` when someone who must use a second factor (an owner or admin, or anyone where the [sign-in policy](#sign-in-policy) asks everyone) would remove their last factor. Calls of the `/me` routes with an admin key answer `400 not_a_user`.
 
 Audit actions: `auth.login` (with `method` and `factor`), `auth.login-denied` (with `reason`; `busy` when the password queue was full: the attempt still counts), `auth.locked`, `auth.password-set`, `auth.password-reset-requested`, `auth.second-factor-setup`, `auth.second-factor-added`, `auth.second-factor-removed`, `auth.second-factor-postponed`, `auth.recovery-code-used`, `auth.recovery-codes-generated`, `auth.password-changed`, `auth.sessions-ended`, `auth.passkey-renamed`, `auth.step-up-denied`, `users.password-link`, `users.unlocked`, `users.second-factor-reset`, `auth.recovery-cli` (the [`console-access` command](operations.md#console-access)) and `settings.update` (by `system` when single sign-on turned passwords off). Passwords, codes and passkey answers are never recorded (nor the bodies of the `/me` routes that carry them).
+
+### Sign-in policy
+
+Each organization chooses how its people sign in (1.0.54), within the installation's floor: `CONSOLE_SESSION_HOURS`, `CONSOLE_IDLE_MINUTES`, a second factor for owners and admins, and at most 7 days to set one up. The stricter of the floor and the organization's rule always applies. Until an owner chooses, the floor applies, as before 1.0.54. Owners and admins promoted without a second factor get the organization's `adminGraceDays`.
+
+| Endpoint | |
+|---|---|
+| `GET /v1/admin/settings/sign-in-policy` | `{ policy, chosen, floor, presets, withoutSecondFactor }`. `policy`: `preset` (`standard`, `strict`, `custom`, or `platform` for the provider's own organization), `secondFactor` (`admins` or `everyone`), `graceDays`, `adminGraceDays`, `sessionHours`, `idleMinutes`, already within the floor. `chosen` is false while the floor applies. `presets` gives Standard and Strict as they apply here. `withoutSecondFactor` counts the enabled people with a password whom the policy asks for a second factor and who have none yet. Every admin role |
+| `PUT /v1/admin/settings/sign-in-policy` `{ preset }` or `{ preset: "custom", secondFactor, graceDays, adminGraceDays, sessionHours, idleMinutes }` | Owners only (`403 owner_only`, `action: settings.sign-in-policy`); confirmed again on a session in the browser's cookie (`settings.sign-in-policy`). Answers as `GET`. Refusals: `400 below_floor` (`details: { rule, floor }`, a rule looser than the floor); `400 idle_too_short` (`details.minimum`, 10: the console keeps a session alive every few minutes); `409 second_factor_first` (an owner who has no second factor of their own and did not sign in with single sign-on: they set one up first); `409 platform_policy` |
+
+What a change does:
+
+- **Second factor for everyone, newly.** Each person without a factor gets `graceDays` from now. They are offered the set-up at every password sign-in (`next: setup`, `postponable` until then), so nobody is locked out.
+- **Back to owners and admins.** The other people's dates are cleared.
+- **Shorter `sessionHours`.** Sessions older than the new maximum end now. Every new session (password, single sign-on, keys) is cut to it.
+- **`idleMinutes`.** Applies to sessions in the browser's cookie, which the console probe reports as `idleMinutes`.
+
+Audit action: `sign-in-policy.upsert` (with the preset).
+
+`GET /v1/platform/tenants/{id}/sign-in-policy` gives an organization's policy as above, and `GET /v1/platform/sign-in-policy/floor` gives `{ floor, presets }`. Both are for operators with `platform:tenants.read`. The provider's own organization (`kind: platform`) always has the `platform` rules: everyone, at once, 8 hours, 30 minutes. Whatever writes its row, they stay.
+
+### Security notices
+
+With mail set up (`SMTP_URL`, `MAIL_FROM`), every enabled owner of an organization gets an e-mail when any of these changes:
+
+- an admin API key is created or revoked;
+- someone becomes an owner (invited, promoted or enabled again);
+- an owner is demoted, disabled or removed; that person gets the e-mail too;
+- single sign-on is set up, changed (any value that decides who signs in) or removed;
+- the sign-in policy changes.
+
+The e-mails name the person or the key prefix that made the change, and are sent after the answer, in the installation's language (`DEFAULT_LANGUAGE`). A refused request sends nothing, and neither does saving the same values again. A key is named only by its prefix and scopes, and a provider by its host.
 
 ### Errors
 

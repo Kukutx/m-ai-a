@@ -35,6 +35,8 @@ import { opsRoutes } from "./routes/ops.js";
 import { publicRoutes } from "./routes/public.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
+import { signInPolicyRoutes } from "./routes/signInPolicy.js";
+import { securityNotices } from "../auth/securityMail.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
@@ -62,6 +64,7 @@ export function registerRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCa
   secondFactorRoutes(app, s);
   accountRoutes(app, s);
   consoleSessionRoutes(app, s);
+  signInPolicyRoutes(app, s);
   inboxRoutes(app, s);
   channelRoutes(app, s);
   evalRoutes(app, s);
@@ -231,6 +234,8 @@ export function createApp(s: Services): Hono<AppEnv> {
   app.use("/v1/admin/*", adminAuth(s));
   app.use("/v1/admin/*", siteScope(s));
   app.use("/v1/admin/*", auditTrail(s));
+  // E-mails to owners when keys, owners or single sign-on change (1.0.54), after the change is made.
+  app.use("/v1/admin/*", securityNotices(s));
 
   registerRoutes(app, s, widgets);
 

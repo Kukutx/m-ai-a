@@ -4,6 +4,7 @@ import { plural, tx } from "../lib/i18n.js";
 import { address, announce, api, busySubmit, confirmAction, copyButton, csv, deleteItem, errorNotice, field, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { onIdentityChange } from "../lib/session.js";
+import { signInPolicyCard } from "./signInPolicy.js";
 
 const ROLES = [
   ["owner", tx("Owner: everything, including other owners")],
@@ -118,12 +119,14 @@ async function backToRow(id) {
 }
 
 export async function team(main) {
-  const [users, sso, methods, settings, widgets] = await Promise.all([
+  const [users, sso, methods, settings, widgets, policy] = await Promise.all([
     api("GET", "/users"),
     api("GET", "/sso"),
     fetch("/auth/methods").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     api("GET", "/settings").catch(() => null),
     api("GET", "/widgets").catch(() => []),
+    // A server before 1.0.54 has no sign-in policy.
+    api("GET", "/settings/sign-in-policy").catch(() => null),
   ]);
   // Mail set up on the server: links are e-mailed; otherwise they are copied and handed over.
   const mail = methods?.password?.forgotPassword === true;
@@ -273,7 +276,8 @@ export async function team(main) {
     ssoCard(sso, { passwords }),
   );
   // A server before 1.0.44 has no switch; without single sign-on there is nothing to switch.
-  if (settings?.localPasswords !== undefined && (sso.updatedAt || !passwords)) main.append(passwordsCard(sso, { on: passwords, users }));
+  if (settings?.localPasswords !== undefined && (sso.updatedAt || !passwords)) main.append(passwordsCard(sso, { on: passwords, users, everyone: policy?.policy.secondFactor === "everyone" }));
+  if (policy) main.append(signInPolicyCard(policy, { users }));
 }
 
 /**
@@ -281,7 +285,7 @@ export async function team(main) {
  * enabled with an owner who has signed in with it; turning them on again lists the people who still have a
  * password from before, and clears those passwords unless they are kept.
  */
-function passwordsCard(sso, { on, users }) {
+function passwordsCard(sso, { on, users, everyone }) {
   const owner = isOwner();
   const allow = h("input", { type: "checkbox", checked: on, "aria-describedby": "passwords-hint" });
   const keep = h("input", { type: "checkbox", "aria-describedby": "keep-passwords-hint" });
@@ -305,7 +309,9 @@ function passwordsCard(sso, { on, users }) {
     class: "muted small check-hint",
     text: [
       on
-        ? tx("People can also sign in with a password of the console's own; Owners and Admins also use two-step verification.")
+        ? everyone
+          ? tx("People can also sign in with a password of the console's own; everyone also uses two-step verification.")
+          : tx("People can also sign in with a password of the console's own; Owners and Admins also use two-step verification.")
         : tx("Passwords are off because this organization uses single sign-on: everyone signs in with it."),
       why,
     ]

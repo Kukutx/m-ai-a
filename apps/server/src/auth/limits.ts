@@ -1,7 +1,9 @@
 /**
  * The fixed numbers of console accounts: link lifetimes, sign-in holds, per-address limits, the grace for a
  * second factor. Named once here, not settings: nobody asked to tune them, and each is a security default.
+ * An organization's sign-in policy may shorten the grace, never lengthen it (signInPolicy.ts).
  */
+import { SIGN_IN_GRACE_DAYS_MAX } from "@m-ai-a/protocol";
 
 const MINUTE = 60;
 const HOUR = 3600;
@@ -13,8 +15,11 @@ export const LINK_SECONDS = { invite: 72 * HOUR, reset: 30 * MINUTE } as const;
 export const PENDING_SECONDS = 5 * MINUTE;
 export const PENDING_WRONG_CODES = 5;
 
-/** Owners and admins promoted without a second factor get this many days before it is required. */
-export const SECOND_FACTOR_GRACE_DAYS = 7;
+/**
+ * Owners and admins promoted without a second factor get at most this many days before it is required (the floor:
+ * an organization's policy may give fewer, and the same at most to the others when it asks everyone).
+ */
+export const SECOND_FACTOR_GRACE_DAYS = SIGN_IN_GRACE_DAYS_MAX;
 
 /** Passwords: 15 to 128 characters after NFKC normalization. */
 export const PASSWORD_MIN = 15;

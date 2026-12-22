@@ -1,7 +1,8 @@
 /**
  * The console's pages by category, with the permission each one needs (as the classic console, lib/pages.js).
  * The menu is drawn from the caller's permissions; the server refuses as today (design §6.2 point 6).
- * `built: false`: the page is still in the classic console (design §9.1).
+ * A page is built when its folder is in pages/ (pages/registry.ts); otherwise it is still in the classic console
+ * (design §9.1).
  */
 import {
   Activity,
@@ -26,6 +27,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { PAGES } from "../pages/registry";
 import { msg } from "@m-ai-a/ui/i18n";
 
 export interface Page {
@@ -34,6 +36,7 @@ export interface Page {
   title: string;
   icon: LucideIcon;
   perm: string | null;
+  /** Its folder is in pages/: found, not written here. */
   built: boolean;
 }
 
@@ -43,49 +46,53 @@ export interface Group {
   pages: Page[];
 }
 
-export const GROUPS: readonly Group[] = [
-  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutDashboard, perm: "analytics:read", built: true }] },
+/** The menu as written below, in its order; each page marked built when its folder is in pages/. */
+const withBuilt = (groups: { label: string | null; pages: Omit<Page, "built">[] }[]): readonly Group[] =>
+  groups.map((g) => ({ ...g, pages: g.pages.map((p) => ({ ...p, built: PAGES.has(p.id) })) }));
+
+export const GROUPS: readonly Group[] = withBuilt([
+  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutDashboard, perm: "analytics:read" }] },
   {
     label: msg("Activity"),
     pages: [
-      { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read", built: false },
-      { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read", built: false },
-      { id: "conversations", title: msg("Conversations"), icon: MessagesSquare, perm: "conversations:read", built: true },
-      { id: "insights", title: msg("Insights"), icon: ChartLine, perm: "analytics:read", built: true },
+      { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read" },
+      { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read" },
+      { id: "conversations", title: msg("Conversations"), icon: MessagesSquare, perm: "conversations:read" },
+      { id: "insights", title: msg("Insights"), icon: ChartLine, perm: "analytics:read" },
     ],
   },
   {
     label: msg("Build"),
     pages: [
-      { id: "assistants", title: msg("Assistants"), icon: Bot, perm: "config:read", built: false },
-      { id: "models", title: msg("AI models"), icon: Server, perm: "config:read", built: false },
-      { id: "knowledge", title: msg("Knowledge"), icon: BookOpen, perm: "config:read", built: true },
-      { id: "actions", title: msg("Actions"), icon: Zap, perm: "config:read", built: false },
-      { id: "playbooks", title: msg("Playbooks"), icon: ListChecks, perm: "config:read", built: false },
-      { id: "mcp", title: msg("MCP servers"), icon: Plug, perm: "config:read", built: false },
-      { id: "evals", title: msg("Quality tests"), icon: FlaskConical, perm: "config:read", built: false },
+      { id: "assistants", title: msg("Assistants"), icon: Bot, perm: "config:read" },
+      { id: "models", title: msg("AI models"), icon: Server, perm: "config:read" },
+      { id: "knowledge", title: msg("Knowledge"), icon: BookOpen, perm: "config:read" },
+      { id: "actions", title: msg("Actions"), icon: Zap, perm: "config:read" },
+      { id: "playbooks", title: msg("Playbooks"), icon: ListChecks, perm: "config:read" },
+      { id: "mcp", title: msg("MCP servers"), icon: Plug, perm: "config:read" },
+      { id: "evals", title: msg("Quality tests"), icon: FlaskConical, perm: "config:read" },
     ],
   },
   {
     label: msg("Deploy"),
     pages: [
-      { id: "widgets", title: msg("Widgets"), icon: SquareMousePointer, perm: "config:read", built: true },
-      { id: "channels", title: msg("Channels"), icon: Smartphone, perm: "config:read", built: false },
-      { id: "webhooks", title: msg("Webhooks"), icon: Webhook, perm: "config:read", built: false },
+      { id: "widgets", title: msg("Widgets"), icon: SquareMousePointer, perm: "config:read" },
+      { id: "channels", title: msg("Channels"), icon: Smartphone, perm: "config:read" },
+      { id: "webhooks", title: msg("Webhooks"), icon: Webhook, perm: "config:read" },
     ],
   },
   {
     label: msg("Administration"),
     pages: [
-      { id: "team", title: msg("Team and sign-in"), icon: Users, perm: "security:manage", built: false },
-      { id: "audit", title: msg("Audit log"), icon: ScrollText, perm: "security:manage", built: false },
-      { id: "usage", title: msg("Usage"), icon: Gauge, perm: "analytics:read", built: true },
-      { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage", built: true },
+      { id: "team", title: msg("Team and sign-in"), icon: Users, perm: "security:manage" },
+      { id: "audit", title: msg("Audit log"), icon: ScrollText, perm: "security:manage" },
+      { id: "usage", title: msg("Usage"), icon: Gauge, perm: "analytics:read" },
+      { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage" },
     ],
   },
-];
+]);
 
-export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, built: false };
+export const ACCOUNT_PAGE: Page = { id: "account", title: msg("My account"), icon: Activity, perm: null, built: PAGES.has("account") };
 
 /** The page id of an address inside the console ("/console/widgets" or the router's "/widgets"). */
 export function currentPageId(pathname: string): string {
@@ -97,7 +104,10 @@ export function findPage(id: string): { page: Page; group: Group | null } | null
     const page = group.pages.find((p) => p.id === id);
     if (page) return { page, group };
   }
-  return id === ACCOUNT_PAGE.id ? { page: ACCOUNT_PAGE, group: null } : null;
+  if (id === ACCOUNT_PAGE.id) return { page: ACCOUNT_PAGE, group: null };
+  // A built page that is not in the menu (pages/<id>/page.ts gives its title and permission).
+  const outside = PAGES.get(id)?.outsideMenu;
+  return outside ? { page: { id, ...outside, built: true }, group: null } : null;
 }
 
 /** The first page the caller may open, built pages first. */

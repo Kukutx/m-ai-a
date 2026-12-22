@@ -581,7 +581,7 @@ Il ruolo **Visualizzatore** (solo statistiche) vede i valori, gli argomenti e gl
 
 **A che cosa serve.** Gestisce gli account personali della console, i ruoli, il modo in cui ciascuno accede e la verifica in due passaggi. La pagina è visibile solo a **Proprietario** e **Amministratore**.
 
-Si accede in due modi: con il **single sign-on**, tramite il sistema di autenticazione della tua organizzazione (ad esempio Microsoft Entra ID, Google Workspace, Okta o Keycloak), oppure con **una password propria della console**. Proprietari e amministratori che usano la password devono usare anche la **verifica in due passaggi**: un'app di autenticazione sul telefono oppure una passkey (impronta, volto o PIN del dispositivo, o una chiave di sicurezza). Ogni organizzazione consente le password finché un Proprietario non accede per la prima volta con il single sign-on (vedi [Password](#password)). Le chiavi di amministrazione funzionano sempre.
+Si accede in due modi: con il **single sign-on**, tramite il sistema di autenticazione della tua organizzazione (ad esempio Microsoft Entra ID, Google Workspace, Okta o Keycloak), oppure con **una password propria della console**. Proprietari e amministratori che usano la password devono usare anche la **verifica in due passaggi** (tutti, se le [regole di accesso](#regole-di-accesso) lo chiedono): un'app di autenticazione sul telefono oppure una passkey (impronta, volto o PIN del dispositivo, o una chiave di sicurezza). Ogni organizzazione consente le password finché un Proprietario non accede per la prima volta con il single sign-on (vedi [Password](#password)). Le chiavi di amministrazione funzionano sempre.
 
 ### Invitare una persona
 
@@ -596,7 +596,7 @@ Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: 
 
 ### Gestire le persone
 
-1. Per cambiare ruolo, sceglilo nella riga della persona: vale subito e chiude le sue sessioni aperte. Chi diventa Proprietario o Amministratore senza verifica in due passaggi può rimandarla per 7 giorni (**Più tardi (obbligatorio dal …)**), poi deve attivarla. Se la sua password era stata impostata con il link di un Amministratore, viene cancellata insieme alla verifica in due passaggi: invia un nuovo link.
+1. Per cambiare ruolo, sceglilo nella riga della persona: vale subito e chiude le sue sessioni aperte. Chi diventa Proprietario o Amministratore senza verifica in due passaggi può rimandarla per i giorni dati dalle [regole di accesso](#regole-di-accesso) (7 con Standard; **Più tardi (obbligatorio dal …)**), poi deve attivarla. Se la sua password era stata impostata con il link di un Amministratore, viene cancellata insieme alla verifica in due passaggi: invia un nuovo link.
 2. **Disattiva** blocca temporaneamente l'accesso (un'assenza lunga); **Attiva** lo ripristina. **Rimuovi** elimina l'account; le risposte già date restano nelle conversazioni.
 3. **Invia link per la password** (se il server non invia e-mail: **Copia link** per chi non ha ancora una password, **Nuova password** per chi ce l'ha): una nuova password per chi non può usare **Password dimenticata?**, oppure un nuovo invito. Per chi ha già una password il link vale 30 minuti. Un nuovo link annulla quelli precedenti.
 4. **Azzera verifica**: per chi ha perso il telefono o la passkey e non ha più codici di recupero. Chiede conferma; app di autenticazione, passkey e codici di recupero vengono rimossi e la persona esce dalla console; un Proprietario o un Amministratore riattiva la verifica in due passaggi al prossimo accesso. La persona riceve un'e-mail.
@@ -606,7 +606,7 @@ Per un Proprietario o un Amministratore, solo il **Proprietario** invia il link 
 
 ### Il mio account
 
-Chi accede con la password trova **Il mio account** nel menu dell'account: **Cambia password**, configurazione o sostituzione dell'**App di autenticazione**, **Aggiungi una passkey**, **Genera nuovi codici di recupero** e **Sessioni** con **Esci dalle altre sessioni**. Proprietari e amministratori non possono disattivare la verifica in due passaggi (rimuovere l'ultima app di autenticazione o passkey).
+Chi accede con la password trova **Il mio account** nel menu dell'account: **Cambia password**, configurazione o sostituzione dell'**App di autenticazione**, **Aggiungi una passkey**, **Genera nuovi codici di recupero** e **Sessioni** con **Esci dalle altre sessioni**. Proprietari e amministratori, e tutti se le regole di accesso lo chiedono, non possono disattivare la verifica in due passaggi (rimuovere l'ultima app di autenticazione o passkey).
 
 ### Configurare il single sign-on (con il tuo servizio informatico)
 
@@ -626,6 +626,20 @@ Il riquadro **Password** mostra se **Consenti le password in questa organizzazio
 - **Per consentire di nuovo le password**, selezionalo. Il riquadro elenca le persone che hanno ancora una password di prima: seleziona **Mantieni le loro password** per lasciargliela usare, altrimenti serve un nuovo link. La verifica in due passaggi resta.
 - **Per disattivare le password**, il single sign-on deve essere attivo e un Proprietario deve avervi effettuato l'accesso dopo l'ultima modifica; se manca qualcosa, il riquadro lo dice. Chi ha effettuato l'accesso con la password esce dalla console e i link per la password smettono di funzionare.
 - **Con le password disattivate**, il single sign-on non si può disattivare, rimuovere o spostare su un altro provider, i suoi domini e-mail devono includere un Proprietario che vi accede, e l'ultimo di questi Proprietari non può essere declassato, disattivato o rimosso. Attiva prima le password. Dopo aver cambiato il segreto client, provalo in una finestra privata prima di uscire.
+
+### Regole di accesso
+
+Il riquadro **Regole di accesso** stabilisce come si accede alla console della tua organizzazione (dalla versione 1.0.54). Le cambia solo il **Proprietario**. Gli altri le vedono in sola lettura. Finché un Proprietario non sceglie, valgono le regole del server.
+
+- **Standard**: verifica in due passaggi per proprietari e amministratori, 7 giorni per attivarla, sessioni di al massimo 12 ore, disconnessione dopo 60 minuti senza la console aperta. Sono le regole di prima.
+- **Rigoroso**: verifica in due passaggi per tutti. Gli altri hanno 3 giorni per attivarla; chi diventa Proprietario o Amministratore la attiva subito. Sessioni di al massimo 8 ore, disconnessione dopo 30 minuti senza la console aperta. Consigliato per gli enti pubblici.
+- **Personalizzato**: scegli ogni regola. Nessuna regola può essere più larga di quanto consente il server; il riquadro mostra ogni limite.
+
+Il riquadro mostra ogni regola come vale sul tuo server, che può essere più severo. Prima del salvataggio dice quante persone devono ancora attivare la verifica in due passaggi e quali sessioni terminano. **Salva** chiede conferma quando le regole diventano più severe.
+
+- **Nessuno resta fuori.** A chi non ha la verifica in due passaggi viene chiesto di attivarla al prossimo accesso con la password. Può rimandarla fino al giorno dato dalle regole, poi deve attivarla per continuare. A chi accede con il single sign-on non viene chiesta: se ne occupa il suo sistema di autenticazione.
+- **Prima la tua.** Un Proprietario che accede con la password deve avere la verifica in due passaggi prima di salvare (**Il mio account**). Altrimenti il riquadro lo dice.
+- **Ogni Proprietario riceve un'e-mail** quando le regole cambiano. I Proprietari ne ricevono una anche quando una chiave API di amministrazione viene creata o revocata, quando qualcuno diventa Proprietario o smette di esserlo e quando cambia il single sign-on, così un cambiamento inatteso non passa inosservato.
 
 ### Se qualcuno non riesce ad accedere
 

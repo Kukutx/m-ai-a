@@ -174,7 +174,8 @@ describe.skipIf(!DB)("local passwords and single sign-on (postgres)", () => {
       expect(entries).toHaveLength(before + 1);
       expect(entries.at(-1)!.changes).toMatchObject({ localPasswords: false });
       await backgroundIdle();
-      expect(t.mail.to(owner.email).map((m) => m.subject)).toEqual([expect.stringMatching(/^Passwords are off/)]);
+      // The set-up itself sent its security notice (1.0.54).
+      expect(t.mail.to(owner.email).map((m) => m.subject).sort()).toEqual([expect.stringMatching(/^Passwords are off/), expect.stringMatching(/^Single sign-on changed/)]);
       expect(t.mail.to(admin.email)).toEqual([]);
 
       // Password sessions and sign-ins stop; single sign-on goes on.

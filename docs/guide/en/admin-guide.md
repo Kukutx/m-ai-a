@@ -581,7 +581,7 @@ The **Viewer** role (statistics only) sees the figures, the topics and the tools
 
 **What it is for.** Personal console accounts, their roles, how they sign in and their two-step verification. Only **Owner** and **Admin** see this page.
 
-People sign in in one of two ways: with **single sign-on** through your organization's identity provider (for example Microsoft Entra ID, Google Workspace, Okta or Keycloak), or with **a password of the console's own**. Owners and admins who use a password also need **two-step verification**: an authenticator app on their phone, or a passkey (fingerprint, face or PIN on their device, or a security key). Every organization allows passwords until an Owner first signs in with single sign-on (see [Passwords](#passwords)). Admin keys keep working in every case.
+People sign in in one of two ways: with **single sign-on** through your organization's identity provider (for example Microsoft Entra ID, Google Workspace, Okta or Keycloak), or with **a password of the console's own**. Owners and admins who use a password also need **two-step verification** (everyone, where the [sign-in policy](#sign-in-policy) asks for it): an authenticator app on their phone, or a passkey (fingerprint, face or PIN on their device, or a security key). Every organization allows passwords until an Owner first signs in with single sign-on (see [Passwords](#passwords)). Admin keys keep working in every case.
 
 ### Invite someone
 
@@ -596,7 +596,7 @@ Only an **Owner** sends the link to an Owner or Admin: when an Admin invites one
 
 ### Manage people
 
-1. To change a role, pick it in the person's row: it applies at once and ends their open sessions. Someone promoted to Owner or Admin without two-step verification may postpone it for 7 days (**Later (required from …)**), then must set it up. If their password came from an Admin's link, it is cleared with their two-step verification: send them a new link.
+1. To change a role, pick it in the person's row: it applies at once and ends their open sessions. Someone promoted to Owner or Admin without two-step verification may postpone it for the days the [sign-in policy](#sign-in-policy) gives (7 with Standard; **Later (required from …)**), then must set it up. If their password came from an Admin's link, it is cleared with their two-step verification: send them a new link.
 2. **Disable** blocks access for a while (a long absence); **Enable** gives it back. **Remove** deletes the account; their past replies stay in the conversations.
 3. **Send set-password link** (when the server cannot send e-mail: **Copy link** for someone without a password yet, **New password** for someone who has one): a new password for someone who cannot use **Forgot password?**, or a new invitation. A link for someone who already has a password lasts 30 minutes. A new link ends the older ones.
 4. **Reset verification**: for someone who lost their phone or passkey and has no recovery code left. It asks first; their authenticator app, passkeys and recovery codes are removed and they are signed out; an Owner or Admin sets up two-step verification again at the next sign-in. The person gets an e-mail.
@@ -606,7 +606,7 @@ For an Owner or Admin, only an **Owner** sends a set-password link or resets the
 
 ### My account
 
-Everyone who signs in with a password finds **My account** in the account menu: **Change password**, set up or replace the **Authenticator app**, **Add a passkey**, **Make new recovery codes**, and **Sessions** with **Sign out other sessions**. Owners and Admins cannot turn off two-step verification (remove their last authenticator app or passkey).
+Everyone who signs in with a password finds **My account** in the account menu: **Change password**, set up or replace the **Authenticator app**, **Add a passkey**, **Make new recovery codes**, and **Sessions** with **Sign out other sessions**. Owners and Admins, and everyone where the sign-in policy asks for it, cannot turn off two-step verification (remove their last authenticator app or passkey).
 
 ### Set up single sign-on (with your IT)
 
@@ -626,6 +626,20 @@ The **Passwords** card shows whether **Allow passwords in this organization** is
 - **To allow passwords again**, tick it. The card lists the people who still have a password from before: tick **Keep their passwords** to let them use it, otherwise they need a new set-password link. Their two-step verification stays.
 - **To turn passwords off**, single sign-on must be enabled and an Owner must have signed in with it since it was last changed; the card says so when that is missing. People signed in with a password are signed out, and open set-password links stop working.
 - **While passwords are off**, single sign-on cannot be switched off, removed or moved to another provider, its e-mail domains must still include an Owner who signs in with it, and the last such Owner cannot be demoted, disabled or removed. Turn passwords on first. After changing the client secret, try it in a private window before you sign out.
+
+### Sign-in policy
+
+The **Sign-in policy** card sets how people sign in to your organization's console (from version 1.0.54). Only an **Owner** changes it. Everyone else sees it read-only. Until an Owner chooses, the server's rules apply.
+
+- **Standard**: two-step verification for Owners and Admins, 7 days to set it up, sessions of up to 12 hours, signed out after 60 minutes with no console open. These are the rules from before.
+- **Strict**: two-step verification for everyone. Others get 3 days to set it up; someone made Owner or Admin sets it up at once. Sessions of up to 8 hours, signed out after 30 minutes with no console open. Recommended for public bodies.
+- **Custom**: choose each rule. No rule can be looser than the server allows; the card shows each limit.
+
+The card shows each rule as it applies on your server, which may be stricter. Before you save, it says how many people still have to set up two-step verification and which sessions end. **Save** asks once more when the rules get stricter.
+
+- **Nobody is locked out.** People without two-step verification are asked to set it up at their next sign-in with a password. They can postpone it until the day the policy gives them, then they must set it up to go on. People who sign in with single sign-on are not asked: their identity provider takes care of it.
+- **Set up your own first.** An Owner who signs in with a password must have two-step verification before saving (**My account**). Otherwise the card says so.
+- **Every Owner gets an e-mail** when the policy changes. Owners also get one when an admin API key is created or revoked, when someone becomes an Owner or stops being one, and when single sign-on changes, so a change nobody expected is seen.
 
 ### If someone cannot sign in
 

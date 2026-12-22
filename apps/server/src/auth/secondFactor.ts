@@ -469,15 +469,16 @@ export class SecondFactors {
   }
 
   /**
-   * Whether removing one factor would leave an owner or admin with none, counted under the person's row
+   * Whether removing one factor would leave someone who must use one (an owner or admin, or anyone where the sign-in
+   * policy asks everyone) with none, counted under the person's row
    * lock in `tx` (two removals at once cannot both pass). `removing`: the factor going.
    */
   private async wouldLeaveNoFactor(tx: Tx, account: AccountRow, removing: "totp" | "passkey"): Promise<boolean> {
     // The lock first, for every role (the order sign-ins take), then the role and the count in a statement of their
     // own: they see a promotion or a removal that committed before.
     await tx`SELECT 1 FROM console_users WHERE id = ${account.id} FOR NO KEY UPDATE`;
-    const [r] = await tx<{ role: Role; totp: boolean; passkeys: number }[]>`
-      SELECT u.role, totp_secret_enc IS NOT NULL AS totp,
+    const [r] = await tx<{ role: Role; sign_in_policy: unknown; totp: boolean; passkeys: number }[]>`
+      SELECT u.role, (SELECT t.sign_in_policy FROM tenants t WHERE t.id = u.tenant_id) AS sign_in_policy, totp_secret_enc IS NOT NULL AS totp,
         (SELECT count(*)::int FROM console_passkeys p WHERE p.user_id = u.id AND p.rp_id = ${this.passkeys.rpID}) AS passkeys
       FROM console_users u WHERE u.id = ${account.id}`;
     if (!r || !secondFactorRequired(r)) return false;
@@ -485,7 +486,8 @@ export class SecondFactors {
     return left < 1 && (removing === "totp" ? r.totp : r.passkeys > 0);
   }
 
-  private lastFactor = () => conflictBecause("owners and admins keep at least one second factor: add another one first", "second_factor_required");
+  private lastFactor = () =>
+    conflictBecause("you must keep at least one second factor (owners and admins, or everyone where the sign-in policy asks): add another one first", "second_factor_required");
 
   /** DELETE /v1/admin/me/totp: owners and admins keep at least one factor (refused before the step-up is used, and again under the lock). */
   async removeTotp(account: AccountRow, input: StepUp, currentToken: string | undefined, meta: RequestMeta): Promise<void> {

@@ -3831,6 +3831,11 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * The person's set-password link while it still works (unused, unexpired), in GET /v1/admin/users only (1.0.55):
+   * an invitation or a reset, and until when. A new link ends it. null: none; absent: not listed here or older server.
+   */
+  passwordLink: z.object({ purpose: z.enum(["invite", "reset"]), expiresAt: Timestamp }).nullable().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -4151,6 +4156,7 @@ export const ConfirmAction = z.enum([
   "sso.change",
   "sso.remove",
   "settings.local-passwords",
+  "settings.sign-in-policy",
   "users.invite",
   "users.grant",
   "users.password-link",

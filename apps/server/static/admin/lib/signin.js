@@ -608,7 +608,7 @@ function setupView(step, flow) {
       })
     : null;
   flow.show(
-    { title: tx("Set up two-step verification"), back, pic: "shield", lead: tx("Owners and admins must use two-step verification when they sign in with a password."), bubble: tx("One more step") },
+    { title: tx("Set up two-step verification"), back, pic: "shield", lead: tx("Your organization asks for two-step verification when you sign in with a password."), bubble: tx("One more step") },
     // After an owner or admin reset it, say why it is asked again.
     step.afterReset ? notice(tx("Your two-step verification was reset: set it up again.")) : null,
     msg,
