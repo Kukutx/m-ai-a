@@ -207,12 +207,16 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const event = pageEvent(root, html, dates.published);
   const ctx = linkContext(root, baseUrl);
   // Before the pager goes with the page's navigation.
-  const totals = unfilteredListing(root, baseUrl);
+  let totals = unfilteredListing(root, baseUrl);
+  const stated = totals ? statedCounts(root) : [];
+  const lang = root.querySelector("html")?.getAttribute("lang") ?? undefined;
   const main = contentRoot(root, html);
   removeAll(selectInside(main, DROP));
   dropPageIndexes(main, baseUrl);
+  // One list split into several tables (A-L and M-Z, one a year): a total for each would read as the list's.
+  if (totals && main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null).length > 1) totals = false;
   const out = new Written();
-  walk(main, out, { ...ctx, lang: root.querySelector("html")?.getAttribute("lang") ?? undefined, totals });
+  walk(main, out, { ...ctx, lang, totals, stated });
   // A run of spaces is matched from its start only: tried from each of its spaces, a long run took quadratic time.
   const text = out
     .text()
@@ -510,6 +514,8 @@ interface LinkContext {
   lang?: string | undefined;
   /** A table's total is written: the page is a listing's own unfiltered address (unfilteredListing). */
   totals?: boolean | undefined;
+  /** The counts of items the page states ("57 risultati", "11 di 57"): a table of another number of rows is a part. */
+  stated?: number[] | undefined;
 }
 
 function linkContext(root: HTMLElement, baseUrl: string): LinkContext {
@@ -647,7 +653,7 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
   if (tag === "li") out.push("\n- ");
   // A table that lists things (a catalogue of services, offices, documents) states how many rows it has and how they
   // group: "how many are there?" is answered from this line, not from the few rows a search returns.
-  const total = tag === "table" && ctx.totals ? tableTotal(el, ctx.lang) : null;
+  const total = tag === "table" && ctx.totals ? tableTotal(el, ctx.lang, ctx.stated) : null;
   if (total) out.push(`\n\n${total}\n\n`);
   const block = /^(p|div|section|article|ul|ol|table|tr|blockquote|dl|dt|dd|figure|main)$/.test(tag);
   if (block) out.push("\n\n");
@@ -693,8 +699,10 @@ const CAROUSEL = /swiper|splide|slick|owl-|glide|carousel|slider|slideshow|flick
 /** A link's or button's words for the page after or before ("Successiva", "Pagina precedente", "Next"), whole. */
 const PAGER_WORD = new RegExp(
   `^(?:(?:pagina|page|seite|página|pagină)\\s+)?(?:${[
-    "successiv[ao]", "precedente", "avanti", "next", "prev(?:ious)?", "older(?: posts| entries)?", "newer(?: posts| entries)?",
-    "weiter", "nächste", "vorherige", "suivante?", "précédente?", "siguiente", "anterior", "próxim[ao]", "seguinte",
+    "successiv[ao]", "seguente", "precedente", "avanti", "indietro", "inizio", "fine", "prim[ao]", "ultim[ao]",
+    "next", "prev(?:ious)?", "first", "last", "older(?: posts| entries)?", "newer(?: posts| entries)?",
+    "weiter", "zurück", "nächste", "vorherige", "erste", "letzte", "suivante?", "précédente?", "première", "dernière",
+    "siguiente", "anterior", "primera", "última", "próxim[ao]", "seguinte", "primeira",
     "următoare(?:a)?", "anterioar[ăa]", "naslednja", "naprej", "prejšnja", "tjetra", "e mëparshme", "наступна", "попередня",
     "下一页", "上一页", "次へ", "前へ", "次のページ", "前のページ", "التالي", "السابق",
   ].join("|")})(?:\\s+(?:pagina|page|seite|página|pagină))?$`,
@@ -711,6 +719,37 @@ const MORE_WORDS =
 const PAGE_OF =
   /(?<![\p{L}\p{N}])(?:(?:pagina|page|seite|página|pagină|stran|faqja|сторінка)\s+\d+\s*(?:di|of|von|de|sur|din|od|nga|з|\/)\s*\d+|\d+\s*(?:[-–—]|to)\s*\d+\s+(?:di|su|of|von|de|sur|din|od|nga|з)\s+\d+|(?:elementi|risultati|voci|righe|items|results|entries|rows|einträge|ergebnisse|éléments|résultats|elementos|resultados|itens|elemente|rezultate|rezultati)\s+(?:per|pro|par|por|pe)\s+(?:pagina|page|seite|página|pagină))(?![\p{L}\p{N}])/iu;
 
+/**
+ * A count of items the page states, in group 1 or 2: "11 di 57" (57), "Showing 11 of 57", "Visualizzati 11 servizi su
+ * 57", "57 servizi trovati", "57 risultati", "Risultati: 57".
+ */
+const STATED_COUNT =
+  /(?<![\p{L}\p{N}.,/])\d{1,6}\s+(?:\p{L}+\s+)?(?:di|su|of|von|aus|de|sur|din|od|nga|з|із)\s+(\d{1,6})(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:\p{L}+\s+)?(?:risultat[io]|trovat[ieoa]|results?|found|treffer|ergebnisse|gefunden|résultats?|trouvé[es]{0,2}|resultados?|encontrad[oa]s|rezultate|găsite|zadetk[oi]v|najden\p{L}*|результат\p{L}*|знайден\p{L}*)(?![\p{L}])|(?<![\p{L}])(?:risultati|results|trovati|treffer|ergebnisse|résultats|resultados|rezultate|zadetki)\s*:\s*(\d{1,6})(?![\p{N}])/giu;
+
+/** The text a page shows, each text of it apart (minified pages join "Stato civile" and "Pagina 1 di 5" with no space). */
+function visibleText(root: HTMLElement): string {
+  const out: string[] = [];
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (n.nodeType === NodeType.TEXT_NODE) out.push(n.text);
+    else if (n.nodeType === NodeType.ELEMENT_NODE) for (let i = n.childNodes.length - 1; i >= 0; i--) stack.push(n.childNodes[i]!);
+  }
+  return plain(out.join(" "));
+}
+
+/** The counts of items the page states (STATED_COUNT): a table with another number of rows is a part of the list. */
+export function statedCounts(root: HTMLElement): number[] {
+  const counts: number[] = [];
+  for (const m of visibleText(root).matchAll(STATED_COUNT)) {
+    const whole = m[0].match(/\d+/gu)!.map(Number);
+    // "11 di 57": the first may not exceed the second ("2015 de 1" is a date).
+    if (m[1] !== undefined && whole[0]! > whole[1]!) continue;
+    counts.push(Number(m[1] ?? m[2] ?? m[3]));
+  }
+  return counts;
+}
+
 /** Whether an element is in a carousel (by its or an outer element's class, or a label that says slide). */
 function inCarousel(el: HTMLElement): boolean {
   for (let e: HTMLElement | null = el; e?.tagName; e = e.parentNode as HTMLElement | null) {
@@ -723,8 +762,9 @@ function inCarousel(el: HTMLElement): boolean {
  * A listing's own unfiltered address: no query (a filter, a search, a sort or a later page), no later page in its path,
  * and nothing on the page that turns or extends its pages: a link or element named next or previous, a pager by its
  * class, id or label (a blog's page navigation, a portlet's pager, "Navigazione pagine"), a same-site link to this path with a page
- * number in its path or a number in its query, a run of page numbers or a current page's number, a link to the page
- * after ("Successiva", "»"), a "load more" or "see all" control, or a "Pagina 1 di 5" line. Only there is a table's
+ * number in its path or a number in its query, a link to "/<path>/2" outside a table, a run of page numbers or a current
+ * page's number, a link to the page after or before, the first or the last ("Successiva", "Indietro", "»"), a page-jump
+ * list, a "load more" or "see all" control, or a "Pagina 1 di 5" line. Only there is a table's
  * row count how many there are; a table on a filtered page or on one page of several is a part of the list. In doubt,
  * it is not one: a total stated for a part is a wrong count stated with confidence.
  */
@@ -737,7 +777,7 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   }
   if (page.search || PAGE_PATH.test(page.pathname)) return false;
   // The page's text: the parser keeps none of its scripts' and styles' (TEXT_ELEMENTS).
-  if (PAGE_OF.test(plain(root.text))) return false;
+  if (PAGE_OF.test(visibleText(root))) return false;
   const path = page.pathname.replace(/\/+$/, "");
   /** Bare page numbers, by the element around them: two in one are a pager's run. */
   const numbers = new Map<HTMLElement | null, number>();
@@ -747,7 +787,12 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
     if (/\b(next|prev)\b/i.test(attr("rel"))) return false;
     const control = (tag === "a" && el.hasAttribute("href")) || tag === "button" || (tag === "input" && /^(button|submit)$/i.test(attr("type")));
     const named = `${attr("class")} ${attr("id")}`.split(/\s+/).some((c) => PAGER_CLASS.test(c) && !CAROUSEL.test(c)) || PAGER_LABEL.test(attr("aria-label"));
-    if (named && (control || el.querySelector("a[href], button")) && !inCarousel(el)) return false;
+    if (named && !inCarousel(el)) return false;
+    // A page-jump list: its options are page numbers, or it is named so.
+    if (tag === "select") {
+      const options = el.querySelectorAll("option").map((o) => plain(o.text));
+      if (/pag|seite/i.test(`${attr("name")} ${attr("id")} ${attr("class")} ${attr("aria-label")}`) || (options.filter((o) => /^\d{1,3}$/.test(o)).length >= 2 && options.filter((o) => /^\d{1,3}$/.test(o)).length * 2 >= options.length)) return false;
+    }
     const current = /^(page|true)$/i.test(attr("aria-current"));
     if (!control && !current) continue;
     const text = plain(tag === "input" ? attr("value") : el.text);
@@ -763,6 +808,8 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
           // This list with a number in the query (its page, a portlet's "_cur") or a later page in the path.
           if (to === path && [...u.searchParams].some(([k, v]) => /^\d+$/.test(v) || (PAGE_PARAM.test(k) && v !== ""))) return false;
           if (to.startsWith(`${path}/`) && PAGE_SUFFIX.test(to.slice(path.length))) return false;
+          // "/servizi/2" outside a table (in one, a row's own page).
+          if (to.startsWith(`${path}/`) && /^\/\d{1,3}$/.test(to.slice(path.length)) && !el.closest("table")) return false;
         } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
       } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
     }
@@ -801,6 +848,16 @@ export const TOTAL_WORDS: Record<string, { total: string; rows: string; by: stri
 /** A first cell that makes a row a total or subtotal, not an item ("Totale", "Gesamt", "合计"…). */
 const TOTAL_ROW =
   /^(?:sub)?(?:tot(?:ale|ali|al|als|\.)?|gesamt|insgesamt|summe|zwischensumme|somma|totaal|ukupno|skupaj|gjithsej|totalul|всього|усього|разом|合计|总计|小计|合計|総計|小計|المجموع|الإجمالي|الاجمالي)(?![\p{L}])/iu;
+/** A cell that says there is no value ("-", "—", "n.d.", "/"). */
+const PLACEHOLDER = /^(?:[-–—/.]+|n\.?\s?[dac]\.?|n\/[dac]|nd|na|tbd)$/iu;
+
+/** A value that is a number, an amount, a date or a time as a whole ("16,00 €", "01/02/2026", "9:00-12:00", "12 marzo 2026"). */
+function numberLike(v: string): boolean {
+  if (!/\d/u.test(v)) return false;
+  const bare = v.replace(/[€$£]|(?<![\p{L}])(?:eur|euro|chf|usd|ore|h)(?![\p{L}])/giu, "");
+  return /^[\d\s.,:;/\-–—+%()°'’]*$/u.test(bare) || /^\d{1,2}\s+\p{L}+\.?\s+\d{2,4}$/u.test(v);
+}
+
 /** The days of the week, whole or short (an opening-hours table has them as rows or columns). */
 const WEEKDAY =
   /^(?:lun(?:edì|edi)?|mar(?:tedì|tedi)?|mer(?:coledì|coledi)?|gio(?:vedì|vedi)?|ven(?:erdì|erdi)?|sab(?:ato)?|dom(?:enica)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo|segunda|ter[çc]a|quarta|quinta|sexta|luni|mar[țt]i|miercuri|joi|vineri|s[âa]mb[ăa]t[ăa]|duminic[ăa]|ponedeljek|torek|sreda|[čc]etrtek|petek|sobota|nedelja|e h[ëe]n[ëe]|e mart[ëe]|e m[ëe]rkur[ëe]|e enjte|e premte|e shtun[ëe]|e diel|понеділок|вівторок|середа|четвер|п['’]ятниця|субота|неділя)(?![\p{L}])|^(?:星期|周|週)[一二三四五六日天]|^[月火水木金土日]曜|^(?:ال)?(?:اثنين|ثلاثاء|أربعاء|خميس|جمعة|سبت|أحد)/iu;
@@ -810,12 +867,13 @@ const WEEKDAY =
  * attivo (129)." for a table that is clearly a list of items; null for any other, and whenever its shape leaves the
  * count in doubt. A list here: one row of column names (a head with one row, or a first row of header cells), then at
  * least TABLE_TOTAL_MIN rows of as many cells, no cell spanning rows or columns (section rows, merged cells, a grouped
- * head), no total row, no days of the week (opening hours), not a page's worth of rows (PAGE_SIZES), and most rows
- * (four in five) linking each to a page of its own. Rows without text are left out; the rows of a table inside it are
- * its own; a foot's rows are not counted. A column groups the rows when its values repeat and are words: never
- * numbers, amounts, dates or times.
+ * head), no total row, no days of the week (opening hours), not a page's worth of rows (PAGE_SIZES), no count the page
+ * states otherwise (`stated`: "Mostrati 11 di 57"), no row headed otherwise or empty where its column is filled (a
+ * section, an item to come), and every row linking to a page of its own. Rows without text are left out; the rows of a
+ * table inside it are its own; a foot's rows are not counted. A column groups the rows when every row has a value, its
+ * values repeat and none is a number, an amount, a date or a time, so the groups add up to the total.
  */
-export function tableTotal(table: HTMLElement, lang: string | undefined): string | null {
+export function tableTotal(table: HTMLElement, lang: string | undefined, stated: number[] = []): string | null {
   const own = (el: HTMLElement) => el.closest("table") === table;
   const cells = (tr: HTMLElement) => tr.childNodes.filter((n): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE && /^(td|th)$/i.test((n as HTMLElement).tagName));
   const part = (tr: HTMLElement) => (tr.parentNode as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
@@ -837,27 +895,38 @@ export function tableTotal(table: HTMLElement, lang: string | undefined): string
   if (rows.slice(0, at).some((tr) => part(tr) !== "thead") || headerRow(data[0] ?? head)) return null;
   const width = cells(head).length;
   if (data.length < TABLE_TOTAL_MIN || PAGE_SIZES.has(data.length) || data.some((tr) => cells(tr).length !== width)) return null;
+  // The page states another count: the table is a part of the list ("Mostrati 11 di 57").
+  if (stated.some((n) => n !== data.length)) return null;
+  // A row headed otherwise than the first (a section's heading, "Altri servizi") is no item.
+  const kind = (tr: HTMLElement) => cells(tr)[0]!.tagName.toLowerCase();
+  if (data.some((tr) => headerRow(tr) || kind(tr) !== kind(data[0]!))) return null;
   const names = cells(head).map((c) => plain(c.text));
   const shown = names.filter(Boolean);
   // A table without column names lays out a page (contacts, a form), it does not list things.
   if (!shown.length) return null;
-  const values = data.map((tr) => cells(tr).map((c) => plain(c.text).slice(0, 80)));
+  // A placeholder ("-", "n.d.") is no value.
+  const values = data.map((tr) => cells(tr).map((c) => plain(c.text).slice(0, 80)).map((v) => (PLACEHOLDER.test(v) ? "" : v)));
+  // A cell empty where its column is otherwise filled: a row of another kind (a section, an item to come).
+  for (let col = 0; col < width; col++) {
+    const empty = values.filter((v) => !v[col]).length;
+    if (empty && empty * 5 <= data.length) return null;
+  }
   if (values.some((v) => TOTAL_ROW.test(v[0] ?? "") || TOTAL_ROW.test(v.find(Boolean) ?? ""))) return null;
   // Opening hours: days as rows or as columns.
   if (names.filter((n) => WEEKDAY.test(n)).length >= 3 || names.some((_, col) => values.filter((v) => WEEKDAY.test(v[col] ?? "")).length >= 3)) return null;
-  // Most rows link each to a page of its own.
+  // Every row links to a page of its own.
   const links = data.map((tr) => tr.querySelectorAll("a[href]").find((a) => own(a) && !/^\s*(#|mailto:|tel:|javascript:)/i.test(a.getAttribute("href")!))?.getAttribute("href")?.trim()).filter((h): h is string => !!h);
-  if (links.length * 5 < data.length * 4 || new Set(links).size !== links.length) return null;
+  if (links.length !== data.length || new Set(links).size !== links.length) return null;
   const w = TOTAL_WORDS[(lang ?? "").toLowerCase().split(/[-_]/)[0]!] ?? TOTAL_WORDS.en!;
   const count = w.rows ? `${data.length}${w.rows.length > 1 ? " " : ""}${w.rows}` : String(data.length);
   const parts = [`${w.total}: ${count} (${shown.join(", ")}).`];
   for (let col = 0; col < names.length; col++) {
     if (!names[col]) continue;
-    const column = values.map((v) => v[col] ?? "").filter(Boolean);
-    // Numbers, amounts, dates and times are no groups.
-    if (column.filter((v) => /\d/.test(v)).length * 2 > column.length) continue;
+    const column = values.map((v) => v[col] ?? "");
+    // Groups add up to the total: every row has a value, and none is a number, an amount, a date or a time.
+    if (column.some((v) => !v || numberLike(v))) continue;
     const counts = new Map<string, number>();
-    for (const v of column) if (!/\d/.test(v)) counts.set(v, (counts.get(v) ?? 0) + 1);
+    for (const v of column) counts.set(v, (counts.get(v) ?? 0) + 1);
     // A grouping column: few values, and some repeat (names and links are each their own).
     if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length || Math.max(...counts.values()) < 2) continue;
     const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} (${n})`);
@@ -1859,7 +1928,7 @@ class CardOutline {
     const level = this.cards.some((c) => original > c.level) ? Math.min(original + 1, 6) : original;
     const parent = heading.parentNode;
     const section = this.open.find((s) => s.level === level);
-    const card = section && section.parent !== parent ? cardOf(section, heading, this.held) : null;
+    const card = section && section.parent !== parent ? cardOf(section, heading, this.held, original, level) : null;
     // A card: inside a later element of the section heading's own element. Not below level 6 (none is written).
     const written = card ? Math.min(level + 1, 6) : level;
     if (card && !this.cards.some((c) => c.el === card)) this.cards.push({ el: card, level });
@@ -1879,9 +1948,11 @@ class CardOutline {
 
 /**
  * The child of the section heading's element that holds the heading, when the heading is that section's card: no text
- * between the section heading and it, other than the section's cards before it.
+ * between the section heading and it, other than the section's cards before it, and the heading opens it (at most a
+ * label before it inside it, as `kickerAfterHeading` moves, or the cards before it). Not a card at level 5 or 6 when it
+ * holds deeper headings: there is no level below for them, and written at the card's they would close it.
  */
-function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>): Node | null {
+function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>, original: number, level: number): Node | null {
   let el: Node = heading;
   while (el.parentNode && el.parentNode !== section.parent) el = el.parentNode;
   if (el.parentNode !== section.parent) return null;
@@ -1889,7 +1960,21 @@ function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading:
   const from = siblings.indexOf(section.heading);
   const to = siblings.indexOf(el);
   if (from < 0 || to <= from) return null;
-  return siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text)) ? el : null;
+  if (!siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text))) return null;
+  if (!cards.has(el) && !opens(el, heading)) return null;
+  if (level >= 5 && el.nodeType === NodeType.ELEMENT_NODE && selectInside(el as HTMLElement, "h1,h2,h3,h4,h5,h6").some((h) => Number(h.tagName.slice(1)) > original)) return null;
+  return el;
+}
+
+/** Whether the heading opens the element that holds it: before it inside it, no text or only a label. */
+function opens(el: Node, heading: Node): boolean {
+  const before: string[] = [];
+  for (let n = heading; n !== el && n.parentNode; n = n.parentNode) {
+    const kin = n.parentNode.childNodes;
+    for (const k of kin.slice(0, kin.indexOf(n)).reverse()) before.unshift(plain(k.text));
+  }
+  const text = plain(before.join(" "));
+  return !text || kickerLabel(text) !== null;
 }
 
 /**

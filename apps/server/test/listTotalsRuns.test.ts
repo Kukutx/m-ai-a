@@ -86,7 +86,16 @@ describe.skipIf(!DB)("the lists' totals in runs (postgres)", () => {
     expect(model.requests.length).toBe(before + 1);
     const evs = await events(token, r.run.id);
     const [row] = await sql<{ source_count: number | null; unanswered: boolean | null }[]>`SELECT source_count, unanswered FROM runs WHERE id = ${r.run.id}`;
+    // The answer's webhook, queued after the run's end.
+    let hook: Record<string, any> | undefined;
+    for (let i = 0; i < 100 && !hook; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 20));
+      hook = (await sql<{ body: string }[]>`SELECT payload->>'body' AS body FROM jobs WHERE type = 'deliver_webhook'`)
+        .map((x) => JSON.parse(x.body) as { type: string; data: Record<string, any> })
+        .find((b) => b.type === "message.completed" && b.data.runId === r.run.id)?.data;
+    }
     return {
+      hookSourceCount: hook?.sourceCount as number | undefined,
       given: model.requests.at(-1)!.sources,
       shown: evs.filter((e) => e.type === "retrieval.completed").flatMap((e) => e.data.sources as { documentId: string }[]),
       citations: (evs.find((e) => e.type === "message.completed")?.data.message.citations ?? []) as { documentId: string; snippet: string }[],
@@ -128,6 +137,7 @@ describe.skipIf(!DB)("the lists' totals in runs (postgres)", () => {
       )
     ).id;
     widgetId = (await admin("POST", "/widgets", { assistantId, name: "Comune", allowedOrigins: [ORIGIN] }, 201)).widget.id;
+    await admin("POST", "/webhooks", { url: "https://hooks.example.com/m-ai-a", events: ["message.completed"] }, 201);
   });
 
   afterAll(async () => {
@@ -149,6 +159,7 @@ describe.skipIf(!DB)("the lists' totals in runs (postgres)", () => {
     expect(r.shown.length).toBe(r.given.length - 1);
     expect(r.shown.some((x) => x.documentId === LIST_TOTALS_ID)).toBe(false);
     expect(r.sourceCount).toBe(r.given.length - 1);
+    expect(r.hookSourceCount).toBe(r.given.length - 1);
     // Cited: shown under the answer like any source.
     model.citesTotals = true;
     const cited = await ask("quanti eventi ci sono?");
@@ -161,6 +172,8 @@ describe.skipIf(!DB)("the lists' totals in runs (postgres)", () => {
     const r = await ask("quanti dipendenti lavorano qui?");
     expect(r.given.map((x) => x.documentId)).toEqual([LIST_TOTALS_ID]);
     expect(r.sourceCount).toBe(0);
+    // The answer's webhook says the same as the run.
+    expect(r.hookSourceCount).toBe(0);
     expect(r.unanswered).toBe(true);
   });
 

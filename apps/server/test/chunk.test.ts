@@ -193,6 +193,32 @@ describe("chunkText on cards whose heading has its section heading's level", () 
       "T › Eventi",
       "T › Servizi",
     ]);
+    // A section's text in the first column, the next section in the second: the heading does not open its box.
+    expect(read('<div><h2>Costi</h2><div class="columns"><div class="column"><p>Gratuito.</p></div><div class="column"><h2>Orari</h2><p>Lunedì e giovedì 9-12.</p></div></div><h2>Documenti</h2><p>Documento di identità.</p></div>')).toEqual([
+      "T › Costi",
+      "T › Orari",
+      "T › Documenti",
+    ]);
+    // A field's label as a heading, then the field's text with its own sections.
+    expect(read('<div class="field"><h2 class="label">Descrizione</h2><div class="item"><p>La carta si richiede in Comune.</p><h2>Costi</h2><p>22,21 euro.</p><h2>Orari</h2><p>Lunedì 9-12.</p></div></div>')).toEqual([
+      "T › Descrizione",
+      "T › Costi",
+      "T › Orari",
+    ]);
+  });
+
+  it("reads a row of cards, and a card with a label above its heading, as the section's cards", () => {
+    const read = (html: string) => {
+      const page = extractPage(`<html><body><main><h1>T</h1>${html}</main></body></html>`, "https://www.example.com/t");
+      return chunkText(page.text, page.title).map((c) => c.heading);
+    };
+    // Two cards in one row: the second opens its card though the first card comes before it in the row.
+    expect(read('<div><h5>Allegati</h5><div class="row"><div class="card"><h5>Programma</h5><p>Programma della festa.</p></div><div class="card"><h5>Mappa</h5><p>Mappa del centro.</p></div></div></div>')).toEqual([
+      "T › Allegati › Programma",
+      "T › Allegati › Mappa",
+    ]);
+    // A short label above the card's heading (a category) does not make it a section of its own.
+    expect(read('<div><h3>Notizie</h3><div class="card"><span>Evento</span><h3>Concerto</h3><p>Il 5 maggio in piazza.</p></div></div>')).toEqual(["T › Notizie › Concerto"]);
   });
 
   it("keeps a card's own sub-headings under the card, so each office's hours and phone name the office", () => {
@@ -210,6 +236,17 @@ describe("chunkText on cards whose heading has its section heading's level", () 
       // After the cards, a heading of the section is the section's again, not the last card's.
       ["Uffici del Comune › Sedi › Orari estivi", "Ad agosto solo il mattino."],
       ["Uffici del Comune › Note", "Chiuso a Ferragosto."],
+    ]);
+    // Cards at level 5 with sub-headings at 6: none is left below the card's, so they read as before, under the office.
+    const h5 = `<html><body><main><h1>Uffici del Comune</h1><div><h5>Sedi</h5>
+      ${card("<h5>Ufficio Anagrafe</h5><h6>Orari</h6><p>Lunedì-venerdì 9:00-12:30</p>")}
+      ${card("<h5>Ufficio Tributi</h5><h6>Orari</h6><p>Martedì e giovedì 14:00-16:00</p>")}
+      </div></main></body></html>`;
+    const five = extractPage(h5, "https://www.example.com/uffici");
+    expect(chunkText(five.text, five.title).map((c) => [c.heading, c.content])).toEqual([
+      ["Uffici del Comune", "Sedi"],
+      ["Uffici del Comune › Ufficio Anagrafe › Orari", "Lunedì-venerdì 9:00-12:30"],
+      ["Uffici del Comune › Ufficio Tributi › Orari", "Martedì e giovedì 14:00-16:00"],
     ]);
   });
 });

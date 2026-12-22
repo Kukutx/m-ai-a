@@ -177,6 +177,14 @@ describe("quotes-only relevance", () => {
     const off = { heading: "Servizi scolastici › Trasporto", content: "Il bus passa alle 7:30." };
     expect(quotablePassages([{ ...whole, alsoMatched: fits }], { query: "mensa", floor: 0.5 })).toEqual([{ ...whole, alsoMatched: fits }]);
     expect(quotablePassages([{ ...whole, alsoMatched: off }], { query: "mensa", floor: 0.5 })).toEqual([whole]);
+    // Two sections matched in one page given together: when only the second fits, it is quoted in the first's place.
+    const hours = { heading: "Carta d'identità › Orari", content: "Anagrafe: lunedì e giovedì 9-12, martedì 15-17." };
+    const page = passage("Carta d'identità", null, `## Descrizione\n\nSi richiede negli orari di apertura dell'anagrafe.\n\n## Orari\n\n${hours.content}`, {
+      matched: { heading: "Carta d'identità › Descrizione", content: "Si richiede negli orari di apertura dell'anagrafe." },
+      alsoMatched: hours,
+    });
+    const { alsoMatched: _, ...first } = page;
+    expect(quotablePassages([page], { query: "orari anagrafe", floor: 0.25 })).toEqual([{ ...first, matched: hours }]);
   });
 
   it("counts every content word of the question, so Strict means all of them", () => {

@@ -171,10 +171,11 @@ export interface QuoteRules {
 export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): SourcePassage[] {
   if (rules.floor <= 0) return passages;
   const q = questionParts(rules.query);
-  // A short page given whole is judged by the section the search matched in it, as that is what gets quoted.
+  // A short page given whole, or two passages of it, is judged by the sections the search matched in it, as that is
+  // what gets quoted: it fits when one of them does.
   const fitsAs = (p: SourcePassage, part: SourcePassage["matched"]) =>
     quotable(matchOf(q, part ? { ...p, ...part } : p, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
-  const fits = (p: SourcePassage) => fitsAs(p, p.matched);
+  const fits = (p: SourcePassage) => fitsAs(p, p.matched) || (!!p.alsoMatched && fitsAs(p, p.alsoMatched));
   const key = (p: SourcePassage) => `${p.documentId} ${p.content}`;
   const quoted = new Set<string>();
   const out: SourcePassage[] = [];
@@ -184,10 +185,13 @@ export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): 
     quoted.add(key(pick));
     // A copy is quoted under the number of the passage it stands in for (its own may be stale: later searches renumber).
     const kept = pick === p ? p : { ...pick, index: p.index };
-    // The second section matched in a page given whole only when it fits too.
+    // Of the two sections matched in a page, those that fit: the second alone in the first's place.
     if (kept.alsoMatched && !fitsAs(kept, kept.alsoMatched)) {
       const { alsoMatched: _, ...rest } = kept;
       out.push(rest);
+    } else if (kept.alsoMatched && !fitsAs(kept, kept.matched)) {
+      const { alsoMatched, ...rest } = kept;
+      out.push({ ...rest, matched: alsoMatched });
     } else out.push(kept);
   }
   return out;

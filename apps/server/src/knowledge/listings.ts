@@ -20,17 +20,20 @@ export const LIST_TOTALS_ID = "lists:totals";
 /** Characters of a list's description given with its name: enough to tell what it lists. */
 const DESCRIPTION_MAX = 160;
 
-/** Units of time and money: «quanti anni», «how many days», «combien de temps» ask a duration, an age or a price. */
-const UNITS = String.raw`(?:anni|giorni|mesi|ore|minuti|settimane|euro|soldi|years?|days?|hours?|minutes?|weeks?|months?|euros?|dollars?|money|a[ñn]os|d[ií]as|horas|minutos|semanas|meses|reais|dinheiro|dinero|jahre|tage|stunden|minuten|wochen|monate|geld|ans|ann[ée]es|jours|heures|semaines|mois|temps|argent|ani|zile|luni|s[ăa]pt[ăa]m[âa]ni|lei|bani|let|dni|ur|minut|tednov|mesecev|evrov|denarja|[čc]asa|vjet|dit[ëe]?|or[ëe]|muaj|lek[ëe]?|років|днів|годин|хвилин|тижнів|місяців|гривень|грошей|часу)`;
+/** Units of time, money and repeats: «quanti anni», «how many days», «combien de temps», «quante volte» ask a duration, an age, a price or how often. */
+const UNITS = String.raw`(?:volte|vezes|veces|times|fois|ori|anni|giorni|mesi|ore|minuti|settimane|euro|soldi|years?|days?|hours?|minutes?|weeks?|months?|euros?|dollars?|money|a[ñn]os|d[ií]as|horas|minutos|semanas|meses|reais|dinheiro|dinero|jahre|tage|stunden|minuten|wochen|monate|geld|ans|ann[ée]es|jours|heures|semaines|mois|temps|argent|ani|zile|luni|s[ăa]pt[ăa]m[âa]ni|lei|bani|let|dni|ur|minut|tednov|mesecev|evrov|denarja|[čc]asa|krat|vjet|dit[ëe]?|or[ëe]|muaj|lek[ëe]?|років|днів|годин|хвилин|тижнів|місяців|гривень|грошей|часу|разів)`;
 /** Words after «number of» that make it a phone, a file or an account number, not a count. */
-const IDS = String.raw`(?:tel[eé]fon\p{L}*|tel|fax|cellulare|celular|m[oó]vil|telem[oó]vel|mobil\p{L}*|whatsapp|protocol\p{L}*|pratica|processo|expediente|dosar|conto|conta|cuenta|cont|partita|codice|carta|cart[aã]o|tarjeta|card|documento|registro|registo|[îi]nregistrare|identifica\p{L}*|emergen\p{L}*|urgen\p{L}*|centralino|ufficio|sportello|vigili|polizia|carabinieri|comando|segreteria|riferimento|referencia|matricola|civico|ticket|contribuinte|faks\p{L}*|llogari\p{L}*|kart\p{L}*|dokument\p{L}*|emergjenc\p{L}*)`;
+const IDS = String.raw`(?:tel[eé]fon\p{L}*|tel|fax|cell\p{L}*|celular|m[oó]vil|telem[oó]vel|mobil\p{L}*|whatsapp|protocol\p{L}*|pratica|processo|expediente|dosar|conto|conta|cuenta|cont|partita|codice|carta|cart[aã]o|tarjeta|card|documento|registro|registo|[îi]nregistrare|identifica\p{L}*|emergen\p{L}*|urgen\p{L}*|centralino|ufficio|sportello|vigili|polizia|carabinieri|comando|segreteria|riferimento|referencia|matricola|civico|ticket|contribuinte|dni|nie|nif|cif|cpf|cnp|iban|passaport\p{L}*|pasaport\p{L}*|passport\p{L}*|patente|licen[cç]\p{L}*|faks\p{L}*|llogari\p{L}*|kart\p{L}*|dokument\p{L}*|emergjenc\p{L}*)`;
+/** Words of a payment after «totale del»: «il totale del pagamento» is an amount, not a count. */
+const PAYMENT = String.raw`(?:pagament\p{L}*|pagare|importo|importi|dovut\p{L}*|versament\p{L}*|cost\p{L}*|spes\p{L}*|rat[ae]|tass\p{L}*|tribut\p{L}*|bollett\p{L}*|fattur\p{L}*|canone|conto|ordine|carrello|acconto|saldo)`;
 /** Words of a price, a cost or a duration after «wie viel», «koliko», «скільки», «كم». */
-const PRICE = String.raw`(?:kostet|kosten|kostest|geld|zeit|euro|uhr|geb[üu]hr\p{L}*|zahlt?|zahle|zahlen|dauert|stane|stanejo|stal\p{L}*|ko[sš]ta\p{L}*|коштує|коштують|коштуватиме|платити|سعر|يكلف|تكلف|تكلفة|ثمن|رسوم|الرسوم|الوقت|يوما|يوم|ساعة|ساعات|دقيقة|سنة|عمر|عمري|الساعة)`;
+const PRICE = String.raw`(?:kostet|kosten|kostest|kostenlos|betr[äa]gt|betragen|bezahl\p{L}*|zahlst|geld|zeit|euro|uhr|geb[üu]hr\p{L}*|zahlt?|zahle|zahlen|dauert|stane|stanejo|stal\p{L}*|ko[sš]ta\p{L}*|коштує|коштують|коштуватиме|платити|سعر|يكلف|تكلف|تكلفة|ثمن|رسوم|الرسوم|الوقت|يوما|يوم|ساعة|ساعات|دقيقة|سنة|عمر|عمري|الساعة)`;
 
 /**
- * Words that ask how many there are, in the languages the server speaks. A price («quanto costa», «wie viel kostet»,
- * «多少钱»), a duration or age («quanti anni», «combien de temps») and a phone or file number («numero di telefono»,
- * «phone number of») are not counts and do not match.
+ * Words that ask how many there are, in the languages the server speaks. A price or a fee («quanto costa», «wie viel
+ * kostet», «il totale del pagamento», «多少钱», «收费多少»), a duration, an age or how often («quanti anni», «combien de temps»,
+ * «quante volte», «koliko je ura») and a phone, file or ID number («numero di telefono», «número de DNI», «the number of
+ * the office», «手机号多少») are not counts and do not match.
  */
 const HOW_MANY = new RegExp(
   [
@@ -38,13 +41,13 @@ const HOW_MANY = new RegExp(
     String.raw`\bquant[ie]\b(?!\s+${UNITS}\b)`,
     String.raw`\bquant[oa]s\b(?!\s+${UNITS}\b)`,
     String.raw`\bcu[aá]nt[oa]s\b(?!\s+${UNITS}(?![\p{L}]))`,
-    String.raw`\btotale\s+(?:de[il]|degli|delle|di)\b`,
+    String.raw`\btotale\s+(?:de[il]|degli|delle|di)\s+(?!${PAYMENT}(?![\p{L}]))\p{L}`,
     String.raw`\bnumero\s+(?:totale|complessivo)\b`,
     String.raw`\bnumero\s+(?:di|dei|degli|delle)\s+(?!${IDS}(?![\p{L}]))\p{L}`,
     String.raw`\bn[uú]mero\s+(?:total\s+)?(?:de|dos|das)\s+(?!${IDS}(?![\p{L}]))\p{L}`,
     // English, French, German
     String.raw`\bhow\s+many\b(?!\s+${UNITS}\b)`,
-    String.raw`(?<!\b(?:phone|telephone|fax|mobile|contact|case|reference|account|registration|tax|id|tracking|order|ticket|house|street)\s+)\bnumber\s+of\b`,
+    String.raw`(?<!\b(?:phone|telephone|fax|mobile|contact|case|reference|account|registration|tax|id|tracking|order|ticket|house|street)\s+)\bnumber\s+of\b(?!\s+(?:the|your|my|our|this|that|an?)\b)`,
     String.raw`\btotal\s+number\b`,
     String.raw`\bcombien\s+(?:de\s+|d['’]\s*)(?!${UNITS}(?![\p{L}]))`,
     String.raw`\bcombien\s+(?:y\s+a[\s-]+t[\s-]+il|il\s+y\s+a|sont|en\s+(?:a[\s-]+t[\s-]+il|existe|compte))`,
@@ -55,7 +58,7 @@ const HOW_MANY = new RegExp(
     // Romanian (ț and the older ţ), Slovenian, Albanian
     String.raw`(?<![\p{L}])c[âa](?:te|[țţt]i)(?![\p{L}])(?!\s+${UNITS}(?![\p{L}]))`,
     String.raw`(?<![\p{L}])num[ăa]rul\s+(?:total\s+)?(?:de|al|a)\s+(?!${IDS}(?![\p{L}]))\p{L}`,
-    String.raw`\bkoliko\b(?!\s+(?:${PRICE}|${UNITS})(?![\p{L}]))`,
+    String.raw`\bkoliko\b(?!\s+(?:je\s+|so\s+|bo\s+)?(?:${PRICE}|${UNITS}|ura)(?![\p{L}]))`,
     String.raw`(?<![\p{L}])število(?![\p{L}])`,
     String.raw`\bnumri\s+(?:total\b|i\s+(?!${IDS}(?![\p{L}]))\p{L})`,
     String.raw`(?<![\p{L}])sa\s+(?:shum[eë]\s+)?\p{L}+\s+(?:ka|ke|kemi|keni|kan[eë]|jan[eë]|ekzistojn[eë])(?![\p{L}])`,
@@ -63,10 +66,10 @@ const HOW_MANY = new RegExp(
     String.raw`(?<![\p{L}])скільки(?![\p{L}])(?!\s+(?:${PRICE}|${UNITS})(?![\p{L}]))`,
     String.raw`(?<![\p{L}])кількість(?![\p{L}])`,
     String.raw`(?<![\p{L}])كم(?![\p{L}])(?!\s+(?:من\s+)?${PRICE}(?![\p{L}]))`,
-    String.raw`(?<![\p{L}])(?:و|ب|ال|وال)?(?:عدد|إجمالي)(?![\p{L}])`,
+    String.raw`(?<![\p{L}])(?:و|ب|ال|وال)?عدد(?![\p{L}])`,
     // Japanese, Chinese (not «多少钱», nor «号码是多少», a number asked for)
     String.raw`いくつ|何件|何個|何種類|件数|何人|何名|何か所|何カ所|何ヶ所|何箇所|総数`,
-    String.raw`(?<!(?:号码|號碼|电话|電話|费用|費用|价格|價格|价钱|價錢|时间|時間|地址|邮编|郵編)(?:是)?)多少(?!钱|錢|费|費|元|块|塊|时间|時間|天|小时|小時|分钟|分鐘|岁|歲|号|號)`,
+    String.raw`(?<!(?:号码|號碼|号|號|电话|電話|费用|費用|收费|收費|价格|價格|价钱|價錢|时间|時間|地址|邮编|郵編|交|付|缴|繳|花)(?:是|要|大概|大约|大約)?)多少(?!钱|錢|费|費|元|块|塊|时间|時間|天|小时|小時|分钟|分鐘|岁|歲|号|號)`,
     String.raw`[几幾](?:个|個|项|項|场|場|家|种|種|类|類|位|所|次|条|條|篇|件|座|间|間|处|處|名)|数量|數量|总数|總數|总共有|總共有`,
   ].join("|"),
   "iu",

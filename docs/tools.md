@@ -400,7 +400,7 @@ Everything goes through the API, so a helpdesk or chat tool can carry the conver
 | Receive the visitor's messages | `message.received` webhook |
 | Hand back or resolve | `POST /v1/admin/conversations/{id}/release` `{ resolve }` |
 
-Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
+Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`; resume with the last frame's `id:`, an opaque position since 1.0.55, see [api.md](api.md#compatibility)) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
 
 #### The name visitors see
 
