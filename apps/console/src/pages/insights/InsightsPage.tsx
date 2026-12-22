@@ -20,7 +20,7 @@ import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-s
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, FlaskConical, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, FlaskConical, type LucideIcon } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
@@ -193,9 +193,9 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
 /**
  * A card of rows: its title, a line about it, the rows or a sentence when there are none. A long list shows its first
  * rows and offers the rest ("Show all (21)"); the lists of visitors' questions name feminine things in Italian. `rows`:
- * how the rows share their columns, by the list's own width (`@container/list`).
+ * how the rows share their columns, by the list's own width (`@container/list`). `foot`: what follows the rows.
  */
-function ListCard({ title, hint, empty, rows = "", children }: { title: string; hint?: string; empty: string; rows?: string; children: React.ReactNode[] }) {
+function ListCard({ title, hint, empty, rows = "", foot, children }: { title: string; hint?: string; empty: string; rows?: string; foot?: React.ReactNode; children: React.ReactNode[] }) {
   const { t, lang } = useI18n();
   const list = useFirstRows(children);
   return (
@@ -216,6 +216,7 @@ function ListCard({ title, hint, empty, rows = "", children }: { title: string; 
             <p className="text-muted-foreground">{empty}</p>
           )}
           <ShowAll list={list} label={t("Show all ({0})", formats(lang).num(children.length))} />
+          {foot}
         </div>
       </CardContent>
     </Card>
@@ -281,6 +282,35 @@ function Asked({ text, at, className = "flex-1 basis-56" }: { text: string; at?:
   );
 }
 
+/**
+ * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
+ * console's «Answered»): each with when its answer was written. Asked again without an answer, a gap is open again.
+ */
+function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) {
+  const { t, lang } = useI18n();
+  const [open, setOpen] = React.useState(false);
+  const id = React.useId();
+  return (
+    <div className="flex w-full flex-col items-start gap-4">
+      <Button type="button" variant="link" size="inline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
+        <ChevronRight aria-hidden="true" className={cn("transition-transform", open && "rotate-90")} />
+        {t("Answered ({0})", f.num(gaps.length))}
+      </Button>
+      <div id={id} hidden={!open} className="w-full">
+        <ul className="flex flex-col divide-y">
+          {gaps.map((q, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+              <Asked text={maskedText(t, q.question)} />
+              <Times count={q.count} f={f} />
+              <span className="text-sm text-muted-foreground">{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 type Open =
   | { kind: "suite"; question: string }
   | { kind: "suggestion"; question: string }
@@ -339,8 +369,12 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const config = can("config:write");
   const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
-  // The gaps still open first: one a verified answer was saved for since (the server says so) has nothing left to do.
-  const gaps = [...ins.knowledgeGaps.filter((q) => !q.answer), ...ins.knowledgeGaps.filter((q) => q.answer)];
+  // The gaps still open, those a verified answer was saved for since, and how many open ones the server does not list
+  // (asked less often).
+  const gaps = ins.knowledgeGaps.filter((q) => !q.answer);
+  const answered = ins.knowledgeGaps.filter((q) => q.answer);
+  const unlisted = Math.max(0, (ins.knowledgeGapsOpen ?? 0) - gaps.length);
+  const still = unlisted ? t("Gaps still open, asked less often: {0}.", f.num(unlisted)) : null;
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
   const said = (row: string, words: string) => (done.has(row) ? words : null);
   const mark = (row: string) => setDone((was) => new Set(was).add(row));
@@ -352,7 +386,13 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           key="gaps"
           title={t("Knowledge gaps")}
           hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
-          empty={t("No gaps in this period.")}
+          empty={still ?? (answered.length ? t("Every gap of this period has an answer.") : t("No gaps in this period."))}
+          foot={
+            <>
+              {still && gaps.length ? <p className="text-muted-foreground">{still}</p> : null}
+              {answered.length ? <Answered gaps={answered} f={f} /> : null}
+            </>
+          }
         >
           {gaps.map((q, i) => {
             // A copy of a visitor's words: shown masked as on screen, and masked again by the server when saved.
@@ -368,7 +408,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                     {corrects ? (
                       <AddButton
                         label={t("Write the answer")}
-                        done={q.answer ? t("Saved as a verified answer") : said(`gap:${text}`, t("Saved as a verified answer"))}
+                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
                         question={text}
                         onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
                       />

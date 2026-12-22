@@ -202,22 +202,56 @@ describe("Insights: the figures", () => {
 });
 
 describe("Insights: the lists", () => {
-  it("offers nothing more on a gap or a rating the server knows an answer was saved for, the open gaps first", async () => {
-    const at = "2026-12-20T10:00:00Z";
-    const saved = { sourceId: "s1", answerId: "v1", at };
-    quoted = {
-      knowledgeGaps: [
-        { question: "Quando apre la piscina?", count: 9, lastAskedAt: at, answer: saved },
-        { question: "Dove si paga la mensa?", count: 2, lastAskedAt: at },
-      ],
-      downvoted: [{ conversationId: "c1", messageId: "m1", question: "Orari?", answer: "Dalle 9.", comment: null, createdAt: at, corrected: saved }],
-    };
+  const at = "2026-12-20T10:00:00Z";
+  const saved = { sourceId: "s1", answerId: "v1", at };
+  const gap = (question: string, count: number, answered = false) => ({ question, count, lastAskedAt: at, ...(answered ? { answer: saved } : {}) });
+  const gaps = async () => (await screen.findByRole("heading", { name: "Lacune nei contenuti" })).closest<HTMLElement>('[data-slot="card"]')!;
+
+  it("folds the gaps an answer was saved for since under «Risolte», closed, and counts the open ones not listed", async () => {
+    quoted = { knowledgeGaps: [gap("Quando apre la piscina?", 9, true), gap("Dove si paga la mensa?", 2), gap("Orari della biblioteca?", 1, true)], knowledgeGapsOpen: 13 };
     show(<InsightsPage />, "/console/insights");
-    const open = await screen.findByRole("button", { name: "Scrivi la risposta: Dove si paga la mensa?" });
-    const done = screen.getByRole("button", { name: "Salvata come risposta verificata: Quando apre la piscina?" });
-    expect(done.getAttribute("aria-disabled")).toBe("true");
-    expect(open.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Salvata come risposta verificata: Orari?" }).getAttribute("aria-disabled")).toBe("true");
+    const card = within(await gaps());
+    expect(card.getByRole("button", { name: "Scrivi la risposta: Dove si paga la mensa?" })).toBeTruthy();
+    expect(card.queryByRole("button", { name: /Quando apre la piscina/ })).toBeNull();
+    // 13 open, one of them listed.
+    expect(card.getByText("Lacune ancora aperte, chieste meno spesso: 12.")).toBeTruthy();
+    const fold = card.getByRole("button", { name: "Risolte (2)" });
+    const list = document.getElementById(fold.getAttribute("aria-controls")!)!;
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    fireEvent.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    const rows = [...list.querySelectorAll("li")].map((li) => li.textContent!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/^Quando apre la piscina\?.*Risposta scritta il .*2026/);
+    fireEvent.click(fold);
+    expect(list.hidden).toBe(true);
+  });
+
+  it("says every gap has an answer only when none is open, listed or not", async () => {
+    quoted = { knowledgeGaps: [gap("Quando apre la piscina?", 9, true)], knowledgeGapsOpen: 0 };
+    show(<InsightsPage />, "/console/insights");
+    expect(within(await gaps()).getByText("Tutte le lacune di questo periodo hanno una risposta.")).toBeTruthy();
+    cleanup();
+    quoted = { knowledgeGaps: [gap("Quando apre la piscina?", 9, true)], knowledgeGapsOpen: 4 };
+    show(<InsightsPage />, "/console/insights");
+    const card = within(await gaps());
+    expect(card.getAllByText("Lacune ancora aperte, chieste meno spesso: 4.")).toHaveLength(1);
+    expect(card.queryByText("Tutte le lacune di questo periodo hanno una risposta.")).toBeNull();
+    cleanup();
+    // A server before 1.0.55 says nothing of either.
+    quoted = { knowledgeGaps: [] };
+    show(<InsightsPage />, "/console/insights");
+    const none = within(await gaps());
+    expect(none.getByText("Nessuna lacuna in questo periodo.")).toBeTruthy();
+    expect(none.queryByRole("button", { name: /^Risolte/ })).toBeNull();
+  });
+
+  it("offers nothing more on a rating the server knows an answer was saved for", async () => {
+    quoted = { downvoted: [{ conversationId: "c1", messageId: "m1", question: "Orari?", answer: "Dalle 9.", comment: null, createdAt: at, corrected: saved }] };
+    show(<InsightsPage />, "/console/insights");
+    expect((await screen.findByRole("button", { name: "Salvata come risposta verificata: Orari?" })).getAttribute("aria-disabled")).toBe("true");
     expect(screen.queryByRole("button", { name: /^Correggi/ })).toBeNull();
   });
 });

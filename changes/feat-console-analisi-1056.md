@@ -19,9 +19,10 @@
 
 - **The new console (preview): Insights knows what was already answered.** A gap, or an answer rated not helpful, that
   got a verified answer still offered «Scrivi la risposta» or «Correggi questa risposta» once the page was opened
-  again; it now says «Salvata come risposta verificata», and the gaps still open come first. A site or an assistant
-  chosen in a shared address shows in the filters even when it was deleted since or is the only one, so it can be taken
-  off; the page said «Tutti i siti» while it was filtered.
+  again. Those gaps are now folded under «Risolte (3)» with the date their answer was written, as in the classic
+  console, and the card says how many open gaps it does not list; the rating says «Salvata come risposta verificata».
+  A site or an assistant chosen in a shared address shows in the filters even when it was deleted since or is the only
+  one, so it can be taken off; the page said «Tutti i siti» while it was filtered.
 - **The new console (preview): small things in Conversations and Insights.** A share of 0 has no ring (it read as an
   empty radio button); an anonymous visitor is said to be so once; a title takes three lines on a phone; the count of
   the filtered list reads «2 conversazioni su 2»; a test case's phrases are «Frasi attese nella risposta (facoltativo)»;
