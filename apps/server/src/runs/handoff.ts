@@ -8,7 +8,7 @@ import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
 import { auxAlias, helperModels, summarizeForHandoff } from "./assist.js";
 import { forModel, visitorTurns } from "./visitorText.js";
-import { handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, handoffShown, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
@@ -258,7 +258,7 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const url = own?.url ?? p.assistant.handoff.url;
   if (state === "closed") {
     return {
-      ...closedText(hours!, status!, language.language, language.found, now),
+      ...closedText(hours!, status!, language.language, language.found, now, addressOf(p.assistant)),
       url,
       ...contacts,
       requestedAt: now.toISOString(),
@@ -273,9 +273,9 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const recorded = state?.taken
     ? null
     : outside
-      ? recordedText(hours!, status!, language.language, now)
+      ? recordedText(hours!, status!, language.language, now, addressOf(p.assistant))
       : team && !team.status.open
-        ? texts(language.language).handoffRecordedSoon
+        ? texts(language.language, addressOf(p.assistant)).handoffRecordedSoon
         : null;
   // Every open tab (and a reload) shows the wait and its limit.
   if (state?.waiting && deps.bus) {

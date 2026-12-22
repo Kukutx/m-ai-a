@@ -7,6 +7,7 @@ import { LANG, plural, tx } from "../lib/i18n.js";
 import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
+import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
 import { correctButton } from "./answers.js";
@@ -527,7 +528,8 @@ export async function inbox(main) {
           ),
         )
       : null,
-    h("div", { class: "ib-rail-foot" }, alertsBox(), staleSetting(hours), canReply ? h("a", { class: "ib-foot-link", href: "#/replies", text: tx("Quick replies") }) : null),
+    // First: whether I count as available for visitors (1.0.55), for those who answer.
+    h("div", { class: "ib-rail-foot" }, canReply ? presenceBox() : null, alertsBox(), staleSetting(hours), canReply ? h("a", { class: "ib-foot-link", href: "#/replies", text: tx("Quick replies") }) : null),
   );
 
   // ------------------------------------------------------------ list (middle)

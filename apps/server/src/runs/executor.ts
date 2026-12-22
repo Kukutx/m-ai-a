@@ -721,7 +721,7 @@ export class RunExecutor {
           lang: spoken.language,
           ...(team && away
             ? {
-                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date()),
+                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date(), addressOf(job.assistant)),
                 away: card.away,
                 leave: card.leave,
                 stay: card.stay,
