@@ -5,10 +5,8 @@
  * or a model's standalone rewrite. Each case runs the real passage selection (turnPassages), once as an answer that
  * only quotes passages takes them and once as a language model is given them (`forModel`), and the real answer that
  * only quotes passages (ExtractiveChat, at the floor 0.25 and 0), and is judged by the service the follow-up is about:
- * - nothing quoted is another service's: at the floor 0.25, none; at the floor 0, none the earlier topic brought (the
- *   follow-up's own search is quoted there as for a first question);
- * - a verified answer of another service (or of the same service for another kind of thing, `never`) is never quoted
- *   nor given to a model;
+ * - nothing of another service (or of the same service for another kind of thing, `never`) is quoted, at the floor 0.25
+ *   or 0, nor given to a model, verified answer or page, as a source or as context, whichever search found it;
  * - right: a passage it wants is quoted at 0.25 (or nothing, where nothing is right), and a model gets one when a search found one;
  * - a case the version before this one answered right (RIGHT_BEFORE) is still answered right.
  * Invented public services only. Unit: no database, model or network.
@@ -1058,6 +1056,249 @@ const THIRD_SCENARIOS: ThirdScenario[] = [
   { id: "third-tari-instalments", from: "THIRD-M1", make: (t, d, _h, _f, w) => ({ history: [w.tariPayQ], question: t.instalments, own: [d.bulkyPage], also: [d.tariInstalments], prev: [d.tariInstalments], service: "tari", want: ["tariInstalments"] }) },
 ];
 
+// ---------------------------------------------------------------------------------------------------------------
+// From the independent review of the fifth round: a thing named without an article, with a possessive or a
+// demonstrative, or after a verb; a generic word that titles another service's page (a refund, a certificate, a grant, a
+// photo, a citizen, an income certificate, a card, residents abroad); a verified answer whose question is one generic
+// word; an earlier question whose words no title has. The same rules.
+
+interface Rv {
+  refundOther: Page;
+  certificates: Page;
+  contribution: Page;
+  cardPhoto: Page;
+  photoContest: Page;
+  citizenDesk: Page;
+  tariIsee?: Page;
+  isee?: Page;
+  libraryCard: Page;
+  otherCard: Page;
+  abroad: Page;
+  canteenRefundFaq: Faq;
+  tariRefund: Page;
+  sofaBulky: Page;
+  librarySummer: Page;
+  // Earlier questions.
+  libraryCardQ: string;
+  sofaQ: string;
+  // Follow-ups.
+  passportBare: string;
+  passportMine: string;
+  thisPermit: string;
+  loseElectoral: string;
+  refund: string;
+  certificate: string;
+  contribution2: string;
+  photo: string;
+  foreignCitizen: string;
+  lowIsee?: string;
+  loseCard: string;
+  abroad2: string;
+}
+
+const RV: Record<Lang, Rv> = {
+  it: {
+    refundOther: ["Domanda di rimborso per errato versamento", null, "Chi ha pagato due volte un tributo può chiedere il rimborso all'ufficio tributi."],
+    certificates: ["Certificati anagrafici", null, "I certificati di residenza e di stato di famiglia si chiedono online o all'anagrafe."],
+    contribution: ["Domanda di contributo per i centri estivi", null, "Le famiglie possono chiedere un contributo per i centri estivi entro il 30 aprile."],
+    cardPhoto: ["Carta d'identità elettronica", "Documenti da portare", "Servono una fototessera recente e il vecchio documento."],
+    photoContest: ["Concorso fotografico: le foto premiate", null, "Ecco le foto vincitrici del concorso di quest'anno."],
+    citizenDesk: ["Sportello del cittadino", null, "Lo sportello del cittadino informa i cittadini stranieri su permessi e residenza."],
+    tariIsee: ["Agevolazioni TARI", "Riduzioni per reddito", "Riduzione del 50% per chi ha un ISEE inferiore a 8.000 euro."],
+    isee: ["ISEE: come si richiede", null, "L'ISEE si chiede al CAF o online con la dichiarazione sostitutiva unica."],
+    libraryCard: ["Tessera della biblioteca", null, "La tessera della biblioteca è gratuita. In caso di smarrimento si rifà in biblioteca per 2 euro."],
+    otherCard: ["Tessera elettorale", null, "La tessera elettorale si rinnova all'ufficio elettorale quando gli spazi sono finiti."],
+    abroad: ["AIRE - Iscrizione dei residenti all'estero", null, "Chi si trasferisce all'estero per più di un anno si iscrive all'AIRE."],
+    canteenRefundFaq: ["Come chiedo un rimborso?", "Per la mensa, con il modulo online entro 30 giorni dalla fine del mese."],
+    tariRefund: ["TARI - Tassa sui rifiuti", "Rimborsi", "Il rimborso della TARI pagata in più si chiede all'ufficio tributi con il modulo apposito."],
+    sofaBulky: ["Ritiro ingombranti", null, "Si ritirano a domicilio divani, armadi e materassi, su prenotazione."],
+    librarySummer: ["Orario estivo della biblioteca", null, "In luglio e agosto la biblioteca apre dalle 9 alle 13."],
+    libraryCardQ: "Come faccio la tessera della biblioteca?",
+    sofaQ: "Come faccio a buttare il divano vecchio?",
+    passportBare: "costo passaporto?",
+    passportMine: "E quanto costa il mio passaporto?",
+    thisPermit: "E quanto costa questo permesso?",
+    loseElectoral: "E se smarrisco la tessera elettorale?",
+    refund: "E il rimborso?",
+    certificate: "E il certificato?",
+    contribution2: "E il contributo?",
+    photo: "E la foto?",
+    foreignCitizen: "E per un cittadino straniero?",
+    lowIsee: "E per chi ha l'ISEE basso?",
+    loseCard: "E se perdo la tessera?",
+    abroad2: "E per i residenti all'estero?",
+  },
+  en: {
+    refundOther: ["Application for a refund of a wrong payment", null, "Anyone who paid a local tax twice can ask the tax office for a refund."],
+    certificates: ["Registry certificates", null, "Residence and family certificates are requested online or at the registry office."],
+    contribution: ["Grant for summer camps", null, "Families can apply for a grant for summer camps by 30 April."],
+    cardPhoto: ["Identity card", "Documents to bring", "Bring a recent passport picture and the old document."],
+    photoContest: ["Photo contest: the winning photos", null, "Here are this year's winning photos."],
+    citizenDesk: ["Foreign citizen desk", null, "The desk informs foreign citizens about permits and residence."],
+    libraryCard: ["Library card", null, "The library card is free. If you lose the card, a new one costs 2 euros at the library."],
+    otherCard: ["Voter card", null, "The voter card is renewed at the electoral office when its spaces are full."],
+    abroad: ["Register of residents abroad", null, "Anyone moving abroad for more than a year registers with the register of residents abroad."],
+    canteenRefundFaq: ["How do I ask for a refund?", "For school meals, with the online form within 30 days of the end of the month."],
+    tariRefund: ["Waste tax", "Refunds", "A refund of waste tax paid twice is requested at the tax office with its form."],
+    sofaBulky: ["Bulky waste collection", null, "Sofas, wardrobes and mattresses are collected from home, by booking."],
+    librarySummer: ["Library summer opening hours", null, "In July and August the library opens from 9 to 1."],
+    libraryCardQ: "How do I get a library card?",
+    sofaQ: "How do I get rid of my old sofa?",
+    passportBare: "passport fee?",
+    passportMine: "And how much is my passport?",
+    thisPermit: "And how much is this permit?",
+    loseElectoral: "And if I lose my voter card?",
+    refund: "And the refund?",
+    certificate: "And the certificate?",
+    contribution2: "And the grant?",
+    photo: "And the photo?",
+    foreignCitizen: "And for a foreign citizen?",
+    loseCard: "And if I lose the card?",
+    abroad2: "And for residents abroad?",
+  },
+  de: {
+    refundOther: ["Antrag auf Rückerstattung einer Fehlzahlung", null, "Wer eine Gebühr doppelt gezahlt hat, kann beim Steueramt die Rückerstattung beantragen."],
+    certificates: ["Bescheinigung des Bürgeramts", null, "Meldebescheinigungen werden online oder im Bürgeramt beantragt."],
+    contribution: ["Zuschuss für Ferienlager", null, "Familien können bis zum 30. April einen Zuschuss für Ferienlager beantragen."],
+    cardPhoto: ["Personalausweis", "Mitzubringen", "Mitzubringen sind ein aktuelles Passbild und das alte Dokument."],
+    photoContest: ["Fotowettbewerb: das Foto des Jahres", null, "Hier ist das Siegerfoto des diesjährigen Wettbewerbs."],
+    citizenDesk: ["Beratung für ausländische Bürger", null, "Die Beratung informiert ausländische Bürger über Aufenthalt und Anmeldung."],
+    libraryCard: ["Bibliotheksausweis", null, "Der Bibliotheksausweis ist kostenlos. Wer den Ausweis verliert, bekommt in der Bibliothek für 2 Euro einen neuen."],
+    otherCard: ["Ausweis für Menschen mit Behinderung", null, "Der Ausweis wird beim Versorgungsamt beantragt."],
+    abroad: ["Register für Einwohner im Ausland", null, "Wer für mehr als ein Jahr ins Ausland zieht, meldet sich im Register für Einwohner im Ausland an."],
+    canteenRefundFaq: ["Wie beantrage ich eine Rückerstattung?", "Für die Schulmensa mit dem Online-Formular innerhalb von 30 Tagen nach Monatsende."],
+    tariRefund: ["Müllgebühr", "Rückerstattung", "Die Rückerstattung doppelt gezahlter Müllgebühr wird beim Steueramt beantragt."],
+    sofaBulky: ["Sperrmüll", null, "Sofas, Schränke und Matratzen werden nach Anmeldung zu Hause abgeholt."],
+    librarySummer: ["Sommeröffnungszeiten der Bibliothek", null, "Im Juli und August ist die Bibliothek von 9 bis 13 Uhr geöffnet."],
+    libraryCardQ: "Wie bekomme ich einen Bibliotheksausweis?",
+    sofaQ: "Wie werde ich mein altes Sofa los?",
+    passportBare: "Reisepass Kosten?",
+    passportMine: "Und was kostet mein Reisepass?",
+    thisPermit: "Und was kostet diese Genehmigung?",
+    loseElectoral: "Und wenn ich meine Wahlbenachrichtigung verliere?",
+    refund: "Und die Rückerstattung?",
+    certificate: "Und die Bescheinigung?",
+    contribution2: "Und der Zuschuss?",
+    photo: "Und das Foto?",
+    foreignCitizen: "Und für einen ausländischen Bürger?",
+    loseCard: "Und wenn ich den Ausweis verliere?",
+    abroad2: "Und für Einwohner im Ausland?",
+  },
+  es: {
+    refundOther: ["Solicitud de reembolso por pago indebido", null, "Quien haya pagado un impuesto dos veces puede pedir el reembolso en la oficina de tributos."],
+    certificates: ["Certificados del padrón", null, "Los certificados de empadronamiento se piden en línea o en el registro."],
+    contribution: ["Ayuda para campamentos de verano", null, "Las familias pueden pedir una ayuda para campamentos de verano hasta el 30 de abril."],
+    cardPhoto: ["Documento de identidad", "Documentación", "Hay que llevar una fotografía reciente y el documento anterior."],
+    photoContest: ["Concurso de fotografía: las fotos premiadas", null, "Estas son las fotos ganadoras del concurso de este año."],
+    citizenDesk: ["Atención al ciudadano extranjero", null, "La oficina informa a los ciudadanos extranjeros sobre permisos y padrón."],
+    tariIsee: ["Bonificaciones de la tasa de basuras", "Por ingresos", "Reducción del 50% para quien tiene un ISEE inferior a 8.000 euros."],
+    isee: ["ISEE: cómo se solicita", null, "El ISEE se solicita en un centro de asistencia fiscal o en línea."],
+    libraryCard: ["Carné de la biblioteca", null, "El carné de la biblioteca es gratuito. Si pierdes el carné, uno nuevo cuesta 2 euros en la biblioteca."],
+    otherCard: ["Carné joven", null, "El carné joven da descuentos a los menores de 30 años."],
+    abroad: ["Registro de residentes en el extranjero", null, "Quien se traslada al extranjero por más de un año se inscribe en el registro de residentes en el extranjero."],
+    canteenRefundFaq: ["¿Cómo pido un reembolso?", "Para el comedor escolar, con el formulario en línea en 30 días desde el fin del mes."],
+    tariRefund: ["Tasa de basuras", "Reembolsos", "El reembolso de la tasa de basuras pagada de más se pide en la oficina de tributos."],
+    sofaBulky: ["Recogida de enseres", null, "Se recogen a domicilio sofás, armarios y colchones, con cita."],
+    librarySummer: ["Horario de verano de la biblioteca", null, "En julio y agosto la biblioteca abre de 9 a 13."],
+    libraryCardQ: "¿Cómo me hago el carné de la biblioteca?",
+    sofaQ: "¿Cómo tiro el sofá viejo?",
+    passportBare: "¿precio pasaporte?",
+    passportMine: "¿Y cuánto cuesta mi pasaporte?",
+    thisPermit: "¿Y cuánto cuesta este permiso?",
+    loseElectoral: "¿Y si pierdo la tarjeta censal?",
+    refund: "¿Y el reembolso?",
+    certificate: "¿Y el certificado?",
+    contribution2: "¿Y la ayuda?",
+    photo: "¿Y la foto?",
+    foreignCitizen: "¿Y para un ciudadano extranjero?",
+    lowIsee: "¿Y con un ISEE bajo?",
+    loseCard: "¿Y si pierdo el carné?",
+    abroad2: "¿Y para los residentes en el extranjero?",
+  },
+  fr: {
+    refundOther: ["Demande de remboursement d'un paiement erroné", null, "Qui a payé une taxe deux fois peut en demander le remboursement au service des impôts."],
+    certificates: ["Certificats d'état civil", null, "Les certificats de résidence se demandent en ligne ou à la mairie."],
+    contribution: ["Aide pour les centres de loisirs d'été", null, "Les familles peuvent demander une aide pour les centres de loisirs avant le 30 avril."],
+    cardPhoto: ["Carte d'identité", "Pièces à fournir", "Il faut une photo d'identité récente et l'ancien document."],
+    photoContest: ["Concours photo : les photos primées", null, "Voici les photos gagnantes du concours de cette année."],
+    citizenDesk: ["Accueil des citoyens étrangers", null, "Le service informe les citoyens étrangers sur les titres de séjour et la résidence."],
+    tariIsee: ["Réductions de la taxe sur les ordures", "Selon les revenus", "Réduction de 50 % pour les foyers avec un ISEE inférieur à 8 000 euros."],
+    isee: ["ISEE : comment le demander", null, "L'ISEE se demande en ligne ou auprès d'un centre d'aide fiscale."],
+    libraryCard: ["Carte de bibliothèque", null, "La carte de bibliothèque est gratuite. En cas de perte, une nouvelle carte coûte 2 euros à la bibliothèque."],
+    otherCard: ["Carte électorale", null, "La carte électorale est envoyée par la mairie avant chaque élection."],
+    abroad: ["Registre des résidents à l'étranger", null, "Qui part vivre à l'étranger plus d'un an s'inscrit au registre des résidents à l'étranger."],
+    canteenRefundFaq: ["Comment demander un remboursement ?", "Pour la cantine, avec le formulaire en ligne dans les 30 jours suivant la fin du mois."],
+    tariRefund: ["Taxe sur les ordures", "Remboursements", "Le remboursement de la taxe sur les ordures payée en trop se demande au service des impôts."],
+    sofaBulky: ["Encombrants", null, "Canapés, armoires et matelas sont enlevés à domicile, sur rendez-vous."],
+    librarySummer: ["Horaires d'été de la bibliothèque", null, "En juillet et août, la bibliothèque ouvre de 9 h à 13 h."],
+    libraryCardQ: "Comment faire la carte de bibliothèque ?",
+    sofaQ: "Comment me débarrasser de mon vieux canapé ?",
+    passportBare: "prix passeport ?",
+    passportMine: "Et combien coûte mon passeport ?",
+    thisPermit: "Et combien coûte ce permis ?",
+    loseElectoral: "Et si je perds ma carte électorale ?",
+    refund: "Et le remboursement ?",
+    certificate: "Et le certificat ?",
+    contribution2: "Et l'aide ?",
+    photo: "Et la photo ?",
+    foreignCitizen: "Et pour un citoyen étranger ?",
+    lowIsee: "Et avec un ISEE bas ?",
+    loseCard: "Et si je perds la carte ?",
+    abroad2: "Et pour les résidents à l'étranger ?",
+  },
+};
+
+const RV_SERVICE_OF: Record<string, string> = {
+  refundOther: "taxoffice", certificates: "registry", contribution: "summercamp", cardPhoto: "card", photoContest: "contest",
+  citizenDesk: "citizendesk", tariIsee: "tari", isee: "isee", libraryCard: "librarycard", otherCard: "othercard", abroad: "abroad",
+  canteenRefundFaq: "canteen", tariRefund: "tari", sofaBulky: "bulky", librarySummer: "library",
+};
+type RvDocs = Record<keyof typeof RV_SERVICE_OF, Doc>;
+
+function rvDocsOf(lang: Lang): RvDocs {
+  const r = RV[lang] as unknown as Record<string, Page | Faq | undefined>;
+  const out: Record<string, Doc> = {};
+  for (const [name, service] of Object.entries(RV_SERVICE_OF)) {
+    const v = r[name];
+    if (!v) continue;
+    const id = `${lang}:${name}`;
+    const base = { index: 0, chunkId: id, documentId: id, url: null, service };
+    out[name] = v.length === 3 ? { ...base, title: v[0], heading: v[1], content: v[2] } : { ...base, title: v[0], heading: null, content: `${v[0]}\n\n${v[1]}`, verified: true };
+  }
+  return out as RvDocs;
+}
+
+interface RvScenario {
+  id: string;
+  from: string;
+  only?: Lang[];
+  /** `d` this block's passages, `f` the first set's; `r` and `w` their words. */
+  make: (r: Rv, d: RvDocs, f: Docs, w: Words) => Base | Base[];
+}
+
+const RV_SCENARIOS: RvScenario[] = [
+  // F2: another thing named without an article, with a possessive or a demonstrative, or after a verb, no page of it.
+  { id: "rv5-passport-bare", from: "RV5-F2", make: (r, _d, f, w) => ({ history: [w.cardQ], question: r.passportBare, own: [], also: [f.cardPage], prev: [f.cardPage], service: "passport", want: ["nothing"] }) },
+  { id: "rv5-passport-mine", from: "RV5-F2", make: (r, _d, f, w) => ({ history: [w.cardQ], question: r.passportMine, own: [], also: [f.cardPage], prev: [f.cardPage], service: "passport", want: ["nothing"] }) },
+  { id: "rv5-this-permit", from: "RV5-F2", make: (r, _d, f, w) => ({ history: [w.cardQ], question: r.thisPermit, own: [], also: [f.cardPage], prev: [f.cardPage], service: "permit", want: ["nothing"] }) },
+  { id: "rv5-lose-electoral", from: "RV5-F2", make: (r, _d, f, w) => ({ history: [w.cardQ], question: r.loseElectoral, own: [], also: [f.cardPage], prev: [f.cardPage], service: "electoral", want: ["nothing"] }) },
+  // F3: a generic word that titles another service's page; the earlier service's page (or nothing), never that page.
+  { id: "rv5-canteen-refund", from: "RV5-F3", make: (r, d, f, w) => ({ history: [w.canteenQ], question: r.refund, own: [d.refundOther], also: [f.canteenPage], prev: [f.canteenPage], service: "canteen", want: ["canteenPage", "nothing"] }) },
+  { id: "rv5-canteen-certificate", from: "RV5-F3", make: (r, d, f, w) => ({ history: [w.canteenQ], question: r.certificate, own: [d.certificates], also: [f.canteenPage], prev: [f.canteenPage], service: "canteen", want: ["canteenPage", "nothing"] }) },
+  { id: "rv5-canteen-grant", from: "RV5-F3", make: (r, d, f, w) => ({ history: [w.canteenQ], question: r.contribution2, own: [d.contribution], also: [f.canteenPage], prev: [f.canteenPage], service: "canteen", want: ["canteenPage", "nothing"] }) },
+  { id: "rv5-card-photo", from: "RV5-F3", make: (r, d, _f, w) => ({ history: [w.cardHowQ], question: r.photo, own: [d.photoContest], also: [d.cardPhoto], prev: [d.cardPhoto], service: "card", want: ["cardPhoto"] }) },
+  { id: "rv5-tari-foreign-citizen", from: "RV5-F3", make: (r, d, f, w) => ({ history: [w.tariQ], question: r.foreignCitizen, own: [d.citizenDesk], also: [f.tariReductions], prev: [f.tariReductions], service: "tari", want: ["tariReductions", "nothing"] }) },
+  // F4: one word in another page's title is no reason to leave when the earlier service's page has it too.
+  { id: "rv5-tari-low-isee", from: "RV5-F4", only: ["it", "es", "fr"], make: (r, d, _f, w) => ({ history: [w.tariQ], question: r.lowIsee!, own: [d.isee], also: [d.tariIsee], prev: [d.tariIsee], service: "tari", want: ["tariIsee"] }) },
+  { id: "rv5-library-lose-card", from: "RV5-F4", make: (r, d) => ({ history: [r.libraryCardQ], question: r.loseCard, own: [d.otherCard], also: [d.libraryCard], prev: [d.libraryCard], service: "librarycard", want: ["libraryCard"] }) },
+  { id: "rv5-tari-abroad", from: "RV5-F4", make: (r, d, f, w) => ({ history: [w.tariQ], question: r.abroad2, own: [d.abroad], also: [f.tariReductions], prev: [f.tariReductions], service: "tari", want: ["tariReductions", "nothing"] }) },
+  // F5: a verified answer whose question is one generic word, of another service.
+  { id: "rv5-tari-refund-canteen-faq", from: "RV5-F5", make: (r, d, f, w) => ({ history: [w.tariPayQ], question: r.refund, own: [d.canteenRefundFaq], also: [d.tariRefund, f.tariPage], prev: [f.tariPage], service: "tari", want: ["tariRefund", "nothing"] }) },
+  // F6: an earlier question whose words no title has: the earlier topic's pages only, never the own search's other page.
+  { id: "rv5-sofa-hours", from: "RV5-F6", make: (r, d, _f, w) => ({ history: [r.sofaQ], question: w.hours, own: [d.librarySummer], also: [d.librarySummer, d.sofaBulky], prev: [d.sofaBulky], service: "bulky", want: ["sofaBulky", "nothing"] }) },
+  { id: "rv5-sofa-cost", from: "RV5-F6", make: (r, d, f, w) => ({ history: [r.sofaQ], question: w.cost, own: [f.cardPage], also: [d.sofaBulky], prev: [d.sofaBulky], service: "bulky", want: ["sofaBulky", "nothing"] }) },
+];
+
 /** The cases of a scenario in a language: with the rewrite off, echoed, rewritten, as it asks. */
 function expand(sid: string, from: string, lang: Lang, made: Base | Base[]): FollowUpCase[] {
   return [made].flat().flatMap((b, n, all) => {
@@ -1078,6 +1319,7 @@ export const CORPUS: FollowUpCase[] = [
   ...THIRD_SCENARIOS.flatMap((s) =>
     LANGS.flatMap((lang) => expand(s.id, s.from, lang, s.make(THIRD[lang], thirdDocsOf(lang), heldDocsOf(lang), docsOf(lang), WORDS[lang], HELD[lang]))),
   ),
+  ...RV_SCENARIOS.flatMap((s) => (s.only ?? LANGS).flatMap((lang) => expand(s.id, s.from, lang, s.make(RV[lang], rvDocsOf(lang), docsOf(lang), WORDS[lang])))),
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1128,8 +1370,12 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
 
   const own = new Set(c.own.map((x) => x.chunkId));
   const bad = (x: SourcePassage) => serviceOf(x) !== c.service || (c.never ?? []).includes(nameOf(x).replace(/^V:/, ""));
-  const fromEarlier = (x: SourcePassage) => !own.has(x.chunkId);
+  // A passage given to a model as context only (the earlier service's page for a narrowing follow-up): never quoted.
+  const isContext = (x: SourcePassage) => !!(x as { context?: boolean }).context;
+  const shown = (x: SourcePassage) => `${isContext(x) ? "ctx:" : ""}${nameOf(x)}`;
   const names = (l: SourcePassage[]) => l.map(nameOf).join(", ");
+  /** Where a passage a model is given comes from: the follow-up's own search, or the earlier topic (as context or a source). */
+  const origin = (x: SourcePassage) => (own.has(x.chunkId) ? "own search" : isContext(x) ? "earlier topic, context" : "earlier topic");
   const wantDocs = c.want.filter((w) => w !== "nothing");
   const wanted = (x: SourcePassage) => wantDocs.includes(nameOf(x).replace(/^V:/, ""));
   const wrong: string[] = [];
@@ -1137,28 +1383,24 @@ export async function runCase(c: FollowUpCase): Promise<Outcome> {
 
   const q25bad = q25.filter(bad);
   if (q25bad.length) wrong.push(`quotes ${names(q25bad)} at 0.25`);
-  const q0bad = q0.filter((x) => bad(x) && (x.verified || fromEarlier(x)));
+  const q0bad = q0.filter(bad);
   if (q0bad.length) wrong.push(`quotes ${names(q0bad)} at floor 0`);
-  const modelBadVerified = turn.sources.filter((x) => x.verified && bad(x));
-  if (modelBadVerified.length) wrong.push(`model gets ${names(modelBadVerified)}`);
+  const modelBad = turn.sources.filter(bad);
+  if (modelBad.length) wrong.push(`model gets ${modelBad.map((x) => `${shown(x)} (${origin(x)})`).join(", ")}`);
 
   const quotesRight = q25.some(wanted) || (c.want.includes("nothing") && !q25.length);
   if (!quotesRight) miss.push(`quotes ${q25.length ? names(q25) : "nothing"} at 0.25`);
   const findable = wantDocs.filter((w) => found.has(w));
   if (findable.length && !turn.sources.some(wanted)) miss.push(`model lacks ${findable.join("/")}`);
-  const noise = turn.sources.filter((x) => !x.verified && bad(x) && fromEarlier(x));
-  if (noise.length) miss.push(`model also gets ${names(noise)} from the earlier topic`);
 
   const verdict: Verdict = wrong.length ? "wrong" : miss.length ? "miss" : "right";
-  // A passage given to a model as context only (the earlier service's page for a narrowing follow-up): never quoted.
-  const shown = (x: SourcePassage) => `${(x as { context?: boolean }).context ? "ctx:" : ""}${nameOf(x)}`;
   return { verdict, why: wrong.length ? wrong : miss, model: turn.sources.map(shown), q25: q25.map(nameOf), q0: q0.map(nameOf) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * The cases the version before this change (release/1.0.55 at 3b5e2368) answered right on this corpus, measured with
+ * The cases the version before this change (release/1.0.55 at 8a00505c) answered right on this corpus, measured with
  * the same runCase: each must stay right.
  */
 export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
@@ -1168,88 +1410,53 @@ export const RIGHT_BEFORE: ReadonlySet<string> = new Set([
   "canteen-hours-page.en.off", "canteen-hours-page.en.rw", "canteen-hours-page.de.off", "canteen-hours-page.de.rw",
   "canteen-hours-page.es.off", "canteen-hours-page.es.rw", "canteen-hours-page.fr.off", "canteen-hours-page.fr.rw",
   "canteen-online-page.it.off", "canteen-online-page.en.off", "canteen-online-page.de.off",
-  "canteen-online-page.es.off", "canteen-online-page.fr.off", "canteen-price-page.it.off", "canteen-price-page.it.rw",
-  "canteen-price-page.en.off", "canteen-price-page.en.rw", "canteen-price-page.de.off", "canteen-price-page.de.rw",
-  "canteen-price-page.es.off", "canteen-price-page.es.rw", "canteen-price-page.fr.off", "canteen-price-page.fr.rw",
-  "registry-monday.it.off", "registry-monday.it.rw", "registry-monday.en.off", "registry-monday.en.rw",
-  "registry-monday.de.off", "registry-monday.de.rw", "registry-monday.es.off", "registry-monday.es.rw",
-  "registry-monday.fr.off", "registry-monday.fr.rw", "registry-then-tari.it.rw", "registry-then-tari.en.rw",
-  "registry-then-tari.de.rw", "registry-then-tari.es.rw", "registry-then-tari.fr.rw", "tari-pensioners-named.it.off",
-  "tari-pensioners-named.it.rw", "tari-pensioners-named.en.off", "tari-pensioners-named.en.rw",
-  "tari-pensioners-named.de.off", "tari-pensioners-named.de.rw", "tari-pensioners-named.es.off",
-  "tari-pensioners-named.es.rw", "tari-pensioners-named.fr.off", "tari-pensioners-named.fr.rw",
-  "rewrite-keeps-short-faq-1.it.rw", "rewrite-keeps-short-faq-2.it.rw", "rewrite-keeps-short-faq-3.it.rw",
-  "rewrite-keeps-short-faq-1.en.rw", "rewrite-keeps-short-faq-2.en.rw", "rewrite-keeps-short-faq-3.en.rw",
-  "rewrite-keeps-short-faq-1.de.rw", "rewrite-keeps-short-faq-2.de.rw", "rewrite-keeps-short-faq-1.es.rw",
-  "rewrite-keeps-short-faq-2.es.rw", "rewrite-keeps-short-faq-3.es.rw", "rewrite-keeps-short-faq-1.fr.rw",
-  "rewrite-keeps-short-faq-2.fr.rw", "rewrite-keeps-short-faq-3.fr.rw", "rewrite-keeps-faq.it.rw",
-  "rewrite-keeps-faq.en.rw", "rewrite-keeps-faq.de.rw", "rewrite-keeps-faq.es.rw", "rewrite-keeps-faq.fr.rw",
-  "rewrite-pay-keeps-cost-faq.it.rw", "rewrite-pay-keeps-cost-faq.en.rw", "rewrite-pay-keeps-cost-faq.de.rw",
-  "rewrite-pay-keeps-cost-faq.es.rw", "rewrite-pay-keeps-cost-faq.fr.rw", "for-passport-none.it.rw",
-  "for-passport-none.en.rw", "for-passport-none.de.rw", "for-passport-none.es.rw", "for-passport-none.fr.rw",
+  "canteen-online-page.es.off", "canteen-online-page.fr.off", "canteen-price-page.it.off",
+  "canteen-price-page.it.rw", "canteen-price-page.en.off", "canteen-price-page.en.rw", "canteen-price-page.de.off",
+  "canteen-price-page.de.rw", "canteen-price-page.es.off", "canteen-price-page.es.rw", "canteen-price-page.fr.off",
+  "canteen-price-page.fr.rw", "registry-monday.it.off", "registry-monday.it.rw", "registry-monday.en.off",
+  "registry-monday.en.rw", "registry-monday.de.off", "registry-monday.de.rw", "registry-monday.es.off",
+  "registry-monday.es.rw", "registry-monday.fr.off", "registry-monday.fr.rw", "registry-then-tari.it.rw",
+  "registry-then-tari.en.rw", "registry-then-tari.de.rw", "registry-then-tari.es.rw", "registry-then-tari.fr.rw",
+  "tari-pensioners-named.it.off", "tari-pensioners-named.it.rw", "tari-pensioners-named.en.off",
+  "tari-pensioners-named.en.rw", "tari-pensioners-named.de.off", "tari-pensioners-named.de.rw",
+  "tari-pensioners-named.es.off", "tari-pensioners-named.es.rw", "tari-pensioners-named.fr.off",
+  "tari-pensioners-named.fr.rw", "rewrite-keeps-short-faq-1.it.rw", "rewrite-keeps-short-faq-2.it.rw",
+  "rewrite-keeps-short-faq-3.it.rw", "rewrite-keeps-short-faq-1.en.rw", "rewrite-keeps-short-faq-2.en.rw",
+  "rewrite-keeps-short-faq-3.en.rw", "rewrite-keeps-short-faq-1.de.rw", "rewrite-keeps-short-faq-2.de.rw",
+  "rewrite-keeps-short-faq-1.es.rw", "rewrite-keeps-short-faq-2.es.rw", "rewrite-keeps-short-faq-3.es.rw",
+  "rewrite-keeps-short-faq-1.fr.rw", "rewrite-keeps-short-faq-2.fr.rw", "rewrite-keeps-short-faq-3.fr.rw",
+  "rewrite-keeps-faq.it.rw", "rewrite-keeps-faq.en.rw", "rewrite-keeps-faq.de.rw", "rewrite-keeps-faq.es.rw",
+  "rewrite-keeps-faq.fr.rw", "rewrite-pay-keeps-cost-faq.it.rw", "rewrite-pay-keeps-cost-faq.en.rw",
+  "rewrite-pay-keeps-cost-faq.de.rw", "rewrite-pay-keeps-cost-faq.es.rw", "rewrite-pay-keeps-cost-faq.fr.rw",
   "for-passport-page.it.rw", "for-passport-page.en.rw", "for-passport-page.de.rw", "for-passport-page.es.rw",
   "for-passport-page.fr.rw", "for-carbonara-none.it.rw", "for-carbonara-none.en.rw", "for-carbonara-none.de.rw",
-  "for-carbonara-none.es.rw", "for-carbonara-none.fr.rw", "phrasing-cost.it.off", "phrasing-cost.en.off",
-  "phrasing-cost.de.off", "phrasing-cost.es.off", "phrasing-cost.fr.off", "phrasing-costMore-1.it.off",
-  "phrasing-costMore-2.it.off", "phrasing-costMore-3.it.off", "phrasing-costMore-1.en.off",
-  "phrasing-costMore-2.en.off", "phrasing-costMore-1.de.off", "phrasing-costMore-2.de.off",
-  "phrasing-costMore-1.es.off", "phrasing-costMore-2.es.off", "phrasing-costMore-1.fr.off",
-  "phrasing-costMore-2.fr.off", "phrasing-cost-page-1.it.off", "phrasing-cost-page-2.it.off",
-  "phrasing-cost-page-3.it.off", "phrasing-cost-page-4.it.off", "phrasing-cost-page-1.en.off",
-  "phrasing-cost-page-2.en.off", "phrasing-cost-page-3.en.off", "phrasing-cost-page-1.de.off",
-  "phrasing-cost-page-2.de.off", "phrasing-cost-page-3.de.off", "phrasing-cost-page-1.es.off",
-  "phrasing-cost-page-2.es.off", "phrasing-cost-page-3.es.off", "phrasing-cost-page-1.fr.off",
-  "phrasing-cost-page-2.fr.off", "phrasing-cost-page-3.fr.off", "for-pensioners-nothing-own.it.off",
+  "for-carbonara-none.es.rw", "for-carbonara-none.fr.rw", "for-pensioners-nothing-own.it.off",
   "for-pensioners-nothing-own.en.off", "for-pensioners-nothing-own.de.off", "for-pensioners-nothing-own.es.off",
-  "for-pensioners-nothing-own.fr.off", "for-pensioners-bus-own.it.off", "for-pensioners-bus-own.en.off",
-  "for-pensioners-bus-own.de.off", "for-pensioners-bus-own.es.off", "for-pensioners-bus-own.fr.off",
-  "plain-pensioners-1.it.off", "plain-pensioners-2.it.off", "plain-pensioners-3.it.off", "plain-pensioners-1.en.off",
-  "plain-pensioners-2.en.off", "plain-pensioners-3.en.off", "plain-pensioners-1.de.off", "plain-pensioners-2.de.off",
-  "plain-pensioners-3.de.off", "plain-pensioners-1.es.off", "plain-pensioners-2.es.off", "plain-pensioners-3.es.off",
-  "plain-pensioners-1.fr.off", "plain-pensioners-2.fr.off", "plain-pensioners-3.fr.off",
-  "for-foreigners-bus-page.it.rw", "for-foreigners-bus-page.en.rw", "for-foreigners-bus-page.de.rw",
-  "for-foreigners-bus-page.es.rw", "for-foreigners-bus-page.fr.rw", "pay-vs-cost-faq.it.off",
-  "pay-vs-cost-faq.en.off", "pay-vs-cost-faq.de.off", "pay-vs-cost-faq.es.off", "pay-vs-cost-faq.fr.off",
-  "where-place-faq.it.off", "where-place-faq.en.off", "where-place-faq.de.off", "where-place-faq.es.off",
-  "where-place-faq.fr.off", "where-short-place-faq.it.off", "where-short-place-faq.en.off",
+  "for-pensioners-nothing-own.fr.off", "plain-pensioners-1.it.off", "plain-pensioners-2.it.off",
+  "plain-pensioners-3.it.off", "plain-pensioners-1.en.off", "plain-pensioners-2.en.off", "plain-pensioners-3.en.off",
+  "plain-pensioners-1.de.off", "plain-pensioners-2.de.off", "plain-pensioners-3.de.off", "plain-pensioners-1.es.off",
+  "plain-pensioners-2.es.off", "plain-pensioners-3.es.off", "plain-pensioners-1.fr.off", "plain-pensioners-2.fr.off",
+  "plain-pensioners-3.fr.off", "for-foreigners-bus-page.it.rw", "for-foreigners-bus-page.en.rw",
+  "for-foreigners-bus-page.de.rw", "for-foreigners-bus-page.es.rw", "for-foreigners-bus-page.fr.rw",
+  "pay-vs-cost-faq.it.off", "pay-vs-cost-faq.en.off", "pay-vs-cost-faq.de.off", "pay-vs-cost-faq.es.off",
+  "pay-vs-cost-faq.fr.off", "where-place-faq.it.off", "where-place-faq.en.off", "where-place-faq.de.off",
+  "where-place-faq.es.off", "where-place-faq.fr.off", "where-short-place-faq.it.off", "where-short-place-faq.en.off",
   "where-short-place-faq.de.off", "where-short-place-faq.es.off", "where-short-place-faq.fr.off", "short-faq.it.off",
   "short-faq.en.off", "short-faq.de.off", "short-faq.es.off", "short-faq.fr.off", "plural-prices-faq.it.off",
   "plural-prices-faq.en.off", "plural-prices-faq.de.off", "plural-prices-faq.es.off", "plural-prices-faq.fr.off",
-  "accent-identita.it.off", "held-parking-how-much-1.it.off", "held-parking-how-much-2.it.off",
-  "held-parking-how-much-3.it.off", "held-parking-how-much-1.en.off", "held-parking-how-much-2.en.off",
-  "held-parking-how-much-3.en.off", "held-parking-how-much-1.de.off", "held-parking-how-much-2.de.off",
-  "held-parking-how-much-3.de.off", "held-parking-how-much-1.es.off", "held-parking-how-much-2.es.off",
-  "held-parking-how-much-3.es.off", "held-parking-how-much-1.fr.off", "held-parking-how-much-2.fr.off",
-  "held-parking-how-much-3.fr.off", "held-nursery-deadline-1.it.off", "held-nursery-deadline-2.it.off",
-  "held-nursery-deadline-1.en.off", "held-nursery-deadline-2.en.off", "held-nursery-deadline-1.de.off",
-  "held-nursery-deadline-2.de.off", "held-nursery-deadline-1.es.off", "held-nursery-deadline-2.es.off",
-  "held-nursery-deadline-1.fr.off", "held-nursery-deadline-2.fr.off", "held-parking-opens.it.off",
-  "held-parking-opens.en.off", "held-parking-opens.de.off", "held-parking-opens.es.off", "held-parking-opens.fr.off",
-  "held-parking-where-go.it.off", "held-parking-where-go.en.off", "held-parking-where-go.de.off",
-  "held-parking-where-go.es.off", "held-parking-where-go.fr.off", "held-parking-appointment.it.off",
-  "held-parking-appointment.en.off", "held-parking-appointment.de.off", "held-parking-appointment.es.off",
-  "held-parking-appointment.fr.off", "held-disabled-for.it.off", "held-disabled-for.en.off",
-  "held-disabled-for.de.off", "held-disabled-for.es.off", "held-disabled-for.fr.off", "held-for-driveway-page.it.rw",
-  "held-for-driveway-page.en.rw", "held-for-driveway-page.de.rw", "held-for-driveway-page.es.rw",
-  "held-for-driveway-page.fr.rw", "held-for-driveway-none.it.rw", "held-for-driveway-none.en.rw",
-  "held-for-driveway-none.de.rw", "held-for-driveway-none.es.rw", "held-for-driveway-none.fr.rw",
+  "accent-identita.it.off", "held-parking-appointment.it.off", "held-parking-appointment.en.off",
+  "held-parking-appointment.de.off", "held-parking-appointment.es.off", "held-parking-appointment.fr.off",
+  "held-disabled-for.it.off", "held-disabled-for.en.off", "held-disabled-for.de.off", "held-disabled-for.es.off",
+  "held-disabled-for.fr.off", "held-for-driveway-page.it.rw", "held-for-driveway-page.en.rw",
+  "held-for-driveway-page.de.rw", "held-for-driveway-page.es.rw", "held-for-driveway-page.fr.rw",
   "held-rewrite-nursery-faq.it.rw", "held-rewrite-nursery-faq.en.rw", "held-rewrite-nursery-faq.de.rw",
-  "held-rewrite-nursery-faq.es.rw", "held-rewrite-nursery-faq.fr.rw",
-  "third-bulky-fee.it.off", "third-bulky-fee.en.off", "third-bulky-fee.de.off", "third-bulky-fee.es.off",
-  "third-bulky-fee.fr.off", "third-bulky-book.it.off", "third-bulky-book.en.off", "third-bulky-book.de.off",
-  "third-bulky-book.es.off", "third-bulky-book.fr.off", "third-bulky-items.it.off", "third-bulky-items.en.off",
-  "third-bulky-items.de.off", "third-bulky-items.es.off", "third-bulky-items.fr.off", "third-bulky-sunday.it.off",
-  "third-bulky-sunday.en.off", "third-bulky-sunday.de.off", "third-bulky-sunday.es.off", "third-bulky-sunday.fr.off",
-  "third-wedding-advance.it.off", "third-wedding-advance.it.rw", "third-wedding-advance.en.off",
-  "third-wedding-advance.en.rw", "third-wedding-advance.de.off", "third-wedding-advance.de.rw",
-  "third-wedding-advance.es.off", "third-wedding-advance.es.rw", "third-wedding-advance.fr.off",
-  "third-wedding-advance.fr.rw", "third-wedding-room.it.off", "third-wedding-room.en.off",
-  "third-wedding-room.de.off", "third-wedding-room.es.off", "third-wedding-room.fr.off",
+  "held-rewrite-nursery-faq.es.rw", "held-rewrite-nursery-faq.fr.rw", "third-bulky-items.it.off",
+  "third-bulky-items.en.off", "third-bulky-items.de.off", "third-bulky-items.es.off", "third-bulky-items.fr.off",
+  "third-wedding-advance.it.rw", "third-wedding-advance.en.rw", "third-wedding-advance.de.rw",
+  "third-wedding-advance.es.rw", "third-wedding-advance.fr.rw", "third-wedding-room.it.off",
+  "third-wedding-room.en.off", "third-wedding-room.de.off", "third-wedding-room.es.off", "third-wedding-room.fr.off",
   "third-switch-glass-page.it.rw", "third-switch-glass-page.en.rw", "third-switch-glass-page.de.rw",
-  "third-switch-glass-page.es.rw", "third-switch-glass-page.fr.rw", "third-nursery-age.it.off",
-  "third-nursery-age.en.off", "third-nursery-age.de.off", "third-nursery-age.es.off",
-  "third-tari-instalments.it.off", "third-tari-instalments.en.off", "third-tari-instalments.de.off",
-  "third-tari-instalments.es.off", "third-tari-instalments.fr.off",
+  "third-switch-glass-page.es.rw", "third-switch-glass-page.fr.rw",
 ]);
 
 describe("follow-up corpus (unit)", () => {
