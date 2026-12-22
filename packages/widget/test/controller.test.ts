@@ -1772,6 +1772,21 @@ describe("an answer still being written when the conversation loads (e.g. after 
     }
   });
 
+  it("checked now and then until written: it takes the language it is written in (read aloud with its voice)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, writing()], nextCursor: null });
+      await s.chat.load("conv_1");
+      expect(s.chat.messages[1]!.lang).toBeUndefined();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, { ...written, lang: "en" } as Message], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(s.chat.messages[1]).toMatchObject({ status: "complete", lang: "en" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a question asked meanwhile waits for it in the queue, then goes: no conflict error", async () => {
     vi.useFakeTimers();
     try {
