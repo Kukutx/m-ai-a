@@ -17,6 +17,7 @@ import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
 import { OpenAICompatibleChat } from "../src/models/openaiCompatible.js";
 import { ENDPOINT_FAMILIES } from "../src/models/endpointRegions.js";
 import { defaultRegion, euSettingUntrue, regionOf } from "../src/models/region.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 import { createServices } from "../src/services.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
@@ -457,6 +458,13 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     const saved = await admin("POST", "/model-connections", { ...bedrock, model: ` ${bedrock.model} `, baseUrl: "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic" }, 201);
     expect(saved.model).toBe(bedrock.model);
     await refused("PATCH", `/model-connections/${saved.id}`, { baseUrl: null, apiKey: bedrock.apiKey });
+    // A change with the key pasted with more than the key: refused as such, at apiKey, and the saved key stays.
+    const [keyBefore] = await sql<{ api_key_enc: string }[]>`SELECT api_key_enc FROM model_connections WHERE id = ${saved.id}`;
+    const pasted = await call(app, adminKey, "PATCH", `/v1/admin/model-connections/${saved.id}`, { apiKey: "Bearer ABSKdGVzdC1vbmx5LW5vdC1hLXJlYWwta2V5LTAwMDAwMDAw" });
+    expect(pasted.status).toBe(400);
+    expect(pasted.body.error.details).toEqual([expect.objectContaining({ path: "apiKey", reason: "key_format" })]);
+    const [keyAfter] = await sql<{ api_key_enc: string }[]>`SELECT api_key_enc FROM model_connections WHERE id = ${saved.id}`;
+    expect(keyAfter!.api_key_enc).toEqual(keyBefore!.api_key_enc);
     // A Claude model of Anthropic's own API keeps working without an address.
     const own = await admin("POST", "/model-connections", { name: "Claude API", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test-000000000000" }, 201);
     for (const id of [saved.id, own.id]) await admin("DELETE", `/model-connections/${id}`, undefined, 204);
@@ -493,16 +501,17 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     const gateway = await make("Legacy (gateway)", "https://llm-gateway.example.com");
     const http = await make("Legacy (http)", "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic");
     const fine = await make("Legacy (fine)", "https://bedrock-runtime.eu-south-1.amazonaws.com/anthropic");
+    const compatible = await admin("POST", "/model-connections", { name: "Legacy (OpenAI-compatible gateway)", provider: "openai-compatible", baseUrl: "https://llm-gateway.example.com/v1", model: "m", apiKey: "sk-test-000000000000" }, 201);
     // As a release before these rules could save them (a new version of each row, as after an upgrade): a Bedrock key at
     // Anthropic's API, at a gateway, over http.
     const enc = encrypt(s.secretsKey, absk);
-    await sql`UPDATE model_connections SET api_key_enc = ${enc}, updated_at = now() WHERE id IN ${sql([own.id, gateway.id, http.id, fine.id])}`;
+    await sql`UPDATE model_connections SET api_key_enc = ${enc}, updated_at = now() WHERE id IN ${sql([own.id, gateway.id, http.id, fine.id, compatible.id])}`;
     await sql`UPDATE model_connections SET base_url = 'http://bedrock-runtime.eu-south-1.amazonaws.com/anthropic' WHERE id = ${http.id}`;
     // In the EU stored for a global profile, which the rule refuses now.
     await sql`UPDATE model_connections SET model = 'global.anthropic.claude-haiku-5-5', region = 'eu' WHERE id = ${fine.id}`;
     await s.connections.refresh();
     const tenant = s.models.forTenant(tenantId);
-    for (const c of [own, gateway, http]) expect(tenant.deployment(c.id), c.name).toBeNull();
+    for (const c of [own, gateway, http, compatible]) expect(tenant.deployment(c.id), c.name).toBeNull();
     expect(tenant.deployment(fine.id)).not.toBeNull();
     // Its calls no longer carry In the EU: the default for its address and model applies.
     expect(tenant.deployment(fine.id)!.region).not.toBe("eu");
@@ -511,9 +520,10 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
     expect(byId(own.id).addressRefused).toBe("bedrock_address_required");
     expect(byId(gateway.id).addressRefused).toBe("bedrock_address_required");
     expect(byId(http.id).addressRefused).toBe("bedrock_address_https");
+    expect(byId(compatible.id).addressRefused).toBe("bedrock_address_required");
     expect(byId(fine.id)).not.toHaveProperty("addressRefused");
     expect(byId(fine.id)).toMatchObject({ region: "non_eu", regionAuto: true });
-    for (const c of [own, gateway, http, fine]) await admin("DELETE", `/model-connections/${c.id}`, undefined, 204);
+    for (const c of [own, gateway, http, fine, compatible]) await admin("DELETE", `/model-connections/${c.id}`, undefined, 204);
   });
 
   it("checks In the EU and AWS's address on the row it writes, under its lock, not on the one the route read", async () => {
@@ -574,12 +584,15 @@ describe.skipIf(!DB)("vendor settings and regions (postgres)", () => {
       // The operator's change names the operator to every tenant.
       await call(platformApp, PLATFORM, "PATCH", "/v1/platform/vendor", { hostingProvider: "Operator cloud" });
       expect((await call(app, otherOwner, "GET", "/v1/admin/settings/vendor")).body).toMatchObject({ updatedBy: "platform operator", vendor: { hostingProvider: "Operator cloud" } });
-      const logs = await sql`SELECT tenant_id FROM audit_log WHERE action = 'vendor.update' AND actor_type = 'system' AND changes->>'hostingProvider' = 'Operator cloud'`;
-      expect(logs.map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      // In each customer's own log (1.0.55: and once in the platform log).
+      const logs = await sql`SELECT a.tenant_id, t.kind FROM audit_log a JOIN tenants t ON t.id = a.tenant_id WHERE a.action = 'vendor.update' AND a.actor_type = 'system' AND a.changes->>'hostingProvider' = 'Operator cloud'`;
+      expect(logs.filter((r) => r.kind === "customer").map((r) => r.tenant_id).sort()).toEqual([tenantId, other].sort());
+      expect(logs.filter((r) => r.kind === "platform")).toHaveLength(1);
       // A deleted organisation takes the name of its person who saved them last with it.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = ${other} WHERE key = 'vendor'`;
       await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" });
-      expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${other}`)).status).toBe(204);
+      // Deleted as its scheduled deletion does (1.0.55: DELETE schedules it; platformLifecycle.test.ts).
+      expect(await deleteTenant(sql, other)).toBe("deleted");
       expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/vendor")).body).toMatchObject({ updatedBy: null, vendor: { hostingProvider: "Operator cloud" } });
       // A person's name left without their organisation is not shown to a tenant; only the operator's is.
       await sql`UPDATE instance_settings SET updated_by = 'Altro owner', updated_by_tenant = NULL WHERE key = 'vendor'`;

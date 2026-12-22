@@ -5,7 +5,9 @@ import { csvSeparator } from "./answers.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
+import { updateCard } from "../lib/updates.js";
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
@@ -29,7 +31,11 @@ export async function overview(main) {
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
   const exportFrom = { from: ov.current.from, tz: shownZone };
+  // A new installation asks its language and the organization's name first, once.
+  const first = await firstRunCard();
   const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
+  // A newer version of the product (owners and admins; nothing when there is none or it cannot be read).
+  const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
   const [notReady, toApprove] = allowed("config:read")
@@ -74,12 +80,14 @@ export async function overview(main) {
   const can = (perm) => allowed(perm);
   main.append(
     ...present(
+      first,
       h(
         "div",
         { class: "row", style: "margin-bottom:12px" },
         ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => (location.hash = `#/overview?days=${d}`) })),
         exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" })),
       ),
+      update,
       setup,
       h(
         "div",

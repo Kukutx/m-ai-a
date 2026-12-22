@@ -205,3 +205,17 @@ export function secretSaltMover(sql: Sql, key: Buffer, log: Pick<Logger, "info" 
     settled = true;
   };
 }
+
+/**
+ * What to do with SECRET_KEY_PREVIOUS once the stored secrets use SECRET_KEY: remove it once sessions signed with it
+ * have expired, or, while channel erasure records are kept (1.0.55, they match only under the key that wrote them),
+ * keep it until the newest of them ends, rounded up to the minute.
+ */
+export function previousKeyAdvice(erasures: { count: number; until: Date | null }): string {
+  if (!erasures.count || !erasures.until) return "Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.";
+  const until = new Date(Math.ceil(erasures.until.getTime() / 60_000) * 60_000).toISOString().slice(0, 16).replace("T", " ");
+  return (
+    `Keep SECRET_KEY_PREVIOUS until ${until} UTC, then remove it: ${erasures.count} channel erasure record${erasures.count === 1 ? "" : "s"} ` +
+    "match only under the key that wrote them, and an erased person could otherwise come back when a provider delivers an earlier message again."
+  );
+}

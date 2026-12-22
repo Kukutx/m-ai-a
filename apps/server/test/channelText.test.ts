@@ -11,7 +11,8 @@ import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
 import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
 import { whatsapp } from "../src/channels/adapters/whatsapp.js";
-import { isStopWord } from "../src/channels/core.js";
+import { isStopWord, optionByWords } from "../src/channels/core.js";
+import { messages } from "../src/i18n/messages.js";
 import { composeForChannel, plainForMarkup, sourceLines, toChannelText } from "../src/channels/text.js";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/channels/${name}`, import.meta.url));
@@ -134,6 +135,20 @@ describe("channel text", () => {
     for (const w of ["stop the noise", "please stop", "", null, "bus stop times?"]) expect(isStopWord(w), String(w)).toBe(false);
   });
 
+  it("picks the option whose words a person types, in the label's earlier wording too (1.0.55)", () => {
+    const card = messages("it").handoffCard;
+    const options = [{ label: card.yes }, { label: card.no }];
+    expect(optionByWords(options, "sì, PARLARE con un operatore!")).toBe(options[0]);
+    expect(optionByWords(options, "Sì, parla con un operatore")).toBe(options[0]);
+    expect(optionByWords(options, "no continua con l'assistente")).toBe(options[1]);
+    // An option stored before the change answers to the current words as well.
+    const stored = [{ label: "Sì, parla con un operatore" }];
+    expect(optionByWords(stored, card.yes)).toBe(stored[0]);
+    // Other words pick nothing; other labels only by their own words.
+    for (const t of ["Sì", "parla con un operatore", "", "!!"]) expect(optionByWords(options, t), t).toBeNull();
+    expect(optionByWords([{ label: "Orari dell'anagrafe" }], "orari dell anagrafe")).toEqual({ label: "Orari dell'anagrafe" });
+  });
+
   it("escapes a plain line for HTML only", () => {
     expect(plainForMarkup("A & B <c>", "html")).toBe("A &amp; B &lt;c&gt;");
     expect(plainForMarkup("A & B <c>", "stars")).toBe("A & B <c>");
@@ -168,7 +183,8 @@ describe("WhatsApp adapter", () => {
     expect(parse("whatsapp-text.json")).toEqual([
       { id: "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=", address: "16505551234", name: "Sheena Nelson", kind: "text", text: "Does it come in another color?", sentAt: new Date(1749416383_000) },
     ]);
-    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text])).toEqual([["image", null]]);
+    // A photo: its caption as the words, and the media id to fetch it for a person of the team (1.0.55).
+    expect(parse("whatsapp-image.json").map((m) => [m.kind, m.text, m.media])).toEqual([["image", "Black jacket", { ref: "1003383421387256", mime: "image/jpeg", name: null }]]);
     expect(parse("whatsapp-button-reply.json").map((m) => [m.kind, m.text])).toEqual([["choice", "c_opaque-choice-id"]]);
     expect(parse("whatsapp-reaction.json")).toEqual([]);
     expect(parse("whatsapp-status.json")).toEqual([]);

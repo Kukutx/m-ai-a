@@ -1018,6 +1018,9 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     // part is never one sum the organization did not state.
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("in these words: «Questa informazione non è presente nel sito: l'ho presa dal sito {source} ({link}).»");
     expect(tool.role === "tool" && tool.results[0]!.content).toContain("never add them into one sum");
+    // In the organization's wording (1.0.55): a new organization is general, so no municipal example.
+    expect(tool.role === "tool" && tool.results[0]!.content).toContain("a part set by this organization");
+    expect(tool.role === "tool" && tool.results[0]!.content).not.toContain("municipality");
   });
 
   it("answers from a page of gov.it saved whole, whose names only public administrations can register", async () => {

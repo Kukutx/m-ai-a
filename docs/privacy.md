@@ -21,7 +21,7 @@ written to local disk besides logs and backups.
 | Searches | Text of `POST /v1/search` and help center search queries and result counts, for Insights | Query text only; no subject id |
 | Topic reports | Groups of similar questions with a few example questions | Example question text |
 | Knowledge | Documents, passages and their vectors | Only what your sources contain |
-| Console users and audit log | Name, e-mail, role, when the person last signed in, and with single sign-on the identity the provider gave (issuer and subject). With the console's own passwords: the password as an argon2id hash (with who issued the link that set it), and the two-step verification data: the authenticator secret (encrypted with `SECRET_KEY`), passkeys (public key, the name the person gave it, when it was last used) and recovery codes (a keyed hash, marked when used), each kept until it is replaced or removed, the second factor is reset or the account is deleted. Set-password and invitation links (a hash of the link's token, who created it, when it expires: 30 minutes, an invitation 72 hours), deleted by the hourly clean-up once used or expired. Sign-ins between the password and the second factor (a hash of their token, the address as an HMAC, the number of wrong codes), which expire after 5 minutes and are then deleted by the hourly clean-up. Open sessions with IP address and browser, until sign-out or until they expire (`CONSOLE_SESSION_HOURS`, 12 hours by default) and the hourly clean-up runs. Sign-ins and admin changes in the audit log, with IP, user agent and a redacted request body (`AUDIT_RETENTION_DAYS`, 400 days by default). Failed sign-in counters keyed by an HMAC of the e-mail and of the address (never either itself), removed 7 days after the last attempt | Staff data |
+| Console users and audit log | Name, e-mail, role, when the person last signed in, and with single sign-on the identity the provider gave (issuer and subject). With the console's own passwords: the password as an argon2id hash (with who issued the link that set it), and the two-step verification data: the authenticator secret (encrypted with `SECRET_KEY`), passkeys (public key, the name the person gave it, when it was last used) and recovery codes (a keyed hash, marked when used), each kept until it is replaced or removed, the second factor is reset or the account is deleted. Set-password and invitation links (a hash of the link's token, who created it, when it expires: 30 minutes, an invitation 72 hours), deleted by the hourly clean-up once used or expired. Sign-ins between the password and the second factor (a hash of their token, the address as an HMAC, the number of wrong codes), which expire after 5 minutes and are then deleted by the hourly clean-up. Open sessions with IP address and browser, until sign-out or until they expire (`CONSOLE_SESSION_HOURS`, 12 hours by default) and the hourly clean-up runs. Sign-ins and admin changes in the audit log, with IP, user agent and a redacted request body (`AUDIT_RETENTION_DAYS`, 400 days by default). Failed sign-in counters keyed by an HMAC of the e-mail and of the address (never either itself), removed 7 days after the last attempt. For the e-mail reminder (1.0.55): whether each person turned it on, and for each conversation a person opened in the Inbox, when they last saw it and when a reminder about it last went to them, deleted with the conversation or the person | Staff data |
 | Rate-limit counters | Counters keyed by an HMAC (keyed from `SECRET_KEY`) of the subject id or IP address | No plain IP addresses; the keyed hashes are kept at most 2 days |
 | Usage ledger | Per tenant, widget and UTC day: model tokens in and out and the number of answers | No identifier: no text, no conversation or message id, no subject id |
 
@@ -185,12 +185,15 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `who` | The widget's storage | Whose items these are: `a` (anonymous) or `u` (signed in) followed by a short tag computed from the subject id (not the id itself), `r…` after a refused sign-in, `x` after a sign-out, so the next person on a shared browser never sees the previous one's conversation | Until the visitor clears the site's data; replaced when someone else uses the widget in this browser |
 | `conversation` | The widget's storage | The id of the open conversation | Until the visitor starts a new chat or deletes it, or someone else uses the widget in this browser |
 | `handoff` | The widget's storage | An open request for a person: the conversation id, the last event seen, the number of unread replies and when it was last active, so the next pages keep following the replies (the unread badge) | Removed when the request is over; forgotten 24 hours after its last activity |
+| `helped` | `sessionStorage` | The conversation a person was asked in from this tab and the anonymous id it was asked under (1.0.55), so that with `features.keepAsk` **Delete conversation** or **No** on another conversation of that id does not end the one the team answers | Removed with the anonymous id (**Delete conversation** or **No** on that conversation, someone else using the widget); gone when the tab closes |
 | `notices` | The widget's storage | The notices the chat showed in the last 5 conversations (at most 20 each) that are not stored with the messages, such as the confirmation of a request for a person: the notice's text and the message it follows | Kept for the last 5 conversations; removed when someone else uses the widget in this browser |
 | `privacyAck` | The widget's storage | Only when the widget asks for the acknowledgement of the privacy notice: the version acknowledged and when (`<version>,<time>`) | Until the visitor clears the site's data; asked for again after the days set and when the notice changes; removed when someone else uses the widget in this browser |
 | `active` | The widget's storage | When the visitor was last in the chat (1.0.50): when they opened or closed it, or the page was hidden with it open, so a conversation left alone too long starts new ([below](#opening-the-chat-again)). Unchanged while the question whether to continue is on screen | Replaced at each opening and closing; removed when someone else uses the widget in this browser |
 | `open` | `sessionStorage` | `1` while this tab has the chat open (1.0.50), so the next pages of the tab show the conversation without asking; another tab, or this one after it is closed, asks first | Removed when the visitor closes the chat; gone when the tab closes |
 | `hidden` | The widget's storage | The last 50 conversations deleted from this device with **Delete conversation** in the chat's menu (1.0.50), which History in this browser then no longer lists | Until the visitor clears the site's data; removed when someone else uses the widget in this browser |
-| `kept` | `localStorage`, only with `features.storage: "session"` and `features.keep` (1.0.49) | The conversations the visitor chose to keep on this device from the chat's menu: for each, its id, the `anon` id and `who` tag that read it again, when it was kept and until when. A new tab takes up the latest one (`anon`, `who` and `conversation` in its `sessionStorage`, and `shown`, the ids its History lists: the kept ones and those used in that tab). Anyone using the same browser profile in that time can open it; it is never offered to signed-in visitors | `features.keepDays` (7 by default, 1 to 30) calendar days in the visitor's time zone from when it was kept, the date the menu shows; fixed then (fewer days set later shorten it, more never extend it). Removed when the visitor stops keeping it or deletes it, when the server no longer has it (404), and when the setting is off or the widget keeps everything in `localStorage`; once ended, deleted the next time the chat loads on the site (nothing runs while the site is closed) |
+| `kept` | `localStorage`, only with `features.storage: "session"` and `features.keep` (1.0.49) | The conversations the visitor chose to keep on this device from the chat's menu: for each, its id, the `anon` id and `who` tag that read it again, when it was kept and until when. A new tab takes up the latest one (`anon`, `who` and `conversation` in its `sessionStorage`, and `shown`, the ids its History lists: the kept ones and those used in that tab). With `features.keepAsk`, one at a time, each with an `anon` id of its own. Anyone using the same browser profile in that time can open it; it is never offered to signed-in visitors | `features.keepDays` (7 by default, 1 to 30) calendar days in the visitor's time zone from when it was kept, the date the menu shows; fixed then (fewer days set later shorten it, more never extend it). Removed when the visitor stops keeping it or deletes it, when the server no longer has it (404), and when the setting is off or the widget keeps everything in `localStorage`; once ended, deleted the next time the chat loads on the site (nothing runs while the site is closed) |
+| `previous` | `sessionStorage` | The id of the conversation an opening of the chat left for a new one (`resumeConversation: "new"`, 1.0.55), with the `who` tag of the visitor it was left by, so **Continue the previous conversation** stays on the tab's next pages ([below](#opening-the-chat-again)). The line is checked again when pressed, and goes at once when the conversation goes from this device in another tab or someone else uses the widget in this browser | Removed when the visitor asks something, opens a conversation or starts a new chat, when the conversation is deleted in History or is gone on the server, and when someone else uses the widget in this browser; gone when the tab closes |
+| `asked` | The widget's storage, only with `features.keepAsk` (1.0.55) | The last 20 conversations the chat asked about keeping at a close (each once), so it asks once per conversation; also those the visitor stopped keeping from the menu | Until the visitor clears the site's data (gone with the tab with `features.storage: "session"`); removed when someone else uses the widget in this browser, and when a new conversation starts under a new id |
 | `lang` | The widget's storage | The language the visitor chose in the chat's menu (only when they choose one) | Until the visitor clears the site's data; removed when someone else uses the widget in this browser |
 | `mark:<answer id>` | The widget's storage, and `sessionStorage` for this tab | The last event of an answer this browser, and this tab, has handled (`<number>,<time>`), so a reload neither shows nor runs it twice | Once an hour old, deleted the next time the chat loads on a page of the site |
 | `mark:<answer id>:<call id>` | `localStorage`, whatever the setting | That a tool of your page, called by an answer, was started or answered in this browser (`r` or `a`, and the time), so a reload or another tab never runs it twice | Once an hour old, deleted the next time the chat loads on a page of the site |
@@ -213,7 +216,8 @@ A conversation stays on the device as the widget's storage says (above). What a 
   and shows nothing of the last one, which stays in the menu's **History** in this browser (as in chat apps: each time
   the visitor closes the chat and opens it again, it starts afresh; with History off, only `ask` leads back to it). The
   start screen then has one quiet line, **Continue the previous conversation**, which opens it again as History does:
-  it names nothing of the conversation, and goes once the visitor asks something or starts a new chat. Not while a person on the team handles the
+  it names nothing of the conversation, stays after a reload and on the tab's next pages (1.0.55), and goes once the
+  visitor asks something or starts a new chat. Not while a person on the team handles the
   conversation or a request for one is open: then it shows. Not on the next pages of a tab that had the chat open, nor
   while another tab of this browser shows that conversation in the same widget's open chat, nor for a conversation
   kept on the device (the same exceptions as `ask`, below): then it shows.
@@ -234,10 +238,65 @@ A conversation stays on the device as the widget's storage says (above). What a 
 - `resumeAfterMinutes` (30 when absent, 0 never, at most 1,440): a conversation left alone longer starts new at the next
   opening without asking, whatever the setting, unless a person on the team is handling it or a request for one is open.
 - The chat's menu has **Delete conversation**, which removes the open conversation from this device at any time: it is
-  no longer kept, and History in this browser no longer lists it.
+  no longer kept, and History in this browser no longer lists it. When the browser does not take these records (its
+  storage full or blocked), the page lists it no more all the same, no record keeps it, and the anonymous id that
+  reaches it goes from the device: the next conversation starts under a new one.
+- **Ask when the chat is closed** (`features.keepAsk`, 1.0.55, off by default; with `features.keep`, so only with
+  `features.storage: "session"`): the first time the visitor closes the chat (its close button, Escape, the button on
+  the page, a phone's Back) or chooses **New conversation**, after a question and its answer, a card in the panel asks
+  "Keep this conversation on this device for 7 days?", says that anyone using the browser can open it, to choose Yes only
+  on one's own device and not on a public computer, and that the server keeps it under the site's rules (with the
+  privacy notice's link when the widget has one). **Yes, keep it** keeps it as **Keep for 7 days** does; **No** does what
+  **Delete conversation** does, on this device only, the words typed and not sent included. Either then closes the chat
+  or starts the new conversation. Asked once per conversation: closing again without choosing closes, and it is
+  not asked again (also after a reload of the tab). Not asked while a request for a person is open or a person on the
+  team is answering (the visitor must find the reply again), for a conversation already kept, with nothing answered yet,
+  or to signed-in users (keeping is not offered to them: their conversations follow their account). Closing the tab or
+  the browser asks nothing, and the widget adds no "leave this page?" box: then the storage setting decides, so with tab
+  storage a conversation not kept is gone. With `ask` as well, a visitor who closed without choosing is asked again at
+  the next opening, so `new` goes better with it. Like keeping itself, it is for widgets whose visitors use their own
+  devices, not for public computers. Its texts (the question, the line under it, the buttons, the line on replacing the
+  conversation kept before) can be the site's own, in each language ([theming](theming.md#start-screen-and-header));
+  the line on the server's own keeping and the privacy notice's link always follow.
 
-None of these deletes the conversation on the server. On kiosks and public computers, also keep the conversation only in
-the open tab (`features.storage: "session"`).
+  With the question on, each conversation is kept on its own. Each new conversation in the tab starts under a new
+  anonymous id (and session). When the visitor keeps one, by the card or the menu, the server first closes its id to
+  it, and only while that id has no other conversation, counted under the same lock that starts a conversation: from
+  then on the id starts no other conversation and reads no other, whoever holds it, so what the device keeps reaches
+  that conversation and no other. The closure is never lifted. Past its days, once the visitor deletes the kept
+  conversation from the device (**Delete conversation**), or at **No**, the id ends on the server, kept or not: it gets
+  no session any more, the sessions it has are refused at once, and a chat open with it elsewhere (a copy of the tab)
+  receives nothing more. When the server cannot be told (no connection, after two more tries), the chat says the
+  conversation went from this device only, and that another tab open on it may still show it. An id that also reaches
+  a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
+  The server keeps that record (the anonymous id, the conversation's id and its dates) while the id owns a
+  conversation, or for its days; retention then deletes it, and so does erasing the visitor's data. A choice the server
+  answers after the visitor moved on (**No**, **Delete conversation**, closing, a new conversation, a sign-in or a
+  request for a person, from the moment it is sent) keeps nothing. A record kept on the device without that
+  closure (before 1.0.55, or one the server does not hold) is dropped and not taken up, and the visitor starts under a
+  new id. **No** and **Delete conversation** drop the conversation's id and session from the tab at once; the language
+  chosen, the privacy acknowledgement and another conversation kept on the device stay. One conversation is kept at a
+  time on the device: keeping another replaces it, and the card and the menu say so. As a result:
+  - History shows the conversation kept last, also after **New conversation** started the next one under a new id,
+    and the one the tab left for it; each is read and deleted with its own id, and opening one makes its id the tab's.
+    Earlier ones stay on the server until they expire.
+  - In the console, each conversation comes from a visitor of its own. **Answers used** still counts a visitor once:
+    the session of each new id names the one the tab held before, and the server links the two ids for this count
+    only (the ids, the widget and when; shown nowhere). An id the visitor ended (**Delete conversation**, or **No** to
+    keeping) is not linked: its links go when it ends, and afterwards it is not linked again, nor is any id linked to it or through it. A link goes with retention once its id owns no conversation
+    (a day after it was made at the earliest), and with erasing either id.
+  - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
+    Limits per address and widget hold across conversations: new anonymous sessions, requests for a person, messages
+    to a person and upload bytes ([configuration](configuration.md)), besides the questions per address.
+  - The language chosen and the privacy acknowledgement stay for the next conversation.
+  - A request for a person followed in the tab keeps its id, also after **New conversation**, so the conversation the
+    team answers stays in History; a conversation started meanwhile shares that id and is not offered for keeping.
+  - The server's answers on a visitor's session, files and errors included, carry `Cache-Control: no-store`, and the
+    widget reads them past the browser's cache: a conversation deleted from the device leaves no copy there.
+
+None of these deletes the conversation on the server. On kiosks and public computers, keep the conversation only in the
+open tab (`features.storage: "session"`) and leave keeping off. The *Public services* template sets tab storage and `new`
+on the widgets created from it, without keeping.
 
 ## Where data goes
 
@@ -254,9 +313,11 @@ Data leaves the server only to the services you configure.
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
 | Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
+| Your mail server (`SMTP_URL`), for the e-mail reminder of each operator who turned it on (off by default) | The operator's address, the organization's and the channel's names, since when requests wait and a link to the Inbox; never what anyone wrote, nor the visitor's name or contact | When a request has waited `OPERATOR_REMINDER_MINUTES` unopened by them |
 | The browser's push service of each computer where an operator turned notifications on (Google for Chrome, Microsoft for Edge, Mozilla for Firefox, Apple for Safari; `WEB_PUSH`) | An encrypted notification (RFC 8291) it cannot read, with its time, size, the server's public key and a tag per request and computer that names neither; the words inside are only «New request» or «New message in a request» and the channel's name, never what anyone wrote | When a request or a message comes for that person; `WEB_PUSH=false` sends nothing |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |
+| The product's release host (`UPDATE_CHECK_URL`, `UPDATE_NOTES_URL`; by default GitHub: `api.github.com`, and `raw.githubusercontent.com` for the notes of a newer version, 1.0.55) | Nothing of the organisations or the visitors: a request with the server's version in its `User-Agent`. Like any connection, it shows the host the server's IP address and the time | Once a day, and only when `UPDATE_CHECK=true` (off by default) |
 | Messaging providers of the channels you switch on (Telegram, Meta for WhatsApp, a partner gateway set as a channel's provider address) | Every message both ways, the person's number or chat id and display name | While a channel is on ([channels](channels.md#privacy-and-data)) |
 
 Choose providers and regions to match your data residency needs; every model
@@ -287,6 +348,7 @@ they are separate, the backup storage, and the messaging provider of each channe
 | Usage ledger | The same period, in whole UTC days (a day goes once it ended before the period); `0` keeps it. Kept when a conversation or a widget is deleted, deleted with its tenant |
 | Attachments uploaded but never sent | 24 hours |
 | Audit log | `AUDIT_RETENTION_DAYS` (default 400) |
+| Platform log (the provider's actions about each customer, 1.0.55) | `AUDIT_RETENTION_DAYS`, like the audit log. It outlives a deleted customer, but when the customer is deleted its entries about it lose what they held of its people: the details (addresses, a recovery's written request, reasons, notes, tickets) and, where anyone of the customer acted (one of its people or one of its API keys), who it was, the IP address and browser. Each stays as what was done and when; an entry of the provider's own (an operator, a support session, the platform token or the system) stays named. An entry the customer's step writes while the deletion runs is cleared too |
 | Rate-limit counters | 2 days |
 | Daily counts of searches of official websites (`official_searches`: assistant, day, number; no visitor data) | 2 days |
 | Daily counts of law articles read (`law_reads`: assistant, day, number; no visitor data) | 2 days |
@@ -309,7 +371,11 @@ For anonymous visitors the subject id is the random id in their browser
 (`anon:…`), visible in the console's conversation view; ask them for a
 conversation link or the time of the conversation to find it. Copies already
 sent to webhooks, tools or your help desk are not reachable from here: erase
-them there too. Every export and erasure is recorded in the audit log.
+them there too. Every export and erasure is recorded in the audit log. Since 1.0.55 an erasure's entry names the
+visitor or user by a keyed hash of their id (with `SECRET_KEY`, per organization), not by the id itself:
+`?targetId=` with the id finds it, entries written before included, and after a rotation of `SECRET_KEY` while the
+former key is in `SECRET_KEY_PREVIOUS` ([operations](operations.md#rotating-secret_key)). Traces and error log lines name a request's route
+(`/v1/conversations/:id`), not its path, which holds visitor and conversation ids.
 
 ## Checklist before going live
 

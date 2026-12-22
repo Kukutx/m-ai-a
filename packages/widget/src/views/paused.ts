@@ -1,6 +1,6 @@
 /** The paused screen: the widget is paused by its administrators (1.0.45). */
 import { I, h } from "../dom.js";
-import type { Env } from "../state.js";
+import { sectorTexts, type Env } from "../state.js";
 import { linkList, noticeCard } from "./home.js";
 
 /**
@@ -18,7 +18,7 @@ export function pausedScreen(env: Env, under?: boolean, focusable = !under, said
   // Nothing else to show: the text in the middle, as the sign-in screen.
   if (!notice && !links && !under) return head;
   head.classList.add("ga-paused-head");
-  const title = env.cfg?.theme?.linksTitle?.trim() || env.t.servicesTitle;
+  const title = env.cfg?.theme?.linksTitle?.trim() || sectorTexts(env).linksTitle;
   return h(
     "div",
     { class: under ? "ga-paused-under" : "ga-welcome ga-paused" },

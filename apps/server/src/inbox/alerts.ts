@@ -16,23 +16,17 @@
 import { createECDH, createHmac } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
-import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
-import { scopable } from "../auth/permissions.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
+import { eligible, eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export type AlertKind = "request" | "message";
-
-/** The roles that may answer visitors (conversations:reply). */
-const REPLY_ROLES = (Object.keys(ROLE_PERMISSIONS) as Role[]).filter((r) => ROLE_PERMISSIONS[r].includes("conversations:reply"));
-/** Of those, the ones a limit to some sites applies to (see scopable). */
-const SCOPED_ROLES = REPLY_ROLES.filter(scopable);
 
 export interface AlertConversation {
   id: string;
@@ -40,38 +34,54 @@ export interface AlertConversation {
   widget_id: string;
   mode: string;
   assignee_id: string | null;
+  /** The group the request is in (1.0.55); null or absent: the general queue. */
+  team_id?: string | null;
 }
 
 /**
  * The console users an alert about `conv` goes to: those who may answer it today. A request nobody handles yet: every
- * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it). A request a
- * person handles: that person alone, while they still may. One an API key handles (a helpdesk bridge): nobody here.
- * The one place that decides it, so a narrower rule (groups of people) changes only this function.
+ * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it); in a group
+ * (1.0.55), only the group's members among them, or all of them when none of its members may answer it (a group with
+ * no members, or none left who may). A request a person handles: that person alone, while they still may. One an API
+ * key handles (a helpdesk bridge): nobody here. Who may: eligible.ts, the rule the presence and the office e-mail share.
  */
 export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
-  if (conv.mode === "human" && !conv.assignee_id) return [];
-  const rows = await sql<{ id: string }[]>`
-    SELECT id FROM console_users
-    WHERE tenant_id = ${conv.tenant_id} AND NOT disabled AND role = ANY(${REPLY_ROLES})
-      AND (NOT (role = ANY(${SCOPED_ROLES})) OR widget_scope IS NULL OR ${conv.widget_id} = ANY(widget_scope))
-      ${conv.mode === "human" ? sql`AND id = ${conv.assignee_id}` : sql``}
-    ORDER BY id`;
-  return rows.map((r) => r.id);
+  if (conv.mode === "human") return conv.assignee_id ? eligibleUsers(sql, conv, { user: conv.assignee_id }) : [];
+  const team = conv.team_id ?? null;
+  const members = team ? await eligibleUsers(sql, conv, { team }) : [];
+  return members.length ? members : eligibleUsers(sql, conv);
 }
+
+type Fragment = import("postgres").PendingQuery<import("postgres").Row[]>;
+
+/**
+ * alertRecipients' rule for a request nobody handles yet, as a condition on the console user `u` and the request `c`
+ * (its tenant_id, widget_id and team_id): for a query that must leave out, before its limit, what nobody may be told
+ * of (inbox/reminders.ts).
+ */
+export const alertedOf = (sql: Tx): Fragment =>
+  sql`${eligible(sql, "u", sql`c.widget_id`)}
+    AND (c.team_id IS NULL
+      OR u.id IN (SELECT m.user_id FROM team_members m WHERE m.tenant_id = c.tenant_id AND m.team_id = c.team_id)
+      OR NOT EXISTS (
+        SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
+        WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id`)}))` as Fragment;
 
 /**
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's
  * message to the person handling it. A request's alert names its place in the list (`entry`, the conversation's
  * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
- * handed it back. Nothing is queued for an organization where nobody turned alerts on. Never throws: an alert that
- * cannot be queued must not fail the visitor's request.
+ * handed it back. A message's alert names when the message was written (`messageAt`): a person whose console has shown
+ * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts). Nothing is queued for an
+ * organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
+ * request.
  */
 export async function queueOperatorAlert(
   sql: Tx,
   conv: Pick<AlertConversation, "id" | "tenant_id">,
   kind: AlertKind,
   log: Pick<Logger, "warn">,
-  extra: { entry?: string; except?: string } = {},
+  extra: { entry?: string; except?: string; messageAt?: string } = {},
 ): Promise<void> {
   try {
     const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
@@ -447,7 +457,7 @@ export async function liveDevices(sql: Tx, tenantId: string, users: string[], id
  */
 export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
   const { sql } = deps;
-  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string };
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
   if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
   const keys = await pushKeys(deps);
@@ -457,7 +467,7 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
           (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;
@@ -466,7 +476,18 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
     if (p.kind === "message" && conv.mode !== "human") return null;
     return conv;
   };
-  const reachable = async (conv: Row) => liveDevices(sql, conv.tenant_id, (await alertRecipients(sql, conv)).filter((u) => u !== p.except), deps.cfg.CONSOLE_IDLE_MINUTES);
+  // A message already shown to a person (their console's read position reached it, to the millisecond, as the console
+  // reads times) is not alerted to them; a request's alert goes as it is (reading a message is not taking the request).
+  const messageAt = p.kind === "message" && typeof p.messageAt === "string" && !Number.isNaN(Date.parse(p.messageAt)) ? new Date(p.messageAt) : null;
+  const notRead = async (users: string[]) => {
+    if (!messageAt || !users.length) return users;
+    const read = await sql<{ user_id: string }[]>`
+      SELECT user_id FROM operator_reads WHERE conversation_id = ${p.conversationId!} AND user_id = ANY(${users}) AND read_at >= ${messageAt}`;
+    const seen = new Set(read.map((r) => r.user_id));
+    return users.filter((u) => !seen.has(u));
+  };
+  const reachable = async (conv: Row) =>
+    liveDevices(sql, conv.tenant_id, await notRead((await alertRecipients(sql, conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES);
   const conv = await holding();
   if (!conv) return 0;
   let devices = await reachable(conv);

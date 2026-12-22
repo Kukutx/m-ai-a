@@ -4,7 +4,7 @@
  * recorded without a limit, marked, the webhook says so) or within them. Without hours everything is as before.
  * Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
@@ -16,7 +16,16 @@ import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { handoffResult } from "../src/runs/tools.js";
+import { messages } from "../src/i18n/messages.js";
 import { createServices } from "../src/services.js";
+
+// The texts on hours in the formal form of address marked «Lei» (1.0.55), whatever the language files have: a request
+// of an assistant set to the formal form shows the mark only when its texts are read in that form.
+vi.mock("../src/i18n/messages.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/i18n/messages.js")>();
+  const formal = { handoffRecorded: "«Lei» {when}.", handoffUnavailable: "«Lei» nessuno.", handoffRecordedSoon: "«Lei» presto.", availableNow: "«Lei» ora." };
+  return { ...real, messages: (...a: Parameters<typeof real.messages>) => (a[1] === "formal" ? { ...real.messages(...a), ...formal } : real.messages(...a)) };
+});
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
@@ -110,7 +119,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
   });
 
   it("without hours: always open, and the config and the request are as before", async () => {
-    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null });
+    expect(await admin("GET", "/operator-hours", undefined, 200)).toEqual({ hours: null, status: null, visitors: null });
     const cfg = await config();
     expect(cfg.handoff).not.toHaveProperty("availability");
     expect(cfg.languages.it).not.toHaveProperty("availability");
@@ -148,7 +157,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
   it("open now: the config says so per language; a request is passed on with available", async () => {
     await setHours(openNow);
     const cfg = await config();
-    expect(cfg.handoff.availability).toEqual({ open: true, opensAt: null, closesAt: null });
+    expect(cfg.handoff.availability).toEqual({ open: true, opensAt: null, closesAt: null, recorded: true });
     expect(cfg.languages.it.availability).toBe("Una persona del team è disponibile ora.");
     const v = await visitor();
     const r = await handoff(v);
@@ -164,7 +173,8 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     const opensAt = `${dayAhead(3)}T09:00:00.000Z`;
     expect(view.status).toEqual({ open: false, opensAt, closesAt: null });
     const cfg = await config();
-    expect(cfg.handoff.availability).toEqual({ open: false, opensAt, closesAt: null });
+    // Nothing reaches the team now (1.0.54): the widget offers no request.
+    expect(cfg.handoff.availability).toEqual({ open: false, opensAt, closesAt: null, recorded: false });
     expect(cfg.languages.it.availability).toMatch(/^Il team torna .+ alle 9:00\.$/);
     const v = await visitor();
     const r = await handoff(v);
@@ -188,7 +198,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     const v = await visitor();
     const r = await handoff(v);
     expect(r).toMatchObject({ recorded: true, available: false, opensAt, expiresAt: null });
-    expect(r.message).toMatch(/^Ho inoltrato la tua richiesta al team\. .+ a partire da .+ alle 9:00\.$/);
+    expect(r.message).toMatch(/^Ho inoltrato la richiesta al team\. .+\. Il team torna .+ alle 9:00: la risposta arriverà qui\.$/);
     const stored = await row(v.conv);
     expect(stored.handoff_at).not.toBeNull();
     expect(stored.handoff_outside_at).not.toBeNull();
@@ -212,6 +222,33 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     await setHours(null);
   });
 
+  it("a request outside the hours or with nobody online: the texts in the assistant's form of address (1.0.55)", async () => {
+    const current = await admin("GET", `/assistants/${assistantId}`, undefined, 200);
+    await admin("PATCH", `/assistants/${assistantId}`, { style: { ...current.style, address: "formal" } }, 200);
+    try {
+      // The start screen's line too (the config), with someone online.
+      await setHours(openNow);
+      await admin("GET", "/operator-hours", undefined, 200, agentToken);
+      expect((await config()).languages.it.availability).toBe("«Lei» ora.");
+      await setHours(closedNow("message"));
+      expect((await handoff(await visitor())).message).toMatch(/^«Lei» .+ alle 9:00\.$/);
+      await setHours(closedNow("contact"));
+      expect((await handoff(await visitor())).message).toMatch(/^«Lei» nessuno\. Il team torna .+ alle 9:00\.$/);
+      // Within the hours, nobody online (the agent's session used long ago), then online again.
+      await setHours(openNow);
+      await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes'`;
+      expect((await handoff(await visitor())).message).toBe("«Lei» presto.");
+    } finally {
+      await admin("GET", "/operator-hours", undefined, 200, agentToken);
+      await admin("PATCH", `/assistants/${assistantId}`, { style: { ...current.style, address: "default" } }, 200);
+      await setHours(null);
+    }
+    // The default form: the usual texts, as before.
+    await setHours(closedNow("message"));
+    expect((await handoff(await visitor())).message).toMatch(/^Ho inoltrato la richiesta al team\./);
+    await setHours(null);
+  });
+
   // Last: it signs the only console user out.
   it("within the hours, available only while someone who answers in the Inbox is online; signed out: not available", async () => {
     await setHours(openNow);
@@ -225,7 +262,7 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     // Used long ago (a tab left open on another page, a closed browser): not online.
     await sql`UPDATE console_sessions SET last_seen_at = now() - interval '10 minutes'`;
     let cfg = await config();
-    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null });
+    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null, recorded: true });
     expect(cfg.languages.it.availability).toBe("Al momento non c'è nessuno del team disponibile.");
     // Any console request marks it as used again (the Inbox asks every few seconds).
     await admin("GET", "/operator-hours", undefined, 200, agentToken);
@@ -238,13 +275,16 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     // The last one signs out: at once nobody is available; the public config says only that, never who.
     await json(req("POST", "/v1/admin/logout", { token: agentToken, origin: null }), 204);
     cfg = await config();
-    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null });
+    expect(cfg.handoff.availability).toEqual({ open: false, opensAt: null, closesAt: null, recorded: true });
     expect(JSON.stringify(cfg)).not.toMatch(/Operatore|agent@/);
-    // A request is still taken and waits with its limit (after it, the office's contacts).
+    // A request is still taken, with no limit on its wait (it waits in the Inbox for someone to come); the visitor reads
+    // that it was passed on and nobody is there now, not the assistant's message that someone will reply (1.0.54).
     const v = await visitor();
     const r = await handoff(v);
-    expect(r).toMatchObject({ recorded: true });
-    expect(r.expiresAt).not.toBeNull();
+    expect(r).toMatchObject({ recorded: true, available: false, opensAt: null, message: messages("it").handoffRecordedSoon, lang: "it" });
+    expect(r.expiresAt).toBeNull();
+    expect((await admin("GET", `/conversations/${v.conv}`, undefined, 200)).waitingSince).not.toBeNull();
+    expect(handoffResult(r, "Italian")).toContain("Nobody from the team is online right now");
     await setHours(null);
     // Without hours: as before, whoever is online.
     expect((await config()).handoff).not.toHaveProperty("availability");

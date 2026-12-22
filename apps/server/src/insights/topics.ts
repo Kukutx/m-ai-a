@@ -527,7 +527,7 @@ export async function scheduleDigests(sql: Sql): Promise<number> {
     if (!lock?.ok) return 0;
     const due = await tx<{ id: string }[]>`
       SELECT t.id FROM tenants t
-      WHERE t.weekly_digest AND t.status = 'active'
+      WHERE t.weekly_digest AND t.status = 'active' AND t.kind = 'customer'
         AND NOT EXISTS (SELECT 1 FROM topic_reports r WHERE r.tenant_id = t.id AND r.trigger = 'schedule'
                           AND r.created_at > now() - interval '7 days' + interval '10 minutes')`;
     for (const t of due) await createTopicReport(tx, { tenantId: t.id, assistantId: null, days: 7, trigger: "schedule", createdBy: null });

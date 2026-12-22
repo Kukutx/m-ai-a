@@ -65,6 +65,39 @@ const found = (term: string, w: Words) => {
   return termMatches(t, w.exact) || (f !== t && f.length >= 4 && w.folded.has(f));
 };
 
+/** Singular and plural endings that make one word two forms (Italian; s/es and y/ies elsewhere), never another word. */
+const NUMBER_ENDINGS: readonly (readonly [string, string])[] = [
+  ["a", "e"], ["o", "i"], ["e", "i"], ["ca", "che"], ["ga", "ghe"], ["co", "chi"], ["go", "ghi"], ["io", "i"], ["cia", "ce"], ["gia", "ge"],
+  ["", "s"], ["", "es"], ["y", "ies"],
+];
+
+/**
+ * Whether a word of a question and a word of a text are the same word, for telling what a passage is about: the same
+ * without accents or, for a word of four letters or more, its singular and plural (`NUMBER_ENDINGS`: "mensa" and
+ * "mense", "passport" and "passports"), or a compound that ends in it ("Schulmensa", "Mensa"). Never by prefix ("tari"
+ * is not "tariffa") and never another word that differs in its last vowel ("banca" is not "banco", "posta" is not
+ * "posto"). `language` is not needed: the endings hold in every language they come from.
+ */
+export function sameWord(term: string, token: string, _language?: string | null): boolean {
+  const t = stripAccents(term);
+  const d = stripAccents(token);
+  if (t === d) return true;
+  if (Math.min(t.length, d.length) < 4 || !/^[a-z]+$/.test(t) || !/^[a-z]+$/.test(d)) return false;
+  return NUMBER_ENDINGS.some(([one, many]) => numberPair(t, d, one, many) || numberPair(d, t, one, many)) || compound(t, d) || compound(d, t);
+}
+
+/** Whether `long` is a compound that ends in `word` ("schulmensa", "mensa"): a word of five letters or more after four or more. */
+const compound = (word: string, long: string) => word.length >= 5 && long.length - word.length >= 4 && long.endsWith(word);
+
+/** Whether `a` ends in `one` and `b` is the same word ending in `many`, with a root of three letters or more. */
+function numberPair(a: string, b: string, one: string, many: string): boolean {
+  if (!a.endsWith(one) || !b.endsWith(many)) return false;
+  const root = a.slice(0, a.length - one.length);
+  // A vowel swap needs a word of five letters or more ("tari" is no plural of "taro"); an added -s or -es, four.
+  if (one !== "" && one.length === many.length && a.length < 5) return false;
+  return root.length >= 3 && root === b.slice(0, b.length - many.length);
+}
+
 /** A word of the question as the search folds it without a language (`word`), and its root in the question's `language`. */
 interface Term {
   word: string;
@@ -122,7 +155,7 @@ function questionParts(query: string): { words: Term[]; cjk: string[] } {
   return { words, cjk };
 }
 
-type Judged = Pick<SourcePassage, "title" | "heading" | "content" | "verified">;
+type Judged = Pick<SourcePassage, "title" | "heading" | "content" | "verified" | "equivalents">;
 
 /**
  * How the passage matches the question (`query`: the text the keyword search used; `similarity`:
@@ -144,11 +177,36 @@ function matchOf(q: { words: Term[]; cjk: string[] }, p: Judged, similarity: num
     if (place === 2) inHead += weight;
     else if (place === 1) inText += weight;
   };
-  for (const t of q.words) count(1, placeOf(t, head, body));
+  // A glossary term counts only for a word the passage lacks: it bridges another wording, it never moves a word the
+  // passage has in its text up to its title ("città" in a title is not "comune" in it).
+  for (const t of q.words) {
+    const own = placeOf(t, head, body);
+    count(1, own || equivalentPlace(t, p.equivalents, head));
+  }
   for (const piece of q.cjk) for (const place of cjkPlaces(piece, head, body)) count(CJK_CHAR, place);
   if (!total) return { topic: null, similarity };
   // Rounded, so a share such as 3/4 compares with the floor exactly.
   return { topic: inHead ? Math.round(((inHead + IN_TEXT * inText) / total) * 1e4) / 1e4 : 0, similarity };
+}
+
+/**
+ * Where the passage holds a search glossary term that stands for the question's word (1.0.55, retrieve.ts), for a word
+ * it does not hold itself: in the title or heading when all its words are there, else 0. A term only in the text is too weak a sign that the passage
+ * is about the question ("con SPID o CIE" in an answer about signing in), so it counts for nothing.
+ */
+function equivalentPlace(t: Term, equivalents: Judged["equivalents"], head: Words): Place {
+  const word = stripAccents(t.word);
+  for (const e of equivalents ?? []) {
+    if (!e.stands.some((s) => stripAccents(stem(s)) === word || stripAccents(s) === word)) continue;
+    if (e.words.every((w) => found(w, head))) return 2;
+  }
+  return 0;
+}
+
+/** Whether the passage's title or heading (a verified answer's question lines too) holds a search glossary term it carries. */
+function equivalentInHead(p: Judged): boolean {
+  const head = words(`${p.title} ${p.heading ?? ""} ${p.verified ? questionPart(p) : ""}`);
+  return (p.equivalents ?? []).some((e) => e.words.every((w) => found(w, head)));
 }
 
 /** How an answer that only quotes passages judges them. */
@@ -173,8 +231,19 @@ export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): 
   const q = questionParts(rules.query);
   // A short page given whole, or two passages of it, is judged by the sections the search matched in it, as that is
   // what gets quoted: it fits when one of them does.
+  const judgedAs = (p: SourcePassage, part: SourcePassage["matched"], glossary: boolean) => {
+    const base = glossary ? p : { ...p, equivalents: undefined };
+    return quotable(matchOf(q, part ? { ...base, ...part } : base, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+  };
+  const judged = (p: SourcePassage, glossary: boolean) => judgedAs(p, p.matched, glossary) || (!!p.alsoMatched && judgedAs(p, p.alsoMatched, glossary));
+  // The search glossary (1.0.55) helps only an answer that would quote nothing without it: when the question's own
+  // passages, judged by their own words, give something to quote, the answer quotes as without a glossary. Then a
+  // passage only the glossary found is quoted only when its title or heading holds the glossary's term: else it may be
+  // about something else that its words share with the question ("quanto costa" a certificate).
+  const own = (p: SourcePassage) => !p.glossary && judged(p, false);
+  const bridged = !passages.some((p) => own(p) || !!p.copies?.some(own));
   const fitsAs = (p: SourcePassage, part: SourcePassage["matched"]) =>
-    quotable(matchOf(q, part ? { ...p, ...part } : p, p.similarity ?? null), rules.floor, rules.minSimilarity ?? 0);
+    bridged ? (!p.glossary || equivalentInHead(p)) && judgedAs(p, part, true) : !p.glossary && judgedAs(p, part, false);
   const fits = (p: SourcePassage) => fitsAs(p, p.matched) || (!!p.alsoMatched && fitsAs(p, p.alsoMatched));
   const key = (p: SourcePassage) => `${p.documentId} ${p.content}`;
   const quoted = new Set<string>();

@@ -1,4 +1,4 @@
-import type { AddressForm, Region } from "@m-ai-a/protocol";
+import type { AddressForm, OrganizationSector, Region } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 
 /** Plain text turn (stored conversation history). */
@@ -68,6 +68,11 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * Given to a model as context only (the earlier service's page for a follow-up that only says who it is for,
+   * runs/assist.ts): an answer that only quotes never quotes it.
+   */
+  context?: boolean | undefined;
+  /**
    * A short page given whole by the search (retrieve.ts WHOLE_PAGE_MAX), its content the whole page, or the two passages
    * matched in it when the whole did not fit: the passage the search matched in it, which an answer that only quotes
    * quotes and the card previews. One passage of its document.
@@ -88,11 +93,21 @@ export interface SourcePassage {
    * Not in the index: read when the question was asked.
    */
   official?: string | undefined;
+  /** Found only through the organization's search glossary (1.0.55), added to the question's own passages. */
+  glossary?: boolean | undefined;
+  /** One of the question's own passages that the search glossary placed above one its own search ranked higher (1.0.55). */
+  glossaryRaised?: boolean | undefined;
+  /**
+   * The search glossary's terms the passage holds (1.0.55), each with the question's words it stands for: an answer
+   * that only quotes passages counts those words as held where the term is (title or heading, or text).
+   */
+  equivalents?: { words: string[]; stands: string[] }[] | undefined;
   /**
    * An article of a national law read from the country's database of laws (1.0.54, read_law_article): which act and
    * article, and which commi the passage holds (`whole`: all of them). The answer check compares the answer with it.
+   * `asked`: the commi asked, when only some were (1.0.55): kept with the citation, so a follow-up reads them again.
    */
-  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean } | undefined;
+  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean; asked?: string[] | undefined } | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**
@@ -146,6 +161,8 @@ export interface ChatRequest {
   language?: string;
   /** The assistant's form of address (1.0.47), for that text; absent = `default`. */
   address?: AddressForm;
+  /** Whom the organization serves (1.0.55), for that text's wording; absent = `general`. */
+  sector?: OrganizationSector;
   /** Answers that only quote passages (extractive) quote none whose fit is below this (0 to 1; 0 = off). */
   quotesFloor?: number;
   /** ...except passages the vector search found at least this similar to the question (0 = none on that alone). */

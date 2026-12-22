@@ -14,7 +14,7 @@ import type { GuardrailConfig, GuardrailKind } from "@m-ai-a/protocol";
 import type { Logger } from "pino";
 import { metrics } from "../lib/metrics.js";
 import type { ModelRegistry } from "../models/registry.js";
-import { type AssistantTexts, localizedDefault, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
+import { addressOf, type AssistantTexts, localizedDefault, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 
 export interface GuardrailVerdict {
   kind: GuardrailKind;
@@ -177,7 +177,10 @@ export interface OwnTexts {
 export function verdict(g: GuardrailConfig, hit: { kind: GuardrailKind; detail: string }, language?: string, own?: OwnTexts): GuardrailVerdict {
   const support = hit.kind === "harmful" && hit.detail === "self_harm";
   const version = own ? ownVersion(own.assistant, support ? "supportMessage" : "refusalMessage", own.visitor) : null;
-  const message = version ?? (support ? localizedDefault(g.supportMessage, language, "guardrailSupport") : localizedDefault(g.refusalMessage, language, "guardrailRefusal"));
+  // In the assistant's form of address (1.0.47) where the language has texts in it.
+  const address = own ? addressOf(own.assistant) : undefined;
+  const message =
+    version ?? (support ? localizedDefault(g.supportMessage, language, "guardrailSupport", address) : localizedDefault(g.refusalMessage, language, "guardrailRefusal", address));
   metrics.guardrails.inc({ result: "blocked", rule: hit.kind });
   return { ...hit, message };
 }

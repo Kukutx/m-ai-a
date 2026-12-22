@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OutputMarking, Region, isServerImagePath } from "@m-ai-a/protocol";
 import { LANGUAGES, type Language } from "./i18n/languages/index.js";
-import { readModelsFile } from "./models/registry.js";
+import { bedrockRuleProblems, defaultModelsFile, readModelsFile } from "./models/registry.js";
 import { embeddingsBatchWarning } from "./models/openaiCompatible.js";
 
 const bool = z
@@ -70,7 +70,8 @@ const EnvSchema = z.object({
   /**
    * Former SECRET_KEY values, separated by whitespace, while rotating: stored
    * secrets they encrypted still decrypt and session tokens they signed stay
-   * valid. Run `rotate-secrets`, then remove them.
+   * valid. Run `rotate-secrets`, then remove them when it says: once sessions
+   * have expired, or up to 8 days later where channel erasures are kept.
    */
   SECRET_KEY_PREVIOUS: z
     .string()
@@ -178,8 +179,21 @@ const EnvSchema = z.object({
   RATE_LIMIT_RUNS_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   RATE_LIMIT_RUNS_PER_HOUR_IP: z.coerce.number().int().min(1).default(3000),
   RATE_LIMIT_SESSIONS_PER_HOUR_IP: z.coerce.number().int().min(1).default(1500),
+  /**
+   * Anonymous sessions per widget per client IP over the last hour (1.0.55): with the question at the first close each
+   * conversation starts under a new anonymous id, and so with fresh limits per visitor; this caps how often one address
+   * can do so on one widget, besides RATE_LIMIT_SESSIONS_PER_HOUR_IP.
+   */
+  RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: z.coerce.number().int().min(1).default(600),
   /** Default daily model-token budget per widget (0 = unlimited). */
   DEFAULT_DAILY_TOKEN_BUDGET: z.coerce.number().int().min(0).default(2_000_000),
+  /**
+   * Platform API (1.0.55): days between scheduling an organization's deletion and carrying it out, cancellable until
+   * then; and hours between starting a recovery of access (or a second operator approving one for a new address) and
+   * sending its link. Each may only be made longer than its default.
+   */
+  TENANT_DELETION_DAYS: z.coerce.number().int().min(7).max(365).default(7),
+  TENANT_RECOVERY_WAIT_HOURS: z.coerce.number().int().min(24).max(720).default(24),
   /** Answers generated at once in this process; more wait in a queue of RUN_QUEUE_MAX, then get 429. */
   MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(10_000).default(100),
   RUN_QUEUE_MAX: z.coerce.number().int().min(0).max(100_000).default(100),
@@ -201,9 +215,17 @@ const EnvSchema = z.object({
    * visitor and 3 contacts per conversation per hour): each one notifies the team and writes a summary with a model.
    */
   CONTACTS_PER_HOUR_IP: z.coerce.number().int().min(1).default(20),
+  /**
+   * Per widget per client IP (1.0.55), besides the limits per visitor, which a new anonymous id starts afresh: requests
+   * for a person per hour (10 per visitor), messages to a person per minute (30 per visitor).
+   */
+  HANDOFFS_PER_HOUR_IP: z.coerce.number().int().min(1).default(30),
+  MESSAGES_PER_MINUTE_IP: z.coerce.number().int().min(1).default(120),
   /** Visitor uploads: per client IP per hour, bytes per visitor per day, bytes stored per tenant. */
   UPLOADS_PER_HOUR_IP: z.coerce.number().int().min(1).default(60),
   UPLOAD_BYTES_PER_DAY_SUBJECT: z.coerce.number().int().min(1).default(50 * 1024 * 1024),
+  /** Bytes per widget per client IP per day (1.0.55), besides the bytes per visitor. */
+  UPLOAD_BYTES_PER_DAY_IP: z.coerce.number().int().min(1).default(500 * 1024 * 1024),
   /**
    * 5 GiB by default (1.0.50; 0 before): a safety net so one site's visitors cannot fill the server's disk. The capacity
    * report warns at CAPACITY_ALERT_STORAGE_PERCENT of it. 0 = no cap.
@@ -275,6 +297,12 @@ const EnvSchema = z.object({
     .refine((v) => /^[^\r\n<>@]*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$|^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v), "an e-mail address, optionally with a name: Assistant console <no-reply@example.com>")
     .optional(),
   /**
+   * E-mail reminder (1.0.55): a request that has waited this many minutes, which a person who turned the reminder on
+   * has not opened, is e-mailed to them once (sooner when its wait ends earlier). Only with SMTP_URL. 0 turns the
+   * reminder off for the whole installation (the console then does not offer it).
+   */
+  OPERATOR_REMINDER_MINUTES: z.coerce.number().int().min(0).max(24 * 60).default(5),
+  /**
    * Alerts on the computers of the people who answer requests, also while the console is closed (1.0.55): through the
    * browsers' push services (Web Push), for each person who turns them on on a computer. false: only while a console
    * tab is open.
@@ -339,14 +367,75 @@ const EnvSchema = z.object({
   DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /** Keep audit log entries this many days (0 = forever). */
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(400),
+  /**
+   * Support access (1.0.55): the provider's operators enter a customer's console through a grant an owner of the
+   * customer approved. Off until its security review has passed: its routes answer 404 and support sessions are refused,
+   * except for the customers that entrusted their management to the provider (`tenants.management = 'managed'`).
+   */
+  SUPPORT_ACCESS: bool.default(false),
+  /** Hours a support grant lasts, and the most one request or one extension may ask for. */
+  SUPPORT_GRANT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** The longest a support grant lasts in all, extensions included (hours; 168 = 7 days). */
+  SUPPORT_GRANT_MAX_HOURS: z.coerce.number().int().min(1).max(8760).default(168),
+  /** A support request nobody answered ends after this many hours. */
+  SUPPORT_REQUEST_HOURS: z.coerce.number().int().min(1).max(720).default(72),
+  /** A support session unused this many minutes ends (a tab closed without leaving); the grant stays, entering again opens a new one. */
+  SUPPORT_IDLE_MINUTES: z.coerce.number().int().min(5).max(720).default(30),
+  /** Support access to a suspended organization (off: refused, as its people cannot sign in to approve or watch it). */
+  SUPPORT_WHEN_SUSPENDED: bool.default(false),
   /** Days before a model connection's "available until" date when the console, the overview and the readiness check start warning. */
   MODEL_EXPIRY_WARNING_DAYS: z.coerce.number().int().min(0).max(3650).default(60),
   /** Share of cases (percent) the last quality-test run must pass for the readiness check to count it as passed. */
   READINESS_EVAL_PASS_PERCENT: z.coerce.number().int().min(0).max(100).default(80),
+  /**
+   * Whether the readiness check's privacy review (a person confirms the data-protection officer's review) blocks going
+   * live: `block`, or `advice` (the default, 1.0.55), where it stays a recommendation. The data-protection officer or a
+   * manager decides it for the installation.
+   */
+  READINESS_PRIVACY_REVIEW: z.enum(["block", "advice"]).default("advice"),
   /** Serve the bundled widget scripts from /widget (disable when using a CDN). */
   SERVE_WIDGET: bool.default(true),
   /** Directory holding the built widget files. */
   WIDGET_DIST_DIR: z.string().optional(),
+  /**
+   * Directory holding the user guides (docs/guide: `it/`, `en/`), which the console's help assistant answers from and
+   * whose `it/novita.md` gives the update notice. Default: the `guide` folder beside the server's `dist` (the image's
+   * /app/guide, the installation packages' app/guide), else the repository's docs/guide.
+   */
+  GUIDE_DIR: z.string().optional(),
+  /**
+   * Written answers of the console's help per organisation per day (UTC), besides 20 questions per person per minute:
+   * each one is a call to the organisation's own model connection. Past it the help shows the guide's parts only.
+   */
+  HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
+  /**
+   * Whether the server asks, at most once a day, whether a newer version of the product is published, so the console's
+   * Overview can tell owners and admins (1.0.55). Off by default: it is a daily connection to the release host, which
+   * sees the server's address; whoever runs the server turns it on.
+   */
+  UPDATE_CHECK: bool.default(false),
+  /**
+   * Where the newest published version is read: JSON with `tag_name` (a GitHub release, the default) or `version`. The
+   * request carries nothing but a User-Agent with the running version.
+   */
+  UPDATE_CHECK_URL: z.string().url().default("https://api.github.com/repos/Kukutx/m-ai-a/releases/latest"),
+  /**
+   * The notes for customers of the versions after this one (their «Novità per i clienti»): a novita.md, with `{tag}` and
+   * `{version}` replaced by the newest version's.
+   */
+  UPDATE_NOTES_URL: z.string().default("https://raw.githubusercontent.com/Kukutx/m-ai-a/{tag}/docs/guide/it/novita.md"),
+  /**
+   * The command that updates this installation, shown with the new version, `{version}` replaced by it: each way of
+   * installing sets its own (deploy/single-server sets its `upgrade.sh`). Unset: the console points to the guide.
+   */
+  UPDATE_COMMAND: z.string().trim().min(1).max(500).optional(),
+  /**
+   * Whether whoever runs the server allows its organisation's owners and admins to turn on «Aggiorna automaticamente di
+   * notte» (1.0.55): the host's update script runs only then. Off by default: it is the host's decision, not theirs.
+   */
+  NIGHT_UPDATE: bool.default(false),
+  /** The nightly update installs a version only once it has been published this many days (0: at once). */
+  NIGHT_UPDATE_MIN_AGE_DAYS: z.coerce.number().int().min(0).max(60).default(2),
   /**
    * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
    * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
@@ -359,16 +448,26 @@ const EnvSchema = z.object({
   WIDGET_MASCOT_MESSAGE: MascotPicture,
   WIDGET_MASCOT_WELCOME: MascotPicture,
   /**
-   * Enables the platform API (`/v1/platform/*`: create, suspend and delete
-   * tenants) for this bearer token. Unset = the platform API does not exist.
+   * The shared bearer token of the platform API (`/v1/platform/*`), for scripts. Unset with PLATFORM_API unset: the
+   * platform API does not exist.
    */
   PLATFORM_ADMIN_TOKEN: z.string().min(32, "PLATFORM_ADMIN_TOKEN must be at least 32 characters").optional(),
+  /**
+   * The platform API (1.0.55): `on` or `off`. Unset: on exactly when PLATFORM_ADMIN_TOKEN is set, as before. On, the
+   * provider's operators use it with their console sessions, automation with platform keys, scripts with the token.
+   */
+  PLATFORM_API: z.enum(["on", "off"]).optional(),
   /** If set, GET /metrics requires `Authorization: Bearer <METRICS_TOKEN>`. */
   METRICS_TOKEN: z.string().min(16).optional(),
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
-  /** Serve the new console (React, preview) at /console/ as well. Off: the path does not exist. Needs SERVE_CONSOLE. */
-  CONSOLE_PREVIEW: bool.default(false),
+  /**
+   * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
+   * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open
+   * only; anyone else who signs in there is sent to the classic console, and the session in the cookie stays off, as
+   * with `false`. `false`: the path does not exist. Read as two flags below.
+   */
+  CONSOLE_PREVIEW: z.enum(["true", "false", "1", "0", "yes", "no", "platform"]).default("false"),
   /** Directory holding the new console's built files (default: apps/console/dist). */
   CONSOLE_NEXT_DIST_DIR: z.string().optional(),
   /** Run the background job worker in this process. */
@@ -380,7 +479,13 @@ const EnvSchema = z.object({
    * within what a timer can wait.
    */
   JOB_MAX_RUN_MS: z.coerce.number().int().min(60_000).max(7 * 24 * 3_600_000).default(JOB_MAX_RUN_MS_DEFAULT),
-});
+}).transform(({ CONSOLE_PREVIEW: preview, ...cfg }) => ({
+  ...cfg,
+  /** The new console for everyone, with its session in the browser's cookie (`CONSOLE_PREVIEW=true`). */
+  CONSOLE_PREVIEW: preview === "true" || preview === "1" || preview === "yes",
+  /** The new console for the provider's operators and their support sessions only (`CONSOLE_PREVIEW=platform`). */
+  CONSOLE_PREVIEW_PLATFORM: preview === "platform",
+}));
 
 export type Config = z.infer<typeof EnvSchema>;
 
@@ -489,6 +594,11 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
     const batch = set.EMBEDDINGS_BASE_URL ? embeddingsBatchWarning(cfg.EMBEDDINGS_BATCH_SIZE, "EMBEDDINGS_BATCH_SIZE") : null;
     if (batch) warnings.push(batch);
     if (set.RERANK_API_KEY && !set.RERANK_BASE_URL) warnings.push("RERANK_API_KEY is set without RERANK_BASE_URL and is ignored");
+    // AWS Bedrock's address rules, as for a model connected in the console: the reason, never the key. The variables
+    // have no address for Claude: AWS Bedrock is connected in the console or in a models file.
+    for (const p of bedrockRuleProblems(defaultModelsFile(cfg))) {
+      errors.push(`the model ${p.at.replace(/^deployments\[\d+\] \((.*)\)$/, "$1")} from environment variables: ${p.text}. Connect AWS Bedrock in the console or in a models file (MODELS_CONFIG)`);
+    }
   }
 
   if (!cfg.WEB_PUSH_PUBLIC_KEY !== !cfg.WEB_PUSH_PRIVATE_KEY) errors.push("Set WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together, or neither (a pair is then made and kept in the database)");

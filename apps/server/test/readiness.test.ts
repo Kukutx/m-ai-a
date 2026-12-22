@@ -17,7 +17,7 @@ import { createLogger } from "../src/lib/log.js";
 import { availabilityOf, dayOf, daysUntil } from "../src/models/expiry.js";
 import { AnthropicChat } from "../src/models/anthropic.js";
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
-import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
+import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, setPrivacyReviewMode, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
 import { confirmProblem, readinessSource } from "../src/readiness/readiness.js";
 import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
 import type { SourceRow } from "../src/db/store.js";
@@ -516,7 +516,15 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 204);
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 404);
     r = await admin("GET", `/widgets/${w.id}/readiness`);
-    expect([itemOf(r, "privacy_review")!.state, r.ready]).toEqual(["todo", false]);
+    // Advice by default (1.0.55): open, it does not hold the widget back; READINESS_PRIVACY_REVIEW=block makes it so.
+    expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, r.ready]).toEqual(["todo", "advice", true]);
+    setPrivacyReviewMode("block");
+    try {
+      r = await admin("GET", `/widgets/${w.id}/readiness`);
+      expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, r.ready]).toEqual(["todo", "blocking", false]);
+    } finally {
+      setPrivacyReviewMode("advice");
+    }
 
     // Deleting the widget forgets its confirmations.
     await admin("DELETE", `/widgets/${w.id}`, undefined, 204);

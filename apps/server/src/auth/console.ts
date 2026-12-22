@@ -290,7 +290,7 @@ export function ssoClientSecret(key: Buffer, r: SsoRow, log?: { warn: (obj: obje
 
 /** Tenants with SSO switched on (used to start a sign-in without naming the tenant). */
 export async function enabledSsoTenants(sql: Tx, limit = 2): Promise<string[]> {
-  return (await sql<{ tenant_id: string }[]>`SELECT s.tenant_id FROM sso_configs s JOIN tenants t ON t.id = s.tenant_id WHERE s.enabled AND t.status = 'active' ORDER BY s.tenant_id LIMIT ${limit}`).map((r) => r.tenant_id);
+  return (await sql<{ tenant_id: string }[]>`SELECT s.tenant_id FROM sso_configs s JOIN tenants t ON t.id = s.tenant_id WHERE s.enabled AND t.status = 'active' AND t.kind = 'customer' ORDER BY s.tenant_id LIMIT ${limit}`).map((r) => r.tenant_id);
 }
 
 // ------------------------------------------------------------------ sign-in

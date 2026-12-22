@@ -7,7 +7,8 @@
  * DEVELOPMENT BRIDGE until this console signs in through the server's cookie session: today's sign-in answers a
  * bearer token, which is kept in this module's memory only (never in storage, the address or the DOM) and lost on
  * reload. The server has the cookie session (#172); moving this console onto it and removing `bridge*` below is
- * lane C's follow-up. Until then the server's CONSOLE_PREVIEW stays off in every release (§5, docs/configuration.md).
+ * lane C's follow-up. Until then CONSOLE_PREVIEW=true stays off in every release (§5, docs/configuration.md); with
+ * `platform` only the provider's staff sign in here, on this bridge.
  */
 
 /** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */
@@ -54,11 +55,22 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** Development bridge: a credential to check before it is signed in (its refusal ends no session). */
   credential?: string;
+  /** Headers of this call only (a confirmation code); never Authorization or the console's own. */
+  headers?: Readonly<Record<string, string>>;
 }
+
+/**
+ * CONSOLE_PREVIEW=platform: this console is for the provider's staff (and the support sessions they open). Anyone else
+ * is refused on their first call; the sign-in made here is ended and the page goes to the classic console.
+ */
+export const CLASSIC_CONSOLE = "/admin/";
+export const CONSOLE_PLATFORM_ONLY = "console_platform_only";
+/** Where the page goes; replaced in tests. */
+export const leave = { to: (path: string): void => window.location.replace(path) };
 
 /** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
 async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
-  const headers: Record<string, string> = { Accept: accept, [CONSOLE_HEADER]: "1" };
+  const headers: Record<string, string> = { ...opts.headers, Accept: accept, [CONSOLE_HEADER]: "1" };
   // A FormData body (files) goes as is: the browser writes its multipart Content-Type with the boundary.
   const form = opts.body instanceof FormData;
   if (opts.body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -77,22 +89,38 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
     });
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
-    throw new ApiError(0, "network", undefined, undefined, "network");
+    throw new ApiError(0, "unreachable", undefined, undefined, "network");
   }
   if (res.ok) return res;
   const body: unknown = await res.json().catch(() => null);
   const e = (body as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error;
-  const err = new ApiError(res.status, e?.code ?? "unknown", e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
+  // A proxy or gateway in front of the server answers without the server's error: its status says what happened.
+  const gateway = res.status === 504 ? "timeout" : res.status === 502 || res.status === 503 ? "unreachable" : "unknown";
+  const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
   if (res.status === 401 && sentFor !== null && sentFor === bridge) {
     bridge = null;
     onEnded?.();
+  }
+  if (res.status === 403 && err.reason === CONSOLE_PLATFORM_ONLY && sentFor !== null) {
+    if (sentFor === bridge) bridge = null;
+    // Ends the sign-in made here (the server lets this call through), even as the page leaves.
+    void fetch("/v1/admin/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${sentFor.credential}`, [CONSOLE_HEADER]: "1" },
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => undefined);
+    leave.to(CLASSIC_CONSOLE);
+    // The page is leaving: the call stays pending, so nothing is drawn for a person this console is not for.
+    return new Promise<never>(() => undefined);
   }
   throw err;
 }
 
 export async function api<T>(path: string, opts: CallOptions = {}): Promise<T> {
   const res = await request(path, opts, "application/json");
-  if (res.status === 204 || res.status === 202) return undefined as T;
+  // 202 answers carry what was started (a sync's source, an eval run): only 204 has no body.
+  if (res.status === 204) return undefined as T;
   return (await res.json().catch(() => null)) as T;
 }
 

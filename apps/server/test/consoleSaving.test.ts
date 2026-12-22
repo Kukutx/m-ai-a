@@ -757,4 +757,50 @@ describe("while a save runs, and in a dialog's actions", () => {
     expect(css).toContain("html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}");
     expect(css).toMatch(/:where\(\.dlg-body:has\(\.form-actions[^)]*\)\)\{scroll-padding-bottom:calc\(var\(--sticky-foot-h,4\.5rem\) \+ var\(--space-2\)\)\}/);
   });
+
+  it("a page with two sticky bars keeps the taller one's height free, whichever changed last; a dialog's bar counts only there", () => {
+    const observed: Array<[() => void, Element]> = [];
+    const real = (globalThis as any).ResizeObserver;
+    (globalThis as any).ResizeObserver = class {
+      constructor(private run: () => void) {}
+      observe(el: Element) {
+        observed.push([this.run, el]);
+      }
+    };
+    try {
+      // Team: Passwords and single sign-on, each a card with its own sticky bar.
+      const drawCard = (height: number) => {
+        const form = ui.h("form", {}, ui.h("input", { name: "x" }));
+        const bar = formLib.saveBar(form, ui.h("button", { class: "btn primary", type: "submit", text: "Save" }));
+        form.append(bar.el);
+        document.body.append(form);
+        bar.el.getBoundingClientRect = () => ({ height }) as DOMRect;
+        return bar.el as HTMLElement;
+      };
+      const passwords = drawCard(120);
+      const sso = drawCard(73);
+      const row = ui.formActions(ui.h("button", { class: "btn primary", type: "submit", text: "Save" }));
+      const dlg = ui.modal("Edit", ui.h("form", {}, ui.h("input", { name: "name" }), row));
+      row.getBoundingClientRect = () => ({ height: 200 }) as DOMRect;
+      const fire = (el: Element) => observed.find(([, o]) => o === el)?.[0]();
+      const page = () => document.documentElement.style.getPropertyValue("--sticky-foot-h");
+      // The taller bar (a failed save's notice in it), then the shorter one changing last: the taller one's height stays.
+      fire(passwords);
+      fire(sso);
+      expect(page()).toBe("120px");
+      // The dialog's row is kept free in the dialog, and does not count for the page.
+      fire(row);
+      expect((dlg.querySelector(".dlg-body") as HTMLElement).style.getPropertyValue("--sticky-foot-h")).toBe("200px");
+      fire(sso);
+      expect(page()).toBe("120px");
+      // Its notice gone, that bar is short again: the other one is the tallest now.
+      passwords.getBoundingClientRect = () => ({ height: 50 }) as DOMRect;
+      fire(passwords);
+      expect(page()).toBe("73px");
+      dlg.close();
+    } finally {
+      (globalThis as any).ResizeObserver = real;
+      document.documentElement.style.removeProperty("--sticky-foot-h");
+    }
+  });
 });

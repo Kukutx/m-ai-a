@@ -8,9 +8,14 @@ import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCards } from "./appearanceSettings.js";
+import { installationCard, readInstallation } from "./installationSettings.js";
+import { frameCard } from "./frameSettings.js";
+import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
+import { supportCard } from "./supportAccess.js";
+import { recoveryCard } from "./recoveryAccess.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -20,12 +25,17 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor, theme, signInPage] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame, updates] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
     api("GET", "/settings/console-theme"),
     api("GET", "/settings/sign-in-page"),
+    // The installation's language and the organization's name (none from an older server).
+    readInstallation(),
+    api("GET", "/settings/console-frame"),
+    // The page stays usable when a server cannot say (an older one behind a newer console).
+    api("GET", "/settings/updates").catch(() => null),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
   ]);
@@ -66,6 +76,7 @@ export async function settings(main) {
     "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
+  const mailReply = h("input", { type: "checkbox", checked: st.mailReply !== false });
   const msg = h("div");
   const dataForm = h(
     "form",
@@ -79,6 +90,7 @@ export async function settings(main) {
               ...(owner ? { retentionDays: retention.value ? Number(retention.value) : null } : {}),
               dailyTokenBudget: budget.value ? Number(budget.value) : null,
               weeklyDigest: digest.checked,
+              mailReply: mailReply.checked,
             });
             saved();
             msg.replaceChildren();
@@ -111,6 +123,12 @@ export async function settings(main) {
       tx("Every week, sends the main questions to your webhooks."),
       tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
     ),
+    check(
+      mailReply,
+      tx("Replies by e-mail"),
+      tx("Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name."),
+      tx("Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read."),
+    ),
   );
   // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
   const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
@@ -119,12 +137,59 @@ export async function settings(main) {
 
   main.append(
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
+    sectorCard(st),
     brandCard(st.brand),
     ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
+    // append() would write null as the text "null".
+    ...(installed ? [installationCard(installed)] : []),
+    frameCard(frame),
+    ...(updates?.night ? [updatesCard(updates)] : []),
+    supportCard(),
+    recoveryCard(),
     keysCard(keys),
     eraseCard(),
   );
+}
+
+/** The sectors an organization can choose (1.0.55), by the value saved; the first is a new organization's. */
+export const SECTORS = () => ({ general: tx("Company or other organization"), public: tx("Public administration") });
+
+/**
+ * Whom the organization serves (1.0.55, `sector`): the wording of the built-in texts visitors and the team read. Saved
+ * on its own, as PATCH /settings changes only the fields sent.
+ */
+export function sectorCard(st) {
+  const sector = h("select", { name: "sector", style: "width:auto" }, Object.entries(SECTORS()).map(([value, text]) => h("option", { value, text })));
+  sector.value = st?.sector === "public" ? "public" : "general";
+  const msg = h("div");
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          try {
+            await api("PATCH", "/settings", { sector: sector.value });
+            saved();
+            msg.replaceChildren();
+            // Every save says what it did (1.0.55).
+            toast(tx("Saved."));
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    field(
+      tx("Type of organization"),
+      sector,
+      tx("Decides the words of the built-in texts visitors and the team read."),
+      tx("A public administration's built-in texts speak of its offices and online services; the others use neutral words. Texts you wrote yourself stay as they are."),
+    ),
+    msg,
+    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+  );
+  const saved = guardUnsaved(form);
+  return h("div", { class: "card set-sector" }, h("h2", { text: tx("Organization") }), form);
 }
 
 /** API keys: the list, renaming and revoking, and New key (its dialog shows the secret once). */

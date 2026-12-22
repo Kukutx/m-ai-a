@@ -625,7 +625,7 @@ export interface ShorterListAcceptance {
   /** The settings the refused sync read with (apiScopeKey): under others the acceptance does not hold. */
   scope: string;
   /** Who accepted it, and the request that did: the audit row of the outcome names them. */
-  actor: { type: "api_key" | "user"; id: string | null; name: string | null };
+  actor: { type: "api_key" | "user" | "support"; id: string | null; name: string | null };
   requestId: string | null;
 }
 
@@ -636,7 +636,7 @@ export function acceptanceOf(payload: Record<string, unknown>): ShorterListAccep
   const text = (v: unknown) => (typeof v === "string" ? v : null);
   const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
   if (!a || !count(a.items) || !count(a.toRemove) || typeof a.digest !== "string" || typeof a.scope !== "string") return undefined;
-  if (!actor || (actor.type !== "api_key" && actor.type !== "user")) return undefined;
+  if (!actor || (actor.type !== "api_key" && actor.type !== "user" && actor.type !== "support")) return undefined;
   return {
     items: a.items,
     toRemove: a.toRemove,
@@ -1415,11 +1415,10 @@ function isPrivateRefusal(err: unknown): boolean {
 /**
  * Version of the page reader (HTML to text; chunking has CHUNKER_VERSION). Bump it when a change alters what a page
  * yields, so re-syncs read every page again instead of trusting 304 Not Modified. 8: a card's heading of its section
- * heading's level is written below it (1.0.55). 9: a list-like table at a listing's own address states its total and its
- * groups where it starts (1.0.55). Only a page whose text changes is cut and embedded again: the others
+ * heading's level is written below it (1.0.55). Only a page whose text changes is cut and embedded again: the others
  * keep their passages and vectors (their content hash is the same).
  */
-export const PAGE_READER_VERSION = 9;
+export const PAGE_READER_VERSION = 8;
 /** Pages with more links than this are always fetched in full, so a 304 never replays a cut list. */
 const MAX_REPLAY_LINKS = 2000;
 

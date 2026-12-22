@@ -296,7 +296,7 @@ test("writes an assistant's texts in another language, under a language bar, and
     let checked = page.waitForResponse((r) => r.url().includes("/v1/admin/readiness?assistantId="));
     await dialog.getByRole("button", { name: "Save" }).click();
     await checked;
-    const readiness = page.getByRole("dialog", { name: /^Readiness of / });
+    const readiness = page.getByRole("dialog", { name: /^Readiness check: / });
     // It gives the notes above Save as advice, for what is saved.
     await expect(readiness.locator('[data-check="assistant_languages"]').first()).toContainText("Italiano: 3 texts are only in the main language.");
     await readiness.getByRole("button", { name: "Close" }).first().click();
@@ -432,7 +432,7 @@ test("a save that leaves the texts in other languages as they were keeps those s
     // A widget form opened, then another administrator corrects the Italian privacy address; this form renames it.
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: "Stale e2e" }).getByRole("button", { name: "Edit" }).click();
-    const widgetForm = page.getByRole("dialog", { name: "Edit Stale e2e" });
+    const widgetForm = page.getByRole("dialog", { name: "Edit widget: Stale e2e" });
     await expect(widgetForm.locator('[name="texts.it.privacyUrl"]')).toHaveValue("https://www.example.org/it/privcy");
     const corrected = { it: { subtitle: "Aiuto", privacyUrl: "https://www.example.org/it/privacy" } };
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { texts: corrected });
@@ -484,7 +484,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
       await p.goto("/admin/");
       await openPage(p, "widgets");
       await p.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-      const form = p.getByRole("dialog", { name: `Edit ${name}` });
+      const form = p.getByRole("dialog", { name: `Edit widget: ${name}` });
       await openCategory(p, "Texts for visitors");
       await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
       return form;
@@ -511,7 +511,7 @@ test("a widget form saved after someone else saved the widget asks first, as the
     await page.locator("dialog[open]").last().getByRole("button", { name: "Leave without saving" }).click();
     await expect(mine).toBeHidden();
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-    mine = page.getByRole("dialog", { name: `Edit ${name}` });
+    mine = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await openCategory(page, "Texts for visitors");
     await mine.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     await expect(mine.locator('[name="texts.it.privacyUrl"]')).toHaveValue(corrected);
@@ -589,7 +589,7 @@ test("Edit reads the item first: one form for a double click, the error when the
     });
   const go = () => held.splice(0).forEach((r) => r());
   const widgetEdit = () => page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" });
-  const form = page.getByRole("dialog", { name: `Edit ${name}` });
+  const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
   try {
     await openPage(page, "widgets");
     // A double click while the widget is read: one read, one form; the button shows it is at work, still enabled.
@@ -655,7 +655,7 @@ test("the widget form asks once: a value the server refuses is said first, then 
   try {
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
-    const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     await openCategory(page, "Texts for visitors");
     await form.getByRole("group", { name: "Texts for visitors" }).getByRole("tab", { name: /^Italiano/ }).click();
     // Saved by someone else meanwhile; this form saves an address the server refuses: said first, nothing asked yet.
@@ -733,7 +733,7 @@ test("the widget form keeps an assistant someone else made and chose after the p
     // Made and chosen by another administrator once this page has its lists.
     assistantId = (await adminApi(page, "POST", "/assistants", { name: theirs })).id;
     await adminApi(page, "PATCH", `/widgets/${widgetId}`, { assistantId });
-    const form = page.getByRole("dialog", { name: `Edit ${name}` });
+    const form = page.getByRole("dialog", { name: `Edit widget: ${name}` });
     /** Opens the form from the Widgets page, checks the assistant it shows, changes only the subtitle and saves. */
     const saveSubtitle = async (subtitle, shown) => {
       await page.locator("tr", { hasText: name }).getByRole("button", { name: "Edit" }).click();
@@ -834,7 +834,7 @@ test("starts a new widget in the installation's language and keeps its texts in 
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${id}/readiness`));
     await edit.getByRole("button", { name: "Save" }).click();
     await checked;
-    await page.getByRole("dialog", { name: "Readiness of Languages e2e" }).getByRole("button", { name: "Close" }).first().click();
+    await page.getByRole("dialog", { name: "Readiness check: Languages e2e" }).getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     expect((await adminApi(page, "GET", "/widgets")).find((w) => w.id === id).texts).toEqual({});
   } finally {
@@ -861,7 +861,7 @@ test("names the floor for answers without an AI model on its own in the version 
   await floor.selectOption({ label: "Strict" });
   await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   // After the save, the readiness check of the assistant's widget: the demo widget has blocking items open.
-  await page.getByRole("dialog", { name: /^Readiness of / }).getByRole("button", { name: "Close" }).first().click();
+  await page.getByRole("dialog", { name: /^Readiness check: / }).getByRole("button", { name: "Close" }).first().click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   try {
     await page.getByRole("button", { name: "History" }).first().click();
@@ -1934,7 +1934,8 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await expect(review).toContainText("Confirmed by");
     await expect(review).toContainText("DPO opinion of 3 December");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("To do");
+    // Open again: advice by default (1.0.55; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»).
+    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("Advice");
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
@@ -1942,9 +1943,12 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const after = page.locator("dialog[open]");
-    await expect(after.locator("h2")).toContainText(`Readiness of ${name}`);
+    await expect(after.locator(".top h2")).toHaveText("Readiness check");
+    // Saved with the name touchName changed.
+    await expect(after.locator(".top .dlg-sub")).toHaveText(`${name} ·`);
     await after.locator('[data-check="allowed_websites"]').getByRole("link", { name: "Open Widgets" }).click();
-    await expect(page.locator("dialog[open] h2")).toContainText(`Edit ${name}`);
+    await expect(page.locator("dialog[open] .top h2")).toHaveText("Edit widget");
+    await expect(page.locator("dialog[open] .top .dlg-sub")).toHaveText(`${name} ·`);
     await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
 
     // Saving the assistant: the same open items are not shown again; something new missing is.
@@ -2029,7 +2033,7 @@ test("shows the readiness again after a save when an item is open for another re
   };
   // No website: shown once.
   await save();
-  const shown = page.locator("dialog[open]", { hasText: "Readiness of Reason e2e" });
+  const shown = page.getByRole("dialog", { name: "Readiness check: Reason e2e" });
   await expect(shown.locator('[data-check="allowed_websites"]')).toContainText("To do");
   await shown.getByRole("button", { name: "Close" }).first().click();
   await save();
@@ -2050,9 +2054,10 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, quotes only while no model answers), confirmed as shown.
+  // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
+  // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
-    if (i.state !== "todo" || i.severity !== "blocking" || i.id === "ai_disclosure") continue;
+    if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;
     expect(i.fingerprint, `${i.id}:${i.reason}`).toBeTruthy();
     expect((await page.request.post(`/v1/admin/widgets/${widget.id}/readiness/confirm`, { headers: auth, data: { check: i.id, fingerprint: i.fingerprint, revision: i.revision } })).status()).toBe(200);
   }
@@ -2087,7 +2092,7 @@ test("shows the readiness again after a save when an item opens again after the 
     };
     // The notice without AI words: shown after the save, confirmed there as intended; the widget is ready.
     await save();
-    const shown = page.locator("dialog[open]", { hasText: "Readiness of Ready again e2e" });
+    const shown = page.getByRole("dialog", { name: "Readiness check: Ready again e2e" });
     await shown.locator('[data-check="ai_disclosure"]').getByRole("button", { name: "Confirm as intended…" }).click();
     await page.locator("dialog[open]").last().getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(shown.locator(".rd-summary")).toContainText("Ready: nothing blocking is open.");
@@ -2195,7 +2200,7 @@ test("reports a failure to reload the readiness after a withdrawal in the after-
     await touchName(page);
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     await checked;
-    const shown = page.locator("dialog[open]", { hasText: "Readiness of Withdraw reload e2e" });
+    const shown = page.getByRole("dialog", { name: "Readiness check: Withdraw reload e2e" });
     // The withdrawal is saved, then the list cannot be read again: said, not left showing the item as confirmed.
     allowConsoleError(page, /status of 500/);
     await page.route(`**/v1/admin/widgets/${widget.id}/readiness?*`, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "readiness unavailable" } }) }), { times: 1 });
@@ -2306,7 +2311,7 @@ test("opens the readiness after the quality-test offer only on the page of the s
     await openPage(page, "assistants");
     await changeAlias(page, name, "standard");
     await page.locator("dialog[open]", { hasText: "Run the quality tests again?" }).getByRole("button", { name: "Close" }).click();
-    await expect(page.getByRole("dialog", { name: `Readiness of ${name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Readiness check: ${name}` })).toBeVisible();
   } finally {
     await remove();
   }
@@ -2330,7 +2335,7 @@ test("shows an item again once its widget was found ready, also when that was re
       // In an object: awaiting the save does not wait for the readiness it reads.
       return { checked };
     };
-    const shown = page.getByRole("dialog", { name: `Readiness of ${name}` });
+    const shown = page.getByRole("dialog", { name: `Readiness check: ${name}` });
     // The notice without AI words: shown once after a save.
     await (await save()).checked;
     await shown.getByRole("button", { name: "Close" }).first().click();
@@ -2367,7 +2372,7 @@ test("still shows the readiness after a save when the quality-test offer cannot 
     const error = page.getByRole("dialog", { name: "Something went wrong" });
     await expect(error).toContainText("the quality tests could not be read");
     await error.getByRole("button", { name: "Close" }).first().click();
-    await expect(page.getByRole("dialog", { name: `Readiness of ${name}` })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Readiness check: ${name}` })).toBeVisible();
   } finally {
     await remove();
   }

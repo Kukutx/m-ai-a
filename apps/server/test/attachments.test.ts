@@ -325,6 +325,8 @@ describe.skipIf(!DB)("attachments (postgres)", () => {
     expect(img.status).toBe(200);
     expect(img.headers.get("content-type")).toBe("image/png");
     expect(img.headers.get("content-security-policy")).toContain("sandbox");
+    // Never kept by the browser (1.0.55): deleted from the device, it must not stay in its cache.
+    expect(img.headers.get("cache-control")).toBe("private, no-store");
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
     const adm = await req("GET", `/v1/admin/conversations/${conv}/attachments/${a.id}`, { token: adminKey });
     expect(adm.status).toBe(200);
