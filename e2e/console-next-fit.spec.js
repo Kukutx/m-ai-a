@@ -230,7 +230,8 @@ test("390 px, text at 125 %: a source and a topic say their name, state and one 
   await openFromMenu(page, "insights");
   const topics = await closed(page, "Topics");
   expect(topics.length).toBe(2);
-  expect(topics.filter((r) => r.lines > 3)).toEqual([]);
+  // Its name on one or two lines, then its two figures.
+  expect(topics.filter((r) => r.lines > 4)).toEqual([]);
   const topic = page.getByRole("list", { name: "Topics" }).getByRole("listitem").filter({ hasText: "Events and demonstrations" });
   await topic.locator("button[aria-expanded]").first().click();
   await expect(topic.locator("dt").filter({ hasText: /^Suggested article$/ })).toBeVisible();

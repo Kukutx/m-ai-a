@@ -101,6 +101,16 @@ it("does not fold a row that says everything already, and shows its value whole"
   expect(item(0).getByText("Hall")).toBeTruthy();
 });
 
+it("says of a column left out on phones only its glance, and folds nothing for it", () => {
+  draw([COLUMNS[0]!, { head: "Site", wide: true, stack: true, glance: (r) => `at ${r.place}`, cell: (r) => `the whole of ${r.place}` }, { head: "Count", wide: true, cell: () => "9 in all" }, COLUMNS[4]!]);
+  expect(item(0).getByText("at Hall")).toBeTruthy();
+  expect(item(0).queryByText("the whole of Hall")).toBeNull();
+  expect(item(0).queryByText("9 in all")).toBeNull();
+  expect(item(0).queryByRole("button", { name: /^First row/ })).toBeNull();
+  expect(item(0).getByRole("button", { name: "More actions for First row" })).toBeTruthy();
+  expect(within(screen.getByRole("table", { name: "Rows" })).getByText("the whole of Hall")).toBeTruthy();
+});
+
 it("moves the columns that do not fit into a line under the row, those not worth a glance first, and gives them back with the room", () => {
   let room = 400;
   const heads = (el: Element) => el.querySelectorAll("th").length;
