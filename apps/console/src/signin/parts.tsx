@@ -1,16 +1,15 @@
 /**
- * Pieces the sign-in steps share, in the designer's sign-in look: the fields with their icons, "Show" in a password,
+ * Pieces the sign-in steps share, as the classic console draws them (measures in signin.css): the fields with their icons, "Show" in a password,
  * whose account a step is for, the rules of a new password while it is typed, and the other ways to sign in.
  */
 import * as React from "react";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Button } from "@m-ai-a/ui/components/button";
-import { IconTile } from "@m-ai-a/ui/components/icon-tile";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
+import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
 
 /** A refused try, said above the fields where the eye starts again. */
 export function FormError({ message }: { message: string | null }) {
@@ -28,6 +27,15 @@ export function EmailInput(props: React.ComponentProps<typeof Input>) {
   return (
     <InputGroup icon={<Mail />}>
       <Input type="email" inputMode="email" autoComplete="username" spellCheck={false} inputSize="lg" {...props} />
+    </InputGroup>
+  );
+}
+
+/** The organization to sign in to, written where the server gives no list to choose from. */
+export function OrganizationInput(props: React.ComponentProps<typeof Input>) {
+  return (
+    <InputGroup icon={<Building2 />}>
+      <Input autoComplete="organization" spellCheck={false} inputSize="lg" {...props} />
     </InputGroup>
   );
 }
@@ -137,15 +145,15 @@ export function OtherWays({ open, children }: { open?: boolean; children: React.
   const items = React.Children.toArray(children).filter(Boolean);
   if (!items.length) return null;
   return (
-    <details open={open} className="group mt-5">
-      <summary className="-mx-1 flex min-h-(--target-min) cursor-pointer px-1 list-none items-center gap-2.5 rounded-md text-sm font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-        <IconTile size="sm">
-          <KeyRound />
-        </IconTile>
+    <details open={open} className="signin-other group">
+      <summary className="cursor-pointer list-none rounded-md font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="signin-other-icon text-primary">
+          <KeyRound className="size-4" />
+        </span>
         {t("Other ways to sign in")}
         <ChevronDown aria-hidden="true" className="ms-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
-      <div className="mt-4 grid gap-4">{items}</div>
+      <div className="grid gap-4">{items}</div>
     </details>
   );
 }

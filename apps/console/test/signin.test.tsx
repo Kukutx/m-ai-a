@@ -77,16 +77,16 @@ describe("signing in again", () => {
     const note = document.getElementById(sso.getAttribute("aria-describedby") ?? "");
     expect(note?.textContent).toBe("Single sign-on reloads the page: what you typed is lost.");
     const steps = history.length;
-    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
-    expect(await screen.findByLabelText("Admin key")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Forgot password?" })).toBeTruthy();
     expect(history.length).toBe(steps);
     over.unmount();
-    // On its own page, the sign-in has nothing to lose, and the key's step comes back with Back.
+    // On its own page, the sign-in has nothing to lose, and "Forgot password?" comes back with Back.
     typed.unmount();
     signIn(false);
     expect((await screen.findByRole("button", { name: "Sign in with single sign-on" })).hasAttribute("aria-describedby")).toBe(false);
     expect(screen.queryByText("Single sign-on reloads the page: what you typed is lost.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Sign in with the admin key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
     expect(history.length).toBe(steps + 1);
     cleanup();
   });

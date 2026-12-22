@@ -13,7 +13,7 @@ const inputVariants = cva("", {
     },
     inputSize: {
       default: "",
-      lg: "h-12.5 rounded-xl px-3.5 text-base md:text-base",
+      lg: "h-12.5 px-3.5 text-base md:text-base",
     },
   },
   compoundVariants: [

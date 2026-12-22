@@ -48,14 +48,14 @@ const TEXTS = {
   it: {
     signIn: "Accedi", setUp: "Configura l'app di autenticazione",
     code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
-    next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica",
+    next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica e accedi",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
     classic: "Questa pagina è ancora nella console classica", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
     signIn: "Sign in", setUp: "Set up the authenticator app",
     code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
-    next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify",
+    next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify and sign in",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
     classic: "This page is still in the classic console", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
   },
@@ -90,7 +90,7 @@ for (const size of SIZES) {
       if (size.name === "laptop") {
         // The browser's Back from "Forgot password?" returns to the sign-in, not off the console.
         await page.getByRole("button", { name: "Forgot password?" }).click();
-        await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Forgot password?", level: 1 })).toBeVisible();
         await page.goBack();
         await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
         await expect(page).toHaveURL(/\/console\/widgets$/);
@@ -99,10 +99,12 @@ for (const size of SIZES) {
       await page.getByLabel("Password", { exact: true }).fill(PW);
       // Keyboard focus on a main button is a solid line in the ring colour, not only shadcn's faint ring.
       // The password can be shown, as in the classic console.
-      await page.getByLabel(T.showPassword).check();
+      const show = page.getByRole("button", { name: T.showPassword });
+      await show.click();
+      await expect(show).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
       const submit = page.getByRole("button", { name: T.signIn, exact: true });
-      await page.getByLabel(T.showPassword).press("Tab");
+      await show.press("Tab");
       if (!(await submit.evaluate((el) => el === document.activeElement))) await page.keyboard.press("Tab"); // past "Forgot password?"
       await expect(submit).toBeFocused();
       // The width eases in from the browser's default (transition-all), so it is read once settled.

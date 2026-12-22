@@ -75,6 +75,9 @@ export const CONSOLE_PLATFORM_ONLY = "console_platform_only";
 /** Where the page goes; replaced in tests. */
 export const leave = { to: (path: string): void => window.location.replace(path) };
 
+/** The reasons of a 401 that is about a code just typed, not about the session. */
+const MISTYPED = new Set(["code_wrong", "code_used"]);
+
 /** The answer of a call whose page is going away: it never comes, so nothing is drawn after it. */
 const never = () => new Promise<never>(() => undefined);
 
@@ -110,7 +113,9 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
   if (sentFor !== null && sentFor === current) {
     const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
-    if (res.status === 401 || replaced) {
+    // A mistyped code (setting up the authenticator app in My account) is a 401 too, and the session is still there.
+    const over = res.status === 401 && !MISTYPED.has(err.reason ?? "");
+    if (over || replaced) {
       // Refused before the server did anything. For the session this tab has since moved from: once more, on the one it is on.
       if (named !== current.id) return request(path, opts, accept);
       const now = replaced ? (err.details?.session as ConsoleSessionInfo | undefined) : undefined;

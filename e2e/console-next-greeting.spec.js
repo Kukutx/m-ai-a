@@ -2,7 +2,7 @@
 // figures (Shopify's admin home, Stripe's dashboard); Getting started's card is not mostly empty (on a wide page its
 // steps sit side by side in even rows); and one gutter separates the page's blocks, as its tiles. Both with steps to
 // do and with every step done (the card is then left out).
-import { allowConsoleError, clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -11,10 +11,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

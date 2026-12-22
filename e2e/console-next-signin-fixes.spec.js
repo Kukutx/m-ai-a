@@ -99,7 +99,7 @@ test("the code step names the account, and a recovery code starts without the ap
   await expect(page.getByLabel("Verification code")).toBeFocused();
   await expect(page.getByText(p.email)).toBeVisible();
   await page.getByLabel("Verification code").fill("000000");
-  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
   await expect(page.getByRole("alert")).toContainText("Check that the time on your phone is correct");
   await page.getByRole("button", { name: "Use a recovery code" }).click();
   await expect(page.getByLabel("Recovery code")).toBeVisible();
