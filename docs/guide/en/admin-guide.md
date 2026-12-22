@@ -667,7 +667,7 @@ For people who may answer requests and have signed in at least once, a line unde
 
 Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them.
 
-**Needs attention** in the **Overview** says **With the console closed, nobody gets alerts of new requests** when a request made at that moment would reach nobody. It does not when there is another way: the [e-mail to the office](#e-mail-to-the-office) (while the mail server works), the e-mail reminder someone turned on for themselves, or a help desk connected through a webhook; nor when no request is taken: requests to a person off, or outside the operator hours when people only read the contacts.
+**Needs attention** in the **Overview** says **With the console closed, nobody gets alerts of new requests** when a request made at that moment would reach nobody. It does not when there is another way: the [e-mail to the office](#e-mail-to-the-office) (while the mail server works), the e-mail reminder someone turned on for themselves, or a help desk connected through a webhook; nor outside the operator hours, or while requests to a person are off.
 
 Only an **Owner** sends the link to an Owner or Admin: when an Admin invites one, the console says that an Owner sends it.
 

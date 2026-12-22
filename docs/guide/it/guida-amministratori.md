@@ -667,7 +667,7 @@ Per chi può rispondere alle richieste e ha già fatto almeno un accesso, sotto 
 
 Ognuno attiva le notifiche dal proprio computer (vedi [Richieste all'operatore](#richieste-alloperatore)): non puoi farlo tu per lui.
 
-**Da controllare**, nella **Panoramica**, indica **Con la console chiusa nessuno riceve avvisi di nuove richieste** quando una richiesta fatta in quel momento non arriverebbe a nessuno. Non lo indica se c'è un altro modo di saperlo: l'[e-mail all'ufficio](#e-mail-allufficio) (se il server di posta funziona), il promemoria via e-mail che qualcuno ha attivato per sé o un helpdesk collegato tramite webhook. Non lo indica nemmeno quando non si accettano richieste: inoltro a un operatore disattivato, oppure fuori orario se le persone leggono solo i contatti.
+**Da controllare**, nella **Panoramica**, indica **Con la console chiusa nessuno riceve avvisi di nuove richieste** quando una richiesta fatta in quel momento non arriverebbe a nessuno. Non lo indica se c'è un altro modo di saperlo: l'[e-mail all'ufficio](#e-mail-allufficio) (se il server di posta funziona), il promemoria via e-mail che qualcuno ha attivato per sé o un helpdesk collegato tramite webhook. Non lo indica nemmeno fuori dall'orario degli operatori o quando l'inoltro a un operatore è disattivato.
 
 Solo il **Proprietario** invia il link a un Proprietario o a un Amministratore: quando un Amministratore ne invita uno, la console avvisa che il link lo invia un Proprietario.
 
