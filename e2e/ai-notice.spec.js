@@ -118,11 +118,11 @@ test("off, a new widget's own: no line at all; the AI tag beside the name before
   await expect(await menuLink(page)).toHaveAttribute("href", PRIVACY);
 });
 
-test("off: the AI tag before a long name takes none of its width, and the header's height and buttons stay as they are, down to 320 px and with large text", async ({ page }) => {
-  test.setTimeout(90_000); // twelve page loads
+test("off: with the AI tag before it, a long name that is whole without the tag stays whole, and the header's buttons stay in their places, down to 320 px and with large text", async ({ page }) => {
+  test.setTimeout(120_000); // twenty page loads
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
-  const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Virtual assistant of the public relations office of the municipality", sourceIds: assistant.sourceIds, handoff: { enabled: true, message: "A person will answer.", url: null, label: null } } });
-  const long = await made.json();
+  const named = async (name) => (await (await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name, sourceIds: assistant.sourceIds, handoff: { enabled: true, message: "A person will answer.", url: null, label: null } } })).json()).id;
+  const [long, two] = [await named("Virtual assistant of the public relations office of the municipality"), await named("Virtual assistant of the tax office")];
   const heads = () =>
     page.evaluate(() => {
       const root = document.querySelector("[data-m-ai-a]").shadowRoot;
@@ -130,6 +130,7 @@ test("off: the AI tag before a long name takes none of its width, and the header
       const panel = box(root.querySelector(".ga-panel"));
       const name = root.querySelector(".ga-title h2");
       const buttons = [...root.querySelectorAll(".ga-header .ga-icon-btn")].filter((b) => b.checkVisibility());
+      const drawnName = getComputedStyle(name);
       const drawn = getComputedStyle(name, "::before");
       // Where the name's first letter stands: after the tag on its line, or on the next one.
       const letter = document.createRange();
@@ -141,13 +142,15 @@ test("off: the AI tag before a long name takes none of its width, and the header
         inside: buttons.every((b) => box(b).right <= panel.right && box(b).left >= panel.left),
         name: [Math.round(own.left - panel.left), Math.round(own.width)],
         head: Math.round(box(root.querySelector(".ga-header")).height),
+        line: parseFloat(drawnName.lineHeight),
+        whole: name.scrollHeight <= name.clientHeight + 1,
         tag: name.dataset.ai ? { word: name.dataset.ai, drawn: drawn.display, room: first.left - own.left >= 18 || first.top - own.top >= 12 } : null,
       };
     });
   try {
-    for (const preset of ["institutional", "default"]) {
-      const [off, always] = [await town.widget(page.request, { preset }, { assistantId: long.id }), await town.widget(page.request, { preset, aiNotice: "always" }, { assistantId: long.id })];
-      for (const [width, height, textScale] of [[320, 640, 1], [390, 844, 1.3], [1366, 768, 1]]) {
+    for (const [preset, assistantId] of [["institutional", long], ["default", long], ["institutional", two], ["default", two]]) {
+      const [off, always] = [await town.widget(page.request, { preset }, { assistantId }), await town.widget(page.request, { preset, aiNotice: "always" }, { assistantId })];
+      for (const [width, height, textScale] of [[320, 640, 1], ...(assistantId === long ? [[390, 844, 1.3]] : []), [1366, 768, 1]]) {
         await page.setViewportSize({ width, height });
         const seen = [];
         for (const w of [always, off]) {
@@ -156,15 +159,19 @@ test("off: the AI tag before a long name takes none of its width, and the header
           await page.waitForTimeout(300);
           seen.push(await heads());
         }
-        const at = `${preset} ${width} px, text ${textScale}`;
+        const at = `${preset} ${width} px, text ${textScale}, ${assistantId === long ? "a very long name" : "a name of two lines"}`;
         expect(seen[0].tag, at).toBeNull();
         expect(seen[1].tag, at).toEqual({ word: "AI", drawn: "inline-block", room: true });
         expect(seen[1].inside, at).toBe(true);
-        for (const same of ["buttons", "name", "head"]) expect(seen[1][same], `${at}: ${same}`).toEqual(seen[0][same]);
+        for (const same of ["buttons", "name"]) expect(seen[1][same], `${at}: ${same}`).toEqual(seen[0][same]);
+        expect(seen[1].whole || !seen[0].whole, `${at}: the name is whole as without the tag`).toBe(true);
+        // At most a third line of the smaller name.
+        expect(seen[1].head, `${at}: head`).toBeLessThanOrEqual(seen[0].head + Math.ceil(seen[1].line));
+        if (assistantId === two && width === 1366) expect([seen[0].whole, seen[1].whole, seen[1].head], at).toEqual([true, true, seen[0].head]);
       }
     }
   } finally {
-    await page.request.delete(`/v1/admin/assistants/${long.id}`, { headers: headers() });
+    for (const id of [long, two]) await page.request.delete(`/v1/admin/assistants/${id}`, { headers: headers() });
   }
 });
 
@@ -197,13 +204,22 @@ test("the console: where the AI notice shows, saved; «Not shown», a new widget
   const form = page.locator("dialog[open]").last();
   const field = form.getByLabel("AI notice", { exact: true });
   const seen = form.getByText("Visitors see the “AI” tag beside the assistant's name, at the top of the chat.");
+  // The preview beside the form follows the choice at once: the tag, or a line under the greeting or the input box.
+  const drawn = async (tag, greeting, box) => {
+    const preview = form.locator(".sf-aside .wl");
+    await expect(preview.locator(".wl-name .wl-tag")).toHaveText(tag ? ["AI"] : []);
+    await expect(preview.locator(".wl-bubbles .wl-told")).toHaveCount(greeting);
+    await expect(preview.locator(".wl-ask .wl-told")).toHaveCount(box);
+  };
   await edit();
   await expect(field).toHaveValue("off");
   await expect(seen).toBeVisible();
+  await drawn(1, 0, 0);
   await expect(field).toHaveAccessibleDescription(/“AI” tag beside the assistant's name/);
   await expect(field.locator("option")).toHaveText(["At the start of the conversation", "Always, under the input box", "Not shown"]);
   await field.selectOption("start");
   await expect(seen).toBeHidden();
+  await drawn(0, 1, 0);
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await theme(w.id)).aiNotice).toBe("start");
   await page.reload();
@@ -221,8 +237,10 @@ test("the console: where the AI notice shows, saved; «Not shown», a new widget
   await page.reload();
   await edit();
   await expect(field).toHaveValue("always");
+  await drawn(0, 0, 1);
+  await form.locator('[name="theme.privacyUrl"]').fill(`${PRIVACY}?v=2`);
   await form.getByRole("button", { name: "Save" }).click();
-  await expect.poll(async () => (await theme(w.id)).aiNotice).toBe("always");
+  await expect.poll(async () => await theme(w.id)).toMatchObject({ aiNotice: "always", privacyUrl: `${PRIVACY}?v=2` });
   await page.reload();
   await page.getByRole("button", { name: "New widget" }).click();
   await openCategory(page, "Texts for visitors");

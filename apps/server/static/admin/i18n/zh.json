@@ -3488,6 +3488,7 @@
 "A person from the team is answering you, not the AI.": "现在由工作人员回复您，而不是人工智能。",
 "Under the input box while someone from the team handles the conversation. Empty: the built-in line.": "工作人员处理对话时显示在输入框下方。留空：使用内置文字。",
 "For example which documents to send, or which office answers. The privacy notice link follows it. It goes away when the assistant answers again.": "例如说明要发送哪些文件，或由哪个部门回复。后面跟着隐私声明链接。助手重新回答后，这行文字会消失。",
+"AI": "AI",
 "AI notice": "AI 提示",
 "At the start of the conversation": "在对话开始时",
 "Always, under the input box": "始终显示在输入框下方",

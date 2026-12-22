@@ -1040,6 +1040,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
     stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || (pictured ? 64 : 56)}px`;
+    const told = f.aiNotice.value;
     const parts = [
       h(
         "div",
@@ -1047,12 +1048,18 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         header
           ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg, typing: typing(f.headerIconUrl) })
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
-        // The name on up to two lines, as the chat's own header shows it.
-        h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
+        // The name on up to two lines, as the chat's own header shows it, after the AI tag where the notice is not shown.
+        h("span", { class: "wl-name", style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }, told === "off" ? h("span", { class: "wl-tag", text: tx("AI") }) : null, name),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
       // an address the preview cannot show, or one of this server that fails to load, is a frame.
-      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
+      // The AI notice is one short line, under the greeting or under the input box (theme.aiNotice).
+      h(
+        "div",
+        { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
+        ...(hero ? heroStart() : [bubbleStart()]),
+        h("div", { class: "wl-ask" }, h("span", { class: "wl-box" }), told === "always" ? toldLine() : null),
+      ),
       button,
     ];
     stage.replaceChildren(...parts.filter(Boolean));
@@ -1064,13 +1071,16 @@ function widgetLook(f, t, assistantsList, mascot = null) {
           ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), size: 28, radius: "50%", bg: chatBg, typing: typing(f.messageIconUrl) })
           : h("span", { class: "wl-answer-icon" }, picture(16, { bg: chatBg }));
     }
+    function toldLine() {
+      return h("span", { class: "wl-told" }, h("i"));
+    }
     function bubbleStart() {
       const avatar = answerIcon();
       return h(
         "div",
         { class: "wl-answer" },
         avatar,
-        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
+        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null, told === "start" ? toldLine() : null),
       );
     }
     // The welcome page, then the first answer, where the picture beside the answers shows.
@@ -1084,6 +1094,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
             : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+          told === "start" ? toldLine() : null,
         ),
         h("div", { class: "wl-answer" }, answerIcon(), h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i"), h("i")))),
       ];
@@ -1113,7 +1124,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     startBefore = f.welcomeStyle.value;
     setStart("hero");
   });
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar, f.aiNotice]) el.addEventListener("change", update);
   for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
