@@ -83,12 +83,15 @@ async function reader(context) {
 const png = async (target, options) => (await target.screenshot({ animations: "disabled", ...options })).toString("base64");
 
 /**
- * The share of a control's worst side along which the screen shows a line that is not there after `undo`: 1 for a whole
- * ring or border, 0 for one missing, or cut off, on a side.
+ * The share of a control's worst side along which the screen shows a line that is not there after `undo`: 0 for a ring or
+ * a border missing, or cut off, on a side; for a whole one 1, or a little less where round corners take the ends of a
+ * side.
  */
 async function sidesShown(page, blank, control, undo) {
-  const box = await control.evaluate((el) => {
+  const box = await control.evaluate(async (el) => {
     el.scrollIntoView({ block: "center" });
+    // A box that opens grows and slides into its place.
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
   });
@@ -116,6 +119,9 @@ async function sidesShown(page, blank, control, undo) {
     [shown, await png(page, { clip }), { ...box, x: box.x - clip.x, y: box.y - clip.y }],
   );
 }
+
+/** A ring drawn inside a side menu's entry, 32 px tall, has its round corners inside too: 26 px of each short side. */
+const WHOLE = 0.75;
 
 /** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
 const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur());
@@ -180,7 +186,7 @@ test("a contrast theme: every control of the kit shows the keyboard's place, and
   const reached = [...kinds.keys()];
   for (const kind of ["input", "textarea", "native-select", "checkbox", "switch", "radio-group-item", "toggle", "toggle-group-item", "tabs-trigger", "button", "menu-button"])
     expect(reached, "the walk reached every kind of control").toContain(kind);
-  expect([...kinds].filter(([, shown]) => shown < 0.9), "a ring not whole on the screen").toEqual([]);
+  expect([...kinds].filter(([, shown]) => shown < WHOLE), "a ring not whole on the screen").toEqual([]);
 });
 
 for (const colorScheme of ["light", "dark"]) {
@@ -190,7 +196,7 @@ for (const colorScheme of ["light", "dark"]) {
     await openSignIn(page, "/console/conversations");
     await page.locator("#signin-key").focus();
     expect(await focused(page), "the sign-in's field").toMatchObject({ outlined: true });
-    expect(await ringShown(page, blank), "the sign-in's field, on the screen").toBeGreaterThan(0.9);
+    expect(await ringShown(page, blank), "the sign-in's field, on the screen").toBeGreaterThan(WHOLE);
 
     await settled(page, () => signIn(page, "/console/conversations"));
     expect(await outlinedAtRest(page), "outlined without the focus").toEqual([]);
@@ -201,7 +207,7 @@ for (const colorScheme of ["light", "dark"]) {
     for (const [name, control] of Object.entries({ search, period, entry })) {
       await control.focus();
       expect(await focused(page), name).toMatchObject({ outlined: true });
-      expect(await ringShown(page, blank), `${name}, on the screen`).toBeGreaterThan(0.9);
+      expect(await ringShown(page, blank), `${name}, on the screen`).toBeGreaterThan(WHOLE);
     }
     // A title that takes the focus for screen readers is not a control: no outline.
     await page.getByRole("heading", { level: 1 }).focus();
@@ -352,7 +358,8 @@ test("a contrast theme: a bar shows its share, in Insights and in the provider's
   const wrong = [];
   /** `shares`: what each bar of the page says, from the first one. */
   const read = async (where, shares) => {
-    const bars = page.locator(':has(> [style*="--bar"])');
+    // A table is in the page a second time, hidden, as the cards of a narrow page.
+    const bars = page.locator(':has(> [style*="--bar"])').filter({ visible: true });
     await expect(bars).toHaveCount(shares.length);
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ forcedColors: "active", colorScheme });
