@@ -20,10 +20,11 @@ fail() {
   echo "backup FAILED: $*" >&2
   exit 1
 }
+# Where pg_dump and pg_restore run: the db container, or below a container of their own.
+client=(docker compose exec -T db)
 if [ -n "${DATABASE_URL:-}" ]; then
-  # The database in DATABASE_URL (another server, or another database on the bundled one), dumped with the bundled
-  # image's pg_dump, which must be as new as that server's PostgreSQL. The password goes in on standard input, never on
-  # a command line, which other users of this machine can read.
+  # The database in DATABASE_URL (another server, or another database on the bundled one). The password goes in on
+  # standard input, never on a command line, which other users of this machine can read.
   case "$DATABASE_URL" in postgres://* | postgresql://*) ;; *) fail "DATABASE_URL in .env is not a postgres:// address" ;; esac
   scheme=${DATABASE_URL%%://*}://
   rest=${DATABASE_URL#*://}
@@ -36,15 +37,34 @@ if [ -n "${DATABASE_URL:-}" ]; then
   # As libpq reads the address: percent-encoded characters decoded (a backslash kept as it is).
   password=${password//\\/\\\\}
   password=$(printf '%b' "${password//%/\\x}")
-  printf '%s\n' "$password" |
-    docker compose exec -T db sh -c 'IFS= read -r PGPASSWORD; export PGPASSWORD; exec pg_dump --format=custom --no-owner --dbname="$1"' sh "$scheme$rest" > "$part" ||
+  with_password() { printf '%s\n' "$password" | "${client[@]}" sh -c "IFS= read -r PGPASSWORD; export PGPASSWORD; $1" sh "$scheme$rest"; }
+  # Its PostgreSQL's version, asked first (psql talks to a newer server, pg_dump does not dump one).
+  said=$(with_password 'LC_ALL=C exec psql --no-psqlrc --no-password --tuples-only --no-align --command="SHOW server_version_num" --dbname="$1"' 2>&1) || {
+    printf '%s\n' "$said" >&2
+    # The server's own driver takes parameters in the address that PostgreSQL's tools refuse (ssl=true).
+    unknown=$(sed -n 's/.*invalid URI query parameter: "\([^"]*\)".*/\1/p' <<<"$said" | head -n 1)
+    [ -z "$unknown" ] || fail "DATABASE_URL in .env has the parameter \"$unknown\", which pg_dump does not know: take it out, or write it as PostgreSQL does (sslmode=... for ssl; README, \"Moving later\")"
+    fail "the database in DATABASE_URL could not be dumped, this machine cannot open it (psql's message is above): check the address and the password, or back it up where it runs"
+  }
+  newest=$(grep -Ex '[0-9]{5,6}' <<<"$said" | tail -n 1) || newest=0
+  newest=$((newest / 10000))
+  have=$("${client[@]}" pg_dump --version | sed -nE '1s/^[^0-9]*([0-9]+).*/\1/p') || true
+  if [ "$newest" -gt "${have:-$newest}" ]; then
+    # Newer than the bundled image: the tools of its own version, in a container that lives for this dump and reaches the
+    # database as the db container does. BACKUP_CLIENT_IMAGE in .env names another image (a registry of yours, say).
+    image=${BACKUP_CLIENT_IMAGE:-postgres:$newest-alpine}
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null ||
+      fail "the database in DATABASE_URL runs PostgreSQL $newest and the bundled pg_dump is $have; $image, which has a newer one, could not be pulled (docker's message is above): set BACKUP_CLIENT_IMAGE in .env to an image with pg_dump $newest"
+    client=(docker run --rm -i --network "container:$(docker compose ps -q db)" "$image")
+  fi
+  with_password 'exec pg_dump --format=custom --no-owner --dbname="$1"' > "$part" ||
     fail "the database in DATABASE_URL could not be dumped (pg_dump's message is above): back it up where it runs, or with a pg_dump as new as its PostgreSQL"
 else
   # The database the compose file gave the db container (POSTGRES_DB).
   docker compose exec -T db sh -c 'exec pg_dump -U postgres --format=custom --no-owner "$POSTGRES_DB"' > "$part" ||
     fail "the bundled database could not be dumped (pg_dump's message is above)"
 fi
-contents=$(docker compose exec -T db pg_restore --list < "$part") || fail "the dump cannot be read back (pg_restore --list)"
+contents=$("${client[@]}" pg_restore --list < "$part") || fail "the dump cannot be read back (pg_restore --list)"
 grep -Eq ' TABLE public schema_migrations( |$)' <<<"$contents" || fail "the dump holds no m-ai-a database (no schema_migrations table): check DATABASE_URL in .env"
 mv "$part" "backups/$name"
 sum=$(sha256sum "backups/$name" | cut -d' ' -f1)
