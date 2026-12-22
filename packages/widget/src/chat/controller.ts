@@ -4,6 +4,7 @@
  */
 import type { ClientToolDef, Conversation, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "../client.js";
+import { last } from "../compat.js";
 import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
@@ -71,8 +72,13 @@ export interface ChatView {
   ackGiven(version: string, days: number | null | undefined): boolean;
   /** The version of the notice the visitor acknowledged, while the widget asks for one; else null. */
   ackVersion(): string | null;
-  /** Asks for the acknowledgement; `details`: the notice the server sent with its refusal. */
-  askAck(details?: unknown): void;
+  /**
+   * Asks for the acknowledgement; `details`: the notice the server sent with its refusal; `then`: what the visitor
+   * tried to do, done once they acknowledge (the question they sent).
+   */
+  askAck(details?: unknown, then?: () => void): void;
+  /** Sends what the box holds, as the Send button does (nothing when it is empty). */
+  sendDraft(): void;
   /** A person on the team wrote, or nobody joined in time (`text`, read out): an unread badge while the panel is closed. */
   unread(text?: string): void;
   /**
@@ -362,12 +368,12 @@ export class ChatController {
       this.messages = this.withNotes(id, page.items.map(fromMessage));
       this.human.resume(id, conv);
       // The latest answer still being written (e.g. the page was reloaded meanwhile): followed again.
-      const last = this.messages.filter((m) => m.role !== "notice").at(-1);
+      const latest = last(this.messages.filter((m) => m.role !== "notice"));
       const active = conv.activeRunId ?? null;
-      if (last?.role === "assistant" && last.status === "streaming") {
-        last.runId ??= active;
-        this.resume(last);
-      } else if (last?.role === "user" && active) {
+      if (latest?.role === "assistant" && latest.status === "streaming") {
+        latest.runId ??= active;
+        this.resume(latest);
+      } else if (latest?.role === "user" && active) {
         // The question's answer has not started yet (still queued): followed from its first event.
         const vm = localMessage("assistant", "", { status: "streaming", phase: "searching", runId: active });
         this.messages.push(vm);
@@ -472,7 +478,7 @@ export class ChatController {
    * an answer closes). Notices are kept in the browser (`key`: see Note.k), but for the person button's own card.
    */
   append(vm: ViewMessage, key?: string) {
-    const prev = this.messages.at(-1);
+    const prev = last(this.messages);
     if (vm.role === "notice" && !vm.proposal) this.keepNote({ a: this.anchor(), t: vm.content || undefined, h: vm.handoff ?? undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });
     if (vm.role !== "notice") this.human.closeOffers();
     this.messages.push(vm);
@@ -685,9 +691,10 @@ export class ChatController {
     const back = () => (files.length ? view.filesBack(files, content, false) : view.restore(content));
     if (view.ackNeeded()) {
       // Nothing is sent before the visitor acknowledges the privacy notice, to the assistant or to a person: it waits in
-      // the box, or a failed answer asked again stays, with its Retry button.
+      // the box, or a failed answer asked again stays, with its Retry button; acknowledged, it goes (what the box then
+      // holds: the visitor may have changed it).
       if (!retried) back();
-      view.askAck();
+      view.askAck(undefined, retried ? () => void this.send(content, retried, files) : () => view.sendDraft());
       return;
     }
     if (retried) this.remove(retried);
@@ -701,7 +708,7 @@ export class ChatController {
     if (this.human.mode === "human" && this.conversationId) return this.human.sendToPerson(content, files);
     const user = localMessage("user", content, files.length ? { images: this.shownFiles(files) } : undefined);
     // A failed answer asked again: its question is shown already.
-    const shown = retried && this.messages.at(-1)?.content === content ? this.messages.at(-1)! : user;
+    const shown = retried && last(this.messages)?.content === content ? last(this.messages)! : user;
     if (shown === user) this.append(user);
     const vm = localMessage("assistant", "", { status: "streaming", phase: "searching" });
     this.append(vm);
@@ -879,8 +886,8 @@ export class ChatController {
       }
       vm.status = "failed";
       vm.phase = null;
-      vm.error = errorText(env.t, err);
       vm.retryText = content;
+      vm.error = errorText(env.t, err, !!content);
       if (files.length) vm.retryFiles = files;
       ctx.emit("error", {
         code: err instanceof ApiError ? err.code : "unknown",
@@ -981,8 +988,8 @@ export class ChatController {
         if (needsSignIn(err)) return view.signIn();
         vm.status = "failed";
         vm.phase = null;
-        vm.error = errorText(this.d.env.t, err);
         vm.retryText = this.precedingUserText(vm);
+        vm.error = errorText(this.d.env.t, err, !!vm.retryText);
       } finally {
         run.open = false;
         end();
@@ -1137,7 +1144,7 @@ export class ChatController {
         break;
       case "message.suggestions":
         // Late, after the next question was asked: dropped.
-        if (this.messages.at(-1) !== vm) break;
+        if (last(this.messages) !== vm) break;
         vm.suggestions = e.data.suggestions.slice(0, 4);
         break;
       case "handoff.proposed": {
@@ -1300,7 +1307,7 @@ export class ChatController {
 
   /** Keeps the last message, a notice put there while the conversation loads, under `key`. */
   noteLast(key: string) {
-    const vm = this.messages.at(-1);
+    const vm = last(this.messages);
     const before = this.messages.slice(0, -1);
     const a = [...before].reverse().find((m) => m.id)?.id ?? null;
     if (vm?.role === "notice") this.keepNote({ a, t: vm.content || undefined, k: key, x: vm.contacts ? 1 : undefined, r: vm.resolved ? 1 : undefined });

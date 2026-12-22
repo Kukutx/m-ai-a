@@ -53,6 +53,7 @@ import { RTL } from "./rtl.js";
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
+import { fitViewport, watchRoom } from "./viewport-fit.js";
 import { endRow, lookAgainIn, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
@@ -111,6 +112,8 @@ class App {
   private mediaDark = window.matchMedia?.("(prefers-color-scheme: dark)");
   private mediaFull = window.matchMedia?.(FULLSCREEN);
   private mediaCoarse = window.matchMedia?.("(pointer: coarse)");
+  /** While open: stops the full-screen panel following the visible part of the page (viewport-fit.ts). */
+  private unfit: (() => void) | null = null;
   /** The last input was a pointer (mouse, touch), not the keyboard; `touchInput`: a finger or a pen, not a mouse. */
   private pointerInput = false;
   private touchInput = false;
@@ -153,6 +156,8 @@ class App {
   private composer!: Composer;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
+  /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
+  private afterAck: (() => void) | null = null;
   /** The same, in the Help tab, where the widget asks for it before a search too (shown when the server says so). */
   private searchAck!: PrivacyAck;
   // The messages on screen
@@ -395,6 +400,7 @@ class App {
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
+      this.unfit?.();
       this.panel?.remove();
     },
     isOpen: () => this.opened,
@@ -428,6 +434,7 @@ class App {
       busy: () => this.composer.syncSendButton(),
       follow: () => (this.list.following = true),
       restore: (text) => this.composer.restore(text),
+      sendDraft: () => this.composer.sendDraft(),
       putBack: (text) => this.composer.putBack(text),
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
@@ -465,8 +472,9 @@ class App {
       ackNeeded: () => this.built && this.ack.needed(),
       ackGiven: (version, days) => this.built && this.ack.given(version, days),
       ackVersion: () => this.ackVersion(),
-      askAck: (details) => {
+      askAck: (details, then) => {
         if (!this.built) return;
+        this.afterAck = then ?? null;
         this.ack.require(details);
         this.announce(this.env.t.privacyAckRequired);
       },
@@ -474,6 +482,7 @@ class App {
       filesBack: (files, text, off) => this.composer.filesBack(files, text, off),
       free: (m, files) => this.composer.free(m, files),
       cleared: (focus) => {
+        this.afterAck = null;
         this.syncHandoff();
         this.composer.filesOff = false;
         this.composer.clearPending();
@@ -508,6 +517,7 @@ class App {
       // An acknowledgement given on this page and not kept by the browser was the previous visitor's;
       // the next one reads the notice at once (a kept one went with the previous identity, see Client).
       this.ack.mem = this.searchAck.mem = "";
+      this.afterAck = null;
       this.ack.render();
       this.searchAck.render();
       // Signed-in visitors may read more of the knowledge.
@@ -597,6 +607,19 @@ class App {
     this.applyTheme();
     this.panel.classList.add("ga-open");
     this.panel.setAttribute("aria-hidden", "false");
+    // Full screen, the panel follows the visible part of the page; not part of the page, it folds what it must for the
+    // message box to stay in it.
+    const full = () => !this.ctx.options.inline && !!this.mediaFull?.matches;
+    const room = this.ctx.options.inline ? null : watchRoom(this.panel, () => this.body, full);
+    // A new height: folded or not, then the footer's row measured, in the same frame (no frame with the old minimum).
+    const unfit = fitViewport(this.panel, () => this.body, full, () => {
+      room?.check();
+      this.composer.measureRow();
+    });
+    this.unfit = () => {
+      unfit();
+      room?.stop();
+    };
     this.syncLauncher();
     this.pushHistory();
     this.ctx.emit("open");
@@ -723,6 +746,8 @@ class App {
     this.panel.querySelector(".ga-viewer")?.remove();
     this.panel.classList.remove("ga-open");
     this.panel.setAttribute("aria-hidden", "true");
+    this.unfit?.();
+    this.unfit = null;
     this.syncLauncher();
     this.popHistory();
     this.ctx.emit("close");
@@ -1018,7 +1043,7 @@ class App {
     new MutationObserver(() => this.syncLatest()).observe(body, { childList: true, subtree: true, characterData: true });
     body.addEventListener("load", () => this.syncLatest(), true);
     if (typeof ResizeObserver === "function") new ResizeObserver(() => this.syncLatest()).observe(body);
-    this.bannerSlot = h("div");
+    this.bannerSlot = h("div", { class: "ga-banner-slot" });
     // Not read out as it changes: the minutes go on; the request and its end are read out when they happen. Under them,
     // what the visitor can do meanwhile (not while paused).
     this.waitText = h("span", { class: "ga-wait-text" });
@@ -1031,8 +1056,14 @@ class App {
       h("span", { class: "ga-wait-body" }, this.waitText, this.waitMore),
       this.cancelBtn,
     );
+    // Acknowledged: the input box takes over, and the question that waited for it is sent.
     this.ack = new PrivacyAck(env, client, () => this.asked(), () => {
-      if (this.nav.view === "chat") this.composer.input.focus();
+      const then = this.afterAck;
+      this.afterAck = null;
+      if (this.nav.view !== "chat") return;
+      this.composer.input.focus();
+      // After the click that acknowledged has finished (the block hidden, the acknowledgement kept).
+      if (then) setTimeout(then);
     });
     // Given in the Help tab: the search it held back goes on. Its button goes with the notice: the focus moves to the
     // search box, or after a tap or a click to the view, so no on-screen keyboard opens over the results.
@@ -1274,7 +1305,7 @@ class App {
       const current = () => this.chat.conversationId === id && this.helped() === was && this.chat.human.began === began;
       const until = await client.keep(id, current);
       if (!current()) return;
-      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorGeneric)); // or storage full or blocked meanwhile
+      if (until === null) return void (this.syncKeep(), this.showBanner(t.errorTryAgain)); // or storage full or blocked meanwhile
       said = t.kept.replace("{date}", this.untilText(until, true)) + (replaces ? ` ${this.replacesText()}` : "");
       kept = true;
     }
@@ -1982,7 +2013,7 @@ class App {
         if (!current()) return;
         // Owned with others now, or storage full or blocked meanwhile: said, and the card stays under it.
         if (until === null) {
-          this.showBanner(t.errorGeneric);
+          this.showBanner(t.errorTryAgain);
           this.bannerSlot.append(card);
           this.keepCard = card;
           return void yes.focus({ preventScroll: true });
@@ -2027,7 +2058,7 @@ class App {
     // Nothing written for it stays in the box either (the next person at this computer would see it).
     this.composer.discard();
     this.newChat();
-    if (!gone) return void this.showBanner(this.env.t.errorGeneric); // the browser took none of it, not even the id's removal
+    if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
     // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
     void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));

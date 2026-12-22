@@ -464,7 +464,7 @@ describe("personal data", () => {
 describe("languages", () => {
   it("has the Italian texts", () => {
     expect(messages("it").extractiveIntro).toBe("Ecco cosa ho trovato nelle fonti disponibili:");
-    expect(messages("it").extractiveNothing).toMatch(/rivolgiti all'ufficio competente\.$/);
+    expect(messages("it").extractiveNothing).toMatch(/rivolgersi all'ufficio competente\.$/);
   });
 
   it("replaces the built-in English defaults, never a text the admin wrote", () => {

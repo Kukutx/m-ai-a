@@ -271,7 +271,7 @@ function keepIconWithWord(a: HTMLAnchorElement) {
 
 /** Options for answers rendered as Markdown. */
 export function markdownOptions(t: Strings, extra: RenderOptions = {}): RenderOptions {
-  return { ...extra, link: (a) => finishLink(t, a, "inline"), labels: { table: t.tableLabel, code: t.codeLabel } };
+  return { ...extra, link: (a) => finishLink(t, a, "inline"), labels: { table: t.tableLabel, code: t.codeLabel }, cellLabels: true };
 }
 
 /** Icon, name and "PDF · 240 KB" of a file. */
