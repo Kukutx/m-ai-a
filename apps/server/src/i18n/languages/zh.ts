@@ -36,7 +36,7 @@ export default {
     quotesModeNotice: "助手直接引用资料来源中的段落作答，不另写摘要。",
     handoffCard: {
       question: "需要联系工作人员吗？",
-      line: "请求将发送给办公室工作人员。",
+      line: "请求将发送给我们团队的工作人员。",
       yes: "是，联系工作人员",
       no: "不用，继续和助手对话",
       cancel: "取消请求",
@@ -82,6 +82,10 @@ export default {
       leaveRequest: "把请求留给工作人员",
       leaveRequestSent: "谢谢：工作人员会尽快在这里回复您。",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    handoffLine: "请求将发送给办公室工作人员。",
   },
   newAssistant: {
     greeting: "你好！今天有什么可以帮你？",

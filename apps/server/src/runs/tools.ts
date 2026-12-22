@@ -1,4 +1,4 @@
-import type { ClientToolDef, HandoffResult, RunEvent } from "@m-ai-a/protocol";
+import type { ClientToolDef, HandoffResult, OrganizationSector, RunEvent } from "@m-ai-a/protocol";
 import { callAction, type ActionRow } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
@@ -107,6 +107,15 @@ export const handoffToolDef: ToolDef = {
   },
 };
 
+/** handoffToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
+export const handoffToolDefGeneral: ToolDef = {
+  ...handoffToolDef,
+  description: handoffToolDef.description.replace(
+    "When they ask for an office, or you cannot solve",
+    "When they ask for the organization, or one of its offices or services, or you cannot solve",
+  ),
+};
+
 /**
  * The handoff tool of an assistant that asks the visitor first (1.0.47, `handoff.confirm`): it only offers a person,
  * on a card where the visitor chooses (see proposalResult). Same name and input as handoffToolDef.
@@ -121,8 +130,21 @@ export const proposeToolDef: ToolDef = {
   parameters: handoffToolDef.parameters,
 };
 
-/** The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. */
-export const handoffToolFor = (confirm: boolean): ToolDef => (confirm ? proposeToolDef : handoffToolDef);
+/** proposeToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
+export const proposeToolDefGeneral: ToolDef = {
+  ...proposeToolDef,
+  description: proposeToolDef.description.replace(
+    "when they ask to talk to or write to an office or you cannot solve",
+    "when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve",
+  ),
+};
+
+/**
+ * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. `sector`
+ * (1.0.55): `general` in neutral words; `public`, or absent, in the words of before 1.0.55.
+ */
+export const handoffToolFor = (confirm: boolean, sector?: OrganizationSector): ToolDef =>
+  sector === "general" ? (confirm ? proposeToolDefGeneral : handoffToolDefGeneral) : confirm ? proposeToolDef : handoffToolDef;
 
 /**
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent
@@ -139,7 +161,10 @@ export function proposalResult(answerIn: string | undefined): string {
 }
 
 /** What the handoff tool's result reads of a request for a person (see HandoffResult). */
-export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available" | "recorded" | "opensAt">;
+export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available" | "recorded" | "opensAt"> & {
+  /** Whom the organization serves (1.0.55): `general` names the organization's contacts, `public` or absent the office's. */
+  sector?: OrganizationSector | undefined;
+};
 
 /**
  * The handoff tool's result. The user already sees `message` (and the link) in the chat, so the model
@@ -160,7 +185,10 @@ export function handoffResult(...args: [HandoffOutcome, string | undefined, bool
     return (
       `Nobody from the team is available now (outside the organization's hours), so the request was NOT passed on. The user already sees this in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +
       `Do not say that the team was notified or that someone will reply, and do not repeat, paraphrase or translate it${url ? " or the link" : ""}. ` +
-      `If the sources give the office's own contacts or opening hours, give them, ${language}. If the user also asked something else, answer only that, ${language}.`
+      (r.sector === "general"
+        ? `If the sources give the contacts or opening hours of the organization, or of the office or service concerned, give them, ${language}. `
+        : `If the sources give the office's own contacts or opening hours, give them, ${language}. `) +
+      `If the user also asked something else, answer only that, ${language}.`
     );
   const later = r.recorded && r.available === false ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. " : "";
   return (

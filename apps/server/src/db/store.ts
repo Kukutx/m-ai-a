@@ -56,6 +56,8 @@ import { refuseOlderRevision } from "../lib/errors.js";
 import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { newId } from "../lib/ids.js";
+import { forgetSector } from "../lib/sector.js";
+import { templateById } from "../templates/assistants.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
@@ -846,6 +848,12 @@ export async function createAssistant(sql: Tx, tenantId: string, given: Assistan
     RETURNING *`;
   await recordVersion(sql, rows[0]!, meta);
   if (suggestsAny(rows[0]!)) await requestSuggestionCheck(sql, tenantId, id);
+  // A template for one sector (the public-services one) sets the organization's, for the built-in wording.
+  const sector = input.templateId ? templateById(input.templateId)?.sector : undefined;
+  if (sector) {
+    await sql`UPDATE tenants SET sector = ${sector} WHERE id = ${tenantId} AND sector IS DISTINCT FROM ${sector}`;
+    forgetSector(tenantId);
+  }
   return rows[0]!;
 }
 

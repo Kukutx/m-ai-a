@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -176,7 +176,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     // Asking first, the limit on a wait and the office's contacts after it (1.0.47).
     handoffConfirm: h("input", { type: "checkbox", checked: a?.handoff?.confirm ?? true }),
     handoffWaitMinutes: h("input", { type: "number", min: 1, max: 60, step: 1, required: true, value: String(a?.handoff?.waitMinutes ?? 3) }),
-    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", "+39 06 1234 5678"), dir: "ltr" }),
+    handoffPhone: h("input", { type: "tel", value: a?.handoff?.phone ?? "", maxlength: 40, placeholder: tx("e.g. {0}", phoneExample()), dir: "ltr" }),
     handoffEmail: h("input", { type: "email", value: a?.handoff?.email ?? "", maxlength: 320, placeholder: tx("e.g. {0}", "info@example.com"), dir: "ltr" }),
     blockedTerms: h("textarea", { value: (a?.guardrails?.blockedTerms ?? []).join("\n"), rows: 3 }),
     blockedTopics: h("textarea", { value: (a?.guardrails?.blockedTopics ?? []).join("\n"), rows: 3, placeholder: tx("e.g. medical diagnosis\ncompetitor products") }),

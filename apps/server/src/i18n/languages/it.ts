@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:
-      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.",
+      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure contattare direttamente l'organizzazione.",
     refusal: "Mi dispiace, non posso aiutarti con questa richiesta.",
     failed: {
       model_error: "Il servizio di intelligenza artificiale non è al momento disponibile. Riprova tra poco.",
@@ -38,7 +38,7 @@ export default {
     quotesModeNotice: "L'assistente risponde con i passaggi delle fonti, senza scrivere un riassunto.",
     handoffCard: {
       question: "Vuoi parlare con un operatore?",
-      line: "La richiesta arriva al personale dell'ufficio.",
+      line: "La richiesta arriva a una persona del team.",
       yes: "Sì, parla con un operatore",
       no: "No, continua con l'assistente",
       cancel: "Annulla la richiesta",
@@ -87,6 +87,12 @@ export default {
       leaveRequest: "Lascia la richiesta al team",
       leaveRequestSent: "Grazie: un operatore ti risponderà qui il prima possibile.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.",
+    handoffLine: "La richiesta arriva al personale dell'ufficio.",
   },
   newAssistant: {
     greeting: "Come posso aiutarti?",

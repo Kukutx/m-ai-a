@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Ja çfarë gjeta në burimet e disponueshme:",
     extractiveNothing:
-      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse.",
+      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose kontaktoni drejtpërdrejt organizatën.",
     refusal: "Më vjen keq, nuk mund t'ju ndihmoj me këtë kërkesë.",
     failed: {
       model_error: "Shërbimi i inteligjencës artificiale nuk është i disponueshëm për momentin. Provoni sërish pas pak.",
@@ -38,7 +38,7 @@ export default {
     quotesModeNotice: "Asistenti përgjigjet me pjesë nga burimet, pa shkruar një përmbledhje.",
     handoffCard: {
       question: "Dëshironi të flisni me një operator?",
-      line: "Kërkesa i shkon stafit të zyrës.",
+      line: "Kërkesa i shkon një personi nga ekipi ynë.",
       yes: "Po, dua të flas me një operator",
       no: "Jo, dua të vazhdoj me asistentin",
       cancel: "Anulo kërkesën",
@@ -89,6 +89,12 @@ export default {
       leaveRequest: "Lëreni kërkesën për ekipin",
       leaveRequestSent: "Faleminderit: një operator do t'ju përgjigjet këtu sa më shpejt të jetë e mundur.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse.",
+    handoffLine: "Kërkesa i shkon stafit të zyrës.",
   },
   newAssistant: {
     greeting: "Si mund t'ju ndihmoj?",

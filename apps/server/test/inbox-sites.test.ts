@@ -282,11 +282,19 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(mine(await anna("GET", "/saved-replies"))).toEqual([own.id, own2.id]);
     expect(mine(await anna("PUT", "/saved-replies/order", { ids: [own2.id, own.id] }))).toEqual([own2.id, own.id]);
     await anna("DELETE", `/saved-replies/${own2.id}`, undefined, 204);
-    // Then the ready-made ones for a public office.
+    // Then the ready-made ones (1.0.55): a new organization's are for any organization, the public sector's for a public office.
+    expect(await anna("GET", "/saved-replies/examples")).toEqual({ sector: "general" });
     const examples = await admin("POST", "/saved-replies/examples", { language: "it" });
     expect(examples.length).toBeGreaterThanOrEqual(5);
     expect(examples.every((r: { personal: boolean; language: string }) => !r.personal && r.language === "it")).toBe(true);
     expect(JSON.stringify(examples)).not.toMatch(/assistente virtuale|intelligenza artificiale/i);
+    expect(examples.map((r: { title: string }) => r.title)).toContain("Sul sito");
+    await sql`UPDATE tenants SET sector = 'public' WHERE id = ${tenantId}`;
+    expect(await anna("GET", "/saved-replies/examples")).toEqual({ sector: "public" });
+    const office = await anna("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(office.map((r: { title: string }) => r.title)).toContain("Servizio online");
+    for (const r of office) await anna("DELETE", `/saved-replies/${r.id}`, undefined, 204);
+    await sql`UPDATE tenants SET sector = 'general' WHERE id = ${tenantId}`;
     expect((await anna("GET", "/saved-replies?language=en")).every((r: { language: string | null }) => r.language === null)).toBe(true);
     await anna("DELETE", `/saved-replies/${own.id}`, undefined, 204);
     // A limit for the team's and one for each person's own: one person's never keep the team from adding.

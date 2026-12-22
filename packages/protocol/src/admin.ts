@@ -3290,6 +3290,14 @@ export const AdminDefaults = z.object({
 });
 export type AdminDefaults = z.infer<typeof AdminDefaults>;
 
+/**
+ * Whom the organization serves, for the built-in wording (1.0.55): `general` (the default of a new organization) uses
+ * neutral words; `public` keeps the wording written for a public administration (its offices, the competent office), as
+ * every organization had before 1.0.55. Only built-in texts change, never what an organization wrote itself.
+ */
+export const OrganizationSector = z.enum(["general", "public"]);
+export type OrganizationSector = z.infer<typeof OrganizationSector>;
+
 export const TenantSettings = z.object({
   /**
    * Conversations untouched for this many days are deleted permanently. null = the server default
@@ -3315,6 +3323,8 @@ export const TenantSettings = z.object({
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
+  /** Whom the organization serves, for the built-in wording (1.0.55; see OrganizationSector). Absent on older servers. */
+  sector: OrganizationSector.optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })

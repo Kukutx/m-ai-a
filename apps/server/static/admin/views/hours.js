@@ -249,11 +249,33 @@ export function zoneSelect(value, attrs) {
   return el;
 }
 
-/** The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone. */
-export function stateOf(hours) {
+/**
+ * The time zone most of the organization's assistants answer in (their `style.timeZone`; the first by name on a tie),
+ * null when none sets one: the organization's own zone while it has no operator hours.
+ */
+export function teamZone(assistants) {
+  const counts = new Map();
+  for (const a of Array.isArray(assistants) ? assistants : []) {
+    const zone = typeof a?.style?.timeZone === "string" ? a.style.timeZone.trim() : "";
+    if (zone) counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  return [...counts].sort(([a, n], [b, m]) => m - n || (a < b ? -1 : a > b ? 1 : 0))[0]?.[0] ?? null;
+}
+
+/**
+ * The zone a new schedule starts in: the browser's, unless it reports UTC (a server, a remote desktop or a privacy
+ * setting), then the organization's own (`orgZone`, teamZone), Europe/Rome only when it has none.
+ */
+export const startZone = (viewer, orgZone) => (viewer && viewer !== "UTC" ? viewer : orgZone || "Europe/Rome");
+
+/**
+ * The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone
+ * (startZone, with the organization's own `orgZone`).
+ */
+export function stateOf(hours, orgZone = null) {
   return {
     always: !hours,
-    timeZone: hours?.timeZone ?? (viewerZone() === "UTC" ? "Europe/Rome" : viewerZone()),
+    timeZone: hours?.timeZone ?? startZone(viewerZone(), orgZone),
     weekly: Object.fromEntries(DAY_KEYS.map((d, i) => [d, hours ? (hours.weekly?.[d] ?? []).map((r) => ({ from: r.from, to: shownEnd(r.to) })) : i < 5 ? [{ from: "09:00", to: "17:00" }] : []])),
     exceptions: (hours?.exceptions ?? []).map((e) => ({ date: e.date, yearly: !!e.yearly, ranges: e.ranges.map((r) => ({ from: r.from, to: shownEnd(r.to) })), note: e.note ?? "" })),
     outsideHours: hours?.outsideHours ?? "contact",
@@ -281,12 +303,14 @@ export function inputOf(s) {
 
 export async function hours(main) {
   const view = await api("GET", "/operator-hours");
-  draw(main, view);
+  // Without hours and with a browser on UTC, a new schedule starts in the organization's own zone (startZone).
+  const orgZone = !view.hours && viewerZone() === "UTC" ? await api("GET", "/assistants").then(teamZone, () => null) : null;
+  draw(main, view, false, orgZone);
 }
 
-function draw(main, view, savedNotice = false) {
+function draw(main, view, savedNotice = false, orgZone = null) {
   const write = allowed("config:write");
-  const s = stateOf(view.hours);
+  const s = stateOf(view.hours, orgZone);
   const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
   // Adding or removing a range is a change too (no input event): the form is made below, before any click.
   const changed = () => markUnsaved(form);
@@ -537,7 +561,7 @@ function draw(main, view, savedNotice = false) {
             done();
             announce(tx("Saved."));
             main.replaceChildren();
-            draw(main, saved, true);
+            draw(main, saved, true, orgZone);
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

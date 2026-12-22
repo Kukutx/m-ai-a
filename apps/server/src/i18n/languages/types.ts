@@ -175,6 +175,13 @@ export interface LanguageAddress {
   informal?: Partial<Messages>;
 }
 
+/** The texts that differ for a public administration (see ServerLanguage.publicSector). */
+export interface PublicSectorTexts {
+  extractiveNothing?: string;
+  /** The handoff card's line (Messages.handoffCard.line). */
+  handoffLine?: string;
+}
+
 export interface ServerLanguage {
   /** The language's own name ("Italiano"), for visitors choosing a language. */
   name: string;
@@ -182,6 +189,12 @@ export interface ServerLanguage {
   englishName: string;
   address: LanguageAddress;
   messages: Messages;
+  /**
+   * The texts written for a public administration (1.0.55), for an organization whose sector is `public`: what every
+   * organization read before 1.0.55, word for word. `messages` holds the neutral words of every other organization;
+   * a language whose text was already neutral leaves it out.
+   */
+  publicSector: PublicSectorTexts;
   /** Texts a new assistant in the console starts with. */
   newAssistant: { greeting: string; disclaimer: string };
   /** The first assistant `seed` creates (each text can be replaced with an option or a SEED_* variable). */

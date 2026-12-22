@@ -11,7 +11,7 @@ import type { Strings } from "../i18n/types.js";
 import { webUrl } from "../links.js";
 import { citationNumbers, collapseCitations, plainText, renderMarkdown, safeUrl } from "../markdown.js";
 import { safeImageUrl, type MountContext } from "../shared.js";
-import { tabsOn, type Env, type Nav } from "../state.js";
+import { sectorTexts, tabsOn, type Env, type Nav } from "../state.js";
 import { pausedScreen } from "../views/paused.js";
 import type { ChatController } from "./controller.js";
 import { contactForm } from "./contact-form.js";
@@ -451,7 +451,7 @@ function sources(d: MessageDeps, vm: ViewMessage, shown: Map<number, number>): H
     const inner = [
       h("b", { text: String(num) }),
       c.verified
-        ? h("div", { class: "ga-source-text" }, h("span", { text: c.title }), h("small", { class: "ga-source-verified", text: `✓ ${t.verified}` }))
+        ? h("div", { class: "ga-source-text" }, h("span", { text: c.title }), h("small", { class: "ga-source-verified", text: `✓ ${sectorTexts(env).verified}` }))
         : h("span", { text: c.title }),
       ...(when ? [h("time", { class: "ga-source-date", datetime: c.date!, text: when })] : []),
     ];

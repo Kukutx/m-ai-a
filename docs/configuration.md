@@ -275,6 +275,7 @@ A used-up budget, a budget that at today's pace runs out before midnight UTC, an
 | `AUDIT_RETENTION_DAYS` | `400` | Delete audit log entries older than this many days; `0` keeps them forever. Console sign-in entries keep the person's IP address and browser this long: the default is for your data protection officer to confirm or lower. |
 | `MODEL_EXPIRY_WARNING_DAYS` | `60` | Days before a model connection's *Available until* date when the console, the overview and the [readiness check](operations.md#readiness-check) start warning. |
 | `READINESS_EVAL_PASS_PERCENT` | `80` | Share of questions (percent) the last quality-test run of an assistant must pass for the readiness check to count it as passed. |
+| `READINESS_PRIVACY_REVIEW` | `advice` | Whether the readiness check's privacy review (a person confirms that the data-protection officer reviewed what the site does with visitors' data) blocks going live: `block`, or `advice`, where it stays a recommendation (1.0.55; blocking before). The data-protection officer or a manager decides it for the installation. |
 
 ## Where each setting lives
 

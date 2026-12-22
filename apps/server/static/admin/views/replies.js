@@ -339,9 +339,17 @@ function greetingCard(g) {
   return h("div", { class: "card" }, h("h2", { text: tx("Greeting when taking over") }), form);
 }
 
+/** What the examples are, for the organization's sector (1.0.55): the set for a public office, or the one for any organization. */
+export const examplesText = (sector) =>
+  sector === "public"
+    ? tx("Seven short replies for a public office: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.")
+    : tx("Seven short replies: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.");
+
 export async function replies(main) {
   // installation(): each language under its own name in the greeting's texts.
   const [list, greeting] = await Promise.all([api("GET", "/saved-replies"), api("GET", "/saved-replies/greeting").catch(() => null), installation()]);
+  // The examples are offered only while there are no quick replies: which set the server adds, by the organization's sector.
+  const sector = list.length ? null : (await api("GET", "/saved-replies/examples").catch(() => null))?.sector;
   const teamAllowed = allowed("config:write");
   const mayChange = (r) => r.personal || teamAllowed;
   const open = (r) => {
@@ -445,7 +453,7 @@ export async function replies(main) {
           "div",
           { class: "card" },
           h("h2", { text: tx("Start with the examples") }),
-          h("p", { class: "muted", text: tx("Seven short replies for a public office: greeting, checking, an appointment, no personal data in chat, closing. Change them as you like.") }),
+          h("p", { class: "muted", text: examplesText(sector) }),
           h("div", { class: "row" }, Object.keys(LANGS).sort((a, b) => Number(b === LANG) - Number(a === LANG)).map(examples)),
         ),
     section(tx("Team"), team, teamAllowed ? tx("Everyone in the team sees these.") : tx("Everyone in the team sees these; admins change them.")),

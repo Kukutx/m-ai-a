@@ -38,7 +38,7 @@ export default {
     quotesModeNotice: "L'assistant répond avec des passages de ses sources, sans rédiger de résumé.",
     handoffCard: {
       question: "Voulez-vous parler à une personne ?",
-      line: "La demande est transmise au personnel du bureau.",
+      line: "La demande est transmise à une personne de notre équipe.",
       yes: "Oui, parler à une personne",
       no: "Non, continuer avec l'assistant",
       cancel: "Annuler la demande",
@@ -85,6 +85,10 @@ export default {
       leaveRequest: "Laisser ma demande à l'équipe",
       leaveRequestSent: "Merci : un conseiller vous répondra ici dès que possible.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    handoffLine: "La demande est transmise au personnel du bureau.",
   },
   newAssistant: {
     greeting: "Bonjour ! Comment puis-je vous aider ?",

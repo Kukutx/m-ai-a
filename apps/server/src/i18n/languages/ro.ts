@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Iată ce am găsit în sursele disponibile:",
     extractiveNothing:
-      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent.",
+      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau contactați direct organizația.",
     refusal: "Îmi pare rău, nu vă pot ajuta cu această solicitare.",
     failed: {
       model_error: "Serviciul de inteligență artificială nu este disponibil momentan. Încercați din nou în curând.",
@@ -38,7 +38,7 @@ export default {
     quotesModeNotice: "Asistentul răspunde cu pasaje din surse, fără a scrie un rezumat.",
     handoffCard: {
       question: "Doriți să vorbiți cu un operator?",
-      line: "Solicitarea ajunge la personalul biroului.",
+      line: "Solicitarea ajunge la o persoană din echipa noastră.",
       yes: "Da, vreau să vorbesc cu un operator",
       no: "Nu, continui cu asistentul",
       cancel: "Anulați solicitarea",
@@ -84,6 +84,12 @@ export default {
       leaveRequest: "Lăsați solicitarea echipei",
       leaveRequestSent: "Vă mulțumim: un operator vă va răspunde aici cât mai curând posibil.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "Nu am găsit nimic despre acest subiect în sursele pe care le pot consulta. Încercați să reformulați întrebarea sau adresați-vă biroului competent.",
+    handoffLine: "Solicitarea ajunge la personalul biroului.",
   },
   newAssistant: {
     greeting: "Cu ce vă pot ajuta?",

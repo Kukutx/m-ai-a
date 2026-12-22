@@ -1,6 +1,6 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
+import type { ClientToolDef, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
@@ -11,6 +11,7 @@ import { readSecret } from "../lib/storedSecrets.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
+import { cachedSector } from "../lib/sector.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type ToolResult } from "../models/types.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
@@ -394,6 +395,8 @@ export class RunExecutor {
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
+    /** Whom the organization serves (1.0.55): the handoff tool's wording. */
+    sector: OrganizationSector,
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
     const tools = new Map<string, RunTool>();
@@ -420,7 +423,7 @@ export class RunExecutor {
     }
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
-        def: handoffToolFor(confirm),
+        def: handoffToolFor(confirm, sector),
         title: "Contacting the team",
         kind: "builtin",
         confirm: false,
@@ -522,7 +525,9 @@ export class RunExecutor {
     const tenantModels = this.models.forTenant(job.tenantId);
     const models = job.extractiveOnly ? tenantModels.extractiveOnly() : tenantModels;
     const language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
-    const t = messages(language);
+    // Whom the organization serves (1.0.55): the wording of the built-in texts and of the model's rules.
+    const sector = await cachedSector(this.sql, job.tenantId);
+    const t = messages(language, undefined, sector);
     let slot = false;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     /** Sends the text held back for its source numbers, while it may still go (not after a blocked term). */
@@ -599,7 +604,7 @@ export class RunExecutor {
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
         // The card's texts in the visitor's language (a language the server has texts for).
-        const card = messages(spoken.language).handoffCard;
+        const card = messages(spoken.language, undefined, sector).handoffCard;
         await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
       };
       const onHandoff = async (reason: string): Promise<string> => {
@@ -618,7 +623,7 @@ export class RunExecutor {
           handedOff = true;
           await send("handoff.requested", handoffEventData(r));
         }
-        return handoffResult(r, answerIn, handoffForeign(a, spoken, r.message));
+        return handoffResult({ ...r, sector }, answerIn, handoffForeign(a, spoken, r.message));
       };
 
       // A message that only asks for a person is handled at once, as the handoff tool would handle it: no safety check,
@@ -756,7 +761,7 @@ export class RunExecutor {
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, sector);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
@@ -874,6 +879,7 @@ export class RunExecutor {
         style: styleOf(a),
         playbooks,
         masked: placeholders,
+        sector,
       });
       const transcript: ChatTurn[] = [
         ...history,
@@ -959,6 +965,7 @@ export class RunExecutor {
           maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
           signal,
           language,
+          sector,
           // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
           ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
           beforeFailover,

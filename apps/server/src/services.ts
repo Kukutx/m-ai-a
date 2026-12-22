@@ -6,6 +6,7 @@ import { SessionSigner } from "./auth/session.js";
 import { createSql, type Sql } from "./db/pool.js";
 import { onUnreadableValue } from "./db/store.js";
 import { setDefaultLanguage } from "./i18n/messages.js";
+import { setPrivacyReviewMode } from "./readiness/checks.js";
 import type { Services } from "./http/env.js";
 import { deriveKey, keyring, previousKeys } from "./lib/crypto.js";
 import { createLogger, type Logger } from "./lib/log.js";
@@ -58,6 +59,7 @@ export function createServices(
   for (const w of configWarnings(cfg)) log.warn(w);
   // The installation's language: the last fallback of every text (one per process).
   setDefaultLanguage(cfg.DEFAULT_LANGUAGE);
+  setPrivacyReviewMode(cfg.READINESS_PRIVACY_REVIEW);
   onUnreadableValue((where) => log.warn(where, "a stored value could not be read; its default is used"));
   setFetchUserAgent(cfg.FETCH_USER_AGENT);
   configureLawProviders({ localDir: cfg.LAW_TEXTS_DIR, log });

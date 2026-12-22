@@ -16,6 +16,7 @@ import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js
 import { messages } from "../../i18n/messages.js";
 import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
+import { cachedSector } from "../../lib/sector.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
@@ -116,6 +117,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const look = launcherLookOf(await publicTheme(widget), lists.texts, asks, pause?.mode ?? null);
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
+      // Whom the organization serves (1.0.55): the wording of the built-in texts (the card's line, the links title).
+      const sector = await cachedSector(s.sql, widget.tenant_id);
       // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.
       const hours = handoff.enabled ? await tenantOperatorHours(s.sql, widget.tenant_id) : null;
       const now = new Date();
@@ -127,7 +130,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
               l,
-              { ...v, handoff: messages(l).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
+              { ...v, handoff: messages(l, undefined, sector).handoffCard, ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}) },
             ]),
           )
         : local.languages;
@@ -150,6 +153,8 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         texts: lists.texts,
         languages,
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
+        // Absent for every other organization, so their config is as before.
+        ...(sector === "public" ? { sector } : {}),
         ...(quotes ? { answerMode: "quotes" as const } : {}),
         features: {
           ...featuresShown(features),

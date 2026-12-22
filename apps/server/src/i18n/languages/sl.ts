@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "V razpoložljivih virih je navedeno naslednje:",
     extractiveNothing:
-      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad.",
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite neposredno na organizacijo.",
     refusal: "Žal vam pri tej zahtevi ne morem pomagati.",
     failed: {
       model_error: "Storitev umetne inteligence trenutno ni na voljo. Poskusite znova čez nekaj trenutkov.",
@@ -38,7 +38,7 @@ export default {
     quotesModeNotice: "Pomočnik odgovarja z odlomki iz virov, brez povzetka.",
     handoffCard: {
       question: "Bi se želeli pogovoriti z operaterjem?",
-      line: "Zahteva bo posredovana osebju urada.",
+      line: "Zahteva bo posredovana osebi iz naše ekipe.",
       yes: "Da, pogovor z operaterjem",
       no: "Ne, nadaljuj s pomočnikom",
       cancel: "Prekliči zahtevo",
@@ -84,6 +84,12 @@ export default {
       leaveRequest: "Pustite zahtevo ekipi",
       leaveRequestSent: "Hvala: operater vam bo tukaj odgovoril v najkrajšem možnem času.",
     },
+  },
+  // As before 1.0.55, for a public administration (ServerLanguage.publicSector).
+  publicSector: {
+    extractiveNothing:
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad.",
+    handoffLine: "Zahteva bo posredovana osebju urada.",
   },
   newAssistant: {
     greeting: "Kako vam lahko pomagam?",

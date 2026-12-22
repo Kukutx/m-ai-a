@@ -5,7 +5,7 @@
  */
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreeting, TakeoverGreetingInput } from "@m-ai-a/protocol";
+import { OrganizationSector, SavedReply, SavedReplyExamples, SavedReplyInput, SavedReplyOrder, SavedReplyPatch, TakeoverGreeting, TakeoverGreetingInput } from "@m-ai-a/protocol";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
 import { assistantForms, readGreeting, teamForm } from "../../inbox/greeting.js";
@@ -13,6 +13,7 @@ import { examplesFor } from "../../inbox/savedReplyExamples.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { badRequest, forbidden, notFound, refuseOlderRevision } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
+import { readSector } from "../../lib/sector.js";
 import { iso } from "../../lib/time.js";
 import { param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -145,14 +146,22 @@ export function savedReplyRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Add the ready-made quick replies for a public office",
+      method: "get", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Which ready-made quick replies would be added",
+      description: "1.0.55. The organization's `sector`, which chooses the set POST adds: `public` the one for a public office, `general` the one for any organization.",
+      auth: "admin", response: { status: 200, schema: z.object({ sector: OrganizationSector }) },
+    },
+    async (c) => c.json({ sector: await readSector(sql, tid(c)) }));
+
+  route(app, {
+      method: "post", path: "/v1/admin/saved-replies/examples", tag: A, summary: "Add the ready-made quick replies",
       description:
-        "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, online service, appointment, no personal data in chat, still there?, closing), " +
-        "in the team's form of address (tu or Lei), the same as the take-over greeting: the organization's assistants' when they all use one, else formal.",
+        "1.0.51. Seven short replies in Italian, English or Chinese (checking, a detail needed, on the website, appointment, no personal data in chat, still there?, closing), " +
+        "in the team's form of address (tu or Lei), the same as the take-over greeting: the organization's assistants' when they all use one, else formal. " +
+        "1.0.55: in the words of the organization's `sector` (GET): `public` adds the set for a public office (its online services and its office), as before.",
       auth: "admin", body: SavedReplyExamples, response: { status: 201, schema: z.array(SavedReply) },
     },
     async (c, { body }) => {
-      const list = examplesFor(body.language, teamForm(await assistantForms(sql, tid(c)), body.language));
+      const list = examplesFor(body.language, teamForm(await assistantForms(sql, tid(c)), body.language), await readSector(sql, tid(c)));
       const rows = await sql.begin(async (tx) => {
         const { owner, position } = await place(c, tx, body.personal, list.length);
         const out: Row[] = [];

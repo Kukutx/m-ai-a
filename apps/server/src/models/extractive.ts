@@ -36,7 +36,7 @@ export class ExtractiveChat implements ChatModel {
     const best = fitting[0];
     // A verified answer ranked first is the team's own answer to this question: quote only that.
     const top = best?.verified ? [best] : fitting.slice(0, 3);
-    const t = messages(req.language);
+    const t = messages(req.language, undefined, req.sector);
     let text: string;
     if (best?.verified) {
       text = `${answerPart(best)} [${best.index}]`;
