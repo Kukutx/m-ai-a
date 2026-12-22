@@ -1,7 +1,7 @@
 // What can be done with a row of a list (1.0.56, lib/ui.js rowAction): a word on a large screen, an icon on a small laptop
 // (on a phone: row-actions-phone.spec.js), always with the word as its name; what deletes keeps its word. The row looks
 // the same whether it is pointed at or not.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const shown = (page) => page.locator(PAGE);
@@ -140,6 +140,34 @@ for (const [width, small] of [
     expect(rows.map((row) => row.map((a) => a.name))).toEqual([["Write the answer", "Add to a test set"], ["Correct this answer"], ["Add to suggested questions"]]);
     for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: small, word: !small, drawn: true });
   });
+
+test("My account: a passkey's actions are as tall as each other, with words and with icons", async ({ page }) => {
+  const at = "2026-12-20T08:00:00Z";
+  // An account that signs in with a password and has two passkeys, so that Remove is offered.
+  await page.route("**/v1/admin/me/security", async (route) => {
+    const res = await route.fetch();
+    const passkeys = ["Laptop", "Phone"].map((name) => ({ id: name.toLowerCase(), name, createdAt: at, lastUsedAt: null }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true, secondFactors: ["passkey"], recoveryCodesLeft: 8, passkeys } });
+  });
+  const id = await signInAs(page, "agent");
+  try {
+    await page.evaluate(() => (location.hash = "#/account"));
+    const rename = shown(page).locator(".row-act");
+    await expect(rename).toHaveCount(2);
+    for (const [width, small] of [[1526, false], [1366, true]]) {
+      await page.setViewportSize({ width, height: 790 });
+      for (const button of await rename.all()) {
+        await expect(button).toHaveAccessibleName("Rename");
+        await expect(button.locator(".icon")).toBeVisible({ visible: small });
+        const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height }; }));
+        expect(next.height, `${width} px`).toBeCloseTo(box.height, 0);
+        expect(next.top, `${width} px`).toBeCloseTo(box.top, 0);
+      }
+    }
+  } finally {
+    await page.request.delete(`/v1/admin/users/${id}`, { headers: headers() });
+  }
+});
 
 test("in a long dialog on a large screen, an action's word passes under the dialog's foot with its button", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
