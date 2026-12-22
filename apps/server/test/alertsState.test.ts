@@ -81,9 +81,10 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     await t.sql`DELETE FROM console_users`;
     await t.sql`DELETE FROM webhooks`;
     await t.sql`DELETE FROM teams`;
+    await t.sql`DELETE FROM team_settings`;
     await t.sql`DELETE FROM handoff_mail_settings`;
     await t.sql`UPDATE tenants SET operator_hours = NULL`;
-    await t.sql`UPDATE assistants SET handoff = jsonb_set(handoff, '{confirm}', 'false')`;
+    await t.sql`UPDATE assistants SET handoff = jsonb_set(handoff, '{confirm}', 'false') - 'teamIds'`;
     await t.sql`UPDATE widgets SET paused_at = NULL`;
     await requests(true);
   });
@@ -199,6 +200,23 @@ describe.skipIf(!DB)("the state of the alerts, for administrators (postgres)", (
     // The general queue open too: anyone who may answer is told of its requests.
     await t.sql`DELETE FROM operator_push_devices WHERE user_id = ${member.id}`;
     await hours({ ...always, outsideHours: "contact" });
+    expect(await nobody(owner.token)).toBe(false);
+  });
+
+  it("counts the groups requests go to by themselves, also of an assistant that does not ask first", async () => {
+    const owner = await person("owner");
+    const member = await person("agent");
+    await hours({ ...closed(), outsideHours: "contact" });
+    expect((await t.admin("POST", "/teams", { name: "Tax", description: "", hours: always, contacts: null, memberIds: [member.id] })).status).toBe(201);
+    // The visitor chooses on the card, which this assistant does not show: only the general queue, closed.
+    expect(await nobody(owner.token)).toBe(false);
+    await t.sql`INSERT INTO team_settings (tenant_id, choice) VALUES (${t.tenantId}, 'auto')`;
+    expect(await nobody(owner.token)).toBe(true);
+    await turnOn(member.token);
+    expect(await nobody(owner.token)).toBe(false);
+    // Limited to no group: again only the general queue.
+    await t.sql`DELETE FROM operator_push_devices WHERE user_id = ${member.id}`;
+    await t.sql`UPDATE assistants SET handoff = jsonb_set(handoff, '{teamIds}', '[]') WHERE tenant_id = ${t.tenantId}`;
     expect(await nobody(owner.token)).toBe(false);
   });
 

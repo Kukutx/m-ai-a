@@ -75,7 +75,7 @@ describe("assistant templates", () => {
     expect(words).not.toMatch(/dai del tu/);
   });
 
-  it("the public services template keeps conversations in the open tab only, for public computers; the other templates keep the general defaults", () => {
+  it("the public services template keeps conversations in the open tab only and asks at the close whether to keep them on the device; the other templates keep the general defaults", () => {
     for (const locale of ["en", "it", "zh"] as const)
       for (const t of listTemplates(locale)) {
         if (t.id !== "public-services") {
@@ -83,8 +83,9 @@ describe("assistant templates", () => {
           expect(t.widget.theme, t.id).toBeUndefined();
           continue;
         }
-        // Tab storage, no keeping on the device (as the console recommends on public computers); a reopened chat starts a new one.
-        expect(t.widget.features).toEqual({ storage: "session" });
+        // Tab storage; kept on the device only where the visitor says yes, for the default days (1.0.56); a reopened chat
+        // starts a new one.
+        expect(t.widget.features).toEqual({ storage: "session", keep: true, keepAsk: true });
         expect(t.widget.theme).toEqual({ resumeConversation: "new" });
         // Values the widget API takes as they are.
         expect(() => WidgetInput.parse({ assistantId: "ast_1", name: "Sito", allowedOrigins: [], theme: { ...t.widget.theme }, features: { ...t.widget.features } })).not.toThrow();

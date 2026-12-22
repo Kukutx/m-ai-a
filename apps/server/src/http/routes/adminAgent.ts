@@ -46,7 +46,7 @@ import { callAction, createAction, deleteAction, getAction, listActions, toActio
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
 import { liftStatementLimit } from "../../db/pool.js";
-import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
@@ -622,16 +622,21 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
         if (person) await lockAddress(tx, person.widget_id, person.address);
         await liftStatementLimit(tx);
+        // Locked first, in one order (store.ts personAsked): one going on under a new id at this moment (moveIdentity) is
+        // waited for, and the next statement finds it by its id.
+        await tx`SELECT 1 FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} ORDER BY id FOR UPDATE`;
         const erased = [
-          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id, subject_id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
         ] as const;
-        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
-        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect. With every id the
+        // conversations erased had (moveIdentity).
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR conversation_id = ANY(${erased[0].map((r) => r.id as string)}))`;
         // Its links to the other ids of its tab (1.0.55), either way.
-        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
+        const ids = [subjectId, ...erased[0].map((r) => r.subject_id as string)];
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         const [conversations, memories, threads] = erased;
         await emitSubjectErased(tx, tid(c), {
@@ -676,7 +681,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               const cursor = tx<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
                 SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
                 FROM conversations WHERE tenant_id = ${tenantId}
-                  ${query.subjectId ? tx`AND subject_id = ${query.subjectId}` : tx`AND updated_at >= ${since}`}
+                  ${query.subjectId ? tx`AND ${ofSubject(tx, tenantId, query.subjectId)}` : tx`AND updated_at >= ${since}`}
                   ${scope ? tx`AND widget_id IN ${scope.length ? tx(scope) : tx`(NULL)`}` : tx``}
                 ORDER BY updated_at DESC`.cursor(50);
               for await (const batch of cursor) {

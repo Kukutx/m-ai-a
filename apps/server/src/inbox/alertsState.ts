@@ -14,7 +14,7 @@ import { hoursStatus, passedOn } from "../runs/hours.js";
 import { alertedOf, liveDevices, pushKeys, reachOf, type AlertDeps } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { wouldRemind } from "./reminders.js";
-import { hoursForTeam, listTeams, mayOffer } from "./teams.js";
+import { hoursForTeam, listTeams, mayOffer, teamSettings } from "./teams.js";
 
 type Deps = Pick<AlertDeps, "sql" | "cfg" | "key" | "log">;
 
@@ -38,20 +38,21 @@ export async function peopleAlerts(deps: Deps, tenantId: string): Promise<Map<st
 
 /**
  * Where a request made now would be taken: for each site or channel with requests on and not paused, the general queue
- * (`team` empty) and the groups its assistant offers, less those whose hours are closed and only show the contacts.
+ * (`team` empty) and the groups its assistant offers or requests go to by themselves (`auto`), less those whose hours are
+ * closed and only show the contacts.
  */
 async function takingNow(sql: Deps["sql"], tenantId: string): Promise<{ site: string; team: string }[]> {
   const sites = await sql<{ id: string; handoff: HandoffConfig }[]>`
     SELECT w.id, a.handoff FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
     WHERE w.tenant_id = ${tenantId} AND w.paused_at IS NULL AND (a.handoff->>'enabled')::boolean`;
   if (!sites.length) return [];
-  const [general, teams] = await Promise.all([tenantOperatorHours(sql, tenantId), listTeams(sql, tenantId)]);
+  const [general, teams, { choice }] = await Promise.all([tenantOperatorHours(sql, tenantId), listTeams(sql, tenantId), teamSettings(sql, tenantId)]);
   const now = new Date();
   const open = [null, ...teams].filter((team) => {
     const hours = hoursForTeam(team, general);
     return !hours || passedOn(hours, hoursStatus(hours, now));
   });
-  return sites.flatMap((w) => open.filter((team) => !team || mayOffer(w.handoff, team.id)).map((team) => ({ site: w.id, team: team?.id ?? "" })));
+  return sites.flatMap((w) => open.filter((team) => !team || mayOffer(w.handoff, team.id, choice === "auto")).map((team) => ({ site: w.id, team: team?.id ?? "" })));
 }
 
 /** The people an alert about a request to one of these places goes to (alertedOf, the alerts' own rule). */

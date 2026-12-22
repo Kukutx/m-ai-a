@@ -12,6 +12,7 @@ import { installationCard, readInstallation } from "./installationSettings.js";
 import { frameCard } from "./frameSettings.js";
 import { updatesCard } from "./updateSettings.js";
 import { installation } from "../lib/languages.js";
+import { cardColumns } from "../lib/columns.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { supportCard } from "./supportAccess.js";
@@ -150,6 +151,7 @@ export async function settings(main) {
     keysCard(keys),
     eraseCard(),
   );
+  cardColumns(main);
 }
 
 /** The sectors an organization can choose (1.0.55), by the value saved; the first is a new organization's. */
@@ -172,8 +174,7 @@ export function sectorCard(st) {
             await api("PATCH", "/settings", { sector: sector.value });
             saved();
             msg.replaceChildren();
-            // Every save says what it did (1.0.55).
-            toast(tx("Saved."));
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -185,9 +186,9 @@ export function sectorCard(st) {
       tx("Decides the words of the built-in texts visitors and the team read."),
       tx("A public administration's built-in texts speak of its offices and online services; the others use neutral words. Texts you wrote yourself stay as they are."),
     ),
-    msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const bar = saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(bar.el);
   const saved = guardUnsaved(form);
   return h("div", { class: "card set-sector" }, h("h2", { text: tx("Organization") }), form);
 }
