@@ -1510,7 +1510,7 @@ export function rowMenu(label, items) {
 /**
  * One action of a list's row (1.0.56): its icon (ICONS) on every screen, as Gmail's and Linear's lists have them, named by
  * its word; the word shows over it under the pointer and on keyboard focus (lib/tip.js). The same action has the same icon
- * on every page (rowActions.test.ts); one that no icon says by itself goes behind «⋯» with its word (rowMenu). `danger`:
+ * on every page (consoleIconNames.test.ts); one that no icon says by itself goes behind «⋯» with its word (rowMenu). `danger`:
  * it deletes or revokes: red once pointed at, and it asks first. `props` as h()'s: onclick, disabled, data-…
  */
 export function rowAction(glyph, text, { class: cls = "", danger = false, ...props } = {}) {

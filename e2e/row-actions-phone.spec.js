@@ -1,5 +1,5 @@
-// A row's actions on a phone (1.0.56, lib/ui.js rowAction): icons a finger can press, with their word as the name, and
-// what deletes with its word in view.
+// A row's actions on a phone (1.0.56, lib/ui.js rowAction): icons a finger can press, with their word as the name; no word
+// floats over them after a tap (lib/tip.js).
 import { expect, seed, signIn, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
@@ -14,7 +14,7 @@ for (const text of [16, 20]) {
   test(`a row's actions are icons of at least 44 px with their word as the name, at ${text} px text`, async ({ page }) => {
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
     await signIn(page, { lang: "it" });
-    for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia"], widgets: ["Modifica", "Incorpora", "Sospendi"] })) {
+    for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia", "Elimina"], widgets: ["Modifica", "Incorpora", "Sospendi"] })) {
       await go(page, view);
       const row = page.locator(`${PAGE} tbody>tr`).first();
       for (const name of names) {
@@ -23,12 +23,18 @@ for (const text of [16, 20]) {
         expect(box.width, name).toBeGreaterThanOrEqual(44);
         expect(box.height, name).toBeGreaterThanOrEqual(44);
         await expect(button.locator(".icon")).toBeVisible();
-        await expect(button.locator(".row-act-name")).toHaveCSS("opacity", "0");
+        expect((await button.locator(".row-act-name").boundingBox()).width, name).toBeLessThanOrEqual(1);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     }
+    // What a finger opens closes again without leaving a name behind.
     await go(page, "assistants");
-    await expect(page.locator(`${PAGE} tbody>tr`).first().getByRole("button", { name: "Elimina", exact: true })).toContainText("Elimina");
+    await page.locator(`${PAGE} tbody>tr`).first().getByRole("button", { name: "Elimina", exact: true }).tap();
+    const question = page.getByRole("dialog");
+    await expect(question).toBeVisible();
+    await expect(page.locator(".tip:popover-open")).toHaveCount(0);
+    await question.getByRole("button", { name: "Annulla", exact: true }).tap();
+    await expect(question).toHaveCount(0);
   });
 }
 

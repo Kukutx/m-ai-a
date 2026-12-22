@@ -288,7 +288,7 @@ test("Knowledge: a row keeps every action on one line on a narrower screen, as i
     const brokenRow = shownPage(page).locator("tr", { hasText: broken });
     await expect(brokenRow.locator("details")).toHaveCount(1);
     await expect(brokenRow.locator("details.fm-more")).toHaveCount(1);
-    // On a large screen the same actions in words, Delete behind «⋯».
+    // On a large screen Upload files too is in the row, Delete behind «⋯».
     await page.setViewportSize({ width: 1920, height: 1080 });
     await expect(shownPage(page).locator("tr", { hasText: name }).locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
   } finally {

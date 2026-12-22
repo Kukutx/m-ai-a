@@ -776,14 +776,12 @@ test("the assistant's saved toast stays above the readiness check of its widget"
 });
 
 // One set of actions in every row and at every width, as in every list of the console (GitHub's and Linear's rows): both
-// lists begin with Edit; then Embed and Pause or Resume (Widgets) or History (Assistants), each its icon below 90rem and
-// its word from there (ui.js rowAction), named by its word; what deletes keeps its word: Delete in the assistant's row,
-// and in the widget's «⋯» after the test page and a line, with Rotate secret (#260, point 7; rows of 1.0.56: icons on
-// small screens, nothing made tighter).
+// lists begin with Edit; then Embed and Pause or Resume (Widgets) or History (Assistants), each its icon at every width
+// (ui.js rowAction), named by its word; what deletes is last: an icon in the assistant's row, and in the widget's «⋯» after
+// the test page and a line, with Rotate secret (#260, point 7).
 for (const width of [312, 768, 1366, 1600])
-  test(`the widget and assistant lists at ${width} px: one set of actions, icons below 90rem, Delete in words`, async ({ page }) => {
+  test(`the widget and assistant lists at ${width} px: one set of actions, icons named by their word`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    const words = width >= 1440;
     await signIn(page);
     for (const [view, inRow, inMenu] of [
       ["widgets", ["Edit", "Embed", /^(Pause|Resume)$/], ["Try", "Rotate secret", "Delete"]],
@@ -801,9 +799,8 @@ for (const width of [312, 768, 1366, 1600])
         await expect(buttons).toHaveCount(inRow.length + (inMenu ? 1 : 0));
         for (const [i, name] of inRow.entries()) {
           await expect(buttons.nth(i)).toHaveAccessibleName(name);
-          // An icon below 90rem, its word from there; what deletes always its word.
           const icon = await buttons.nth(i).evaluate((b) => [...b.querySelectorAll(".icon")].some((s) => s.getClientRects().length > 0));
-          expect(icon, `${view}: ${name} as ${name !== "Delete" && !words ? "an icon" : "a word"}`).toBe(name !== "Delete" && !words);
+          expect(icon, `${view}: ${name} as an icon`).toBe(true);
         }
         if (!inMenu) {
           await expect(cell.getByRole("button", { name: /^More actions for / })).toHaveCount(0);
