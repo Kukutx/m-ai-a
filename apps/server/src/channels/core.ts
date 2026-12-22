@@ -13,6 +13,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { liftStatementLimit } from "../db/pool.js";
 import {
   channelSubject,
   createConversation,
@@ -1555,6 +1556,7 @@ export class ChannelService {
         SELECT r.id FROM runs r JOIN conversations c ON c.id = r.conversation_id
         WHERE c.tenant_id = ${ctx.t.tenant_id} AND c.subject_id = ${subject} AND r.status IN ('queued', 'running')`;
       for (const r of running) this.s.executor.cancelLocal(r.id);
+      await liftStatementLimit(tx);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Nothing was left: erased, recorded and confirmed already.
