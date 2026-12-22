@@ -400,6 +400,56 @@ for (const choice of ["No", "Sì, conserva"])
     }
   });
 
+for (const told of [true, false])
+  test(`two tabs: a request left in the duplicate while the first asks at its close; «No» there${told ? "" : ", not told of it yet,"} leaves the reply its way (1.0.56)`, async ({ page, context, request }) => {
+    const w = await handoffWidget(request);
+    const wid = w.widget.id;
+    noDialogs(page);
+    try {
+      const current = await w.admin("GET", `/widgets/${wid}`);
+      await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
+      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
+      // A tab that hears nothing: as one just come back to, or on a network that dropped its events.
+      if (!told) await page.route("**/v1/conversations/*/events", (r) => r.abort());
+      const panel = await openChat(page, wid);
+      await ask(panel, FIRST);
+      const id = await conversation(page, wid);
+      const copy = await page.evaluate((x) => Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith(`m-ai-a:${x}:`)).map((k) => [k, sessionStorage.getItem(k)])), wid);
+      await closeButton(panel).click();
+      await expect(card(panel)).toBeVisible();
+
+      const twin = await context.newPage();
+      noDialogs(twin);
+      await twin.addInitScript((entries) => {
+        for (const [k, v] of Object.entries(entries)) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
+      }, copy);
+      const panel2 = await openChat(twin, wid);
+      await panel2.locator('button[aria-label^="Parla con un operatore"]').click();
+      await panel2.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
+      await expect(panel2.locator(".ga-wait")).toContainText("Richiesta lasciata al team");
+
+      const stays = card(panel).getByText("La richiesta resta attiva in ogni caso.");
+      if (told) await expect(stays).toBeVisible();
+      else await expect(stays).toHaveCount(0);
+      const end = told ? null : page.waitForResponse((r) => r.url().endsWith("/v1/sessions/end"));
+      await card(panel).getByRole("button", { name: "No", exact: true }).click();
+      await expect(panel).not.toHaveClass(/ga-open/);
+      if (end) expect((await end).status()).toBe(409);
+      else expect(await conversation(page, wid)).toBe(id);
+
+      // The operator's reply reaches the tab that asked, live and after a reload.
+      await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
+      await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
+      await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+      await twin.reload();
+      await expect((await openChat(twin, wid)).locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
+    } finally {
+      await w.admin("PUT", "/operator-hours", { hours: null });
+      await w.remove();
+    }
+  });
+
 test("No in one tab: a duplicated tab's copy of the conversation's id and session reads nothing more", async ({ page, request }) => {
   const w = await askWidget(request);
   const wid = w.widget.id;

@@ -115,7 +115,7 @@ export class Human {
   contactGiven = false;
   /** The server's answer to the request: nobody from the team could answer then (1.0.54), until it says the wait's times. */
   private away = false;
-  /** Where the open request was moved (1.0.56): a group's name, null for the general queue; undefined: not moved. */
+  /** Where the open request is, as the server says (1.0.56): a group's name, null for the general queue; undefined: not said. */
   private to: string | null | undefined;
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
@@ -158,11 +158,16 @@ export class Human {
     return this.waiting && this.mode !== "human" && (this.contactGiven || unlimited);
   }
 
-  /** The name of the group the open request is with (1.0.56): where it was moved, else the one chosen on the card. */
+  /** The name of the group the open request is with (1.0.56): as the server says, else the one chosen on the card here. */
   get team(): string | null | undefined {
     if (this.to !== undefined) return this.to;
     const id = [...this.chat.messages].reverse().find((m) => m.handoff?.team !== undefined)?.handoff!.team;
     return id && this.d.env.cfg?.handoff?.teams?.find((g) => g.id === id)?.name;
+  }
+
+  /** When the group the open request is with is back (1.0.56), as the settings last read say, by its hours; none while it is open or not known. */
+  get teamBack(): string | undefined {
+    return handoffTexts(this.d.env)?.teams?.back?.[this.team!];
   }
 
   /** What is said of a request left (`t`: its language's texts): with its group's name when it has one (1.0.56). */
@@ -202,10 +207,7 @@ export class Human {
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
     this.began++;
     if (this.mode === "human") return;
-    if (!this.waiting) {
-      this.contactGiven = this.away = false;
-      this.to = undefined;
-    }
+    if (!this.waiting) this.contactGiven = this.away = false;
     if (r?.available !== undefined) this.away = r.available === false;
     this.waiting = true;
     this.lastEnded = null;
@@ -363,9 +365,9 @@ export class Human {
   private times(conv: Conversation) {
     this.waitingSince = Date.parse(conv.handoffWaitingSince ?? "") || null;
     this.expiresAt = Date.parse(conv.handoffExpiresAt ?? "") || null;
-    // An update without it (a contact left) moves nothing.
-    if (!this.waitingSince) this.to = undefined;
-    else if (conv.handoffTransfer) this.to = conv.handoffTransfer.team;
+    // Servers before 1.0.56 name the group only once moved; an update that names none moves nothing.
+    const to = conv.handoffTeam === undefined ? conv.handoffTransfer?.team : conv.handoffTeam;
+    if (!this.waitingSince || to !== undefined) this.to = to;
   }
 
   /**
@@ -619,6 +621,7 @@ export class Human {
     this.lastEnded = null;
     this.waitingSince = this.expiresAt = this.askedAt = null;
     this.contactGiven = this.away = false;
+    this.to = undefined;
     this.setMode("assistant", null, false);
   }
 

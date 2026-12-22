@@ -655,7 +655,8 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
   // Whether the open request has a contact (1.0.54): only that, never the contact.
   ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
-  // Moved to another group while a person had it (1.0.55): the visitor waits for that group; only where its name was read.
+  // The group the visitor waits for (1.0.56), only where its name was read; and when it was moved there (1.0.55).
+  ...(visitorWaitingSince(r) && r.team !== undefined ? { handoffTeam: r.team?.name ?? null } : {}),
   ...(visitorWaitingSince(r) && r.handoff_transferred_at && r.team !== undefined ? { handoffTransfer: { at: iso(r.handoff_transferred_at), team: r.team?.name ?? null } } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,
@@ -1263,11 +1264,18 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
  * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
  * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
  * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
- * to and from other ids go (visitor_links), and none is made again (linkVisitor).
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor). `unlessRequested` (1.0.56): false, and
+ * nothing ends, while the visitor waits for a person in the conversation or one answers in it, read on the locked row
+ * (a request made at the same moment is waited for).
  */
-export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
-  await inTransaction(sql, async (tx) => {
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string, unlessRequested = false): Promise<boolean> {
+  return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
+    if (unlessRequested) {
+      const [conv] = await tx<{ open: boolean }[]>`
+        SELECT (mode = 'human' OR (${tx.unsafe(VISITOR_WAITING)})) AS open FROM conversations WHERE tenant_id = ${owner.tenantId} AND id = ${id} FOR UPDATE`;
+      if (conv?.open) return false;
+    }
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
       VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
@@ -1275,6 +1283,7 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
     await tx`
       DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    return true;
   });
 }
 

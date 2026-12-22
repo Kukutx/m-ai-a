@@ -409,6 +409,41 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     await json(req("GET", `/v1/conversations/${b.id}`, { token: w.token }), 200);
   });
 
+  it("`unlessRequested` (No at the close question): not while the visitor waits for a person or one answers, also when another tab just asked (1.0.56)", async () => {
+    const v = await visitor();
+    const a = await json(create(v.token), 201);
+    const body = { widgetId, anonymousId: v.anonymousId, conversationId: a.id, unlessRequested: true };
+    const states: [string, () => Promise<unknown>][] = [
+      ["a request waits", () => sql`UPDATE conversations SET handoff_at = now() WHERE id = ${a.id}`],
+      ["a person answers", () => sql`UPDATE conversations SET mode = 'human', assignee_name = 'Laura' WHERE id = ${a.id}`],
+    ];
+    for (const [what, set] of states) {
+      await set();
+      expect(await reason(end(body), 409), what).toBe("request_open");
+      expect(await rowsOf(v.anonymousId), what).toEqual([]);
+      await json(req("GET", `/v1/conversations/${a.id}`, { token: v.token }), 200);
+    }
+    // Asked for on another tab at this moment: the end waits for it, then sees it.
+    await sql`UPDATE conversations SET mode = 'assistant', handoff_at = NULL WHERE id = ${a.id}`;
+    let ending!: Promise<string>;
+    await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM conversations WHERE id = ${a.id} FOR UPDATE`;
+      ending = reason(end(body), 409);
+      await new Promise((ok) => setTimeout(ok, 300));
+      await tx`UPDATE conversations SET handoff_at = now() WHERE id = ${a.id}`;
+    });
+    expect(await ending).toBe("request_open");
+    expect(await rowsOf(v.anonymousId)).toEqual([]);
+    // Closed by the team, or without the field (Delete conversation, an older widget): it ends.
+    await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE id = ${a.id}`;
+    await json(end(body), 204);
+    expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+    const w = await visitor();
+    const b = await json(create(w.token), 201);
+    await sql`UPDATE conversations SET handoff_at = now() WHERE id = ${b.id}`;
+    await json(end({ widgetId, anonymousId: w.anonymousId, conversationId: b.id }), 204);
+  });
+
   it("ending an id waits for the lock that creating a conversation and closing the id take", async () => {
     const v = await visitor();
     const a = await json(create(v.token), 201);

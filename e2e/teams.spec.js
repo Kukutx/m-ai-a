@@ -75,6 +75,41 @@ test("the offices page: none at first, one added with its members and own hours,
   await expect(page.locator('.nav [data-view="hours"]')).toHaveText("Orari degli operatori");
 });
 
+test("a request left to a closed office, kept, the tab closed: a new tab names that office and when it is back, not another's hours (1.0.56)", async ({ page, context, request }) => {
+  const call = api(request);
+  const w = await handoffWidget(request);
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const hours = (n, from, to) => ({ timeZone: "UTC", weekly: {}, exceptions: [{ date: day(n), ranges: [{ from, to }] }] });
+  try {
+    const { features } = await call("GET", `/widgets/${w.widget.id}`);
+    await call("PATCH", `/widgets/${w.widget.id}`, { features: { ...features, storage: "session", history: true, keep: true, keepDays: 7, keepAsk: true } });
+    // The general queue is back tomorrow at 13:00, the office in three days at 9:00.
+    await call("PUT", "/operator-hours", { hours: { ...hours(1, "13:00", "14:00"), outsideHours: "message" } });
+    await call("POST", "/teams", { name: "Ufficio Anagrafe", description: "Certificati e residenza", hours: hours(3, "09:00", "10:00"), memberIds: [] });
+    const { panel, person } = await openChat(page, w.widget.id);
+    await person.click();
+    await panel.getByRole("button", { name: /^Ufficio Anagrafe/ }).click();
+    const strip = (p) => p.locator(".ga-wait");
+    await expect(strip(panel)).toContainText("Richiesta lasciata a: Ufficio Anagrafe");
+    // Nothing was answered: the reply still comes into this conversation, so the close asks.
+    await panel.getByRole("button", { name: "Chiudi la chat" }).click();
+    await panel.getByRole("button", { name: "Sì, conserva" }).click();
+    await expect(panel).not.toHaveClass(/ga-open/);
+
+    const next = await context.newPage();
+    await page.close();
+    await next.goto(`/demo?widget=${w.widget.id}&locale=it`);
+    await next.getByRole("button", { name: "Assistente virtuale" }).click();
+    const again = next.locator(".ga-panel");
+    await expect(strip(again)).toContainText("Richiesta lasciata a: Ufficio Anagrafe");
+    await expect(strip(again)).toContainText("9:00");
+    await expect(strip(again)).not.toContainText("13:00");
+  } finally {
+    await call("PUT", "/operator-hours", { hours: null });
+    await w.remove();
+  }
+});
+
 test("a visitor picks an office, the operator moves it with a note, the other office's person reads the note", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
   const call = api(request);

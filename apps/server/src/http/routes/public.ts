@@ -170,6 +170,15 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : null;
       const recorded = !!team?.recorded || groupOpen;
+      // When each group closed by its hours is back (1.0.56), in language `l`: for a request left to it, which reads no
+      // other destination's hours.
+      const back = (l: string) => {
+        const closed = groups.flatMap((g) => {
+          const state = groupsNow?.get(g.id);
+          return state?.opensAt ? [[g.name, availabilityText({ open: false, opensAt: new Date(state.opensAt), closesAt: null }, hoursForTeam(g, hours)!.timeZone, l, now, address)]] : [];
+        });
+        return closed.length ? { back: Object.fromEntries(closed) as Record<string, string> } : {};
+      };
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
@@ -177,7 +186,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
+                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: { ...messages(l, address).teamCard, ...back(l) } } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
@@ -392,7 +401,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "1.0.55: what POST /v1/conversations/{id}/revoke-identity does, for anonymous id `anonymousId` of the widget and " +
         "its conversation `conversationId`, without a session: the id is the visitor's own secret. Takes a plain-text " +
         "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
-        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation.",
+        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation. With `unlessRequested` " +
+        "(1.0.56), 409 `conflict` with `details.reason` `request_open`, and nothing ends, while the visitor waits for a " +
+        "person in the conversation or one answers in it, also when another tab asked.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },
@@ -405,7 +416,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
       const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
       if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
-      await revokeIdentity(s.sql, owner, body.conversationId);
+      if (!(await revokeIdentity(s.sql, owner, body.conversationId, body.unlessRequested))) throw conflictBecause("a request for a person is open in this conversation", "request_open");
       return c.body(null, 204);
     },
   );

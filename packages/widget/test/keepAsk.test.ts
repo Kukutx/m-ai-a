@@ -51,14 +51,26 @@ let revokeFails: number[] = [];
 /** A request for a person is answered when this resolves, else at once; `handoffFails`: refused (a server error). */
 let handoffGate: Promise<void> | null = null;
 let handoffFails = false;
+/** The conversation as it is now (another tab, or the team), to every page that follows it. */
+let update: (conv: Json) => void = () => {};
+/** The server knows of an open request this page was not told of yet. */
+let requestOpen = false;
+/** The messages of conv_1, when not a question and its answer. */
+let messagesNow: Json[] | null = null;
 
 /** The server; `conv`: more of conv_1 (a person asked for or answering); `theme`: more of the widget's look; `failing`: no answer comes. */
 function server(features: Json, conv: Json = {}, theme: Json = {}, failing = false) {
   const sent: { method: string; path: string; body: unknown; anon: string }[] = [];
-  const messages = [
+  const messages = messagesNow ?? [
     { id: "msg_u", conversationId: "conv_1", role: "user", content: "Orari dell'anagrafe", citations: [], status: "complete", feedback: null, createdAt: OLD },
     { id: "msg_a", conversationId: "conv_1", role: "assistant", content: ANSWER, citations: [], status: "complete", feedback: null, createdAt: OLD },
   ];
+  const follows: ((frame: string) => void)[] = [];
+  update = (now) => {
+    conv = now;
+    const data = { id: follows.length + 1, conversationId: "conv_1", ts: OLD, type: "conversation.updated", data: { conversation: one("conv_1", "Orari") } };
+    for (const push of follows) push(`id: ${Date.now()}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
   const one = (id: string, title: string) => ({ id, title, createdAt: OLD, updatedAt: OLD, ...(id === "conv_1" ? conv : {}) });
   vi.stubGlobal(
     "fetch",
@@ -98,14 +110,16 @@ function server(features: Json, conv: Json = {}, theme: Json = {}, failing = fal
         if (handoffFails) return json({ error: { code: "internal_error", message: "no" } }, 500);
         return json({ message: "Richiesta inoltrata.", url: null, requestedAt: OLD, expiresAt: null });
       }
-      // The conversation's own events: open, nothing comes.
-      if (path === "/v1/conversations/conv_1/events") return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start() {} }) } as unknown as Response;
+      // The conversation's own events: open, nothing comes but what `update` tells.
+      if (path === "/v1/conversations/conv_1/events")
+        return { ok: true, status: 200, headers: new Headers(), body: new ReadableStream<Uint8Array>({ start: (c) => void follows.push((frame) => c.enqueue(new TextEncoder().encode(frame))) }) } as unknown as Response;
       if (path === "/v1/sessions/end") {
         const fail = revokeFails.shift();
         if (fail === 0) throw new TypeError("offline");
         if (fail) return json({ error: { code: "internal_error", message: "no" } }, fail);
-        const { anonymousId, conversationId } = body as { anonymousId: string; conversationId: string };
+        const { anonymousId, conversationId, unlessRequested } = body as { anonymousId: string; conversationId: string; unlessRequested?: boolean };
         if (conversationId !== "conv_1") return json({ error: { code: "not_found", message: "no" } }, 404);
+        if (unlessRequested && requestOpen) return json({ error: { code: "conflict", message: "open", details: { reason: "request_open" } } }, 409);
         if (!endedIds.includes(anonymousId)) endedIds.push(anonymousId);
         return new Response(null, { status: 204 });
       }
@@ -221,6 +235,8 @@ beforeEach(() => {
   revokeFails = [];
   handoffGate = null;
   handoffFails = false;
+  requestOpen = false;
+  messagesNow = null;
 });
 
 afterEach(() => {
@@ -613,7 +629,8 @@ describe("the question at the first close whether to keep the conversation (keep
     it("the close asks, as the reply comes into this conversation, and says that neither answer cancels the request; Yes keeps it", async () => {
       const { w, sent } = await waits(LEFT);
       await closeAsks(w);
-      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskLeft} ${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer}`);
+      // Last: the sentences before them speak of the conversation by a pronoun («Chi usa questo browser potrà riaprirla»).
+      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer} ${IT.keepAskLeft} ${IT.keepAskTab}`);
       yes(w).click();
       await closed(w);
       expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
@@ -647,6 +664,160 @@ describe("the question at the first close whether to keep the conversation (keep
       expect(card(w)).toBeNull();
       expect(opened(w)).toBe(true);
       expect(cancelled(sent)).toEqual([]);
+    });
+
+    it("with a contact left with it, the reply goes there: nothing about where it can be read", async () => {
+      const sent = server(ASK, { ...LEFT, handoffContactLeft: true });
+      window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "a".repeat(24));
+      window.sessionStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const w = mount();
+      w.handle.open();
+      await until(() => w.$(".ga-msg-assistant"));
+      await closeAsks(w);
+      expect(w.$("#ga-keep-d")!.textContent).toBe(`${IT.keepAskWho} ${IT.keepAskOwn} ${IT.keepServer} ${IT.keepAskLeft}`);
+      no(w).click();
+      await closed(w);
+      expect(cancelled(sent)).toEqual([]);
+    });
+
+    it("a request with nothing answered before it: the close asks too", async () => {
+      messagesNow = [];
+      server(ASK, LEFT);
+      window.sessionStorage.setItem("m-ai-a:wgt_1:anon", "a".repeat(24));
+      window.sessionStorage.setItem("m-ai-a:wgt_1:conversation", "conv_1");
+      const w = mount();
+      w.handle.open();
+      await until(() => !w.$(".ga-wait")!.hidden);
+      expect(w.$(".ga-msg-assistant .ga-actions")).toBeNull();
+      await closeAsks(w);
+    });
+
+    describe("what another tab of the conversation does while the card asks", () => {
+      const ENDED = { handoffRequestedAt: OLD, handoffWaitingSince: null, handoffExpiresAt: null, handoffEndedAt: OLD, mode: "assistant" };
+      const says = (w: W, sentence: string) => card(w)!.textContent!.includes(sentence);
+      /** An answered conversation, its close asking, followed by this page. */
+      const asking = async () => {
+        const sent = server(ASK);
+        const w = mount();
+        await ask(w);
+        await closeAsks(w);
+        await until(() => sent.some((r) => r.path.endsWith("/conv_1/events")));
+        expect(says(w, IT.keepAskLeft)).toBe(false);
+        return { w, sent };
+      };
+      const ended = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions/end").map((r) => r.body as { unlessRequested?: boolean });
+      const inTab = () => window.sessionStorage.getItem("m-ai-a:wgt_1:conversation");
+
+      it("it leaves a request: the card says it stays, and No leaves the request, the conversation and its id as they are", async () => {
+        const { w, sent } = await asking();
+        const c = card(w);
+        update(LEFT);
+        await until(() => says(w, IT.keepAskLeft));
+        expect(card(w)).toBe(c);
+        expect(says(w, IT.keepAskTab)).toBe(true);
+        no(w).click();
+        await closed(w);
+        await new Promise((r) => setTimeout(r, 50));
+        expect(ended(sent)).toEqual([]);
+        expect(inTab()).toBe("conv_1");
+        // Its reply comes here too.
+        w.handle.open();
+        await until(() => !w.$(".ga-wait")!.hidden);
+      });
+
+      it("it leaves a request and then a contact: the card says where the reply can be read, then no more", async () => {
+        const { w } = await asking();
+        update(LEFT);
+        await until(() => says(w, IT.keepAskTab));
+        update({ ...LEFT, handoffContactLeft: true });
+        await until(() => !says(w, IT.keepAskTab));
+        expect(says(w, IT.keepAskLeft)).toBe(true);
+      });
+
+      it("it leaves a request, then Yes here: kept", async () => {
+        const { w } = await asking();
+        update(LEFT);
+        await until(() => says(w, IT.keepAskLeft));
+        yes(w).click();
+        await closed(w);
+        expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+      });
+
+      it("it leaves a request and keeps the conversation: No here takes nothing of it away", async () => {
+        const { w, sent } = await asking();
+        update(LEFT);
+        await until(() => says(w, IT.keepAskLeft));
+        const t = Date.now();
+        const record = JSON.stringify([{ c: "conv_1", a: window.sessionStorage.getItem("m-ai-a:wgt_1:anon"), w: window.sessionStorage.getItem("m-ai-a:wgt_1:who"), t, u: t + 86_400_000, v: 2 }]);
+        window.localStorage.setItem(KEPT_KEY, record);
+        window.dispatchEvent(new StorageEvent("storage", { key: KEPT_KEY, oldValue: null, newValue: record }));
+        no(w).click();
+        await closed(w);
+        expect(window.localStorage.getItem(KEPT_KEY)).toBe(record);
+        expect(ended(sent)).toEqual([]);
+      });
+
+      for (const how of ["cancelled", "resolved"])
+        it(`the request left is ${how} there: the card says nothing of it any more, and No deletes the conversation from this device`, async () => {
+          const { w, sent } = await waits(LEFT);
+          await closeAsks(w);
+          expect(says(w, IT.keepAskLeft)).toBe(true);
+          update({ ...ENDED, handoffEnded: how });
+          await until(() => card(w) && !says(w, IT.keepAskLeft));
+          expect(says(w, IT.keepAskTab)).toBe(false);
+          no(w).click();
+          await closed(w);
+          expect(inTab()).toBeNull();
+          await until(() => ended(sent).length === 1);
+        });
+
+      for (const [what, conv] of [
+        ["asks for a person who is waited for", { ...LEFT, handoffExpiresAt: new Date(Date.now() + 600_000).toISOString() }],
+        ["left a request a person takes up", { handoffRequestedAt: OLD, handoffWaitingSince: null, handoffExpiresAt: null, mode: "human", agentName: "Laura" }],
+      ] as const)
+        it(`it ${what}: the card goes`, async () => {
+          const { w, sent } = await asking();
+          update(conv);
+          await until(() => !card(w));
+          expect(opened(w)).toBe(true);
+          expect(ended(sent)).toEqual([]);
+        });
+
+      it("it left a request this page was not told of: No asks the server to end nothing then, and nothing is said to have failed", async () => {
+        const { w, sent } = await asking();
+        requestOpen = true;
+        no(w).click();
+        await closed(w);
+        await until(() => ended(sent).length === 1);
+        await new Promise((r) => setTimeout(r, 700));
+        expect(ended(sent)).toEqual([expect.objectContaining({ unlessRequested: true })]);
+        expect(endedIds).toEqual([]);
+        w.handle.open();
+        await until(() => w.$(".ga-suggestion"));
+        expect(w.$(".ga-banner")).toBeNull();
+      });
+
+      it("the menu's Delete conversation is asked for by name: the id ends all the same", async () => {
+        const { w, sent } = await asking();
+        requestOpen = true;
+        deleteChat(w);
+        await until(() => endedIds.length === 1);
+        expect(ended(sent)[0]!.unlessRequested).toBeUndefined();
+      });
+    });
+
+    it("left from this page while the card asks: the card stays and says so, and Yes keeps the conversation", async () => {
+      configExtra = { handoff: { enabled: true, url: null, label: null } };
+      const sent = server(ASK);
+      const w = mount();
+      await ask(w);
+      await closeAsks(w);
+      w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
+      await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
+      await until(() => card(w)?.textContent!.includes(IT.keepAskTab));
+      yes(w).click();
+      await closed(w);
+      expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
     });
   });
 
