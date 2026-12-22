@@ -135,7 +135,10 @@ export function fewNames(names, draw = (text) => text) {
     more.title = all ? "" : names.slice(2).join(", ");
     more.replaceChildren(...(all ? [tx("Show less")] : [`+${names.length - 2}`, srOnly(` ${tx("Show all")}`)]));
     const focused = document.activeElement === more;
-    cell.replaceChildren(...list(all ? names : names.slice(0, 2)), " ", more);
+    // All of them take the width the column had: the two first stay under them, unseen, and it is they who give it
+    // (admin.css .names-all, .names-room), so no column moves.
+    if (all) cell.replaceChildren(h("span", { class: "names-all" }, list(names), " ", more), h("span", { class: "names-room", "aria-hidden": "true" }, list(names.slice(0, 2)), ` +${names.length - 2}`));
+    else cell.replaceChildren(...list(names.slice(0, 2)), " ", more);
     if (focused) more.focus({ preventScroll: true });
   };
   show(false);

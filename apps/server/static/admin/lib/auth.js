@@ -105,6 +105,7 @@ const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.valu
  */
 const tooOld = () =>
   !("popover" in HTMLElement.prototype) ||
+  !("CSSPropertyRule" in globalThis) ||
   !["selector(:has(a))", "(container-type:inline-size)", "(grid-template-rows:subgrid)", "(color:color-mix(in srgb,red,blue))"].every((need) => globalThis.CSS?.supports?.(need) ?? true);
 
 export function loginView(error) {

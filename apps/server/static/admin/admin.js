@@ -35,12 +35,13 @@ async function route() {
   const seq = ++routeSeq;
   const address = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
   const asked = address || "overview";
-  const known = VIEWS[asked] && allowed(VIEWS[asked].perm);
+  const known = Object.hasOwn(VIEWS, asked) && allowed(VIEWS[asked].perm);
   const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
   const view = VIEWS[name];
   // An address without a page (none, an old one, or one not for this person): it becomes that of the page shown, which the
   // menu marks and the page's own style reads.
-  if (view && address !== name) history.replaceState(history.state, "", `#/${name}`);
+  // The first page's own address without its name keeps what follows (the days: #/?days=30).
+  if (view && address !== name) history.replaceState(history.state, "", `#/${name}${address ? "" : location.hash.replace(/^#?\/?/, "")}`);
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
     if (b.dataset.view === name) b.scrollIntoView?.({ block: "nearest" });

@@ -328,8 +328,8 @@ function greetingCard(g) {
     ),
     h(
       "details",
-      {},
-      h("summary", { class: "small", text: tx("Change the text") }),
+      { class: "fm-more fm-more-inline" },
+      h("summary", { text: tx("Change the text") }),
       h(
         "div",
         { class: "form", style: "margin-top:8px" },

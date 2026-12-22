@@ -73,8 +73,10 @@ const TOPICS_SHOWN = 8;
 /** A group's topics: the first ones, and a button for the rest of a long list. */
 function topicList(t) {
   if (!t.topics.length) return null;
-  const items = t.topics.map((text, i) => h("li", { dir: "auto", text, hidden: i >= TOPICS_SHOWN }));
-  const rest = items.slice(TOPICS_SHOWN);
+  // One more than those takes no more room than the button that would hide it.
+  const shown = t.topics.length === TOPICS_SHOWN + 1 ? t.topics.length : TOPICS_SHOWN;
+  const items = t.topics.map((text, i) => h("li", { dir: "auto", text, hidden: i >= shown }));
+  const rest = items.slice(shown);
   const more = h("button", { class: "btn ghost tm-more", type: "button", "aria-expanded": "false", text: tx("{0} more", rest.length) });
   more.addEventListener("click", () => {
     const open = more.getAttribute("aria-expanded") !== "true";
@@ -133,7 +135,7 @@ function requestCounts(list) {
     })(e),
   );
   const help = helpToggle(tx("Of the requests that first went there, how many stayed: neither the person who wrote nor an operator moved them."));
-  const period = h("div", { class: "tm-period" }, h("span", { class: "muted small", text: tx("Requests of the last") }), days.el, help.button, help.text);
+  const period = h("div", { class: "tm-period" }, h("span", { class: "tm-period-name" }, h("span", { class: "muted small", text: tx("Requests of the last") }), help.button), days.el, help.text);
   return { counts, period };
 }
 
@@ -327,6 +329,8 @@ export async function teams(main) {
   );
   label.addEventListener("change", safely(async () => {
     if (!(await saveLabel(label.value))) return;
+    // The page's title and the tab's read the word before the page asks for its groups again.
+    keep(list);
     announce(tx("Saved."));
     route();
   }));

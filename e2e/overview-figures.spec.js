@@ -227,13 +227,17 @@ for (const text of [16, 20]) {
   });
 }
 
-test("the chart fills its card however long the list beside it is, and keeps its height on a phone", async ({ page }) => {
+test("the chart fills its card beside a list up to a height that reads as a chart, a long list goes across under it, and a phone keeps its height", async ({ page }) => {
+  let listed = 5;
+  let talks = true;
+  await page.route(/\/v1\/admin\/(readiness|mcp-servers)(\?|$)/, (route) => route.fulfill({ json: route.request().url().includes("readiness") ? { items: [] } : [] }));
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const response = await route.fetch();
     const body = await response.json();
-    const daily = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${10 + i}`, conversations: 4 + i, resolved: 1, handoffs: 0 }));
-    const mcp = Array.from({ length: 6 }, (_, i) => ({ id: `mcp_${i}`, name: `Diary of the offices ${i + 1}`, error: "The server could not be reached: check the address and that the server is online." }));
-    await route.fulfill({ response, json: { ...body, daily, attention: { ...body.attention, failedMcpServers: mcp } } });
+    const daily = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${10 + i}`, conversations: talks ? 4 + i : 0, resolved: 0, handoffs: 0 }));
+    const mcp = Array.from({ length: listed }, (_, i) => ({ id: `mcp_${i}`, name: `Diary of the offices ${i + 1}`, error: "ENOTFOUND diary.invalid" }));
+    const none = { waitingHandoffs: 0, knowledgeGaps: 0, downvoted: 0, failedAnswers: 0, failedSources: [], expiringModels: [], pausedWidgets: [] };
+    await route.fulfill({ response, json: { ...body, daily, attention: { ...body.attention, ...none, failedMcpServers: mcp } } });
   });
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
@@ -241,8 +245,37 @@ test("the chart fills its card however long the list beside it is, and keeps its
   const card = page.locator("section.page:not(.pending) .split>.card").first();
   const room = () => card.evaluate((el) => ({ card: el.getBoundingClientRect().height, chart: el.querySelector(".chart").getBoundingClientRect().height, under: el.getBoundingClientRect().bottom - el.querySelector(".chart-ticks").getBoundingClientRect().bottom }));
   const wide = await room();
-  expect(wide.card, JSON.stringify(wide)).toBeGreaterThan(400);
+  expect(wide.chart, JSON.stringify(wide)).toBeGreaterThan(200);
   expect(wide.under, JSON.stringify(wide)).toBeLessThan(40);
+  // Why, in the console's words, not the server's.
+  const list = page.locator("section.page:not(.pending) .attention");
+  await expect(list).toContainText("The server could not be reached, or it did not answer as an MCP server.");
+  await expect(list).not.toContainText("ENOTFOUND");
+  // Never taller than a chart reads, whatever the list, the window and the size of the text.
+  for (const [width, height, text] of [[1024, 768, "100%"], [1366, 768, "200%"], [1920, 1080, "100%"]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
+    expect((await room()).chart, `${width} px, ${text}`).toBeLessThan(height * 0.62);
+  }
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+  // Ten things to look at: across the page under the chart, so nothing beside them stays empty.
+  listed = 10;
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
+  await expect(list.locator(">li")).toHaveCount(10);
+  const [chart, things] = await page.locator("section.page:not(.pending) .split>.card").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
+  expect([chart.left, chart.right]).toEqual([things.left, things.right]);
+  expect(things.top).toBeGreaterThan(chart.bottom);
+  // No conversations: a sentence, in a card its size beside a long list too.
+  [talks, listed] = [false, 6];
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
+  await expect(card).toContainText("No conversations in this period yet.");
+  expect((await card.boundingBox()).height).toBeLessThan(200);
+  talks = true;
+  await openPage(page, "webhooks");
+  await openPage(page, "overview");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => Math.round((await room()).chart)).toBe(150);
 });

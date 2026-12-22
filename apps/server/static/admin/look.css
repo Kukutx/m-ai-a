@@ -36,6 +36,8 @@
 .page-head{position:sticky;top:0;z-index:15;align-items:center;margin-bottom:var(--space-5);padding:var(--space-3) 0;background:var(--bg)}
 .page-head h1{font-size:1.5rem;font-weight:600;letter-spacing:-.015em}
 .eyebrow{font-size:var(--text-xs);font-weight:500;letter-spacing:0;text-transform:none;margin-bottom:0}
+/* A page of no group (Overview, My account, Quick replies) keeps that line's room, so every page's title stands at one place. */
+.page-head>div:not(:has(>.eyebrow))::before{content:"\200b";display:block;font-size:var(--text-xs)}
 main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
 .page.pending{inset:calc(var(--main-pad-top) - var(--space-3)) var(--main-pad-x) auto}
 @supports (animation-timeline:scroll()){
@@ -255,6 +257,9 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* A box of fields shrinks with its card (a fieldset keeps its content's width otherwise): Operator hours on a phone. */
 fieldset.box{min-width:0;margin-inline:0}
+/* So does what is in it: a long word at a large text size breaks instead of widening the fields past the box. */
+:where(fieldset.box){grid-template-columns:minmax(0,1fr)}
+.choices .choice>span{overflow-wrap:anywhere}
 /* Conversations' export on a phone: its words and buttons wrap instead of widening the page. */
 @media (max-width:760px){[role=group][aria-labelledby="cv-export-label"]{flex-wrap:wrap!important;white-space:normal!important}}
 

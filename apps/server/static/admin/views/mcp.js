@@ -11,7 +11,7 @@ import { outboundProblem } from "./webhooks.js";
 import { formatHint } from "./actions.js";
 
 /** Why connecting failed, in words (the API's code when it gives one); the server's own text folded away. */
-function connectProblem(x) {
+export function connectProblem(x) {
   const code = x.lastErrorCode ?? x.lastError?.code;
   const why =
     code === "secret_unreadable"

@@ -14,7 +14,8 @@ beforeAll(async () => {
 
 /** A menu of `width` × 200 px placed for a button at `left`–`right`, on a screen 390 px wide. */
 function place(width: number, left: number, right: number) {
-  Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+  // The page's width is that of its own box (ui.js pageWidth), which this DOM does not lay out.
+  document.documentElement.getBoundingClientRect = () => ({ width: 390, height: 844, left: 0, top: 0, right: 390, bottom: 844, x: 0, y: 0 }) as DOMRect;
   Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
   const menu = ui.h("div", {});
   document.body.append(menu);

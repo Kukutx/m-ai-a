@@ -1,4 +1,4 @@
-import { expect, expectAccessible, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, expectAccessible, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
 import { audit } from "./form-audit.js";
 import { handoffWidget, openChat } from "./handoff-widget.js";
 
@@ -23,14 +23,25 @@ async function clean(request) {
   const call = api(request);
   for (const t of (await call("GET", "/teams")).teams) await call("DELETE", `/teams/${t.id}`);
   await call("PUT", "/team-settings", { label: "groups", choice: "visitor" });
+  await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id LIKE 'conv_ages_%'`);
 }
 
 test.afterEach(({ request }) => clean(request));
 
 test("the groups page: the topics wrap in their column, who chooses is saved, the period changes the numbers in place", async ({ page, request }) => {
   const call = api(request);
-  const topics = ["Carta d'identità", "Residenza", "Cambio di indirizzo", "Certificati", "Stato civile", "Elettorale", "AIRE", "Matrimoni", "Nascite"];
-  await call("POST", "/teams", { name: "Anagrafe", description: "Certificati e residenza", topics });
+  const topics = ["Carta d'identità", "Residenza", "Cambio di indirizzo", "Certificati", "Stato civile", "Elettorale", "AIRE", "Matrimoni", "Nascite", "Cimiteri"];
+  const { id } = await call("POST", "/teams", { name: "Anagrafe", description: "Certificati e residenza", topics });
+  // Three requests first sent to it, of three ages: each period counts another number of them.
+  await withTestDatabase(async (sql) => {
+    const [w] = await sql`SELECT id, tenant_id, assistant_id FROM widgets WHERE id = ${seed().widgetId}`;
+    for (const [i, days] of [2, 20, 60].entries()) {
+      const at = new Date(Date.now() - days * 86_400_000);
+      const cid = `conv_ages_${Date.now().toString(36)}_${i}`;
+      await sql`INSERT INTO conversations ${sql({ id: cid, tenant_id: w.tenant_id, assistant_id: w.assistant_id, widget_id: w.id, subject_id: `anon:ages-${i}`, subject_kind: "anonymous", title: `Ages ${i}`, created_at: at, updated_at: at })}`;
+      await sql`INSERT INTO team_events ${sql({ id: `tev_${cid}`, tenant_id: w.tenant_id, conversation_id: cid, kind: "chosen", team_id: id, team_name: "Anagrafe", created_at: at })}`;
+    }
+  });
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page, { lang: "it" });
   await openPage(page, "teams");
@@ -43,8 +54,8 @@ test("the groups page: the topics wrap in their column, who chooses is saved, th
   await page.setViewportSize({ width: 1526, height: 790 });
   // Eight topics and the rest behind a button; they never push the other columns into two lines.
   await expect(row.locator(".tm-topics>li:visible")).toHaveCount(9);
-  await row.getByRole("button", { name: "Altri 1" }).click();
-  await expect(row.getByText("Nascite")).toBeVisible();
+  await row.getByRole("button", { name: "Altri 2" }).click();
+  await expect(row.getByText("Cimiteri")).toBeVisible();
   const box = await row.locator(".tm-topics").boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(319);
   expect((await row.locator("td.row").boundingBox()).width).toBeLessThan(200);
@@ -53,9 +64,55 @@ test("the groups page: the topics wrap in their column, who chooses is saved, th
   await expect.poll(async () => (await call("GET", "/teams")).choice).toBe("auto");
   const days = main.getByRole("group", { name: "Periodo" });
   await expect(days.getByRole("button", { pressed: true })).toHaveText("30 giorni");
-  await days.getByRole("button", { name: "7 giorni" }).click();
-  await expect(days.getByRole("button", { pressed: true })).toHaveText("7 giorni");
-  await expect(row).toContainText("Nessuna richiesta");
+  await expect(row).toContainText("Rimaste qui: 2 su 2");
+  // In place: the row is the same one, not the page drawn again.
+  await row.evaluate((el) => (el.dataset.same = ""));
+  for (const [period, counted] of [["7 giorni", "1 su 1"], ["90 giorni", "3 su 3"]]) {
+    await days.getByRole("button", { name: period }).click();
+    await expect(days.getByRole("button", { pressed: true })).toHaveText(period);
+    await expect(row).toContainText(`Rimaste qui: ${counted}`);
+  }
+  await expect(row).toHaveAttribute("data-same", "");
+});
+
+test("the word for groups, once chosen, is on the page's title, the tab's and the menu at once, each time", async ({ page, request }) => {
+  await api(request)("POST", "/teams", { name: "Anagrafe", topics: [] });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+  const main = page.locator("section.page:not(.pending)");
+  for (const [word, title, add] of [["offices", "Uffici", "Nuovo ufficio"], ["groups", "Gruppi", "Nuovo gruppo"], ["offices", "Uffici", "Nuovo ufficio"]]) {
+    await main.getByRole("combobox", { name: "Nome nella console" }).selectOption(word);
+    await expect(main.getByRole("button", { name: add })).toBeVisible();
+    await expect(main.locator("#page-title")).toHaveText(title);
+    await expect(page).toHaveTitle(new RegExp(`^${title} `));
+    await expect(page.locator('.nav [data-view="teams"]')).toContainText(title);
+  }
+});
+
+test("a person known by a long address stays inside a group's window, on a laptop and on a phone with larger text", async ({ page, request }) => {
+  const call = api(request);
+  const email = `office.for.relations.with.the.public.and.certificates.${Date.now()}@a-long-name-of-an-organization.example.com`;
+  await call("POST", "/users", { email, name: null, role: "agent" });
+  await call("POST", "/teams", { name: "Anagrafe", topics: [] });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+  await page.locator("section.page:not(.pending) tbody tr").getByRole("button", { name: "Modifica: Anagrafe" }).click();
+  const dialog = page.locator("dialog[open]");
+  const person = dialog.locator(".tm-people label", { hasText: email });
+  for (const [width, text] of [[1526, "100%"], [390, "125%"]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
+    await expect(person).toBeVisible();
+    const past = await dialog.evaluate((el, address) => {
+      const name = [...el.querySelectorAll(".tm-people span")].filter((x) => x.textContent.startsWith(address)).at(-1);
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      const body = el.querySelector(".dlg-body");
+      return { name: Math.round(range.getBoundingClientRect().right - el.querySelector(".tm-people").getBoundingClientRect().right), window: body.scrollWidth - body.clientWidth };
+    }, email);
+    expect(past.name, `${width} px`).toBeLessThanOrEqual(1);
+    expect(past.window, `${width} px`).toBeLessThanOrEqual(1);
+  }
 });
 
 test("the offices page: none at first, one added with its members and own hours, changed, deleted", async ({ page, request }) => {
