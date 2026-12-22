@@ -503,6 +503,52 @@ test.describe("an operator's way in", () => {
   });
 });
 
+test.describe("a file of the provider console that does not come", () => {
+  test.use({ locale: "it-IT" });
+  // A busy server answered so on some of the console's files.
+  const busy = (route) => route.fulfill({ status: 508, body: "" });
+  const FAILED = "Questa pagina non è stata caricata";
+  const LOADED = /status of 508|Failed to fetch dynamically imported module|a file of the console could not be loaded/;
+
+  for (const [what, file] of [["the frame's", /\/console\/assets\/PlatformLayout[-.][\w-]*\.js/], ["a page's", /\/console\/assets\/CustomersPage[-.][\w-]*\.js/]]) {
+    test(`refused once, ${what} file is asked for again by itself`, async ({ page }) => {
+      allowConsoleError(page, LOADED);
+      let asked = 0;
+      await page.route(file, (route) => (asked++ ? route.fallback() : busy(route)));
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await expect(page.getByRole("heading", { level: 1, name: "Clienti" })).toBeVisible();
+      await expect(page.getByText(FAILED)).toHaveCount(0);
+      expect(asked).toBeGreaterThan(1);
+    });
+
+    test(`refused again, ${what} place says so, and the console loads again on request only`, async ({ page }) => {
+      allowConsoleError(page, LOADED);
+      await page.route(file, busy);
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const alert = page.getByRole("alert").filter({ hasText: FAILED });
+      await expect(alert).toBeVisible();
+      await step(page, `not-loaded-${what.replace(/\W+/g, "-")}`);
+      let loads = 0;
+      page.on("framenavigated", (f) => (loads += f === page.mainFrame() ? 1 : 0));
+      await page.waitForTimeout(2_000);
+      expect(loads, "the console loaded again by itself").toBe(0);
+      await page.unroute(file);
+      await alert.getByRole("button", { name: "Ricarica la pagina" }).click();
+      const customers = page.getByRole("heading", { level: 1, name: "Clienti" });
+      const signingIn = page.getByRole("heading", { level: 1, name: "Accedi" });
+      await expect(customers.or(signingIn).first()).toBeVisible();
+      if (await signingIn.isVisible()) {
+        const field = await nextKeyField(page);
+        await field.fill(key());
+        await field.press("Enter");
+      }
+      await expect(customers).toBeVisible();
+    });
+  }
+});
+
 /** The words of the customers' names that are split over two lines, and how far the list scrolls sideways. */
 const namesAndList = (page) =>
   page.evaluate(() => {

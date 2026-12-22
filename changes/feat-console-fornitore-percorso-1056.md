@@ -18,6 +18,9 @@
 
 - **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
   says what is wrong.
+- **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is
+  asked for once more by itself; if it does not come then either, the page says so with a button to reload, and never
+  reloads by itself.
 - **Provider console: customers' names wrap between words.** They broke inside a word in the list on a 1366-pixel screen.
 - **Provider console on a phone: the first customer is on the first screen.** Search stays in view, the filters open
   with their button, which says how many are on.

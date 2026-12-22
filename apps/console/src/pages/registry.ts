@@ -7,6 +7,7 @@
  */
 import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
+import { twice } from "../lazyFile";
 
 /** What a page's `page.ts` exports as its default. */
 export interface PageEntry {
@@ -64,9 +65,9 @@ if (import.meta.env.DEV) for (const problem of found.problems) console.error(`co
 export const PAGES: ReadonlyMap<string, RegisteredPage> = found.pages;
 
 /**
- * Each page's download, once. A failed one is kept, so the page shows the failure instead of downloading again and
- * again; reloading the console tries again. Only a download nobody was waiting for (prefetchPage) is forgotten when
- * it fails, so opening that page later tries once more.
+ * Each page's download, once; one that fails is tried once more by itself (lazyFile.tsx). A failed one is kept, so the
+ * page shows the failure instead of downloading again and again; reloading the console tries again. Only a download
+ * nobody was waiting for (prefetchPage) is forgotten when it fails, so opening that page later tries once more.
  */
 const loading = new Map<string, Promise<ComponentType>>();
 const loaded = new Map<string, ComponentType>();
@@ -88,7 +89,7 @@ export function loadPage(id: string): Promise<ComponentType> {
   let p = loading.get(id);
   if (!p) {
     const page = PAGES.get(id);
-    p = (page ? page.load() : Promise.reject(new Error(`no page "${id}"`))).then(
+    p = (page ? twice(page.load) : Promise.reject(new Error(`no page "${id}"`))).then(
       (component) => {
         loaded.set(id, component);
         return component;
