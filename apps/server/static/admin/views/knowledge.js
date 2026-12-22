@@ -1444,10 +1444,18 @@ function uploadDialog(s) {
           try {
             const { results } = await api("POST", `/sources/${s.id}/files`, fd);
             const read = results.filter((r) => !r.error).length;
+            const left = results.length - read;
             msg.replaceChildren(
-              read === results.length
+              !left
                 ? notice(plural(read, tx("1 file read."), tx("{0} files read.", read)))
-                : notice(tx("{0} of {1} files read: the list above says why the others were not.", read, results.length), true),
+                : notice(
+                    !read
+                      ? tx("No file was read: the list above says why.")
+                      : left === 1
+                        ? plural(read, tx("1 of {0} files read: the list above says why the other one was not.", results.length), tx("{0} of {1} files read: the list above says why the other one was not.", read, results.length))
+                        : plural(read, tx("1 of {0} files read: the list above says why the others were not.", results.length), tx("{0} of {1} files read: the list above says why the others were not.", read, results.length)),
+                    true,
+                  ),
             );
             out.replaceChildren(
               h(
