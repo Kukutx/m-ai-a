@@ -12,6 +12,7 @@
 - **Search glossary: «Remove» stands in its group's row,** beside the group's language, instead of on a line of its own above «Add group».
 - **API keys: Rename and Revoke stand on one line,** each under the same action of the row above.
 - **Single sign-on: the example of the issuer's address stands under its box, where it wraps.** Inside the box it was cut on a phone.
+- **What Save answers in a dialog shows above Save, wherever the form is scrolled.** An error that names no field (no network, a refusal by the server) was written at the end of the form, out of sight. A long one scrolls in a third of the dialog, so the field it speaks of stays in view, on a phone held sideways too.
 
 ## Per i clienti
 
@@ -28,3 +29,4 @@
 - **Glossario di ricerca: «Rimuovi» sta nella riga del suo gruppo,** accanto alla lingua, e non più da solo sopra «Aggiungi gruppo».
 - **Chiavi API: Rinomina e Revoca stanno sulla stessa riga,** allineate con quelle delle altre chiavi.
 - **Accesso unico (SSO): l'esempio dell'URL dell'emittente sta sotto il campo** e sul telefono si legge per intero.
+- **Nelle finestre di modifica la risposta di Salva si vede sempre,** sopra il pulsante: un errore non resta più nascosto in fondo al modulo.

@@ -683,7 +683,7 @@ function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
-  nextFrame(() => clearOfFooter(el));
+  nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
 
 /** After the next layout (at once where there is none, as in tests without a browser). */
@@ -693,8 +693,8 @@ const nextFrame = (fn) => (typeof requestAnimationFrame === "function" ? request
  * Scrolls a dialog's body so that a control, with its message, is not under the form's sticky footer (on a phone the
  * footer holds the notice and can take half the dialog).
  */
-export function clearOfFooter(el) {
-  const foot = el.isConnected ? el.closest("form")?.querySelector(".sf-foot") : null;
+export function clearOfFooter(el, footer = ".sf-foot") {
+  const foot = el.isConnected ? el.closest("form")?.querySelector(footer) : null;
   if (!foot || getComputedStyle(foot).position !== "sticky" || foot.contains(el)) return;
   let scroller = foot.parentElement;
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -1939,13 +1939,19 @@ export function helpLine(line, more, cls = "muted small", id = undefined) {
 
 /**
  * The buttons at the foot of a dialog's form: «Cancel» (it closes the dialog, asking first about unsaved changes)
- * and the primary button, bottom-right.
+ * and the primary button, bottom-right. `msg`: the element where the form writes what Save answers; it stands above them,
+ * in sight wherever the form is scrolled, and takes no room while it is empty (form.css .form-answer).
  */
-export function formActions(primary) {
+export function formActions(primary, { msg = null } = {}) {
   const cancel = h("button", { class: "btn", type: "button", text: tx("Cancel"), onclick: (e) => e.currentTarget.closest("dialog")?.querySelector(".top .dlg-close")?.click() });
   // Shown while the form has changes not saved (guardUnsaved's data-dirty, form.css); the row stays in view (form.css).
   const unsaved = h("span", { class: "save-status", "data-state": "unsaved", text: tx("Unsaved changes") });
-  return keepClear(h("div", { class: "row end form-actions" }, unsaved, cancel, primary));
+  if (msg) {
+    msg.classList.add("form-answer");
+    // An answer longer than its room scrolls: with the arrow keys too, in every browser.
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => (msg.scrollHeight > msg.clientHeight + 1 ? (msg.tabIndex = 0) : msg.removeAttribute("tabindex"))).observe(msg);
+  }
+  return keepClear(h("div", { class: "row end form-actions" }, msg, unsaved, cancel, primary));
 }
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in

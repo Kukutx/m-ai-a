@@ -169,5 +169,10 @@ fieldset{min-width:0}
    where the bar comes up with the first change in it. */
 html:has(.save-bar.sticky){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
 :where(.dlg-body:has(.form-actions,.save-bar.sticky,form>.row.end:last-child)){scroll-padding-bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-2))}
+/* What Save answers (formActions' msg), on its own line above the buttons. At most about a third of the dialog, then it
+   scrolls: the field it speaks of stays in sight above it, on a phone held sideways too. Empty, it takes no room. */
+.form-actions>.form-answer{flex:1 0 100%;min-width:0;max-height:calc(33dvh - 2rem);overflow:auto;overflow-wrap:anywhere}
+.form-actions>.form-answer:empty{position:absolute}
+.form-answer>.notice{margin:0}
 .form-actions>.save-status{display:none;margin-right:auto}
 form[data-dirty] .form-actions>.save-status{display:inline-flex}

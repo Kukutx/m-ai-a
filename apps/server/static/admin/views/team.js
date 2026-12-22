@@ -116,8 +116,7 @@ function scopeDialog(u, widgets) {
     h("label", { class: "check" }, all, tx("Every site")),
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   const dlg = modal(tx("Sites of {0}", who), form);
 }
@@ -417,8 +416,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
       field(tx("Name (optional)"), name),
     ),
     roleField,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") }), { msg }),
   );
   const saved = guardUnsaved(form);
   return form;
