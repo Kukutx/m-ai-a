@@ -60,6 +60,7 @@
   "Prompt injection attempt": "Tentativo di manipolazione delle istruzioni (prompt injection)",
   "Answer contained a blocked term (replaced)": "La risposta conteneva un termine bloccato (sostituita)",
   "Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.": "Ha chiesto al visitatore se vuole parlare con un operatore: al personale non arriva nulla prima del suo Sì.",
+  "Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.": "Ha detto al visitatore che nessuno del team era disponibile e gli ha proposto di lasciare la richiesta: al personale non arriva nulla se non la lascia.",
   "Knowledge used": "Fonti usate",
   "Searched for ": "Ricerca effettuata: ",
   "No passages were given to the model.": "Al modello non è stato fornito nessun estratto.",
