@@ -180,7 +180,8 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
       // The request's header, drawn (who asks on one line, the wait on the next) before the contact is looked for.
       await expect(staff.locator(".ib-head .ib-head-meta")).toHaveCount(1);
       await expect(staff.locator(".ib-head .ib-head-why")).toBeVisible();
-      if (sees) await expect(staff.locator(".ib-contact")).toContainText("mario.rossi@example.com");
+      // In the header and in the details column (one of them shown, by the pane's width).
+      if (sees) await expect(staff.locator(".ib-contact").first()).toContainText("mario.rossi@example.com");
       else {
         await expect(staff.locator(".ib-contact")).toHaveCount(0);
         await expect(staff.getByText("mario.rossi@example.com")).toHaveCount(0);

@@ -232,11 +232,16 @@ test("Sign in again closed with Esc comes back at the next Create, and what was 
   await form.getByRole("textbox", { name: /^Name\b/ }).first().fill(typed);
 
   // The key is revoked while the form is open: each Create asks to sign in again, also after the dialog was closed.
+  // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
+  // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
+  // found the ended session first, which the console meets the same way.
+  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
   expect((await request.delete(`/v1/admin/keys/${a.apiKey.id}`, { headers: seedKey })).status()).toBe(204);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {
     await form.getByRole("button", { name: "Create" }).click();
     await expect(again, `Sign in again at Create ${i + 1}`).toBeVisible();
+    if (i === 0) await page.unroute(WAITING);
     await page.keyboard.press("Escape");
     await expect(again).toHaveCount(0);
     // A check in the background meanwhile (the waiting count) does not ask again: only the next step does.
