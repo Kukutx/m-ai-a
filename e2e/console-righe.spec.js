@@ -206,8 +206,10 @@ test("Analytics' top questions: what «Add» does said once under the title, no 
   await expect(card.locator("h2 + p")).toHaveText("Add a question to those the chat suggests to visitors.");
   const add = card.getByRole("button", { name: "Add to suggested questions" });
   await expect(add).toHaveCount(5);
-  await expect(add.first()).toHaveText("Add");
-  expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: true, icon: false });
+  // From 90rem its short word (rowAction's `short`), its whole name on hover and focus; no icon.
+  await expect(add.first().locator(".row-act-short")).toBeVisible();
+  await expect(add.first().locator(".row-act-short")).toHaveText("Add");
+  await expect(add.first().locator("svg")).toBeHidden();
   await page.setViewportSize({ width: 1366, height: 900 });
   expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: false, icon: true });
 });
