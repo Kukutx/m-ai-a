@@ -93,6 +93,9 @@ const CASES: FollowUpCase[] = [
   C("Y10-officewho.en", "en", [mealsEn], "And the office who handles residence permits?", [permitEn], [canteenEn], "permit", ["permitEn", "nothing"]),
   C("Y11-chisioccupa.it", "it", [tari], "E chi si occupa della ZTL?", [ztlIt], [tariIt], "ztl", ["ztlIt", "nothing"]),
   C("Y12-whoissues-xl.en", "en", [mensa], "And who issues the identity card?", [cieEn], [canteenIt], "card", ["cieEn", "nothing"]),
+  // A negation after «e chi» opens a condition that may also ask («who cannot get the card?»): only the canteen's
+  // passages count, which do not name the card: nothing, never the canteen's page for a question about the card.
+  C("Y13-chinonpuo.it", "it", ["Come iscrivo mio figlio alla mensa scolastica?"], "E chi non può avere la carta d'identità?", [cieIt], [canteenIt], "card", ["cieIt", "nothing"]),
   // Z: titles and headings with path signs that are the topic.
   C("Z1-pathother.it", "it", [tari], "E la ZTL?", [ztlPath], [tariIt], "ztl", ["ztlPath", "nothing"]),
   C("Z2-pathearlier.it", "it", [tari], "E l'IMU?", [imuIt], [tariPathTitle], "imu", ["imuIt"]),
@@ -125,10 +128,11 @@ const CASES: FollowUpCase[] = [
 ];
 
 /**
- * Right, not only not wrong. Y1–Y11 («E chi può avere la carta d'identità?», «And who issues the residence permit?») get
- * nothing, a miss: after a «who» with no preposition before it only the earlier service's passages count.
+ * Right, not only not wrong. Y1–Y6 ask who issues a thing, after «e», «and», «et», «y» with no negation: they go to its
+ * page. Y9 and Y10 («Et le service qui gère…», «And the office who handles…») describe a word: a condition that may
+ * also ask, so only the earlier service's passages count, and they get nothing.
  */
-const RIGHT = new Set(["E1-setessera.it", "E2-without.en", "E3-permesso.it", "P7-haciafalta.es", "P8-faltadepago.es", "X2-it-then-en.en", "Y12-whoissues-xl.en", "Z2-pathearlier.it", "Z3-refundhead.it", "Z5-slashother.en", "Z7-seedash.it", "Z8-slashimu.it", "Z9-altritributi.it"]);
+const RIGHT = new Set(["E1-setessera.it", "E2-without.en", "E3-permesso.it", "P7-haciafalta.es", "P8-faltadepago.es", "X2-it-then-en.en", "Y1-chirilascia.it", "Y12-whoissues-xl.en", "Y2-chipuoavere.it", "Y3-whoissues.en", "Y4-quidelivre.fr", "Y5-quienexpide.es", "Y6-quememite.pt", "Z2-pathearlier.it", "Z3-refundhead.it", "Z5-slashother.en", "Z7-seedash.it", "Z8-slashimu.it", "Z9-altritributi.it"]);
 
 describe("follow-up probes of the third review of #341", () => {
   for (const c of CASES) {

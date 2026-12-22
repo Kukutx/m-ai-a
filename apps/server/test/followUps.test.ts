@@ -174,12 +174,24 @@ describe("short follow-ups (unit)", () => {
     const tariDesk = passage("desk", "Lo sportello TARI riceve all'ufficio tributi.", { title: "Sportello TARI" });
     const d = stub({ "e la TARI?": tari, [`${REGISTRY} e la TARI?`]: [...registry, tariDesk], [REGISTRY]: [...registry, tariDesk] });
     expect((await turnPassages(d.find, d.findWords, { query: "e la TARI?", question: "e la TARI?", history: history(REGISTRY) })).sources.map((x) => x.chunkId)).toEqual(["tari1", "tari2"]);
-    // «chi» after «e» opens a qualifier, as in «E chi non ha la carta d'identità?»: «può chiederla» is its condition,
-    // and a follow-up of a condition only gets what is about it. No passage, a miss; never another service.
+    // "chiederla" is in no page: the earlier topic's passages, all of them.
     const canteen = ["m1", "m2", "m3", "m4"].map((id) => passage(id, `Iscrizione alla mensa scolastica, passo ${id}.`, { title: "Iscrizione mensa scolastica" }));
     const t = stub({ "iscrizione mensa scolastica e chi può chiederla?": canteen, "iscrizione mensa scolastica": canteen });
     const u = await turnPassages(t.find, t.findWords, { query: "e chi può chiederla?", question: "e chi può chiederla?", history: history("iscrizione mensa scolastica") });
-    expect(u.sources.map((x) => x.chunkId)).toEqual([]);
+    expect(u.sources.map((x) => x.chunkId)).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(u.earlierOnly).toBe(4);
+    // Who may ask for it, after "and" and with no negation, asks about the same service: it stays on topic.
+    for (const [earlier, title, question] of [
+      ["iscrizione mensa scolastica", "Iscrizione mensa scolastica", "e chi può richiederla?"],
+      ["iscrizione mensa scolastica", "Iscrizione mensa scolastica", "e chi deve presentarla?"],
+      ["school canteen enrolment", "School canteen enrolment", "and who can apply for it?"],
+      ["inscription cantine scolaire", "Inscription cantine scolaire", "et qui peut la demander ?"],
+    ] as const) {
+      const pages = ["w1", "w2"].map((id) => passage(id, `${title}, ${id}.`, { title }));
+      const st = stub({ [`${earlier} ${question}`]: pages, [earlier]: pages });
+      const v = await turnPassages(st.find, st.findWords, { query: question, question, history: history(earlier) });
+      expect(v.sources.map((x) => x.chunkId), question).toEqual(["w1", "w2"]);
+    }
     // Rewritten by a model, a question names its topic: the earlier topic comes only with the follow-up's words.
     const w = stub({ "previsioni del meteo": [], [`${REGISTRY} e il meteo?`]: registry });
     const meteo = await turnPassages(w.find, w.findWords, { query: "previsioni del meteo", question: "e il meteo?", history: history(REGISTRY) });

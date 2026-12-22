@@ -104,8 +104,8 @@ const CASES: FollowUpCase[] = [
 
 /**
  * Right, not only not wrong: a heading names only by its head («Vedi anche: IMU», «Documenti › Passaporto»), «a falta de»
- * opens a condition like «sin». W1–W3 («E chi non ha la carta d'identità?») get nothing, a miss: a «who» after «e» may
- * also ask («E chi può avere la carta d'identità?»), so the canteen's pages count only when they name the card.
+ * opens a condition like «sin». W1–W3 («E chi non ha la carta d'identità?») get nothing, a miss: a «who» with a negation
+ * after «e» opens a condition that may also ask, so only the canteen's pages count, and they do not name the card.
  */
 const RIGHT = new Set([
   "H1-vediancheimu.it", "H2-docpass.it", "H4-correlati-ztl.it", "H6-seealso.en", "H7-siehe.de", "H8-voiraussi.fr", "H9-vertambien.es",

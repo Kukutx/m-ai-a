@@ -9,6 +9,7 @@ import {
   BEFORE_PRONOUN,
   CONDITION_PREPOSITIONS,
   CONDITIONAL_CONJUNCTIONS,
+  NEGATIONS,
   PRIVATIVE_PHRASES,
   GENERIC_SUBJECT_WORDS,
   GROUP_WORDS,
@@ -213,6 +214,18 @@ const opens = (word: string, before: string, language: string | null) =>
   !(PRONOUN_FORMS.has(word) && PRONOUN_AFTER.has(before)) &&
   !(COUNTING.has(before) && (word === "de" || word === "d"));
 
+
+/** Whether a clause has a negation or a privative word before "and" or a question word ("non ha", "n'a pas", "lacks"). */
+const negated = (words: string[], language: string | null) => {
+  const no = inLanguage(NEGATIONS, language);
+  const privative = inLanguage(PRIVATIVE_PHRASES, language);
+  for (const [j, token] of words.entries()) {
+    const w = stripAccents(token);
+    if (no.includes(w) || privative.includes(`${w} ${stripAccents(words[j + 1] ?? "")}`)) return true;
+    if (AND.has(w) || QUESTION_WORD_KINDS[w]) return false;
+  }
+  return false;
+};
 /**
  * What a question asks: the words that name a subject, without those that ask for something about it (a cost, a
  * payment, hours, a place, dates, documents, online: stopwords.ts), numbers and verbs with an object pronoun; and the
@@ -261,9 +274,11 @@ function askedIn(question: string, conversation: string | null = null): Asked {
       continue;
     }
     if (AND.has(plain)) condition = false;
-    // "who" not as the first word opens a qualifier ("E chi non ha la carta?", "E per chi ha l'ISEE basso?", "And
-    // for those who work?"); as the first word it asks ("Chi può chiederla?").
-    if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && last !== "") {
+    // "who" after a preposition opens a qualifier ("E per chi ha l'ISEE basso?", "And for those who work?"), and after
+    // a word it describes ("And the office who handles…", "Et celui qui n'a pas…"); after "and" only with a negation
+    // in its clause ("E chi non ha la carta?"), else it asks ("E chi può chiederla?").
+    const opensWho = ANY_OPENER.has(last) || (last !== "" && (!AND.has(last) || negated(said.slice(i + 1), language)));
+    if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && opensWho) {
       if (!ANY_OPENER.has(last)) loose = true;
       condition = true;
       bare = false;
