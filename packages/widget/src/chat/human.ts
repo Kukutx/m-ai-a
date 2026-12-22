@@ -147,10 +147,35 @@ export class Human {
   }
 
   /**
+   * Requests for a person begun in this page, by the visitor, the contact form or the assistant (1.0.55): a choice to keep
+   * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
+   */
+  began = 0;
+  /** Requests for a person on their way to the server. */
+  private sending = 0;
+
+  /** A request for a person is on its way to the server: sent, not answered yet. */
+  get requesting(): boolean {
+    return this.sending > 0;
+  }
+
+  /** Sends a request for a person (`send`), counted from now (began, requesting). */
+  async sent<T>(send: () => Promise<T>): Promise<T> {
+    this.began++;
+    this.sending++;
+    try {
+      return await send();
+    } finally {
+      this.sending--;
+    }
+  }
+
+  /**
    * A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked (or the
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
+    this.began++;
     if (this.mode === "human") return;
     if (!this.waiting) this.contactGiven = this.away = false;
     if (r?.available !== undefined) this.away = r.available === false;
@@ -698,7 +723,7 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team)));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team))));
     } catch (err) {
       // The group chosen is no longer offered (1.0.55): nobody was asked; the card asks again with the groups of now.
       if (!teamGone(err)) throw err;

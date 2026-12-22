@@ -20,6 +20,9 @@ import { cardTexts, saidText } from "./human.js";
 import { handoffParts, langOf, type ContactNames, type Handoff, type ViewMessage } from "./model.js";
 import { openImage } from "../image-viewer.js";
 
+/** How long the thanks shows beside the rating icons (XC-24). */
+export const THANKS_MS = 3000;
+
 export interface MessageDeps {
   env: Env;
   nav: Nav;
@@ -150,6 +153,9 @@ export class MessageView {
       this.body.scrollTop = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop - 12;
     } else {
       this.scrollToEnd();
+      // A notice taller than the view (the leave-a-contact form under its explanation, XC-26) reads from its start.
+      const top = el.offsetTop - 12;
+      if (vm.role === "notice" && top < this.body.scrollTop) this.body.scrollTop = top;
     }
   }
 
@@ -381,7 +387,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const md = collapseCitations(vm.content);
   const shown = citationNumbers(md, streaming ? undefined : new Set(byIndex.keys()));
   if (vm.content) {
-    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
+    // Numbers to call only once the answer is written: a number still being written would call a part of it.
+    content.appendChild(renderMarkdown(maskedData(t, md), markdownOptions(t, { phones: done, citation: (n) => citationChip(d, shown.get(n) ?? n, byIndex.get(n), wrap) })));
   }
   // Never an empty box while the answer is on its way.
   if (streaming && !busyTool && (vm.phase || !vm.content)) {
@@ -758,7 +765,7 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   const copy = h("button", { class: "ga-icon-btn ga-copy", type: "button", html: I.copy, "aria-label": t.copy, title: t.copy });
   copy.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(plainText(vm.content, { urls: true }));
+      await copyAnswer(vm.content);
       copy.innerHTML = I.check;
       copy.title = t.copied;
       d.announce(t.copied);
@@ -787,6 +794,13 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
       try {
         await d.client.feedback(vm.id!, rating);
         d.announce(asText ? t.feedbackThanks : t.thanks);
+        // Icons only fill when pressed: a thanks beside them for a few seconds says it was taken (XC-24); read out above.
+        if (!asText) {
+          row.querySelector(".ga-thanks")?.remove();
+          const thanks = h("span", { class: "ga-thanks", "aria-hidden": "true", text: t.thanks });
+          buttons[buttons.length - 1]!.after(thanks);
+          setTimeout(() => thanks.remove(), THANKS_MS);
+        }
         d.ctx.emit("feedback", { conversationId: d.chat.conversationId, messageId: vm.id, rating });
       } catch {
         vm.feedback = prev;
@@ -811,6 +825,22 @@ function actions(d: MessageDeps, vm: ViewMessage, meta: HTMLElement): HTMLElemen
   if (asText) row.appendChild(h("div", { class: "ga-copy-row" }, meta, copy));
   else row.appendChild(meta);
   return row;
+}
+
+/**
+ * Copies an answer as text (a table's cells apart by tabs) and, when it holds a table, also as a document's table: pasted
+ * into a mail or a document it stays a table (1.0.55). Built as nodes like the answer (never from markup), without its
+ * source numbers.
+ */
+function copyAnswer(md: string): Promise<void> {
+  const text = plainText(md, { urls: true });
+  if (!/\|.*\n\s*\|?\s*:?-{2,}/.test(md) || typeof ClipboardItem !== "function" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
+  const doc = h("div");
+  doc.appendChild(renderMarkdown(md.replace(/[ \t]*\[\d{1,2}\](?!\()/g, ""), { link: () => {} }));
+  // The tables' scrolling boxes have names for screen readers only: the copy keeps the tables.
+  doc.querySelectorAll(".ga-table").forEach((box) => box.replaceWith(...box.childNodes));
+  const blob = (type: string, body: string) => new Blob([body], { type });
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob("text/plain", text), "text/html": blob("text/html", doc.innerHTML) })]);
 }
 
 /** Thumbnails and file cards on a user message; stored ones are fetched with the session token. */

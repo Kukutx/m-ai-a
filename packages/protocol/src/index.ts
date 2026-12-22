@@ -162,6 +162,11 @@ export const PublicTextVersion = z
     privacyUrl: z.string(),
     signInMessage: z.string(),
     signInUrl: z.string(),
+    keepAskQuestion: z.string(),
+    keepAskText: z.string(),
+    keepAskYes: z.string(),
+    keepAskNo: z.string(),
+    keepAskReplaces: z.string(),
   })
   .partial();
 export type PublicTextVersion = z.infer<typeof PublicTextVersion>;
@@ -316,7 +321,12 @@ export const PublicWidgetConfig = z.object({
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
     /**
-     * The leave-a-contact form (1.0.49), with handoff on: offered with the office's contacts after the wait limit and
+     * With `keep` (1.0.55): ask once, at the first close of the panel or New conversation after a question and its
+     * answer, whether to keep the conversation on this device. Absent while off.
+     */
+    keepAsk: z.boolean().optional(),
+    /**
+     * The leave-a-contact form (1.0.49), with handoff on: offered with the contacts after the wait limit and
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),
@@ -434,8 +444,24 @@ export const CreateSessionRequest = z.object({
     .regex(/^[A-Za-z0-9_-]{22,64}$/)
     .optional(),
   locale: z.string().max(35).optional(),
+  /**
+   * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
+   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   */
+  previousSession: z.string().max(4096).optional(),
 });
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
+
+/**
+ * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
+ */
+export const EndIdentityRequest = z.object({
+  widgetId: Id,
+  anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
+  conversationId: Id,
+});
+export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 
 export const Subject = z.object({
   id: z.string(),
@@ -448,8 +474,23 @@ export const Session = z.object({
   token: z.string().describe("Bearer token for the /v1 chat endpoints"),
   expiresAt: Timestamp,
   subject: Subject,
+  /**
+   * The one conversation this anonymous visitor id is closed to (1.0.55, POST /v1/conversations/{id}/close-identity),
+   * else null. Absent from servers before 1.0.55.
+   */
+  closedTo: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
+
+/**
+ * An anonymous visitor id closed to one conversation (1.0.55): it starts no other (409 `conflict`, `details.reason`
+ * `identity_closed`) and reads no other, until `until` (the widget's days kept on the device, as the server reads them).
+ */
+export const ClosedIdentity = z.object({
+  conversationId: Id,
+  until: Timestamp,
+});
+export type ClosedIdentity = z.infer<typeof ClosedIdentity>;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -1042,6 +1083,7 @@ export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
+export * from "./consoleHelp.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)

@@ -7,6 +7,7 @@ import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
+import { mountHelp } from "./lib/help.js";
 import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -266,6 +267,8 @@ function render(error) {
   if (bar && typeof ResizeObserver === "function")
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
+  // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
+  mountHelp();
   // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
   void resumeAlerts();
   route();
