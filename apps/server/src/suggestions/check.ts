@@ -10,7 +10,7 @@ import type { Sql } from "../db/pool.js";
 import { getAssistant, guardrailsOf, styleOf, type AssistantRow } from "../db/store.js";
 import type { JobRow } from "../knowledge/jobs.js";
 import { retrieve, type SearchModels } from "../knowledge/retrieve.js";
-import { quotedPassages, quoteSettingsOf } from "../models/extractive.js";
+import { quotedPassages, quoteSettingsOf, teamAnswerFirst } from "../models/extractive.js";
 import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage } from "../models/types.js";
 import { TermMatcher } from "../runs/guardrails.js";
@@ -66,7 +66,8 @@ export async function checkText(deps: CheckDeps, a: AssistantRow, text: string, 
   return {
     answered: true,
     quotesReady: words.length > 0,
-    verifiedAnswerId: first.verified ? await verifiedAnswerOf(deps.sql, a.tenant_id, first) : null,
+    // Not a verified answer the search glossary found or placed first: it answers another question sharing a term.
+    verifiedAnswerId: teamAnswerFirst(first) ? await verifiedAnswerOf(deps.sql, a.tenant_id, first) : null,
     targetFound: targetUrl ? now.some((p) => sameUrl(p.url, targetUrl)) : null,
   };
 }

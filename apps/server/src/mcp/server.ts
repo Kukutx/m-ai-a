@@ -68,7 +68,7 @@ const TOOLS: ServerTool[] = [
         type: "object",
         properties: {
           query: { type: "string", minLength: 2, maxLength: 500, description: "Search terms or a question, in any language." },
-          limit: { type: "integer", minimum: 1, maximum: 20, description: "Maximum passages (default 8)." },
+          limit: { type: "integer", minimum: 1, maximum: 20, description: "Maximum passages (default 8): the query's own first, then, in the places they leave free, those only the search glossary finds." },
           sourceIds: { type: "array", items: { type: "string" }, maxItems: 50, description: "Only search these sources (see list_sources)." },
         },
         required: ["query"],
@@ -101,14 +101,16 @@ const TOOLS: ServerTool[] = [
       const sources = await visibleSources(s, key);
       const wanted = Array.isArray(args.sourceIds) ? new Set(args.sourceIds as string[]) : null;
       const sourceIds = sources.map((x) => x.id).filter((id) => !wanted || wanted.has(id));
+      const limit = Number(args.limit ?? 8);
       const passages = await retrieve(s.sql, s.models, s.log, {
         tenantId: key.tenant_id,
         sourceIds,
         access: key.access,
         query: String(args.query),
-        limit: Number(args.limit ?? 8),
+        limit,
+        glossaryPlaces: "free",
       });
-      const results = passages.map((p) => ({ documentId: p.documentId, title: p.title, url: p.url, heading: p.heading, content: p.content, ...(p.verified ? { verified: true } : {}) }));
+      const results = passages.slice(0, limit).map((p) => ({ documentId: p.documentId, title: p.title, url: p.url, heading: p.heading, content: p.content, ...(p.verified ? { verified: true } : {}) }));
       const text = results.length
         ? results
             .map((r, i) => `[${i + 1}] ${r.verified ? "(verified answer) " : ""}${r.title}${r.heading ? ` › ${r.heading}` : ""}${r.url ? `\n${r.url}` : ""}\n\n${r.content}`)

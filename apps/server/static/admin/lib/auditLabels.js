@@ -61,6 +61,7 @@ const NAMED = {
   "alerts.device-off": tx("Alerts turned off for a computer"),
   "alerts.test-sent": tx("Test alert sent"),
   "tenant.create": tx("Organization created"),
+  "search-glossary.upsert": tx("Search glossary saved"),
   // The provider's steps on the organization (1.0.55): its deletion, a recovery of access, the daily token ceiling.
   "tenant.deletion-schedule": tx("Deletion of the organization scheduled"),
   "tenant.deletion-cancel": tx("Deletion of the organization cancelled"),

@@ -3814,8 +3814,48 @@ export const AdminDefaults = z.object({
    * those with their own version of the texts in that form. Answers follow the form in every language.
    */
   address: z.object({ formal: z.array(z.string()), informal: z.array(z.string()) }),
+  /** The languages a question is recognised in (1.0.55), codes: the choices for a search glossary group's language. */
+  detectable: z.array(z.string()).optional(),
 });
 export type AdminDefaults = z.infer<typeof AdminDefaults>;
+
+/** Search glossary (1.0.55): the most groups, terms in a group, and characters in a term. */
+export const MAX_GLOSSARY_GROUPS = 200;
+export const MAX_GLOSSARY_TERMS = 10;
+export const MAX_GLOSSARY_TERM = 80;
+/**
+ * Words or phrases that mean the same for the search, in both directions: a question with one of them also finds the
+ * passages that use another ("waste collection" also finds "refuse collection"). A term matches whole words, in any
+ * case; a phrase matches its words in that order. In a question, accents do not matter; in pages, a term is found as
+ * written and without its accents (write it as the pages spell it). A term made only of common words or single letters
+ * ("IT") is recognised in questions only as written, capitals included ("IT", not "it" in "is it open"), and is not
+ * searched for in pages. `language`: the questions it applies to (null: every
+ * language; a question whose language is unclear gets every group).
+ */
+export const GlossaryGroup = z.object({
+  terms: z.array(z.string().trim().min(1).max(MAX_GLOSSARY_TERM)).min(2).max(MAX_GLOSSARY_TERMS),
+  language: LanguageCode.nullable().default(null),
+});
+export type GlossaryGroup = z.infer<typeof GlossaryGroup>;
+/**
+ * The organization's search glossary, for every assistant (1.0.55), and its `revision`, which a save sends back: a save
+ * after someone else's is refused with 409 and the reason `changed` (`details.revision`: the one saved now). Saving
+ * replaces every group. Refused with 400 and a reason (`details.group`: the group's place, from 0): `glossary_term_empty`
+ * (a term with no letter or digit), `glossary_term_words` (more than 8 words), `glossary_group_short` (fewer than two
+ * different terms once repeats are left out; the same term in another case counts once), `glossary_group_unsearchable`
+ * (only common words or single letters), `glossary_language_unknown` (a language questions are never recognised in).
+ */
+export const SearchGlossary = z.object({ groups: z.array(GlossaryGroup).max(MAX_GLOSSARY_GROUPS), revision: z.number().int().min(0) });
+export type SearchGlossary = z.infer<typeof SearchGlossary>;
+/**
+ * A saved glossary (1.0.55) and its `crowded` terms: a question holding one of them would get more other terms (across
+ * every group that has it) than one search looks for (32 terms, 64 words), so some are left out, the same ones each time.
+ * `alternatives`: how many it would get. Empty when none.
+ */
+export const SavedSearchGlossary = SearchGlossary.extend({
+  crowded: z.array(z.object({ term: z.string(), alternatives: z.number().int() })),
+});
+export type SavedSearchGlossary = z.infer<typeof SavedSearchGlossary>;
 
 export const TenantSettings = z.object({
   /**

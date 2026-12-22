@@ -2,7 +2,7 @@ import type { ModelRegistry } from "../models/registry.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { Logger } from "pino";
 import { questionPart } from "../knowledge/answerText.js";
-import { coversPassage } from "../knowledge/retrieve.js";
+import { coversPassage, GLOSSARY_EXTRA } from "../knowledge/retrieve.js";
 import {
   AMBIGUOUS_ACROSS_LANGUAGES,
   ATTRIBUTE_WORDS,
@@ -581,12 +581,14 @@ export async function turnPassages(
   const mine = own.filter(fits);
   const as = (list: SourcePassage[]) => (list.length === own.length ? own : renumbered(list));
   if (!searched) return { sources: as(mine), also: null, earlierOnly: 0 };
-  const [found, topicPassages] = searched;
+  const [searchedFound, topicPassages] = searched;
   const topic = new Set(topicPassages.map((x) => x.documentId));
   // Of the earlier service: a passage holds most of the service's own words.
   const core = ownSubject(service);
   const ofService = (x: SourcePassage) => service.length > 0 && holdsSame(core, earlier.language)(x);
   const holdsOwn = holdsMost(ownWords(p.question));
+  // Of the second search, a passage only the search glossary found (1.0.55) only with the follow-up's own words.
+  const found = searchedFound.filter((x) => !x.glossary || holdsOwn(x));
   /** Earlier passages only the earlier question's words brought, as the answer's own sources do not hold them. */
   const onlyEarlier = (sources: SourcePassage[], theirs: SourcePassage[]) => {
     const keys = new Set(theirs.flatMap((x) => [x, ...(x.copies ?? [])]).map(passageKey));
@@ -715,31 +717,37 @@ const gives = (a: SourcePassage, b: SourcePassage) => {
  * given one (coversPassage, `tokens` the words asked), at most two of a document (one of a verified answer), up to
  * PASSAGES, numbered again. A short page given whole or by two passages (`given`, what a search gives of it) once: a
  * passage of it given already that way is left out, and the page whole, or two passages of it, take the place of the
- * passages of it taken before that they give (whole before two passages, two passages before one of them).
+ * passages of it taken before that they give (whole before two passages, two passages before one of them). Then the
+ * passages only the search glossary found (1.0.55) by the same rules, in the places left free or, when the others
+ * filled them, up to GLOSSARY_EXTRA more, as retrieve gives them: none takes a place of the searches' own.
  */
 function merged(list: SourcePassage[], tokens: string[]): SourcePassage[] {
   const taken = new Set<string>();
   const perDoc = new Map<string, number>();
   const out: SourcePassage[] = [];
-  for (const x of list) {
+  /** Takes `x` when it may come, up to `most`; "full" when it may not because `most` are taken. */
+  const take = (x: SourcePassage, most: number): "full" | void => {
     const page = out.filter((o) => o.documentId === x.documentId);
-    if (page.some((o) => gives(o, x))) continue;
+    if (page.some((o) => gives(o, x))) return;
     const held = page.filter((o) => gives(x, o));
-    if (!held.length && (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c))))) continue;
+    if (!held.length && (taken.has(passageKey(x)) || x.copies?.some((c) => taken.has(passageKey(c))))) return;
     if (held.length) {
       out.splice(out.indexOf(held[0]!), 1, x);
       for (const o of held.slice(1)) out.splice(out.indexOf(o), 1);
       for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
       perDoc.set(x.documentId, page.length - held.length + 1);
-      continue;
+      return;
     }
-    if (out.length >= PASSAGES) break;
-    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) continue;
-    if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) continue;
+    if (out.length >= most) return "full";
+    if ((perDoc.get(x.documentId) ?? 0) >= (x.verified ? 1 : 2)) return;
+    if (coversPassage(out.filter((o) => o.documentId !== x.documentId), x, tokens)) return;
     for (const c of [x, ...(x.copies ?? [])]) taken.add(passageKey(c));
     perDoc.set(x.documentId, (perDoc.get(x.documentId) ?? 0) + 1);
     out.push(x);
-  }
+  };
+  for (const x of list) if (!x.glossary && take(x, PASSAGES) === "full") break;
+  const most = out.length < PASSAGES ? PASSAGES : PASSAGES + GLOSSARY_EXTRA;
+  for (const x of list) if (x.glossary && take(x, most) === "full") break;
   return renumbered(out);
 }
 

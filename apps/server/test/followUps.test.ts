@@ -154,6 +154,23 @@ describe("short follow-ups (unit)", () => {
     expect(t2.asked).toEqual(["own:e lunedì?", `words:${REGISTRY} e lunedì?`]);
   });
 
+  it("merges the two searches' own passages as without the search glossary, and the glossary's after them", async () => {
+    // The combined search finds X, of the earlier topic, only through the glossary; the follow-up's own stay, in order.
+    const six = ["a", "b", "c", "d", "e", "f"].map((id) => passage(id, `Registry permits opening hours of desk ${id}, every weekday.`));
+    const x = passage("X", "Registry permits at the municipality: opening hours, every weekday.", { glossary: true });
+    const ask = async (combined: SourcePassage[]) => {
+      const s = stub({ "hours?": six, "registry permits hours?": combined, "registry permits": combined });
+      return (await turnPassages(s.find, s.findWords, { query: "hours?", question: "hours?", history: history("registry permits") })).sources;
+    };
+    const without = await ask([]);
+    const r = await ask([x]);
+    expect(r.map((y) => y.chunkId)).toEqual([...without.map((y) => y.chunkId), "X"]);
+    expect(r.map((y) => y.index)).toEqual(r.map((_, i) => i + 1));
+    // One that lacks the follow-up's own words is not added, though of the earlier topic.
+    const g = passage("G", "Registry permits at the municipality: notices.", { glossary: true });
+    expect((await ask([g])).map((y) => y.chunkId)).toEqual(without.map((y) => y.chunkId));
+  });
+
   it("searches a short question with a subject of its own as a first question, and goes on with the earlier topic when it names none or finds nothing", async () => {
     // Pages about the waste tax: "e la TARI?" names a subject of its own, which the registry's pages are not about.
     const tari = [passage("tari1", "La TARI si paga in due rate.", { title: "TARI" }), passage("tari2", "Riduzioni TARI per il compostaggio.", { title: "TARI" })];

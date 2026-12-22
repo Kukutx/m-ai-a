@@ -9,6 +9,7 @@ import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
 import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
@@ -57,11 +58,13 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    const old = [...main.children].filter((child) => child !== page);
+    // The pages before (not the line about a newer console above them, lib/update.js).
+    const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
     // is visible, so it can take the focus.
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
+    keepUnsaved(same, page);
     keepDrafts(same, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
@@ -82,6 +85,18 @@ async function route() {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
+      return;
+    }
+    // A refresh of the same page that fails (a poll, Sync, the server busy for a moment) keeps the page on screen, with
+    // what was typed in it, and says at its top that it could not be updated.
+    const current = changed ? null : [...main.children].find((child) => child !== page && child.matches(".page:not(.pending)") && child.dataset.route === page.dataset.route);
+    if (current) {
+      page.remove();
+      if (seq !== routeSeq) return;
+      current.querySelector("[data-refresh-error]")?.remove();
+      const line = notice(tx("This page could not be updated; it still shows what it showed before. {0}", errorText(err)), true);
+      line.dataset.refreshError = "";
+      current.querySelector(".content")?.prepend(line);
       return;
     }
     content.replaceChildren(notice(errorText(err), true));
@@ -114,6 +129,27 @@ const take = (x) => {
   x?.focus({ preventScroll: true });
   return Boolean(x) && document.activeElement === x;
 };
+
+// A part of a page that names itself with data-keep (the search glossary of Knowledge) and whose form has unsaved
+// changes or is being saved (data-saving) stays as it is: it takes the place of its new copy, with its rows added or
+// removed, its focus and its cursor. Checked when the new page is shown, so a redraw that began before the first change
+// (a poll, Sync) keeps it too. So does a part that shows a later save (data-revision) than its new copy, read before it.
+function keepUnsaved(oldPages, page) {
+  for (const old of oldPages) {
+    for (const part of old.querySelectorAll("[data-keep]")) {
+      const form = part.matches("form") ? part : part.querySelector("form");
+      const next = page.querySelector(`[data-keep="${CSS.escape(part.dataset.keep)}"]`);
+      if (!next) continue;
+      const newer = Number(part.dataset.revision) > Number(next.dataset.revision);
+      if (!form?.dataset.dirty && !form?.dataset.saving && !newer) continue;
+      const focused = part.contains(document.activeElement) ? document.activeElement : null;
+      const cursor = typeof focused?.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+      next.replaceWith(part);
+      focused?.focus({ preventScroll: true });
+      if (cursor) focused.setSelectionRange(...cursor);
+    }
+  }
+}
 
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that
@@ -257,7 +293,7 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }),
+        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
       ),
     ),
   );
@@ -304,15 +340,10 @@ function organizations() {
   );
 }
 
-let version = null;
-/** The server version, for support requests; read once from the public readiness check. */
+/** The server version the console was opened with, for support requests (lib/update.js reads it once at load). */
 function serverVersion() {
   const line = h("div", { class: "small muted", style: "padding:0 8px" });
-  version ??= fetch("/readyz")
-    .then((r) => r.json())
-    .then((j) => j.version ?? null)
-    .catch(() => null);
-  version.then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
+  consoleVersion().then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
   return line;
 }
 
@@ -336,6 +367,8 @@ document.addEventListener("click", (e) => {
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
 registerShell({ route, render });
+// A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
+watchVersion();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 window.addEventListener("hashchange", async (e) => {
