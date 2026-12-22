@@ -81,7 +81,7 @@ test("a card with changes not saved stays open with its save bar in view, and sa
     const budget = card(page, "set-data").locator('input[name="dailyTokenBudget"]');
     await budget.fill("123456");
     await expect(data).toHaveAttribute("aria-disabled", "true");
-    await data.click();
+    await data.click({ force: true });
     await expect(budget).toBeVisible();
     const save = card(page, "set-data").locator('.save-bar button[type="submit"]');
     await expect(save).toBeInViewport({ ratio: 1 });
