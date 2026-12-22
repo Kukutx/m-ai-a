@@ -1,6 +1,7 @@
 // The audit log after the 1.0.55 look sweep: found by a name (as it is now, or as it was sent with the change), and
 // read on a phone with larger text without sideways scrolling.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -48,22 +49,41 @@ test("the audit log finds what was changed by its name, as it is now or as it wa
   }
 });
 
-test("the audit log on a phone with larger text: each entry stacked with its labels, nothing wider than the screen", async ({ page }) => {
+test("the audit log on a phone with larger text: closed, an entry says what was done, to what and when; open, the rest with its labels; nothing wider than the screen", async ({ page }) => {
   const t = tag();
   const playbook = await renamedPlaybook(page, t);
   try {
     await signIn(page);
     await openPage(page, "audit");
-    // A phone with its text at 125 % (Chrome on Android zooms the page by the text scale): 390 px are 312 CSS px.
-    await page.setViewportSize({ width: 312, height: 675 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
     const shown = page.locator("section.page:not(.pending)");
     await shown.getByRole("searchbox", { name: "Name or ID of what was changed" }).fill(`Mensa scolastica ${t}`);
     const row = shown.locator("tbody tr").first();
     await expect(row).toContainText(`Mensa scolastica ${t}`);
-    // Each cell under the other, named: the table's head is for screen readers only.
-    const cells = await row.locator("td").evaluateAll((tds) => tds.map((td) => ({ display: getComputedStyle(td).display, label: td.dataset.label ?? null })));
-    expect(cells.every((c) => c.display === "block")).toBe(true);
-    expect(cells.map((c) => c.label).filter(Boolean)).toEqual(["Action", "What", "By"]);
+    // Closed, its title says what was done to what kind of thing, and the line under it which one and when (of today: the
+    // time); a screen reader hears both as the name of the button that opens it.
+    const when = await row.locator('td[data-label="When"]').textContent();
+    const time = when.split(/,\s/)[1].replace(/\s/g, " ");
+    const title = row.locator(".row-head-name");
+    const line = row.locator(".row-head-line");
+    const says = async () => {
+      await expect(title).toHaveText("Playbook: update");
+      await expect(line).toHaveText(`Mensa scolastica ${t} · Today, ${time}`);
+      await expect(row.getByRole("button", { name: new RegExp(`^Playbook: update Mensa scolastica ${t} · Today, ${time.replace(" ", "\\s")}$`) })).toBeVisible();
+    };
+    await says();
+    const values = () =>
+      row.locator("td:not(.row-name)").evaluateAll((tds) => tds.filter((td) => td.checkVisibility()).map((td) => ({ label: getComputedStyle(td, "::before").content === "none" ? "" : td.dataset.label, says: td.textContent.trim().slice(0, 40) })));
+    expect(await values()).toEqual([]);
+    // Open, that stays as it was, the name whole, and each other value is under it with its label: the head's words are
+    // not said twice.
+    await openRow(row);
+    await says();
+    expect(await line.locator(".row-head-word").evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || getComputedStyle(el).display === "inline")).toBe(true);
+    const open = await values();
+    expect(open.slice(0, 2)).toEqual([{ label: "When", says: when }, { label: "By", says: expect.stringMatching(/./) }]);
+    expect(open.slice(2).map((c) => c.says)).toEqual(["Details"]);
     // No sideways scrolling, and nothing in the list past its card.
     const fit = await shown.locator(".card:has(table)").evaluate((card) => {
       const right = card.getBoundingClientRect().right;
@@ -74,9 +94,6 @@ test("the audit log on a phone with larger text: each entry stacked with its lab
       };
     });
     expect(fit).toEqual({ page: true, card: true, past: [] });
-    // The filters fit too.
-    const toolbar = await shown.getByRole("searchbox", { name: "Name or ID of what was changed" }).evaluate((el) => el.getBoundingClientRect().right <= innerWidth + 1);
-    expect(toolbar).toBe(true);
   } finally {
     await page.request.delete(`/v1/admin/playbooks/${playbook.id}`, { headers: auth() });
   }

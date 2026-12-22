@@ -131,8 +131,8 @@ export async function models(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
+                  { "data-id": x.id },
+                  h("td", {}, h("strong", { dir: "auto", text: x.name }), x.name === presetLabel(presetOf(x)) ? null : h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
                   h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
                   h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
@@ -158,14 +158,12 @@ export async function models(main) {
                   ),
                   h(
                     "td",
-                    { class: "row" },
+                    { class: "row keep-line" },
                     write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
                     write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Disconnect"),
+                      ? rowAction("unlink", tx("Disconnect"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await deleteItem(`/model-connections/${x.id}`);

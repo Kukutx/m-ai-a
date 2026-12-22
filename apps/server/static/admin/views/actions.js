@@ -49,7 +49,7 @@ export async function actions(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   // On a phone, no «Rules» title over an empty cell; the chips a gap apart, not touching.
@@ -68,14 +68,11 @@ export async function actions(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // Icons on a small screen, words on a large one (rowAction); Delete keeps its word.
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write ? rowAction("play", tx("Test"), { onclick: () => actionTest(x) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Delete action \"{0}\"?"), x.title), tx("Delete")))) return;
                             await deleteItem(`/actions/${x.id}`);

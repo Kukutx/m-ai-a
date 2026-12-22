@@ -288,9 +288,16 @@ test("Knowledge: a row keeps every action on one line on a narrower screen, as i
     const brokenRow = shownPage(page).locator("tr", { hasText: broken });
     await expect(brokenRow.locator("details")).toHaveCount(1);
     await expect(brokenRow.locator("details.fm-more")).toHaveCount(1);
-    // On a large screen the same actions in words, Delete behind «⋯».
+    // On a large screen Upload files too is in the row, Delete behind «⋯».
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect(shownPage(page).locator("tr", { hasText: name }).locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Documents", "Upload files", "Edit"]);
+    const files = shownPage(page).locator("tr", { hasText: name });
+    await expect(files.locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Upload files", "Documents", "Edit"]);
+    // What only some rows have comes first, so the rest stands in one column down the list.
+    await expect(brokenRow.locator("td.row .btn:visible:not(.row-more)")).toHaveText(["Sync", "Documents", "Edit"]);
+    for (const word of ["Documents", "Edit"]) {
+      const [a, b] = await Promise.all([files, brokenRow].map(async (row) => (await row.getByRole("button", { name: word, exact: true }).boundingBox()).x));
+      expect(Math.abs(a - b), word).toBeLessThanOrEqual(1);
+    }
   } finally {
     for (const id of made) await page.request.delete(`/v1/admin/sources/${id}`, { headers: auth() });
   }

@@ -12,6 +12,8 @@
   fill in before switching on» above it names only what is missing now, and goes when nothing is.
 - **Dialogs: a field focused after a refused save stops with its name above it**, not right under the dialog's head with
   its name hidden.
+- **Channels on a 360 px phone with larger text: the fields of a channel's window stay inside their box.** 1.0.56 left
+  some of them a few pixels past it at 125 %.
 - **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
   Actions, MCP servers and Channels.
 - **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
@@ -31,6 +33,8 @@
   di accendere» indica solo ciò che manca in quel momento.
 - **Finestre:** dopo un salvataggio rifiutato il campo da correggere compare con il suo nome sopra, non nascosto sotto
   il titolo della finestra.
+- **Canali su un telefono da 360 px con il testo più grande:** i campi della finestra di un canale restano dentro il
+  loro riquadro.
 - **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
   salvare.
 - **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria

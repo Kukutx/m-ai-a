@@ -261,7 +261,7 @@ function passkeysPart(sec, keepLast, showCodes) {
           "div",
           { class: "row row-acts" },
           rowAction("edit", tx("Rename"), { onclick: () => rename(p) }),
-          keepLast ? null : h("button", { class: "btn danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
+          keepLast ? null : rowAction("trash", tx("Remove"), { danger: true, onclick: () => remove(p) }),
         ),
       ),
     ),
@@ -273,7 +273,7 @@ function sessionsCard(sec) {
   const rows = sec.sessions.map((s) =>
     h(
       "tr",
-      {},
+      { "data-id": s.id },
       h("td", { "data-label": tx("Signed in with") }, how(s), s.current ? h("span", { class: "badge ok", style: "margin-left:8px", text: tx("this session") }) : null),
       h("td", { class: "small", "data-label": tx("Started"), text: fmtDate(s.createdAt) }),
       h("td", { class: "small", "data-label": tx("Last seen"), text: fmtDate(s.lastSeenAt) }),

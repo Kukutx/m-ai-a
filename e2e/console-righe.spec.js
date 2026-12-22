@@ -1,9 +1,9 @@
-// A list's row actions (1.0.56, lib/ui.js rowAction): icons below 90rem of window, words from it, each one's word as its
-// name; what deletes or revokes keeps its word. API keys keep Rename and Revoke on one line. The Settings cards that
+// A list's row actions (1.0.56, lib/ui.js rowAction): icons at every width, each one's word as its name. API keys keep Rename and Revoke on one line. The Settings cards that
 // the server's operator sets show their values as text. A topic's suggested article shows two points, the rest behind
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
 import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openCards, openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -11,7 +11,7 @@ const auth = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shownPage = (page) => page.locator("section.page:not(.pending)");
 const stamp = () => Date.now().toString(36);
 
-/** How each row action of `rows` is drawn: an icon (its word as a tip) or its word, and its accessible name. */
+/** How each row action of `rows` is drawn: an icon, or its word in sight, and its name. */
 const drawn = (rows) =>
   rows.locator(".row-act").evaluateAll((els) =>
     els.map((b) => {
@@ -19,14 +19,15 @@ const drawn = (rows) =>
       const svg = b.querySelector("svg");
       return {
         name: word.textContent,
-        icon: !!svg && getComputedStyle(svg).display !== "none" && getComputedStyle(word).position === "absolute",
-        word: getComputedStyle(word).position === "static" && (!svg || getComputedStyle(svg).display === "none"),
+        icon: !!svg?.checkVisibility(),
+        // One pixel for the eyes: there for a screen reader.
+        word: word.getBoundingClientRect().width > 1,
         width: Math.round(b.getBoundingClientRect().width),
       };
     }),
   );
 
-test("row actions: icons below 90rem of window with their words as names, words from it; Delete keeps its word", async ({ page, request }) => {
+test("row actions: icons with their words as names, at every width", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests", enabled: true, confirm: false, requireUser: false } })).json();
   try {
     await page.setViewportSize({ width: 1366, height: 900 });
@@ -37,11 +38,9 @@ test("row actions: icons below 90rem of window with their words as names, words 
     await expect(row.locator("td").nth(2)).toHaveText("");
     await expect(row.locator("td").nth(2)).toHaveAttribute("data-label", "");
     let acts = await drawn(row);
-    expect(acts.map((a) => a.name)).toEqual(["Edit", "Test"]);
+    expect(acts.map((a) => a.name)).toEqual(["Edit", "Test", "Delete"]);
     expect(acts.every((a) => a.icon && !a.word && a.width <= 48), JSON.stringify(acts)).toBe(true);
     await expect(row.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-    // Delete keeps its word.
-    await expect(row.getByRole("button", { name: "Delete" })).toHaveText("Delete");
 
     // Knowledge: the demo source's actions, Delete behind «⋯».
     await openPage(page, "knowledge");
@@ -53,18 +52,18 @@ test("row actions: icons below 90rem of window with their words as names, words 
     await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // From 90rem: the words, and no icon.
+    // The same on a large screen.
     await page.setViewportSize({ width: 1600, height: 900 });
     acts = await drawn(source);
-    expect(acts.every((a) => a.word && !a.icon), JSON.stringify(acts)).toBe(true);
+    expect(acts.every((a) => a.icon && !a.word), JSON.stringify(acts)).toBe(true);
   } finally {
     await request.delete(`/v1/admin/actions/${made.id}`, { headers: auth() });
   }
 });
 
-test("API keys: Rename and Revoke on one line, Revoke in words, at every width", async ({ page, request }) => {
+test("API keys: Rename and Revoke on one line at every width", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/keys", { headers: auth(), data: { name: `Agent checks ${stamp()}` } })).json();
-  const id = made.id ?? made.key?.id;
+  const { id } = made.apiKey;
   try {
     await signIn(page);
     // Opened from the menu at a laptop's width (on a phone the menu folds away), then each width.
@@ -72,15 +71,16 @@ test("API keys: Rename and Revoke on one line, Revoke in words, at every width",
     await openPage(page, "settings");
     for (const [width, height] of [[2576, 1300], [1366, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
+      await openCards(page);
       const row = shownPage(page).locator(".set-keys tr", { hasText: "Agent checks" });
+      await openRow(row);
       const rename = row.getByRole("button", { name: "Rename" });
       const revoke = row.getByRole("button", { name: "Revoke" });
-      await expect(revoke).toHaveText("Revoke");
       const [a, b] = [await rename.boundingBox(), await revoke.boundingBox()];
       expect(Math.abs(a.y - b.y), `${width}: ${JSON.stringify([a, b])}`).toBeLessThanOrEqual(1);
     }
   } finally {
-    if (id) await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
+    await request.delete(`/v1/admin/keys/${id}`, { headers: auth() });
   }
 });
 
@@ -175,7 +175,7 @@ test("Analytics: a suggested article shows two points, the rest behind «Show al
   await expect(cell.getByRole("button", { name: "Show all" })).toBeFocused();
 });
 
-test("Operator hours: a day's «Add a range» is a «+» below 90rem, named with its day", async ({ page }) => {
+test("Operator hours: a day's «Add a range» is a «+» named with its day", async ({ page }) => {
   // A schedule as the page reads it, answered here.
   const week = { mon: [{ from: "09:00", to: "13:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
   await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly: week, exceptions: [], outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
@@ -184,13 +184,12 @@ test("Operator hours: a day's «Add a range» is a «+» below 90rem, named with
   await openPage(page, "hours");
   const add = shownPage(page).getByRole("button", { name: "Add a range to Monday" });
   await expect(add).toBeVisible();
-  const how = await add.evaluate((b) => ({ svg: getComputedStyle(b.querySelector("svg")).display, word: getComputedStyle(b.querySelector(".row-act-name")).position, width: b.getBoundingClientRect().width }));
-  expect(how.svg).not.toBe("none");
-  expect(how.word).toBe("absolute");
+  const [how] = await drawn(shownPage(page).locator(".hours-ranges").first());
+  expect(how).toMatchObject({ icon: true, word: false });
   expect(how.width).toBeLessThanOrEqual(48);
 });
 
-test("Analytics' top questions: what «Add» does said once under the title, no heading over the buttons, its name whole; a «+» below 90rem", async ({ page }) => {
+test("Analytics' top questions: what «Add» does said once under the title, no heading over the buttons, its name whole", async ({ page }) => {
   await page.route("**/v1/admin/insights?*", async (route) => {
     const res = await route.fetch();
     const topQuestions = Array.from({ length: 5 }, (_, i) => ({ question: `What are the registry office's hours, case ${i + 1}?`, count: 5 - i }));
@@ -206,12 +205,10 @@ test("Analytics' top questions: what «Add» does said once under the title, no 
   await expect(card.locator("h2 + p")).toHaveText("Add a question to those the chat suggests to people.");
   const add = card.getByRole("button", { name: "Add to suggested questions" });
   await expect(add).toHaveCount(5);
-  // From 90rem its short word (rowAction's `short`), its whole name on hover and focus; no icon.
-  await expect(add.first().locator(".row-act-short")).toBeVisible();
-  await expect(add.first().locator(".row-act-short")).toHaveText("Add");
-  await expect(add.first().locator("svg")).toBeHidden();
-  await page.setViewportSize({ width: 1366, height: 900 });
-  expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: false, icon: true });
+  for (const width of [1600, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await drawn(card.locator("tbody tr").first()))[0]).toMatchObject({ word: false, icon: true });
+  }
 });
 
 /** A schedule with two special days, one closed and one with a range, as the page reads it (answered here). */
@@ -224,7 +221,7 @@ async function hoursWithSpecialDays(page) {
   await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions, outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
 }
 
-/** In `root`: controls past their group's padding edge, times cut in their list, and «Add a range» words on two lines. */
+/** In `root`: controls past their group's padding edge, and times cut in their list. */
 const scheduleFit = (root) =>
   root.evaluate((r) => {
     // How wide the browser draws a list that shows its times (every HH:MM choice, the widest decides) or, for another
@@ -259,20 +256,9 @@ const scheduleFit = (root) =>
       .filter(shown)
       .filter((el) => el.getBoundingClientRect().width + 0.5 < needs(el))
       .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
-    // Where the button shows its words (from 90rem; below, they are the icon's tip, drawn apart from it).
-    const twoLines = [...r.querySelectorAll(".hours-ranges > .row-act")]
-      .filter(shown)
-      .filter((b) => {
-        const word = b.querySelector(".row-act-name");
-        if (getComputedStyle(word).position !== "static") return false;
-        const range = document.createRange();
-        range.selectNodeContents(word);
-        return new Set([...range.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size > 1;
-      })
-      .map(name);
     // A button's words past its own border («Add a range» in a column too narrow for them).
     const spill = [...r.querySelectorAll("button")].filter(shown).filter((b) => b.scrollWidth > b.clientWidth + 1).map(name);
-    return { outside, cut, twoLines, spill, ranges: r.querySelectorAll(".hours-range").length };
+    return { outside, cut, spill, ranges: r.querySelectorAll(".hours-range").length };
   });
 
 test("Operator hours: a day's name on its first range's baseline; special days in the same columns, one line where there is room", async ({ page }) => {
@@ -316,7 +302,7 @@ test("Operator hours: a day's name on its first range's baseline; special days i
     const [a, b] = at.rows;
     expect({ date: b.date, hours: b.hours, note: b.note, remove: b.remove }, size).toEqual({ date: a.date, hours: a.hours, note: a.note, remove: a.remove });
     if (width === 1526 || width === 2576) expect(at.rows.every((r) => r.oneLine), `${size}: one line each`).toBe(true);
-    expect(await scheduleFit(card), size).toMatchObject({ outside: [], cut: [], twoLines: [], spill: [] });
+    expect(await scheduleFit(card), size).toMatchObject({ outside: [], cut: [], spill: [] });
   }
 });
 
@@ -418,7 +404,7 @@ test("A group's own hours, in Italian: one column in its dialog, each range on o
     await page.setViewportSize({ width, height: 900 });
     const size = `${width} px, text ${(text / 16) * 100} %`;
     await expect.poll(async () => (await scheduleFit(box)).outside, size).toEqual([]);
-    expect(await scheduleFit(box), size).toMatchObject({ cut: [], twoLines: [], spill: [] });
+    expect(await scheduleFit(box), size).toMatchObject({ cut: [], spill: [] });
     const at = await box.evaluate((b) => {
       const s = b.querySelector(".hours-schedule");
       const week = s.querySelector('fieldset[name="hours.weekly"]');
@@ -498,7 +484,8 @@ test("Insights on a phone: a long question whole, not cut after three lines", as
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.evaluate(() => (location.hash = "#/insights"));
-  const q = shownPage(page).locator(".clamp", { hasText: "registry office" }).first();
+  const row = await openRow(shownPage(page).locator("tr", { hasText: "registry office" }).first());
+  const q = row.locator(".row-head-name");
   await expect(q).toBeVisible();
   expect(await q.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeLessThanOrEqual(1);
   // More than three lines of it in view.
@@ -931,7 +918,9 @@ test("Channels at 360 px, in Italian, text 100 and 125 %: no word of a hint take
     const cdp = await page.context().newCDPSession(page);
     for (const [widget, text] of made.flatMap((w) => [[w, 16], [w, 20]])) {
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
-      await shownPage(page).locator("tr", { hasText: widget.name }).getByRole("button", { name: "Configura" }).click();
+      // A phone's row shows its head only: opened, for its actions.
+      const row = await openRow(shownPage(page).locator("tr", { hasText: widget.name }));
+      await row.getByRole("button", { name: "Configura" }).click();
       const body = page.locator("dialog[open] .dlg-body");
       await expect(body).toBeVisible();
       // The advanced settings too.
@@ -1025,6 +1014,7 @@ test("Times: every list holds its longest time at 390 and 360 px, text 100 and 1
     await page.evaluate(() => (location.hash = "#/settings"));
     await expect(shownPage(page)).toHaveAttribute("data-route", /^#\/settings/);
     await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+    await openCards(page);
     m = await measure(shownPage(page));
     expect(m.count, `settings, ${size}`).toBe(2);
     expect(m.cut, `settings, ${size}`).toEqual([]);
@@ -1050,6 +1040,7 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
     for (const [width, text] of [[390, 20], [360, 20], [390, 16]]) {
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
       await page.setViewportSize({ width, height: 844 });
+      await openRow(shownPage(page).locator("tr", { hasText: name.slice(0, 20) }));
       const code = shownPage(page).locator("tr", { hasText: name.slice(0, 20) }).locator("code", { hasText: name.slice(0, 20) });
       await expect(code).toBeVisible();
       const past = await code.evaluate((el) => Math.round(el.getBoundingClientRect().right - el.closest(".card").getBoundingClientRect().right));
@@ -1131,6 +1122,7 @@ test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letter
       await page.evaluate((v) => (location.hash = `#/${v}`), view);
       await expect(shownPage(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
       await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      await openRow(shownPage(page).locator("tr", { has: page.locator("code", { hasText: name }) }));
       const code = shownPage(page).locator("code", { hasText: name });
       await expect(code).toBeVisible();
       expect(await code.evaluate((el) => Math.round(Math.max(...[...el.getClientRects()].map((r) => r.right)) - el.closest(".card").getBoundingClientRect().right)), `${view} at 390 px`).toBeLessThanOrEqual(0);

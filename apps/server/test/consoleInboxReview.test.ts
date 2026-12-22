@@ -39,7 +39,7 @@ class El {
 
 type Widget = { id: string; name: string };
 let channelOrder: (widgets: Widget[], waitingBy?: Record<string, number>, before?: string[] | null) => string[];
-let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number, order?: string[]) => { shown: Widget[]; hidden: Widget[]; open: boolean };
+let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number, order?: string[]) => { shown: Widget[]; hidden: Widget[] };
 let repeats: (reason: string | null, title: string | null) => boolean;
 let changedText: (latest: { channel?: { provider: string } | null }, ended: string | false | null) => string;
 

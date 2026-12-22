@@ -6,6 +6,7 @@
 // Channels inside Channels. Operator hours are answered here (page.route): nothing changes the server's schedule.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { openRow } from "./dialog-actions.js";
 import { audit } from "./form-audit.js";
 import { expect, fromSources, openPage, seed, signIn, test } from "./helpers.js";
 
@@ -167,7 +168,6 @@ test("Knowledge: Test search's examples say they are examples, «ad es.» in Ita
 
 test("Operator hours: one line on what they apply to, button names that start with what they show, the zone picker shared", async ({ page }) => {
   await stubHours(page, HOURS);
-  // It reads the zone picker's module itself: the console from its sources, not a second copy beside the bundle.
   await fromSources(page);
   await signIn(page);
   await openPage(page, "hours");
@@ -351,7 +351,7 @@ test("Channels: what Save answers shows in the dialog's foot, in sight where Sav
     await openPage(page, "channels");
     for (const size of [{ width: 1366 }, { width: 390, phone: true }]) {
       if (size.phone) await phone(page);
-      await shownPage(page).locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+      await (await openRow(shownPage(page).locator("tr", { hasText: name }))).getByRole("button", { name: "Set up" }).click();
       const dlg = page.locator("dialog[open]");
       // The fields the browser requires, filled (WhatsApp saves without calling Meta), so that Save sends the form.
       const number = dlg.locator('input[name="settings.phoneNumberId"]');

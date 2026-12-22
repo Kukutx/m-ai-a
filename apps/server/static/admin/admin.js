@@ -9,12 +9,14 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { foldRows } from "./lib/foldRows.js";
 import { mountMenu, showCurrent } from "./lib/menu.js";
-import { KEY, app, brand, currentPage, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorNotice, errorText, field, h, icon, inSavedForm, isFault, langSelect, markUnsaved, mayLeave, notice, platformRoleName, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
+import { startTips } from "./lib/tip.js";
 import { leaveToast } from "./lib/saving.js";
 
 // ------------------------------------------------------------------ shell + router
@@ -35,13 +37,15 @@ async function route() {
   // Signed out (a late refresh, say): the sign-in page stays as it is.
   if (!me) return;
   const seq = ++routeSeq;
-  let name = currentPage();
-  // No such page, or not one for this person: their first page opens instead, and the address and the menu say so.
-  if (!VIEWS[name] || !allowed(VIEWS[name].perm)) {
-    name = Object.keys(VIEWS).find((id) => allowed(VIEWS[id].perm));
-    history.replaceState(null, "", `#/${name}`);
-  }
+  const address = location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+  const asked = address || "overview";
+  const known = Object.hasOwn(VIEWS, asked) && allowed(VIEWS[asked].perm);
+  const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
   const view = VIEWS[name];
+  // An address without a page (none, an old one, or one not for this person): it becomes that of the page shown, which the
+  // menu marks and the page's own style reads.
+  // The first page's own address without its name keeps what follows (the days: #/?days=30).
+  if (view && address !== name) history.replaceState(history.state, "", `#/${name}${address ? "" : location.hash.replace(/^#?\/?/, "")}`);
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
   });
@@ -95,6 +99,7 @@ async function route() {
       page.remove();
       return;
     }
+    if (isFault(err)) console.error(err);
     // A refresh of the same page that fails (a poll, Sync, the server busy for a moment) keeps the page on screen, with
     // what was typed in it, and says at its top that it could not be updated.
     const current = changed ? null : [...main.children].find((child) => child !== page && child.matches(".page:not(.pending)") && child.dataset.route === page.dataset.route);
@@ -109,7 +114,7 @@ async function route() {
     }
     // A server still busy after the console asked again by itself: the person asks when they like, as if opening the page.
     const again = () => ((shownView = null), route());
-    content.replaceChildren(notice(errorText(err), true), serverBusy(err) ? h("button", { class: "btn", type: "button", text: tx("Try again"), onclick: again }) : "");
+    content.replaceChildren(errorNotice(err), serverBusy(err) ? h("button", { class: "btn", type: "button", text: tx("Try again"), onclick: again }) : "");
   }
   clearTimeout(slow);
   loading.remove();
@@ -243,18 +248,20 @@ function render(error) {
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
-  // A key shows its name, a key icon and "Admin key · Owner", so it does not read like a person.
+  // A key shows its name, a key icon and "Key · Owner" (on hover "Admin key · Owner"), so it does not read like a person;
+  // the short word keeps it on one line in Italian too.
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   // An operator of the provider by their platform role alone: their base role (always Viewer) says nothing true, and the
   // provider's own organization is the only one they are in. A «·» goes to the next line with its word, never left at a
   // line's end.
-  const role = isKey ? `${tx("Admin key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
+  const role = isKey ? `${tx("Key")} ·\u00a0${roleName(me.role)}` : me.platformRole ? platformRoleName(me.platformRole) : roleName(me.role);
   // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
   const org = me.platformRole || me.tenantNameFromSetup ? "" : me.tenantName || "";
-  const roleLine = (org ? `${role} · ${org}` : role).replace("\u00a0", " ");
+  const said = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : role;
+  const roleLine = (org ? `${said} · ${org}` : said).replace("\u00a0", " ");
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
   // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
   // one for the pages it does not have yet.
@@ -397,6 +404,13 @@ function closeNav(focusTo) {
   focusTo?.focus({ preventScroll: true });
 }
 
+// Whether the pointer or the keys lead, for the focus ring (admin.css): a key that moves or acts brings the ring back; one
+// that does neither (Shift, a screenshot's keys) leaves it as it is. A letter chooses in a list, which may ask to confirm.
+const KEYS_THAT_MOVE = /^(Tab|Enter|Escape| |Arrow\w+|Home|End|Page(Up|Down)|F6)$/;
+const leads = (e) => KEYS_THAT_MOVE.test(e.key) || (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !!e.target.matches?.("select"));
+addEventListener("pointerdown", () => document.documentElement.toggleAttribute("data-pointer", true), true);
+addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAttribute("data-pointer", false), true);
+
 // Escape or a click elsewhere closes the menu drawer and the account menu.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
@@ -408,8 +422,10 @@ document.addEventListener("click", (e) => {
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
 registerShell({ route, render });
+startTips();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
+foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 /** The page an address names, without its filters. */

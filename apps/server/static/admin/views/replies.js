@@ -123,18 +123,25 @@ export function quickReplies(input, vars) {
     select(0);
     return shown.length;
   };
-  const show = (slash, query = slash ? (slashQuery() ?? "") : "") => {
+  // Shown once its list is drawn (1.0.56), at the height it keeps: the first time the replies are asked for before.
+  const show = async (slash, query = slash ? (slashQuery() ?? "") : "") => {
     open = true;
     fromSlash = slash;
-    picker.hidden = false;
-    search.hidden = slash;
     button.setAttribute("aria-expanded", "true");
     input.setAttribute("aria-controls", list.id);
+    const n = await draw(query);
+    // Closed meanwhile, or asked for the other way.
+    if (!open || fromSlash !== slash) return n;
+    search.hidden = slash;
+    // Within the conversation, whose edge would cut it in a low window.
+    const pane = picker.closest(".ib-pane");
+    if (pane) picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(picker.parentElement.getBoundingClientRect().top - Math.max(0, pane.getBoundingClientRect().top) - 2))}px`);
+    picker.hidden = false;
     if (!slash) {
       search.value = "";
       search.focus();
     }
-    return draw(query);
+    return n;
   };
   const hide = (focus = true) => {
     if (!open) return;
@@ -187,6 +194,8 @@ export function quickReplies(input, vars) {
     return true;
   };
   button.addEventListener("click", () => (open && !fromSlash ? hide() : show(false)));
+  // Asked for as the button is reached, so the list is there when it is pressed.
+  for (const on of ["pointerenter", "focus"]) button.addEventListener(on, () => void load().catch(() => {}));
   search.addEventListener("input", () => draw(search.value));
   search.addEventListener("keydown", keys);
   input.addEventListener("keydown", (e) => fromSlash && keys(e));
@@ -328,8 +337,8 @@ function greetingCard(g) {
     ),
     h(
       "details",
-      {},
-      h("summary", { class: "small", text: tx("Change the text") }),
+      { class: "fm-more fm-more-inline" },
+      h("summary", { text: tx("Change the text") }),
       h(
         "div",
         { class: "form", style: "margin-top:8px" },
@@ -408,10 +417,8 @@ export async function replies(main) {
             h("button", { class: "btn", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", r.title), onclick: safely(move(r, -1)) }),
             h("button", { class: "btn", type: "button", text: "↓", disabled: i === group.length - 1, "aria-label": tx("Move down: {0}", r.title), onclick: safely(move(r, 1)) }),
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", r.title), onclick: edit(r) }),
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               "aria-label": tx("Delete: {0}", r.title),
               // Busy until deleted through safely(), as the move buttons.
               onclick: safely(async () => {

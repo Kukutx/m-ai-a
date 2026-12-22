@@ -4,6 +4,7 @@
 // and a corrected reply says so in Conversations, also once the page is read again, its toast usable in the open dialog.
 // An Inbox view is said saved only once stored. A Team row shows one action and «⋯».
 import { allowConsoleError, expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { openCards } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -529,6 +530,7 @@ for (const [width, height, text, frame] of [
         await page.evaluate((v) => (location.hash = `#/${v}`), view);
         await expect(shown(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
         await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+        if (view === "settings") await openCards(page);
         const form = formOf(page);
         const bar = form.locator(".save-bar");
         // Saved, and changed again while the message shows: the state beside Save is read the whole time, and «Saved.»

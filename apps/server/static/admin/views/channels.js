@@ -12,7 +12,7 @@ import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
 /** The channel's name people know; the adapter's own title says the format. */
-export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", simulator: tx("Simulator") })[provider] ?? provider;
+export const channelName = (provider) => ({ whatsapp: "WhatsApp", telegram: "Telegram", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[provider] ?? provider;
 
 /**
  * Country codes of two digits (ITU-T E.164); 1 and 7 have one, every other code three. Used only to space a number
@@ -438,8 +438,8 @@ export async function channels(main) {
                   h(
                     "tr",
                     { "data-widget": w.id },
-                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
-                    h("td", { "data-label": tx("Channel") }, h("div", { text: c ? channelName(c.provider) : "—" }), c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
+                    h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: w.name }), h("div", { class: "small muted", dir: "auto", "data-label": tx("Assistant"), text: assistants.find((a) => a.id === w.assistantId)?.name ?? "" })),
+                    h("td", { "data-label": tx("Channel") }, c ? h("div", { text: channelName(c.provider) }) : null, c?.settings?.botUsername ? h("div", { class: "small muted", dir: "ltr", text: `@${c.settings.botUsername}` }) : null, stateBadge(c)),
                     h(
                       "td",
                       { class: "small", "data-label": tx("Activity") },
@@ -457,11 +457,10 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      // Icons on a small screen, words on a large one (rowAction); Switch on, the row's main action, and
-                      // Delete keep their words.
-                      // The sliders of Settings: the wrench is MCP servers' «Tools».
-                      rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
-                      // With fields to fill in, «Switch on» opens the window at the first of them, marked, as its own button does.
+                      // What only some channels have comes first, so the rest keeps one column down the list.
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      // Switch on, the row's main action, keeps its word. With fields to fill in, it opens the window at the
+                      // first of them, marked, as the window's own button does.
                       write && c
                         ? switchButton(w, c, adapterOf(c.provider), {
                             done: () => route(),
@@ -473,12 +472,11 @@ export async function channels(main) {
                             },
                           })
                         : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
+                      // The sliders of Settings: the wrench is MCP servers' «Tools».
+                      rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && isOwner()
-                        ? h("button", {
-                            class: "btn danger",
-                            type: "button",
-                            text: tx("Delete"),
+                        ? rowAction("trash", tx("Delete"), {
+                            danger: true,
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await deleteItem(`/widgets/${w.id}`);

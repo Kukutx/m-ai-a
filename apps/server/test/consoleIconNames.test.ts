@@ -1,6 +1,6 @@
 /**
  * Console: every icon a view or a helper names exists (1.0.56). lib/ui.js icon() draws nothing for a name it does not
- * know, without an error, so a row's action (rowAction) with a mistyped name would show an empty button below 90rem.
+ * know, without an error, so a row's action (rowAction) with a mistyped name would show an empty button.
  * Reads the console's modules as text: each name given as a literal to icon(), rowAction(), a view's own `act()` or
  * `button()` wrapper of it, or as a `glyph:` to pass on, ternaries included, must be a key of ICONS; and in every call
  * of rowAction() the icon comes first.
@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 
 const dir = join(import.meta.dirname, "..", "static", "admin");
 const ui = readFileSync(join(dir, "lib", "ui.js"), "utf8");
-const icons = new Set([...(ui.match(/const ICONS = \{([\s\S]*?)\n\};/)?.[1] ?? "").matchAll(/^\s+"?([\w-]+)"?:/gm)].map((m) => m[1]));
+const keysOf = (source: string, name: string) => [...(source.match(new RegExp(`const ${name} = \\{([\\s\\S]*?)\\n\\}\\s*;`))?.[1] ?? "").matchAll(/^\s+"?([\w-]+)"?:/gm)].map((m) => m[1]);
+// ICONS holds the menu's own too (lib/tokens.js).
+const icons = new Set([...keysOf(ui, "ICONS"), ...keysOf(readFileSync(join(dir, "lib", "tokens.js"), "utf8"), "MENU_ICONS")]);
 
 /** The literal names in the first argument of each call to icon(), rowAction() or act(), by file. */
 function namesUsed(): [string, string][] {
@@ -61,5 +63,44 @@ describe("console icons", () => {
     }
     expect(calls).toBeGreaterThan(20);
     expect(wrong).toEqual([]);
+  });
+
+  it("are the same for the same action on every page, and on one page never stand for two actions", () => {
+    // On every screen an action is only its icon (its word over it on hover and focus): one word, one icon.
+    const one = String.raw`(?:"[a-z]+"|\w+ \? "[a-z]+" : "[a-z]+")`;
+    const word = String.raw`(?:tx\("[^"]+"\)|\w+ \? tx\("[^"]+"\) : tx\("[^"]+"\))`;
+    const pair = new RegExp(String.raw`(?:\b(?:rowAction|act|button)\(|\bglyph: )\s*(${one}),\s*(?:label: )?(${word})`, "g");
+    const byWord = new Map<string, Set<string>>();
+    const byPage = new Map<string, Set<string>>();
+    let pairs = 0;
+    for (const file of readdirSync(join(dir, "views")).filter((f) => f.endsWith(".js"))) {
+      for (const [, glyphs, words] of readFileSync(join(dir, "views", file), "utf8").matchAll(pair)) {
+        const [g, w] = [[...glyphs!.matchAll(/"([^"]+)"/g)], [...words!.matchAll(/"([^"]+)"/g)]].map((x) => x.map((m) => m[1]!));
+        // «{ glyph: "power", label: off ? Enable : Disable }»: one icon for both.
+        for (const [i, text] of w!.entries()) {
+          pairs++;
+          const glyph = g![i] ?? g![0]!;
+          byWord.set(text, (byWord.get(text) ?? new Set()).add(glyph));
+          const at = `${file} ${glyph}`;
+          byPage.set(at, (byPage.get(at) ?? new Set()).add(text));
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(40);
+    expect([...byWord].filter(([, glyphs]) => glyphs.size > 1).map(([text, glyphs]) => `${text}: ${[...glyphs].join(", ")}`)).toEqual([]);
+    // Two words of one thing: a switch's two ways; to write an answer, in two lists of Analytics.
+    const same = [["Disable", "Enable"], ["Correct this answer", "Write the answer"]].map((x) => x.join());
+    expect([...byPage].filter(([, words]) => words.size > 1 && !same.includes([...words].sort().join())).map(([at, words]) => `${at}: ${[...words].join(", ")}`)).toEqual([]);
+  });
+
+  it("are red where they delete, remove, revoke or disconnect", () => {
+    const mild: string[] = [];
+    for (const file of readdirSync(join(dir, "views")).filter((f) => f.endsWith(".js"))) {
+      const source = readFileSync(join(dir, "views", file), "utf8");
+      for (const m of source.matchAll(/(?:rowAction\(|\bglyph: )"(?:trash|unlink)"/g)) {
+        if (!/\bdanger: true\b/.test(source.slice(m.index, m.index + 160))) mild.push(`${file}:${source.slice(0, m.index).split("\n").length}`);
+      }
+    }
+    expect(mild).toEqual([]);
   });
 });

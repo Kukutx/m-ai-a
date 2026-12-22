@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { allowConsoleError, expect, expectAccessible, openCategory, openPage, seed, signIn, signInAs, test, withTestDatabase } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const { cachedTools } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "mcp", "client.js")).href);
@@ -293,6 +294,7 @@ test("the assistant form counts the tools in use and those waiting for approval"
     await signInAs(page, "admin");
     const form = async (go = true, name = "Help desk") => {
       if (go) await openPage(page, "assistants");
+      await openRow(page.locator("section.page:not(.pending) tbody tr").first());
       await page.getByRole("button", { name: "Edit" }).first().click();
       const dialog = page.locator("dialog[open]");
       await openCategory(page, "Tools");

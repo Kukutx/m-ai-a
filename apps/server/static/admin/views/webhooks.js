@@ -69,7 +69,7 @@ export async function webhooks(main) {
                 const testOut = h("div", { class: "small", "aria-live": "polite" });
                 return h(
                   "tr",
-                  {},
+                  { "data-id": w.id },
                   h(
                     "td",
                     {},
@@ -83,16 +83,6 @@ export async function webhooks(main) {
                   h(
                     "td",
                     { class: "row" },
-                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: () => webhookForm(w) }),
-                    write
-                      ? rowAction("send", tx("Send test"), {
-                          onclick: safely(async () => {
-                            testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
-                            testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
-                          }),
-                        })
-                      : null,
-                    rowAction("list", tx("Deliveries"), { onclick: safely(() => deliveries(w)) }),
                     // A signing secret saved with another server key (SECRET_KEY) is replaced with a new one.
                     write && w.secretUnreadable
                       ? h("button", {
@@ -110,11 +100,19 @@ export async function webhooks(main) {
                           }),
                         })
                       : null,
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: () => webhookForm(w) }),
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("send", tx("Send test"), {
+                          onclick: safely(async () => {
+                            testOut.replaceChildren(h("span", { class: "muted", text: tx("Sending a test event…") }));
+                            testOut.replaceChildren(testResult(await api("POST", `/webhooks/${w.id}/test`)));
+                          }),
+                        })
+                      : null,
+                    rowAction("list", tx("Deliveries"), { onclick: safely(() => deliveries(w)) }),
+                    write
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(tx("Delete this webhook?"), tx("Delete")))) return;
                             await deleteItem(`/webhooks/${w.id}`);
@@ -218,7 +216,7 @@ async function deliveries(w) {
               rows.map((d) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": d.id },
                   h("td", {}, h("div", { text: eventLabel(d.event) }), h("code", { class: "small muted", text: d.event })),
                   h("td", { "data-label": tx("Status") }, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
                   h("td", { "data-label": tx("Attempts"), text: String(d.attempts) }),

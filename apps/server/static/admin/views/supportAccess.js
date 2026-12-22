@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
+import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, guardUnsaved, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
+import { saveBar } from "../lib/form.js";
 import { me } from "../lib/auth.js";
 
 /** What each scope lets the provider's operator do, as the approval names it. */
@@ -37,28 +38,35 @@ const ownerInPerson = () => me?.type === "user" && me?.role === "owner";
  * (owners approve or deny), the access in progress (owners and admins revoke), the history, the provider's operators
  * and who the provider is. The server answers in every mode (`available`): where support access does not reach the
  * organization, the card shows the history it was under, and nothing at all when there never was any.
+ * `ready`: once its data is there and it is known whether it shows (`hidden`), so the page waits for it with the rest.
  */
 export function supportCard() {
   const card = h("div", { class: "card", id: "support-access", hidden: true });
+  /** The rule's form as last drawn: kept, with its focus, while it holds changes not saved. */
+  let policy = null;
   // Never rejects: a failure, an answer this card cannot read included, shows on the card.
-  const load = async () => {
+  const load = async (savedAt = null) => {
     try {
       const [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
       if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
       // replaceChildren() would print a left-out part (null) as text.
-      const parts = present(draw(view, history.items, load));
+      const kept = policy?.dataset.dirty ? policy : null;
+      policy = view.available ? (kept ?? policyForm(view, load, savedAt)) : null;
+      const parts = present(draw(view, history.items, load, policy));
+      const focused = kept?.contains(document.activeElement) ? document.activeElement : null;
       card.hidden = false;
       card.replaceChildren(...parts);
+      focused?.focus({ preventScroll: true });
     } catch (err) {
       card.hidden = false;
       card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
     }
   };
-  void load();
+  card.ready = load();
   return card;
 }
 
-function draw(v, history, reload) {
+function draw(v, history, reload, policy) {
   // The provider's legal name, or null: without it each sentence has its own wording, since «the provider» does not fit
   // every place a name does (it. «da {0}» against «dal fornitore»).
   const legal = v.provider.legalName || null;
@@ -70,7 +78,7 @@ function draw(v, history, reload) {
       tx("Sites: their names, kinds and readiness. Figures: usage in tokens, sources that fail, people waiting for an answer, when the assistant and the console were last used, how many users there are and how many owners have not set up two-step verification. Never conversations, visitors' data, knowledge or e-mail addresses: for those, the provider asks for support access and an owner decides."),
     ),
     managementBlock(v.management, legal, reload),
-    live ? policyForm(v, reload) : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
+    live ? policy : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
     live && v.pending.length ? h("h3", { text: tx("Requests waiting") }) : null,
     ...(live ? v.pending.map((g) => pendingBlock(g, reload)) : []),
     live ? h("h3", { text: tx("Support access in progress") }) : null,
@@ -155,15 +163,18 @@ function providerFacts(p) {
   return h("dl", { class: "small" }, rows.flatMap(([label, value]) => [h("dt", { text: label }), h("dd", { dir: "auto", text: value })]));
 }
 
-function policyForm(v, reload) {
+function policyForm(v, reload, savedAt = null) {
   const decide = ownerInPerson();
   const mode = h(
     "select",
     { name: "mode", disabled: !decide },
     Object.entries(MODE_NAME()).map(([k, t]) => h("option", { value: k, text: t, selected: v.policy.mode === k })),
   );
-  const months = h("input", { type: "number", name: "standingMonths", min: 1, max: 12, step: 1, value: 3, required: true, disabled: !decide });
-  const monthsField = field(tx("Months"), months);
+  // Approved in advance already: empty, so a number written there is a change to save, also the same as before (it counts
+  // from today).
+  const inForce = v.policy.mode === "standing_configuration" && !!v.policy.standingUntil;
+  const months = h("input", { type: "number", name: "standingMonths", min: 1, max: 12, step: 1, value: inForce ? "" : 3, required: true, disabled: !decide });
+  const monthsField = field(tx("Months"), months, inForce ? tx("Approved in advance until {0}. A new number of months counts from today.", fmtDate(v.policy.standingUntil)) : null);
   const showMonths = () => {
     monthsField.hidden = mode.value !== "standing_configuration";
     months.disabled = !decide || monthsField.hidden;
@@ -171,7 +182,6 @@ function policyForm(v, reload) {
   mode.addEventListener("change", showMonths);
   showMonths();
   const msg = h("div");
-  const until = v.policy.mode === "standing_configuration" && v.policy.standingUntil ? h("p", { class: "muted small", text: tx("Approved in advance until {0}.", fmtDate(v.policy.standingUntil)) }) : null;
   const form = h(
     "form",
     {
@@ -180,7 +190,10 @@ function policyForm(v, reload) {
           try {
             if (mode.value === "off" && v.active.length + v.pending.length && !(await confirmAction(tx("Turn support access off? Requests waiting and access in progress end now."), tx("Turn off")))) return;
             await api("PATCH", "/support", { mode: mode.value, ...(mode.value === "standing_configuration" ? { standingMonths: Number(months.value) } : {}) });
-            await reload();
+            saved();
+            bar.saved();
+            // Drawn again with what the server has: it still says when it was saved.
+            await reload(new Date());
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -193,10 +206,10 @@ function policyForm(v, reload) {
       tx("Approved in advance: the provider reads the configuration and the figures without asking, for the months you choose, and you get an e-mail each time. Conversations and changes always wait for an owner."),
     ),
     monthsField,
-    until,
-    msg,
-    decide ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
+  const bar = decide ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
+  if (bar) form.append(bar.el);
+  const saved = guardUnsaved(form);
   return form;
 }
 
@@ -212,7 +225,7 @@ function grantFacts(g) {
   return h(
     "div",
     { class: "small" },
-    h("div", {}, h("strong", { dir: "auto", text: g.operator.name }), ` · ${SCOPE_NAME()[g.scope]} · ${sitesText(g)} · ${hours(g.hours)}`),
+    h("div", {}, h("strong", { dir: "auto", text: g.operator.name }), h("span", { text: ` · ${SCOPE_NAME()[g.scope]} · ${sitesText(g)} · ${hours(g.hours)}` })),
     h("div", { dir: "auto", text: tx("Reason: {0}", g.reason) }),
     g.ticket ? h("div", { dir: "auto", text: tx("Ticket: {0}", g.ticket) }) : null,
     m
@@ -240,7 +253,7 @@ function pendingBlock(g, reload) {
   const approve = h("button", { class: "btn primary", type: "button", text: tx("Approve"), onclick: () => approveDialog(g, reload) });
   return h(
     "div",
-    { class: "notice", role: "group", "aria-label": tx("Request from {0}", g.operator.name) },
+    { class: "notice", role: "group", "aria-label": tx("Request from {0}", g.operator.name), "data-waits": tx("Request from {0}: it lapses on {1}", g.operator.name, fmtDate(g.requestExpiresAt)) },
     grantFacts(g),
     helpLine(SCOPE_TEXT()[g.scope], SCOPE_MORE()),
     h("p", { class: "muted small", text: tx("If nobody answers, it lapses on {0}.", fmtDate(g.requestExpiresAt)) }),
@@ -305,7 +318,7 @@ function activeTable(list, reload) {
       ? h(
           "div",
           {},
-          notice(tx("Asks for {0} more. Reason: {1}", hours(g.extension.hours), g.extension.reason)),
+          h("div", { "data-waits": "" }, notice(tx("Asks for {0} more. Reason: {1}", hours(g.extension.hours), g.extension.reason))),
           decide
             ? h(
                 "div",
@@ -330,10 +343,10 @@ function activeTable(list, reload) {
     });
     return h(
       "tr",
-      {},
+      { "data-id": g.id },
       h("td", { "data-label": tx("Who and why") }, grantFacts(g), extension, msg),
       h("td", { class: "small", "data-label": tx("Until"), text: fmtDate(g.expiresAt) }),
-      h("td", { class: "small", "data-label": tx("In the console now"), text: g.openSessions ? tx("Yes") : tx("No") }),
+      h("td", { class: "small", "data-label": tx("In the console now") }, h("span", { "data-waits": g.openSessions && g.scope === "write" ? tx("{0} is in the console now and can make changes", g.operator.name) : null, text: g.openSessions ? tx("Yes") : tx("No") })),
       h("td", { class: "row" }, revoke),
     );
   };
@@ -351,7 +364,7 @@ function historyTable(list) {
       list.map((g) =>
         h(
           "tr",
-          {},
+          { "data-id": g.id },
           h("td", { "data-label": tx("Who and why") }, grantFacts(g)),
           h("td", { class: "small", "data-label": tx("Status"), text: STATUS_NAME()[g.status] ?? g.status }),
           h("td", { class: "small", "data-label": tx("Asked"), text: fmtDate(g.requestedAt) }),
