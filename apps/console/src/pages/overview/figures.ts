@@ -54,10 +54,10 @@ export function delta({ t, lang }: Words, now: number | null, before: number | n
   };
 }
 
-/** One line of "Needs attention": how many, what, where it is dealt with, and a detail for one thing. */
+/** One line of "Needs attention": how many ("!" for a state nothing counts), what, where it is dealt with, and a detail for one thing. */
 export interface AttentionLine {
   kind: string;
-  count: number;
+  count: number | "!";
   text: string;
   link: { pageId: string; open?: string; query?: Record<string, string | number> } | null;
   /** For a single thing: what the server said (folded as technical) or a line under it. */
@@ -139,6 +139,15 @@ export function attentionLines(w: Words & { pauseText: (p: Pause) => string; cha
       count: a.failedAnswers,
       text: one(a.failedAnswers) ? t("1 answer failed with an error") : t("{0} answers failed with an error", f.num(a.failedAnswers)),
       link: reads ? { pageId: "conversations" } : null,
+    });
+
+  if (a.nobodyAlerted)
+    lines.push({
+      kind: "alerts",
+      count: "!",
+      text: t("With the console closed, nobody gets alerts of new requests"),
+      link: { pageId: "team" },
+      detail: t("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."),
     });
 
   // A source the health report explains (what it means, what to do) is not listed twice on the page.

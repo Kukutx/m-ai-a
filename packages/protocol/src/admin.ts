@@ -1381,6 +1381,14 @@ const ThemeExtras = {
    * documents to send. The privacy notice's link still follows it. Absent or null = the built-in line.
    */
   humanNotice: OneLine().max(200).nullable().optional(),
+  /**
+   * Where the chat shows the AI notice (the assistant's `disclaimer`, else the built-in one) (1.0.56). `start`: once, at
+   * the start of the conversation, under the greeting, and nothing under the input box. `always`: under the input box at
+   * every moment, the product's own notices in one short line. `off`: not shown; the AI tag stands beside the assistant's
+   * name in the header instead. The privacy notice's link is in the chat's menu with each of them, and every answer keeps its
+   * AI tag. A new widget gets `off`; absent (saved before 1.0.56) = `always`.
+   */
+  aiNotice: z.enum(["start", "always", "off"]).optional(),
   /** Answer feedback as icons or as text buttons. */
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
@@ -4163,6 +4171,12 @@ export const Overview = z.object({
      * `kind`: a `channel` is paused while it is switched off (1.0.53; absent before: read it as `website`).
      */
     pausedWidgets: z.array(z.object({ id: Id, name: z.string(), kind: WidgetKind.optional(), pausedAt: Timestamp, pausedBy: z.string().nullable(), mode: PauseMode })).optional(),
+    /**
+     * A request for a person made now would be taken and, with the console closed, heard by nobody (1.0.56): no alert on a
+     * computer, no webhook, no e-mail. Only for those who manage people, never through support access; absent for others
+     * and when the server sends no alerts.
+     */
+    nobodyAlerted: z.boolean().optional(),
   }),
 });
 export type Overview = z.infer<typeof Overview>;
@@ -4530,6 +4544,12 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * In the list of people (1.0.56), for those who may answer requests and have signed in: whether alerts reach a computer
+   * of theirs now with the console closed (they turned them on there, their sign-in there still lasts, and what was sent
+   * there arrived). Never through support access; absent when the server sends no alerts.
+   */
+  alertsOn: z.boolean().optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */

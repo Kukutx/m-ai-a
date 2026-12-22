@@ -1,4 +1,5 @@
 /** The start screen: notice, greeting, the way into the chat and the help search (Home tab), suggested questions, links. */
+import { startNotice } from "../ai-notice.js";
 import type { ChatController } from "../chat/controller.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
@@ -35,6 +36,7 @@ export interface HomeDeps {
  * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
  * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
  * keeps the picture (beside the greeting since 1.0.54), the greeting as a heading and the lists with their headings.
+ * With `theme.aiNotice` `start` the AI notice is told under the greeting (1.0.56, ai-notice.ts), not on Home: the chat has it.
  * `held`: under the question whether to continue (1.0.54), the greeting only: one start at a time, no list until the
  * visitor chose.
  */
@@ -71,7 +73,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
         "div",
         { class: "ga-hello" },
         themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => (performance.now() - drawn < UNSEEN_MS ? img.remove() : void (img.style.visibility = "hidden"))),
-        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
+        h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null, home ? "" : startNotice(env)),
       ),
     );
   }
@@ -150,6 +152,8 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.classList.add("ga-with-icon");
     msg.appendChild(pic);
   }
+  // Under the greeting, and with it above the conversation once a question is asked (1.0.56, theme.aiNotice).
+  msg.append(startNotice(d.env));
   return msg;
 }
 

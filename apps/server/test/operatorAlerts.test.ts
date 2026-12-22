@@ -1020,7 +1020,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     // Noted: the ids of the eight, and nothing else of them.
     expect((third.payload.told as string[]).slice().sort()).toEqual(eight.map((d) => d.id));
     expect(Object.keys(third.payload).sort()).toEqual(["at", "conversationId", "entry", "kind", "told"]);
-    expect(await deliverOperatorAlert({ ...deps, sql: refusing("last_sent_at", 1), send }, third)).toBe(2);
+    expect(await deliverOperatorAlert({ ...deps, sql: refusing("SET last_sent_at", 1), send }, third)).toBe(2);
     expect(to.slice().sort()).toEqual(people.map((_, i) => `/send/p${i}x27`).sort());
     expect(await deliverOperatorAlert({ ...deps, send }, await claim())).toBe(0);
     expect(to).toHaveLength(10);

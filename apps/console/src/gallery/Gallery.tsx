@@ -367,6 +367,7 @@ function Components({ scheme }: { scheme: Scheme }) {
           ))}
           <Badge variant="count">3</Badge>
           <Badge variant="count">128</Badge>
+          <Badge variant="tally">2</Badge>
         </Row>
       </Group>
       <Group title="Field · Input · Label">

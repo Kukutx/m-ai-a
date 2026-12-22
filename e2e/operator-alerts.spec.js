@@ -883,6 +883,28 @@ test("an export asked for once the sign-in has ended asks to sign in again", asy
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
+for (const [what, place, button] of [
+  ["conversations as CSV", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "CSV", exact: true })],
+  ["conversations as NDJSON", "conversations", (page) => page.getByRole("group", { name: "Export the last 30 days:" }).getByRole("button", { name: "NDJSON", exact: true })],
+  ["the usage figures", "overview", (page) => page.getByRole("button", { name: "Export", exact: true }).first()],
+]) {
+  test(`the first request refused once the sign-in has ended is an export (${what}): one dialog, and it can be used`, async ({ page }) => {
+    allowConsoleError(page, /status of 401/);
+    await prepare(page);
+    const id = await signInAs(page, "admin");
+    await page.goto(`/admin/#/${place}`);
+    await expect(button(page)).toBeVisible();
+    await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
+    await button(page).click();
+    const again = page.getByRole("dialog", { name: "Sign in again" });
+    await expect(again).toBeVisible();
+    // Nothing lies over it: its buttons take a click.
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await again.getByRole("button", { name: "Go to the sign-in page" }).click({ timeout: 5000 });
+    await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  });
+}
+
 test("a click on a notification leaves a reply to that very request alone; with the sign-in ended, it opens its request once signed in again", async ({ page, context, request, baseURL }) => {
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);

@@ -737,11 +737,13 @@ export async function pushToDevices(
   return sent;
 }
 
-/** The devices of these people whose console sign-in still lasts. */
-export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
+/** The devices of these people whose console sign-in still lasts; `failing`: something was sent there and nothing ever arrived. */
+export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string; failing?: boolean })[]> {
   if (!users.length) return [];
-  return sql<(DeviceRow & { user_id: string })[]>`
-    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who FROM operator_push_devices d
+  return sql<(DeviceRow & { user_id: string; failing?: boolean })[]>`
+    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who,
+      d.last_sent_at IS NULL AND d.failures > 0 AS failing
+    FROM operator_push_devices d
     JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
     JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
     WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()
