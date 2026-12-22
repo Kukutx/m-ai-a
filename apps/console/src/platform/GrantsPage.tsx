@@ -40,6 +40,7 @@ export function GrantsPage() {
           <Label htmlFor={id}>{t("State")}</Label>
           <NativeSelect
             id={id}
+            className="w-full sm:w-fit"
             value={search.status ?? ""}
             onChange={(e) => void navigate({ to: "/platform/access", search: e.target.value ? { status: e.target.value as GrantStatus } : {}, replace: true })}
           >

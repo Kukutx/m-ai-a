@@ -2,8 +2,9 @@
  * Rows of facts, by the room they have: the width of the table's own box (a container query), not the screen's, so the
  * side menu, a dialog and the text size all count.
  *
- * - From 32rem, a table. The columns that do not fit beside the name stand in a line under the row instead, as wide as the
- *   table (the ones not marked `glance` first), so no table scrolls sideways and no row becomes a tall card on a tablet.
+ * - From 32rem, a table. One that fits whole, no word broken and no column of one word a line, is drawn as it comes. Else the columns that do not fit
+ *   beside the name stand in a line under the row (the ones not marked `glance` first), each value at the same place in
+ *   every row, so no table scrolls sideways and no row becomes a tall card on a tablet.
  * - Below, on a phone, a list: each row says its name and the one or two values people look for (`glance`), and a tap
  *   anywhere on that head opens the others under it, as the classic console's lists (static/admin/lib/foldRows.js). A row
  *   whose values all show, or with only one, has nothing to open.
@@ -25,8 +26,10 @@ export interface Column<T> {
   cell: (row: T) => React.ReactNode;
   /** A figure: aligned right. */
   numeric?: boolean;
-  /** A value of several parts or lines: on phones it sits under its label, aligned with it, not at the right. */
+  /** A value of several parts or lines: on phones it sits under its label, not beside it. */
   stack?: boolean;
+  /** Left out on phones, where opening the row's subject says it. */
+  wide?: boolean;
   /** The row's menu («⋯»): at the row's end, without a heading in sight. */
   corner?: boolean;
   /**
@@ -42,25 +45,41 @@ const CORNER = "w-px text-end";
 /** Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card. */
 const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:whitespace-normal";
 
+/** Beside or under its label, a figure of two lines starts where the label's value does, not at the right. */
+const START = "[&>.items-end]:items-start";
+/** While a part is measured, no word of it is broken. */
+const WORDS = "**:[overflow-wrap:normal]!";
+/** What of a table's cells may wrap: the names, and the `stack` columns. */
+const PARTS = "[data-slot=row-name],[data-slot=row-part]";
+/** The widest name, up to 14rem, and what each part (the names' first) needs so that no word of it breaks. */
+interface Least {
+  name: number;
+  words: number[];
+}
+
 /**
- * How many columns do not fit beside the name, how wide the name is at least, and in a `fill` table the room to add after
- * each column (px), measured again when the box, the rows, the columns or the fonts loaded change.
+ * How many columns do not fit beside the name, how wide the name is at least (once the table does not fit as it comes),
+ * and in a `fill` table the room to add after each column (px), measured again when the box, the rows, the columns or the
+ * fonts loaded change.
  */
 function useRoom(rows: readonly unknown[], columns: number, most: number, fill: boolean) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const [fonts, setFonts] = React.useState(0);
   const [under, setUnder] = React.useState(0);
-  // null: not measured yet, each name is drawn as wide as its words, up to 14rem: the widest of them is the least the
-  // column may have, so names wrap at a few words, not at every one, before a column leaves the table.
-  const [name, setName] = React.useState<number | null>(null);
+  // null: not measured yet, each part is drawn at its own least width.
+  const [least, setLeast] = React.useState<Least | null>(null);
+  // Whether the least widths hold: only once the table, drawn as it comes, breaks a word or passes its box. Then names wrap
+  // at a few words, not at every one, before a column leaves the table.
+  const [tight, setTight] = React.useState(fill);
   // null: not measured yet, the table is drawn as wide as its content.
   const [spare, setSpare] = React.useState<number | null>(null);
   const [measured, setMeasured] = React.useState({ width, fonts, rows, columns });
   if (measured.width !== width || measured.fonts !== fonts || measured.rows !== rows || measured.columns !== columns) {
     setMeasured({ width, fonts, rows, columns });
     setUnder(0);
-    setName(null);
+    setLeast(null);
+    setTight(fill);
     setSpare(null);
   }
   // The box is as wide as its place on the page whatever it holds (container-type: inline-size), so what is decided here
@@ -76,17 +95,31 @@ function useRoom(rows: readonly unknown[], columns: number, most: number, fill: 
     document.fonts?.addEventListener?.("loadingdone", loaded);
     return () => document.fonts?.removeEventListener?.("loadingdone", loaded);
   }, []);
-  // Before the page is painted: the name's least width, then one column less at a time until the table fits (at most `most`
-  // times), then once its room.
+  // Before the page is painted: the least widths, then whether the table fits as it comes; if not, one column less at a time
+  // until it does (at most `most` times), then once its room.
   React.useLayoutEffect(() => {
     const frame = box.current?.querySelector<HTMLElement>("[data-slot=table-container]");
     const table = frame?.querySelector("table");
     if (!frame || !table) return;
-    if (name === null) setName(Math.max(0, ...Array.from(table.querySelectorAll<HTMLElement>("[data-slot=row-name]"), (el) => Math.ceil(el.offsetWidth))));
-    else if (under < most && frame.scrollWidth > frame.clientWidth + 1) setUnder(under + 1);
+    const past = frame.scrollWidth > frame.clientWidth + 1;
+    if (least === null) {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const parts = Array.from(table.querySelectorAll<HTMLElement>(PARTS));
+      const across = Math.max(1, table.querySelector("tbody tr")?.querySelectorAll(PARTS).length ?? 1);
+      const widest = (all: number[]) => all.reduce<number[]>((most, width, i) => ((most[i % across] = Math.max(most[i % across] ?? 0, width)), most), []);
+      const whole = widest(parts.map((el) => el.offsetWidth));
+      for (const el of parts) el.style.width = "min-content";
+      const longest = widest(parts.map((el) => el.offsetWidth));
+      for (const el of parts) el.style.width = "";
+      // A few words a line too, where there are as many: 10rem for a name, 7rem for the others.
+      setLeast({ name: Math.ceil(whole[0] ?? 0), words: longest.map((word, i) => Math.max(word, Math.min(whole[i] ?? 0, (i ? 7 : 10) * rem))) });
+    } else if (!tight) {
+      const widths = Array.from(table.querySelector("tbody tr")?.querySelectorAll<HTMLElement>(PARTS) ?? [], (el) => el.offsetWidth);
+      if (past || widths.some((width, i) => width + 1 < (least.words[i] ?? 0))) setTight(true);
+    } else if (under < most && past) setUnder(under + 1);
     else if (fill && spare === null) setSpare(Math.max(0, Math.floor((frame.clientWidth - table.offsetWidth) / Math.max(1, columns - under - 1))));
   });
-  return { box, under, name, spare };
+  return { box, under, measured: least !== null, name: tight ? (least?.name ?? null) : null, spare };
 }
 
 export function DataTable<T>({
@@ -107,8 +140,8 @@ export function DataTable<T>({
   const corner = rest.filter((c) => c.corner);
   const facts = rest.filter((c) => !c.corner);
   // The first to leave the table: what is not worth a glance, then the wide ones, each from the last.
-  const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance)) - Number(Boolean(b.glance)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
-  const { box, under, name, spare } = useRoom(rows, columns.length, leaving.length, fill);
+  const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance || a.wide)) - Number(Boolean(b.glance || b.wide)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
+  const { box, under, measured, name, spare } = useRoom(rows, columns.length, leaving.length, fill);
   if (!first) return null;
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));
@@ -120,9 +153,14 @@ export function DataTable<T>({
    *  a `stack` one less than 10rem, a column leaves the table instead. */
   const content = (c: Column<T>, r: T) => {
     if (short(c)) return <div className={cn("whitespace-nowrap", room(c))}>{c.cell(r)}</div>;
-    if (c !== first) return <div className={cn("min-w-40", fill ? "max-w-xl" : "max-w-96", room(c))}>{c.cell(r)}</div>;
+    if (c !== first)
+      return (
+        <div data-slot="row-part" className={cn(!measured ? cn(WORDS, "w-max max-w-40") : fill ? "max-w-xl" : "max-w-96", name && "min-w-40", room(c))}>
+          {c.cell(r)}
+        </div>
+      );
     return (
-      <div data-slot="row-name" className={cn(name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96", name && "min-w-(--name)", room(c))}>
+      <div data-slot="row-name" className={cn(!measured ? cn(WORDS, "w-max max-w-56") : fill ? "max-w-4xl" : "max-w-96", name && "min-w-(--name)", room(c))}>
         {c.cell(r)}
       </div>
     );
@@ -131,7 +169,7 @@ export function DataTable<T>({
     <div ref={box} className="@container/rows text-card-foreground tabular-nums">
       <ul className="divide-y rounded-lg border bg-card @lg/rows:hidden" aria-label={label}>
         {rows.map((r) => (
-          <PhoneRow key={rowKey(r)} row={r} first={first} facts={facts} corner={corner} />
+          <PhoneRow key={rowKey(r)} row={r} first={first} facts={facts.filter((c) => !c.wide)} corner={corner} />
         ))}
       </ul>
       <div className="hidden @lg/rows:block">
@@ -159,12 +197,12 @@ export function DataTable<T>({
                   {moved.size ? (
                     <TableRow part="rest">
                       <TableCell colSpan={beside.length}>
-                        {/* Its own words never widen the columns above it (contain). */}
-                        <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
+                        {/* Its own words never widen the columns above it (contain); every row has the same places. */}
+                        <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (
                             <div key={f.head} className="flex min-w-0 gap-1.5">
                               <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
-                              <dd className="min-w-0">{f.cell(r)}</dd>
+                              <dd className={cn("min-w-0", START)}>{f.cell(r)}</dd>
                             </div>
                           ))}
                         </dl>
@@ -253,11 +291,11 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>
           <dl className={cn("flex flex-col gap-1.5 text-sm", WRAPS)}>
-            {/* Label left, value right; a long value moves under its label instead of squeezing it. */}
+            {/* Each value beside its label, or under it where it is long or of several parts: one left edge. */}
             {shown.map((c) => (
-              <div key={c.head} className={c.stack ? "flex flex-col gap-1" : "flex flex-wrap justify-between gap-x-4"}>
+              <div key={c.head} className={c.stack ? "flex flex-col gap-1" : "flex flex-wrap gap-x-2"}>
                 <dt className="text-muted-foreground">{c.head}</dt>
-                <dd className={c.stack ? undefined : "ms-auto text-right"}>{c.cell(row)}</dd>
+                <dd className={cn("min-w-0", START)}>{c.cell(row)}</dd>
               </div>
             ))}
           </dl>
