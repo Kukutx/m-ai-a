@@ -99,6 +99,8 @@ export default {
         mediaFailed: "ファイルを受け取れませんでした。写真と、10 MB までの PDF、Word、テキスト文書を送信できます。",
         exportWords: ["エクスポート", "データをエクスポート", "データのコピー"],
         eraseWords: ["データを削除", "私のデータを削除"],
+        noWords: ["いいえ", "いや"],
+        dontErase: ["削除しないで", "消さないで", "削除はしないで", "削除したくない", "消したくない"],
         exportHeader: "このチャットでの過去 {days} 日間の会話のコピー（{count} 件のメッセージ）:",
         exportNone: "この連絡先で保存されている会話はありません。",
         exportRecent: "最新の {count} 件のメッセージです。",
