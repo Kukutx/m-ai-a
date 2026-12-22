@@ -16,7 +16,7 @@ import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { hoursStatus } from "../runs/hours.js";
-import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps } from "./alerts.js";
+import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps, type AlertJob } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { getTeam, hoursForTeam } from "./teams.js";
 
@@ -129,15 +129,13 @@ async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<Al
 /**
  * The `operator_escalation` job: sends the request alert to the administrators it did not reach, only while the request
  * still waits, nobody has it, in the same group since the same arrival, within the group's hours (or the organization's;
- * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. Sent at most
- * once: a failure is not tried again. Returns how many computers it reached.
+ * none: always), and the reminder is not «No reminder» now; read again before each batch of computers. Returns how
+ * many computers it reached before its job went on (pushToDevices).
  */
-export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
+export async function deliverOperatorEscalation(deps: AlertDeps, job: AlertJob): Promise<number> {
   const { sql } = deps;
   const p = job.payload as Partial<EscalationPayload>;
   if (!p.conversationId || !p.teamId || !p.since) return 0;
-  const keys = await pushKeys(deps);
-  if (!keys) return 0;
   /** The request now, while the escalation still holds; null once it does not. */
   const holding = async () => {
     const [conv] = await sql<(AlertConversation & { site: string; since: string })[]>`
@@ -159,12 +157,15 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRo
   if (!conv) return 0;
   const devices = await reachable(conv);
   if (!devices.length) return 0;
+  // After the request: one already taken or ended closes the job quietly, also where the key pair cannot be read.
+  const keys = await pushKeys(deps, { toSend: true });
+  if (!keys) return 0;
   // Read again before each batch of computers, as the request alert: one taken meanwhile sends no more.
   const still = async () => {
     const now = await holding();
     return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
   };
-  return pushToDevices(deps, keys, devices, (language) => alertPayload("request", language, conv.site, conv.id), still);
+  return pushToDevices(deps, keys, devices, (language) => alertPayload("request", language, conv.site, conv.id), still, job);
 }
 
 /** What an administrator may do: change the settings and answer visitors. */
