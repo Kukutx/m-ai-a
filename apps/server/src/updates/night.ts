@@ -116,6 +116,9 @@ export type NightDecision = { due: true; version: string } | { due: false; reaso
 
 const DAY_MS = 86_400_000;
 
+/** A run still «running» after NIGHT_RUN_LIMIT_MS: it will tell no outcome. */
+export const staleRun = (run: NightUpdateRun, now: Date): boolean => run.outcome === "running" && now.getTime() - Date.parse(run.startedAt) >= NIGHT_RUN_LIMIT_MS;
+
 /** Whether the host should update now, and to which version. */
 export function nightDue(x: {
   /** Whether whoever runs the server allows it (NIGHT_UPDATE). */
@@ -145,8 +148,9 @@ export function nightDue(x: {
   if (x.check?.notesFailed || next.notesMissing || next.notes.some((v) => v.sections.some((s) => s.heading === BEFORE && s.items.length > 0))) {
     return { due: false, reason: "needs_person" };
   }
-  // An interrupted run tells nothing about the version: it is tried again.
-  if (x.lastRun?.version === next.version && x.lastRun.step !== "interrupted") return { due: false, reason: "already_tried" };
+  // An interrupted run tells nothing about the version: it is tried again. So is one still «running» past the limit,
+  // which the claim then closes as interrupted.
+  if (x.lastRun?.version === next.version && x.lastRun.step !== "interrupted" && !staleRun(x.lastRun, x.now)) return { due: false, reason: "already_tried" };
   return { due: true, version: next.version };
 }
 
@@ -164,6 +168,7 @@ export async function readNightRun(sql: Tx): Promise<NightUpdateRun | null> {
     finishedAt: typeof v.finishedAt === "string" ? v.finishedAt : null,
     outcome: (OUTCOMES as readonly unknown[]).includes(v.outcome) ? (v.outcome as NightUpdateRun["outcome"]) : "running",
     step: (STEPS as readonly unknown[]).includes(v.step) ? (v.step as NightUpdateRun["step"]) : null,
+    running: typeof v.running === "string" ? v.running : null,
   };
 }
 
@@ -190,7 +195,11 @@ export async function claimNightRun(sql: Tx, version: string, from: string, now:
  */
 export async function closeStaleNightRun(sql: Tx, now: Date): Promise<NightUpdateRun | null> {
   const run = await readNightRun(sql);
-  if (!run || run.outcome !== "running" || now.getTime() - Date.parse(run.startedAt) < NIGHT_RUN_LIMIT_MS) return null;
+  return run && staleRun(run, now) ? closeNightRunInterrupted(sql, run, now) : null;
+}
+
+/** Closes `run` as interrupted if it is still the run recorded and still «running»; null when another caller did. */
+export async function closeNightRunInterrupted(sql: Tx, run: NightUpdateRun, now: Date): Promise<NightUpdateRun | null> {
   const done: NightUpdateRun = { ...run, finishedAt: now.toISOString(), outcome: "failed", step: "interrupted" };
   const rows = await sql`
     UPDATE instance_settings SET value = ${sql.json(done as never)}, updated_at = now()
@@ -221,7 +230,7 @@ export async function finishNightRun(sql: Tx, x: { outcome: "ok" | "failed"; ste
   const run = await readNightRun(sql);
   if (!run || run.outcome !== "running") return null;
   const ok = x.outcome === "ok" && x.running === run.version;
-  const done: NightUpdateRun = { ...run, finishedAt: x.now.toISOString(), outcome: ok ? "ok" : "failed", step: ok ? null : (x.step ?? "update") };
+  const done: NightUpdateRun = { ...run, finishedAt: x.now.toISOString(), outcome: ok ? "ok" : "failed", step: ok ? null : (x.step ?? "update"), running: x.running };
   await sql`UPDATE instance_settings SET value = ${sql.json(done as never)}, updated_at = now() WHERE key = ${NIGHT_RUN_KEY}`;
   return done;
 }

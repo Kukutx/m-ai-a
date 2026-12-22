@@ -33,6 +33,8 @@ export const NightUpdateRun = z.object({
    * run told no outcome within NIGHT_RUN_LIMIT (the host restarted, or a step hung), so the version is tried again.
    */
   step: z.enum(["backup", "update", "interrupted"]).nullable(),
+  /** The version the server ran when the outcome was recorded; null while running, or for a run recorded before it. */
+  running: z.string().nullable().optional(),
 });
 export type NightUpdateRun = z.infer<typeof NightUpdateRun>;
 

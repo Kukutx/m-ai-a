@@ -177,6 +177,10 @@ for _ in $(seq 1 60); do
   docker compose exec -T server node -e "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null && break
   sleep 2
 done
+# The version the server runs, as a number in .env from now on (VERSION=latest included): the nightly update goes only
+# forward from it, and a later `docker compose up` stays on it.
+pinversion() { local id v; id=$(docker compose ps -q server 2>/dev/null | head -1 || true); v=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true); if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then sed -i -E "s/^M_AI_A_VERSION=.*/M_AI_A_VERSION=$v/" .env; fi; }
+grep -qE '^M_AI_A_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' .env || pinversion
 
 say "First-run setup"
 if [ ! -f first-run.txt ]; then

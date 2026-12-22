@@ -17,7 +17,7 @@ function lastRunText(run, running, now = Date.now()) {
   if (run.outcome === "running") return tx("Nightly update to version {0} started on {1}.", run.version, fmtDate(run.startedAt));
   if (run.outcome === "ok") return tx("Last nightly update: from version {0} to {1}, on {2}.", run.from, run.version, fmtDate(run.finishedAt ?? run.startedAt));
   // The new version runs, but a step of the update after its start failed.
-  if (run.step === "update" && running === run.version) return tx("The nightly update installed version {0} on {1}, but one of its steps failed: whoever manages the server checks the messages of upgrade.sh.", run.version, fmtDate(run.finishedAt ?? run.startedAt));
+  if (run.step === "update" && (run.running ?? running) === run.version) return tx("The nightly update installed version {0} on {1}, but one of its steps failed: whoever manages the server checks the messages of upgrade.sh.", run.version, fmtDate(run.finishedAt ?? run.startedAt));
   return run.step === "backup"
     ? tx("The nightly update to version {0} on {1} did not start: the database backup failed.", run.version, fmtDate(run.finishedAt ?? run.startedAt))
     : tx("The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.", run.version, fmtDate(run.finishedAt ?? run.startedAt));

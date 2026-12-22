@@ -15,7 +15,7 @@ import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
 import type { Mailer, MailMessage } from "../src/lib/mail.js";
 import { createServices } from "../src/services.js";
-import { claimNightRun, closeStaleNightRun, inWindow, nightCommand, nightDue, nightMail, nightSetting, type NightSetting } from "../src/updates/night.js";
+import { claimNightRun, closeNightRunInterrupted, inWindow, readNightRun, nightCommand, nightDue, nightMail, nightSetting, type NightSetting } from "../src/updates/night.js";
 import type { UpdateCheck } from "../src/updates/releases.js";
 
 const at = (iso: string) => new Date(iso);
@@ -96,6 +96,10 @@ describe("the nightly update's window and decision", () => {
     expect(due({ lastRun: { ...tried, version: "1.0.55", from: "1.0.54" } })).toEqual({ due: true, version: "1.0.56" });
     // An interrupted run says nothing about the version: it is tried again.
     expect(due({ lastRun: { ...tried, step: "interrupted" } })).toEqual({ due: true, version: "1.0.56" });
+    // So is a run still «running» after two hours; one started within them is not.
+    const running = { ...tried, finishedAt: null, outcome: "running" as const, step: null };
+    expect(due({ lastRun: { ...running, startedAt: "2026-12-22T00:30:00.000Z" } })).toEqual({ due: true, version: "1.0.56" });
+    expect(due({ lastRun: { ...running, startedAt: "2026-12-22T01:00:00.000Z" } })).toEqual({ due: false, reason: "already_tried" });
   });
 
   it("e-mails versions and the step that failed, in the installation's language", () => {
@@ -229,7 +233,8 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     // «ok» from a server that still runs the old version is a failed update.
     expect(await host(["report", "--outcome", "ok"])).toBe(0);
     const run = (await call("GET", tokens.owner!)).body.night.lastRun;
-    expect(run).toMatchObject({ version: next, outcome: "failed", step: "update" });
+    // With the version the server ran then: Settings' line does not change after a later update by hand.
+    expect(run).toMatchObject({ version: next, outcome: "failed", step: "update", running: version });
     expect(sent.map((m) => m.to).sort()).toEqual(["admin@example.com", "owner@example.com"]);
     expect(sent[0]!.text).toContain(next);
     // Reported once: nothing waits for an outcome any more.
@@ -288,8 +293,10 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(await host(["due", "--claim"], { now: "2026-12-25T01:00:00Z" })).toBe(3);
     expect(printed.at(-1)).toBe("not due: already_tried");
     expect(sent).toHaveLength(0);
-    // A dry run two and a half hours on changes nothing and e-mails nobody.
-    expect(await host(["due", "--now", "2026-12-25T02:30:00Z"], { now: "2026-12-25T02:30:00Z" })).toBe(3);
+    // As the host's script asks two and a half hours on: first without a claim, which says it is due (the run will
+    // tell nothing) but changes nothing and e-mails nobody, then with the claim.
+    expect(await host(["due"], { now: "2026-12-25T02:30:00Z" })).toBe(0);
+    expect(printed.at(-1)).toBe(`version=${later}`);
     expect(sent).toHaveLength(0);
     expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: later, outcome: "running" });
     // Two and a half hours on (03:30 in Rome, in the window): interrupted, e-mailed once, and claimed again.
@@ -304,7 +311,9 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
 
   it("lets one of two callers close a run that never told its outcome", async () => {
     await sql`UPDATE instance_settings SET value = ${sql.json({ version: "9.9.8", from: version, startedAt: "2026-12-26T00:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
-    const both = await Promise.all([closeStaleNightRun(sql, at("2026-12-26T03:00:00Z")), closeStaleNightRun(sql, at("2026-12-26T03:00:00Z"))]);
+    // Both read the run before either closes it.
+    const run = (await readNightRun(sql))!;
+    const both = await Promise.all([closeNightRunInterrupted(sql, run, at("2026-12-26T03:00:00Z")), closeNightRunInterrupted(sql, run, at("2026-12-26T03:00:00Z"))]);
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(both.find(Boolean)).toMatchObject({ outcome: "failed", step: "interrupted" });
   });

@@ -24,7 +24,7 @@ const slash = (path: string) => path.replace(/\\/g, "/");
  * nightly update and runs 1.0.55); `term`: the script is sent SIGTERM once upgrade.sh has started, which then puts
  * the previous version back.
  */
-function run(o: { args?: string[]; answer?: [string, number]; backup?: number | string; upgrade?: number | string; env?: string; term?: boolean } = {}) {
+function run(o: { args?: string[]; answer?: [string, number]; backup?: number | string; upgrade?: number | string; env?: string; term?: boolean; label?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ga-night-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -35,7 +35,9 @@ function run(o: { args?: string[]; answer?: [string, number]; backup?: number | 
     chmodSync(path, 0o755);
   };
   const [text, code] = o.answer ?? ["version=1.0.56", 0];
-  script(join(bin, "docker"), `echo "docker $*" >> "${log}"\ncase "$*" in *" due"*) echo '${text}'; exit ${code} ;; esac\nexit 0`);
+  // The running server's container and its image's version label (`label`), not logged.
+  const inspect = `case "$*" in "compose ps -q server") echo c0ffee; exit 0 ;; inspect*) echo '${o.label ?? ""}'; exit 0 ;; esac`;
+  script(join(bin, "docker"), `${inspect}\necho "docker $*" >> "${log}"\ncase "$*" in *" due"*) echo '${text}'; exit ${code} ;; esac\nexit 0`);
   script(join(bin, "flock"), "exit 0");
   const body = (x: number | string | undefined) => (typeof x === "string" ? x : `exit ${x ?? 0}`);
   const started = slash(join(dir, "started"));
@@ -115,8 +117,17 @@ describe.skipIf(!hasBash)("night-upgrade.sh", () => {
     ] as const) {
       const r = run({ answer: [answer, 0], env });
       expect(r.status).toBe(1);
-      expect(r.err).toContain("not newer than M_AI_A_VERSION");
+      expect(r.err).toContain("not newer than the version this host runs");
       expect(r.calls).toEqual(["cli due"]);
+    }
+    // No version number in .env (or no line at all): the running image's version label, read on the host.
+    for (const env of ["NIGHT_UPDATE=true\nM_AI_A_VERSION=latest\n", "NIGHT_UPDATE=true\n"]) {
+      expect(run({ env, label: "1.0.55" }).calls).toContain("upgrade.sh 1.0.56");
+      expect(run({ env, label: "1.0.56" }).calls).toEqual(["cli due"]);
+      const unknown = run({ env, label: "" });
+      expect(unknown.status).toBe(1);
+      expect(unknown.err).toContain("unknown");
+      expect(unknown.calls).toEqual(["cli due"]);
     }
     // 1.0.10 is newer than 1.0.9.
     expect(run({ answer: ["version=1.0.10", 0], env: "NIGHT_UPDATE=true\nM_AI_A_VERSION='1.0.9'\n" }).calls).toContain("upgrade.sh 1.0.10");
@@ -186,4 +197,29 @@ describe.skipIf(!hasBash)("the update command written into .env", () => {
       }
     });
   }
+});
+
+/** install.sh writes the version the server runs into .env when it was installed as "latest" (1.0.55). */
+describe.skipIf(!hasBash)("install.sh pins the running version", () => {
+  const pin = (env: string, label: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "ga-pin-"));
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "docker"), `#!/usr/bin/env bash\ncase "$*" in "compose ps -q server") echo c0ffee ;; inspect*) echo '${label}' ;; esac\nexit 0\n`);
+    chmodSync(join(bin, "docker"), 0o755);
+    writeFileSync(join(dir, ".env"), env);
+    const text = readFileSync(join(REPO, "deploy", "single-server", "install.sh"), "utf8").split("\n");
+    const lines = text.filter((l) => l.startsWith("pinversion() {") || l.startsWith("grep -qE '^M_AI_A_VERSION="));
+    expect(lines).toHaveLength(2);
+    const r = spawnSync("bash", ["-c", `set -euo pipefail; cd "$1"; ${lines.join("\n")}`, "sh", slash(dir)], { encoding: "utf8", env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } });
+    expect(r.status).toBe(0);
+    return readFileSync(join(dir, ".env"), "utf8");
+  };
+
+  it("replaces latest by the image's version, and leaves a version number or an unknown label alone", () => {
+    expect(pin("A=1\nM_AI_A_VERSION=latest\nB=2\n", "1.0.55")).toBe("A=1\nM_AI_A_VERSION=1.0.55\nB=2\n");
+    expect(pin("M_AI_A_VERSION=1.0.54\n", "1.0.55")).toBe("M_AI_A_VERSION=1.0.54\n");
+    expect(pin("M_AI_A_VERSION=latest\n", "")).toBe("M_AI_A_VERSION=latest\n");
+    expect(pin("M_AI_A_VERSION=latest\n", "latest")).toBe("M_AI_A_VERSION=latest\n");
+  });
 });

@@ -3,7 +3,8 @@
 # server's .env has NIGHT_UPDATE=true, «Aggiorna automaticamente di notte» is on in the console (Settings, Updates),
 # the time is within its window and the daily check found a newer version not tried yet, published at least
 # NIGHT_UPDATE_MIN_AGE_DAYS ago, whose notes ask nothing of a person. This host checks again on its own that it is
-# allowed (.env) and that the version is newer than the one in .env (M_AI_A_VERSION): never a downgrade. Then:
+# allowed (.env) and that the version is newer than the one it runs (M_AI_A_VERSION in .env, or, where that is no
+# version number such as "latest", the version label of the server's running image): never a downgrade. Then:
 # ./backup.sh, ./upgrade.sh <version> (readiness, and the previous version back when the new one is not ready), each
 # under a time limit (NIGHT_BACKUP_TIMEOUT, NIGHT_UPGRADE_TIMEOUT in .env, in minutes, or seconds with "s"; 30 and 45
 # by default; together at most 80, so a run always ends within the server's two hours), and the server e-mails the
@@ -74,9 +75,18 @@ exec 8>.night-upgrade.lock
 flock -n 8 || exit 0
 cli() { docker compose exec -T server node dist/cli/updates.js "$@"; }
 
+# The version this host runs: M_AI_A_VERSION in .env, else the version label of the running server's image (read on
+# the host: the server cannot change it).
+current=$(envval M_AI_A_VERSION)
+[ -n "$current" ] || current=$(envval EMBED_ASSISTANT_VERSION) # alias until 1.0.48
+if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  id=$(docker compose ps -q server 2>/dev/null | head -1 || true)
+  current=$( [ -z "$id" ] || docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$id" 2>/dev/null || true)
+fi
+
 # Asks the server; sets v to the version it names, newer than this host's, or ends the script.
 ask() {
-  local out rc current
+  local out rc
   set +e
   out=$(cli due "$@" ${now[@]+"${now[@]}"})
   rc=$?
@@ -95,11 +105,9 @@ ask() {
     echo "$(stamp) night update: unexpected answer from the server" >&2
     exit 1
   fi
-  # Only forward from the version this host runs, by its own .env.
-  current=$(envval M_AI_A_VERSION)
-  [ -n "$current" ] || current=$(envval EMBED_ASSISTANT_VERSION) # alias until 1.0.48
+  # Only forward from the version this host runs.
   if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$v" = "$current" ] || [ "$(printf '%s\n%s\n' "$current" "$v" | sort -V | tail -1)" != "$v" ]; then
-    echo "$(stamp) night update: the server names $v, which is not newer than M_AI_A_VERSION in .env (${current:-none}): nothing done" >&2
+    echo "$(stamp) night update: the server names $v, which is not newer than the version this host runs (${current:-unknown: M_AI_A_VERSION in .env is no version number and the image has no version label}): nothing done" >&2
     exit 1
   fi
 }
@@ -121,9 +129,12 @@ child=
 run_step() {
   local limit=$1
   shift
+  local rc=0
   timeout --kill-after="$GRACE" "$limit" "$@" &
   child=$!
-  wait "$child"
+  wait "$child" || rc=$?
+  child=
+  return "$rc"
 }
 report_failed() {
   [ -z "$reported" ] || return 0
