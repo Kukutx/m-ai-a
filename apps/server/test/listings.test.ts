@@ -55,6 +55,7 @@ describe("questions that ask how many there are", () => {
       "有几种证件？",
       "What is the number of the libraries in the city?",
       "Wie viele Bibliotheken gibt es?",
+      "How many male doctors are there?",
     ])
       expect(asksHowMany(q), q).toBe(true);
   });
@@ -104,6 +105,9 @@ describe("questions that ask how many there are", () => {
       "Qual è il totale delle sanzioni?",
       "What is the number of the town hall?",
       "What is the number of my case?",
+      "What is the number of the municipality?",
+      "What is the number of the mayor's office?",
+      "What is the number of the hospital?",
       "orari dell'anagrafe",
       "chi è il sindaco?",
       "",
