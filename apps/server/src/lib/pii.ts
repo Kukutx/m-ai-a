@@ -179,10 +179,11 @@ function markdownLink(s: string, at: number, end: number, defined: Set<string>):
 
 /**
  * A label right before the detail itself («【电话】010-12345678», «[Telefon] +49 30 1234567», «[email]: info@example.org»):
- * the value is there, so the label is no placeholder in its place.
+ * the value is there, so the label is no placeholder in its place. A number counts as the detail only
+ * with at least the 8 digits redactPii needs for a phone: «[phone]: 06 1234» stays a placeholder.
  */
 const LABELLED: Partial<Record<string, RegExp>> = {
-  "[phone]": /^[ \t]*[:：]?[ \t]*\+?\d[\d \t./()-]{4,}\d/,
+  "[phone]": /^[ \t]*[:：]?[ \t]*\+?\(?(?:\d[ \t./()-]{0,2}){7,}\d/,
   "[email]": /^[ \t]*[:：]?[ \t]*[^\s@\]]+@[^\s@]+\.[^\s@]+/,
 };
 function placeholderInText(text: string): string | null {

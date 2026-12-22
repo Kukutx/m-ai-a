@@ -138,7 +138,7 @@ describe("texts in the language and form of address (unit)", () => {
   it("takes a label before the detail itself for a label, and a label alone for a placeholder", () => {
     for (const value of ["【电话】010-12345678", "【手机】13812345678", "【邮箱】info@example.org", "【電話】03-1234-5678", "【電話番号】03-1234-5678", "【联系电话】0471-123456", "[Telefon] +49 30 1234567", "[email]: info@example.org"])
       expect(piiPlaceholderIn({ contact: value }), value).toBeNull();
-    for (const [value, hit] of [["【电话】", "[phone]"], ["[Telefon]", "[phone]"], ["[邮箱] 请联系", "[email]"], ["Chiamare [telefono] entro le 12", "[phone]"], ["[phone] 12", "[phone]"]] as const)
+    for (const [value, hit] of [["【电话】", "[phone]"], ["[Telefon]", "[phone]"], ["[邮箱] 请联系", "[email]"], ["Chiamare [telefono] entro le 12", "[phone]"], ["[phone] 12", "[phone]"], ["【电话】06 1234", "[phone]"]] as const)
       expect(piiPlaceholderIn({ contact: value }), value).toBe(hit);
   });
 
