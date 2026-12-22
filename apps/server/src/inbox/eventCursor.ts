@@ -58,15 +58,19 @@ export function eventCursor(sql: Sql, waitMs = EVENT_GAP_WAIT_MS) {
   };
 }
 
-/** The ids a stream went past, looked for again until they show or LATE_MS passed. */
+/**
+ * The ids a stream went past, looked for again until they show or LATE_MS passed. Each event is sent once: the stream
+ * looks here only for ids up to the position it has read (`upTo`; a newer one is still to come in its own read), and
+ * says which ones it sent (`found`), wherever they came from.
+ */
 export function lateEvents() {
   const late = new Map<number, number>();
   return {
     add: (ids: number[]) => ids.forEach((id) => late.set(id, Date.now())),
-    /** The ids still looked for (those past LATE_MS dropped). */
-    ids: (): number[] => {
+    /** The ids up to `upTo` still looked for (those past LATE_MS dropped). */
+    ids: (upTo: number): number[] => {
       for (const [id, at] of late) if (Date.now() - at > LATE_MS) late.delete(id);
-      return [...late.keys()];
+      return [...late.keys()].filter((id) => id <= upTo);
     },
     found: (id: number) => late.delete(id),
   };

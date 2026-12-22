@@ -15,7 +15,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
+import { type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
 import { sendReminders } from "../src/inbox/reminders.js";
@@ -214,7 +214,6 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     app = createApp(s);
     deps = { sql, log, cfg, key: s.secretsKey };
     worker = new JobWorker(sql, log, { operator_escalation: (job) => deliverOperatorEscalation(deps, job).then(() => {}) });
-    forgetPushKeys();
     tenantId = await createTenant(sql, "Ente di prova");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "test", k.hash, k.prefix);

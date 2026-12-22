@@ -11,7 +11,8 @@
  * Who gets one: alertRecipients. Which computers: those whose console sign-in still lasts (a row of
  * operator_push_devices goes with its sign-in: signing out, the sign-in ending, the person removed). Each alert is a
  * job of the queue, sent by one instance; a computer the push service no longer knows (404, 410) is forgotten, and an
- * alert older than a few minutes is dropped.
+ * alert older than a few minutes is dropped. What this server cannot read, saved under a SECRET_KEY it does not have, is
+ * kept: a rotation half done, or an instance still on the former key, forgets no computer.
  */
 import { createECDH, createHmac } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
@@ -19,10 +20,11 @@ import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
-import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
+import { enqueueJob, held, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
 import { eligible, eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
+import { isUnreadable } from "../lib/storedSecrets.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -94,10 +96,15 @@ export async function queueOperatorAlert(
 
 // ------------------------------------------------------------------ the server's key pair (VAPID)
 
-export interface PushKeys {
+export interface KeyPair {
   publicKey: string;
   privateKey: string;
+}
+
+export interface PushKeys extends KeyPair {
   subject: string;
+  /** The pairs used before this one that this server reads: a computer is reached with the pair it registered with. */
+  earlier?: readonly KeyPair[];
 }
 
 type PushConfig = Pick<Config, "WEB_PUSH" | "WEB_PUSH_PUBLIC_KEY" | "WEB_PUSH_PRIVATE_KEY" | "WEB_PUSH_SUBJECT" | "PUBLIC_BASE_URL" | "MAIL_FROM">;
@@ -111,14 +118,14 @@ export function pushSubject(cfg: PushConfig): string {
 }
 
 const KEYS_SETTING = "web-push";
-/** The kept pair once read by this process (per SECRET_KEY, for tests that run several). */
-let keysRead: { key: string; keys: Omit<PushKeys, "subject"> } | null = null;
+/** Pairs kept besides the one in use: each is one more SECRET_KEY the pair in use could not be read with. */
+const EARLIER_PAIRS = 5;
 
 /**
  * The key pair: from the configuration, else the one kept in the database, its private half encrypted with SECRET_KEY.
  * Only read: null with WEB_PUSH off, and while none is kept or the one kept cannot be read (another SECRET_KEY).
- * `make`: made when none is kept, and replaced when it cannot be read (makePushKeys), at start-up and when a computer
- * registers, never on a read. Never logged.
+ * `make`: made when none is kept, and another used when it cannot be read (makePushKeys), at start-up and when a computer
+ * registers, never on a read. Read each time, as another instance may have changed it. Never logged.
  */
 export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; log: Pick<Logger, "warn"> }, opts: { make?: boolean } = {}): Promise<PushKeys | null> {
   const { cfg } = deps;
@@ -134,13 +141,9 @@ export async function pushKeys(deps: { sql: Sql; cfg: PushConfig; key: Buffer; l
     }
     return { publicKey: cfg.WEB_PUSH_PUBLIC_KEY, privateKey: cfg.WEB_PUSH_PRIVATE_KEY, subject };
   }
-  const id = deps.key.toString("base64url").slice(0, 12);
-  if (keysRead?.key !== id) {
-    const keys = opts.make ? await makePushKeys(deps) : openKeys(deps.key, await readKeys(deps.sql));
-    if (!keys) return null;
-    keysRead = { key: id, keys };
-  }
-  return { ...keysRead.keys, subject };
+  const kept = opts.make ? await makePushKeys(deps) : await readKeys(deps.sql);
+  const pair = openPair(deps.key, kept);
+  return pair && { ...pair, subject, earlier: (kept?.earlier ?? []).flatMap((p) => openPair(deps.key, p) ?? []) };
 }
 
 let pairWarned = false;
@@ -155,10 +158,11 @@ export function samePair(publicKey: string, privateKey: string): boolean {
   }
 }
 
-type KeptKeys = { publicKey?: string; privateKey?: string };
-const readKeys = async (sql: Sql): Promise<KeptKeys | null> =>
-  (await sql<{ value: KeptKeys }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING}`)[0]?.value ?? null;
-function openKeys(key: Buffer, v: KeptKeys | null): Omit<PushKeys, "subject"> | null {
+/** The kept pair in use, and those used before it (the newest first), each private half encrypted. */
+type KeptKeys = Partial<KeyPair> & { earlier?: KeyPair[] };
+const readKeys = async (sql: Tx, lock = false): Promise<KeptKeys | null> =>
+  (await sql<{ value: KeptKeys }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING} ${lock ? sql`FOR UPDATE` : sql``}`)[0]?.value ?? null;
+function openPair(key: Buffer, v: Partial<KeyPair> | null | undefined): KeyPair | null {
   if (!v?.publicKey || !v.privateKey) return null;
   try {
     return { publicKey: v.publicKey, privateKey: decrypt(key, v.privateKey) };
@@ -168,86 +172,81 @@ function openKeys(key: Buffer, v: KeptKeys | null): Omit<PushKeys, "subject"> | 
 }
 
 /**
- * Makes the pair when none is kept, and replaces one kept under another SECRET_KEY (a backup restored elsewhere): the
- * computers registered with it can no longer be reached, so they are forgotten, and said so in the log; each person's
- * console registers its computer again when it is next opened.
+ * Makes the pair when none is kept. One kept under another SECRET_KEY (a backup restored elsewhere, a rotation half
+ * done) is set aside, not lost, and an earlier one this key reads is used again, else a new one. The computers registered
+ * with the one set aside stay: they are reached again once its key is in SECRET_KEY_PREVIOUS or back as SECRET_KEY, and
+ * each person's console registers its computer with the pair in use when it is next opened. Said in the log.
  */
-async function makePushKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn"> }): Promise<Omit<PushKeys, "subject">> {
+async function makePushKeys(deps: { sql: Sql; key: Buffer; log: Pick<Logger, "warn"> }): Promise<KeptKeys> {
   const { sql, key } = deps;
-  const read = () => readKeys(sql);
-  const open = (v: KeptKeys | null) => openKeys(key, v);
-  const made = () => {
+  const made = (): KeyPair => {
     const pair = generateVAPIDKeys();
-    return { publicKey: pair.publicKey, privateKey: pair.privateKey, value: { publicKey: pair.publicKey, privateKey: encrypt(key, pair.privateKey) } };
+    return { publicKey: pair.publicKey, privateKey: encrypt(key, pair.privateKey) };
   };
-  let stored = await read();
+  let stored = await readKeys(sql);
   if (!stored) {
     // Two instances starting together: the first pair written is everyone's.
-    const pair = made();
-    await sql`INSERT INTO instance_settings (key, value) VALUES (${KEYS_SETTING}, ${sql.json(pair.value)}) ON CONFLICT (key) DO NOTHING`;
-    stored = await read();
+    await sql`INSERT INTO instance_settings (key, value) VALUES (${KEYS_SETTING}, ${sql.json({ ...made() })}) ON CONFLICT (key) DO NOTHING`;
+    stored = await readKeys(sql);
   }
-  const opened = open(stored);
-  if (opened) return opened;
-  // Kept under another SECRET_KEY: replaced, and the computers subscribed with the old key are forgotten. Only the
-  // value read is replaced: instances starting together all end with the first new pair written.
-  const pair = made();
-  const replaced = await sql.begin(async (tx) => {
-    const rows = await tx`UPDATE instance_settings SET value = ${tx.json(pair.value)}, updated_at = now() WHERE key = ${KEYS_SETTING} AND value = ${tx.json(stored as never)} RETURNING 1`;
-    if (rows.length) await tx`DELETE FROM operator_push_devices`;
-    return rows.length > 0;
+  if (stored && openPair(key, stored)) return stored;
+  // One instance at a time: those starting together all end with what the first one wrote.
+  const { value, changed } = await sql.begin(async (tx) => {
+    const now = (await readKeys(tx, true)) ?? {};
+    if (openPair(key, now)) return { value: now, changed: false };
+    const before = now.earlier ?? [];
+    const back = before.find((p) => openPair(key, p));
+    const aside = now.publicKey && now.privateKey ? [{ publicKey: now.publicKey, privateKey: now.privateKey }] : [];
+    const next: KeptKeys = { ...(back ?? made()), earlier: [...aside, ...before.filter((p) => p !== back)].slice(0, EARLIER_PAIRS) };
+    await tx`
+      INSERT INTO instance_settings (key, value) VALUES (${KEYS_SETTING}, ${tx.json(next as never)})
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`;
+    return { value: next, changed: true };
   });
-  if (replaced) deps.log.warn("the key pair of operator alerts could not be read with this SECRET_KEY: a new one was made, and the computers registered with the old one were forgotten (each registers again when its person opens the console)");
-  const now = open(await read());
-  if (!now) throw new Error("the key pair of operator alerts could not be read after it was replaced");
-  return now;
+  if (changed)
+    deps.log.warn(
+      "the key pair of operator alerts could not be read with this SECRET_KEY: another one is used now. The computers registered with it are kept, and reached again " +
+        "once the key it was saved under is in SECRET_KEY_PREVIOUS; otherwise each registers again when its person opens the console",
+    );
+  return value;
 }
 
 /**
- * With the secrets' rotation (ops/rotateSecrets.ts, which every rotation runs): the computers' push addresses and the kept private key encrypted
- * again with the current SECRET_KEY. Values no configured key reads are left as they are: an address is forgotten at
- * its next alert, and the pair is replaced at the next start (each person's console registers again on its own).
+ * With the secrets' rotation (ops/rotateSecrets.ts, which every rotation runs): the computers' push addresses and the
+ * kept private keys (the pair in use and those before it) encrypted again with the current SECRET_KEY, all of them or
+ * none. Values no configured key reads are left as they are.
  */
 export async function rotateAlertSecrets(sql: Sql, key: Buffer, opts: { dryRun?: boolean } = {}): Promise<{ table: string; column: string; total: number; rotated: number; unreadable: number }[]> {
-  const again = (value: string): string | null | undefined => {
-    if (isCurrent(key, value)) return undefined;
+  const devices = { table: "operator_push_devices", column: "subscription", total: 0, rotated: 0, unreadable: 0 };
+  const pairs = { table: "instance_settings", column: `value (${KEYS_SETTING})`, total: 0, rotated: 0, unreadable: 0 };
+  /** The value under the current key, counted in `report`; as it was when it is already, or when no key reads it. */
+  const again = (value: string, report: typeof devices): string => {
+    report.total++;
+    if (isCurrent(key, value)) return value;
     try {
-      return encrypt(key, decrypt(key, value));
+      const next = encrypt(key, decrypt(key, value));
+      report.rotated++;
+      return next;
     } catch {
-      return null;
+      report.unreadable++;
+      return value;
     }
   };
-  const devices = { table: "operator_push_devices", column: "subscription", total: 0, rotated: 0, unreadable: 0 };
-  const pair = { table: "instance_settings", column: `value (${KEYS_SETTING})`, total: 0, rotated: 0, unreadable: 0 };
   await sql.begin(async (tx) => {
-    const rows = await tx<{ id: string; subscription: string }[]>`SELECT id, subscription FROM operator_push_devices ORDER BY id FOR UPDATE`;
-    devices.total = rows.length;
-    for (const r of rows) {
-      const v = again(r.subscription);
-      if (v === null) devices.unreadable++;
-      else if (v) {
-        devices.rotated++;
-        if (!opts.dryRun) await tx`UPDATE operator_push_devices SET subscription = ${v} WHERE id = ${r.id}`;
-      }
+    const kept = await readKeys(tx, true);
+    if (kept) {
+      const renew = <P extends Partial<KeyPair>>(p: P): P => (p.privateKey ? { ...p, privateKey: again(p.privateKey, pairs) } : p);
+      const next = { ...renew(kept), ...(kept.earlier ? { earlier: kept.earlier.map(renew) } : {}) };
+      if (pairs.rotated && !opts.dryRun) await tx`UPDATE instance_settings SET value = ${tx.json(next as never)}, updated_at = now() WHERE key = ${KEYS_SETTING}`;
     }
-    const [kept] = await tx<{ value: { publicKey?: string; privateKey?: string } }[]>`SELECT value FROM instance_settings WHERE key = ${KEYS_SETTING} FOR UPDATE`;
-    if (kept?.value.privateKey) {
-      pair.total = 1;
-      const v = again(kept.value.privateKey);
-      if (v === null) pair.unreadable++;
-      else if (v) {
-        pair.rotated++;
-        if (!opts.dryRun) await tx`UPDATE instance_settings SET value = ${tx.json({ ...kept.value, privateKey: v })}, updated_at = now() WHERE key = ${KEYS_SETTING}`;
-      }
+    // In id order, as a registration takes them: no deadlock with one.
+    for (const r of await tx<{ id: string; subscription: string }[]>`SELECT id, subscription FROM operator_push_devices ORDER BY id FOR UPDATE`) {
+      const v = again(r.subscription, devices);
+      if (v !== r.subscription && !opts.dryRun) await tx`UPDATE operator_push_devices SET subscription = ${v} WHERE id = ${r.id}`;
     }
   });
-  return [devices, pair];
+  return [devices, pairs];
 }
-
-/** Forget the kept pair read by this process (tests). */
-export const forgetPushKeys = (): void => {
-  keysRead = null;
-};
 
 // ------------------------------------------------------------------ where alerts may go
 
@@ -313,10 +312,13 @@ export function alertPayload(kind: AlertKind | "test", language: AlertLanguage, 
   return { v: 1, kind, title: w[kind], body: site, conversationId, view: kind === "message" ? "mine" : "waiting" };
 }
 
-export type PushSender = (subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys) => Promise<number>;
+/** Sends one notification and answers with the push service's status, 0 when it gave none within `timeoutMs`. */
+export type PushSender = (subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, timeoutMs: number) => Promise<number>;
 
-/** How long one push service may take to answer: an alert to many computers is not held up by a slow one. */
+/** How long one push service may take to answer for one computer. */
 const SEND_TIMEOUT_MS = 5_000;
+/** How long one alert may take in all, whatever its computers and their push services: the next alerts wait for it. */
+const ALERT_TIME_MS = 20_000;
 
 /**
  * Sends one notification: encrypted for the browser (aes128gcm), signed with the server's pair, kept by the push
@@ -328,14 +330,14 @@ const SEND_TIMEOUT_MS = 5_000;
 export const pushSender = (allowPrivate: boolean): PushSender => {
   // The same address checks as the server's other outgoing calls (private networks refused unless allowed), at connect time.
   const fetchGuarded = guardedFetch(allowPrivate);
-  return (subscription, payload, keys) => sendPush(subscription, payload, keys, fetchGuarded);
+  return (subscription, payload, keys, timeoutMs) => sendPush(subscription, payload, keys, timeoutMs, fetchGuarded);
 };
 
 /** `Topic` (RFC 8030: at most 32 characters of base64url): the same for one request on one computer, opaque to the push service. */
 export const alertTopic = (subscription: BrowserSubscription, conversationId: string): string =>
   createHmac("sha256", subscription.keys.auth).update(conversationId).digest("base64url").slice(0, 32);
 
-async function sendPush(subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, fetchGuarded: typeof fetch): Promise<number> {
+async function sendPush(subscription: BrowserSubscription, payload: AlertPayload, keys: PushKeys, timeoutMs: number, fetchGuarded: typeof fetch): Promise<number> {
   try {
     const details = generateRequestDetails(subscription, JSON.stringify(payload), {
       vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
@@ -348,7 +350,7 @@ async function sendPush(subscription: BrowserSubscription, payload: AlertPayload
       redirect: "error",
       headers: details.headers as Record<string, string>,
       body: details.body ? new Uint8Array(details.body) : null,
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     await res.body?.cancel().catch(() => {});
     return res.status;
@@ -357,14 +359,31 @@ async function sendPush(subscription: BrowserSubscription, payload: AlertPayload
   }
 }
 
-/** A device's stored subscription, or null when it cannot be read (another SECRET_KEY) or is malformed. */
-export function openSubscription(key: Buffer, stored: string): BrowserSubscription | null {
+/** A computer's subscription as stored: with the public key of the pair it was registered with (none: before 1.0.56). */
+type StoredSubscription = BrowserSubscription & { pair?: string };
+
+/** What is stored of a computer registered with the pair `keys`, encrypted. */
+export const sealSubscription = (key: Buffer, s: BrowserSubscription, keys: KeyPair): string =>
+  encrypt(key, JSON.stringify({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, pair: keys.publicKey } satisfies StoredSubscription));
+
+/**
+ * How this server reaches a stored computer: its subscription and the pair it was registered with. `kept`: it cannot now
+ * (its address or its pair was saved under a SECRET_KEY this server does not have), and may again. `lost`: what is
+ * stored is no subscription.
+ */
+export function reachOf(key: Buffer, stored: string, keys: PushKeys): { to: BrowserSubscription; keys: PushKeys } | "kept" | "lost" {
+  if (isUnreadable(key, stored)) return "kept";
+  let s: StoredSubscription;
   try {
-    const s = JSON.parse(decrypt(key, stored)) as BrowserSubscription;
-    return typeof s?.endpoint === "string" && typeof s.keys?.p256dh === "string" && typeof s.keys.auth === "string" ? s : null;
+    s = JSON.parse(decrypt(key, stored)) as StoredSubscription;
   } catch {
-    return null;
+    return "lost";
   }
+  if (typeof s?.endpoint !== "string" || typeof s.keys?.p256dh !== "string" || typeof s.keys.auth !== "string") return "lost";
+  const { earlier = [], ...used } = keys;
+  // Registered before 1.0.56: with the first pair there was.
+  const pair = s.pair === undefined ? (earlier.at(-1) ?? used) : [used, ...earlier].find((p) => p.publicKey === s.pair);
+  return pair ? { to: { endpoint: s.endpoint, keys: s.keys }, keys: { ...pair, subject: keys.subject } } : "kept";
 }
 
 /** Failed sends in a row after which a computer is forgotten (it turns alerts on again by opening the console). */
@@ -381,23 +400,54 @@ export interface AlertDeps {
   cfg: PushConfig & Pick<Config, "NODE_ENV" | "WEB_PUSH_HOSTS" | "CONSOLE_IDLE_MINUTES" | "OUTBOUND_ALLOW_PRIVATE_NETWORKS">;
   key: Buffer;
   send?: PushSender;
+  /** Instead of ALERT_TIME_MS (tests). */
+  alertTimeMs?: number;
 }
 
 export interface DeviceRow {
   id: string;
   subscription: string;
   language: string;
+  /** When it was registered. */
+  created_at?: Date;
 }
 
-/** Computers sent to at once; before each such batch, who may still get the alert is read again. */
+/** The job of an alert. As the queue claims it, with its id and attempt: what it told is noted in its row. */
+export type AlertJob = Pick<JobRow, "tenant_id" | "payload"> & Partial<Pick<JobRow, "id" | "attempts">>;
+
+/**
+ * Notes in the job's row the computers about to be told (their ids only), before anything is sent to them: whatever
+ * stops this attempt, the next one passes over them. False when this attempt no longer holds the job (a later one has
+ * it): it sends no more.
+ */
+async function noteTold(sql: Sql, job: Pick<JobRow, "id" | "attempts">, ids: string[]): Promise<boolean> {
+  const noted = await sql`
+    UPDATE jobs SET payload = jsonb_set(payload, '{told}', coalesce(payload->'told', '[]'::jsonb) || ${sql.json(ids)}::jsonb)
+    WHERE ${held(sql, job)} RETURNING id`;
+  return noted.length > 0;
+}
+
+/** Computers of one push service sent to at once; before each such batch, who may still get the alert is read again. */
 const SEND_BATCH = 8;
+
+/** The push service of an address: a browser's own by its entry in PUSH_SERVICE_HOSTS (one service, many hosts), else its host. */
+const serviceOf = (endpoint: string): string => {
+  const { hostname, host } = new URL(endpoint);
+  return PUSH_SERVICE_HOSTS.find((n) => (n.startsWith("*.") ? hostname.endsWith(n.slice(1)) : hostname === n)) ?? host;
+};
 
 /**
  * Sends one notification to each device and keeps the list right: a sent one notes the time; a computer the push
  * service no longer knows (404, 410) or that refuses this server's pair (401, 403: the pair changed) is forgotten;
- * other failures count, and the computer is forgotten after MAX_FAILURES in a row. Returns how many were sent.
+ * other failures count, and the computer is forgotten after MAX_FAILURES in a row. One this server cannot reach for now
+ * (reachOf) is kept. Returns how many were sent.
  * `still`: the devices that may still get it, read again before each batch of SEND_BATCH (a person's access, sign-in
  * or registration changed while slow push services were answering); the others are skipped.
+ * The push services are sent to side by side, so a slow one holds back its own computers only; one that answered nothing
+ * for SEND_BATCH computers in a row gets no more of this alert, and nothing starts after ALERT_TIME_MS. What is left out
+ * then is counted in the log: the console says the same alert in its open tabs, and an alert this late helps nobody.
+ * `job`: the alert's job. It may run again after a failure (the database did not answer): each computer gets the alert
+ * at most once over all its attempts (noteTold), and an attempt that fails for one push service still ends the others.
  */
 export async function pushToDevices(
   deps: AlertDeps,
@@ -405,36 +455,77 @@ export async function pushToDevices(
   devices: DeviceRow[],
   payloadOf: (language: AlertLanguage) => AlertPayload,
   still?: () => Promise<Set<string>>,
+  job?: AlertJob,
 ): Promise<number> {
-  const { sql } = deps;
+  const { sql, log } = deps;
+  const run = job?.id !== undefined && job.attempts !== undefined ? { id: job.id, attempts: job.attempts } : null;
+  const told = new Set(run && Array.isArray(job?.payload.told) ? (job.payload.told as unknown[]) : []);
+  // Some were told by an earlier attempt: a computer registered since the event may be one of them, signed in anew under
+  // another id. It is passed over: its console is open, and shows the request.
+  const since = told.size ? Date.parse(String(job?.payload.at ?? job?.payload.due)) : NaN;
+  const toldBefore = (d: DeviceRow) => told.has(d.id) || (d.created_at !== undefined && d.created_at.getTime() > since);
+  const until = Date.now() + (deps.alertTimeMs ?? ALERT_TIME_MS);
+  const left = () => Math.min(SEND_TIMEOUT_MS, until - Date.now());
   const send = deps.send ?? pushSender(deps.cfg.OUTBOUND_ALLOW_PRIVATE_NETWORKS);
   let sent = 0;
-  const one = async (d: DeviceRow) => {
-    const sub = openSubscription(deps.key, d.subscription);
-    if (!sub || !pushEndpointAllowed(sub.endpoint, deps.cfg)) {
-      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-      return;
+  let kept = 0;
+  let leftOut = 0;
+  const services = new Map<string, { d: DeviceRow; to: BrowserSubscription; keys: PushKeys }[]>();
+  for (const d of devices) {
+    const reach = reachOf(deps.key, d.subscription, keys);
+    if (reach === "kept") kept++;
+    else if (reach === "lost" || !pushEndpointAllowed(reach.to.endpoint, deps.cfg)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+    else if (!toldBefore(d)) {
+      const service = serviceOf(reach.to.endpoint);
+      services.set(service, [...(services.get(service) ?? []), { d, ...reach }]);
     }
-    const status = await send(sub, payloadOf(alertLanguage(d.language)), keys);
-    if (status >= 200 && status < 300) {
-      sent++;
-      await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
-    } else if ([401, 403, 404, 410].includes(status)) {
-      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
-    } else {
-      deps.log.warn({ status }, "an operator alert was not accepted by the push service");
-      await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
-      await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
-    }
-  };
-  for (let i = 0; i < devices.length; i += SEND_BATCH) {
-    let batch = devices.slice(i, i + SEND_BATCH);
-    if (still) {
-      const now = await still();
-      batch = batch.filter((d) => now.has(d.id));
-    }
-    await Promise.all(batch.map(one));
   }
+  const one = async ({ d, to, keys }: { d: DeviceRow; to: BrowserSubscription; keys: PushKeys }): Promise<number> => {
+    const status = await send(to, payloadOf(alertLanguage(d.language)), keys, Math.max(1, left()));
+    const ok = status >= 200 && status < 300;
+    if (ok) sent++;
+    else if (![401, 403, 404, 410].includes(status)) log.warn({ status }, "an operator alert was not accepted by the push service");
+    // The alert has gone, or not: a database that does not take the note of it does not stop the other computers.
+    try {
+      if (ok) await sql`UPDATE operator_push_devices SET last_sent_at = now(), failures = 0 WHERE id = ${d.id}`;
+      else if ([401, 403, 404, 410].includes(status)) await sql`DELETE FROM operator_push_devices WHERE id = ${d.id}`;
+      else {
+        await sql`UPDATE operator_push_devices SET failures = failures + 1 WHERE id = ${d.id}`;
+        await sql`DELETE FROM operator_push_devices WHERE id = ${d.id} AND failures >= ${MAX_FAILURES}`;
+      }
+    } catch (err) {
+      log.warn({ err }, "the result of an operator alert could not be noted");
+    }
+    return status;
+  };
+  const ended = await Promise.allSettled(
+    [...services.values()].map(async (to) => {
+      let silent = 0;
+      for (let i = 0; i < to.length; i += SEND_BATCH) {
+        let batch = to.slice(i, i + SEND_BATCH);
+        if (still) {
+          const now = await still();
+          batch = batch.filter(({ d }) => now.has(d.id));
+        }
+        if (left() <= 0) {
+          leftOut += to.length - i;
+          return;
+        }
+        if (run && batch.length && !(await noteTold(sql, run, batch.map(({ d }) => d.id)))) return;
+        const statuses = await Promise.all(batch.map(one));
+        // No answer at all for so many: the service is down or out of reach, and the next batch would wait as long.
+        silent = statuses.some((status) => status !== 0) ? 0 : silent + statuses.length;
+        if (silent >= SEND_BATCH) {
+          leftOut += Math.max(0, to.length - i - SEND_BATCH);
+          return;
+        }
+      }
+    }),
+  );
+  if (kept) log.warn({ computers: kept }, "operator alerts not sent to some computers: they were registered with a key pair, or saved under a SECRET_KEY, this server does not have (the former key goes in SECRET_KEY_PREVIOUS); they are kept");
+  if (leftOut) log.warn({ computers: leftOut }, "operator alerts not sent to some computers: their push service did not answer in time");
+  const failed = ended.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
   return sent;
 }
 
@@ -442,7 +533,7 @@ export async function pushToDevices(
 export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string })[]> {
   if (!users.length) return [];
   return sql<(DeviceRow & { user_id: string })[]>`
-    SELECT d.id, d.subscription, d.language, d.user_id FROM operator_push_devices d
+    SELECT d.id, d.subscription, d.language, d.created_at, d.user_id FROM operator_push_devices d
     JOIN console_sessions s ON s.token_hash = d.session_hash AND s.user_id = d.user_id
     JOIN tenants t ON t.id = d.tenant_id AND t.status = 'active'
     WHERE d.tenant_id = ${tenantId} AND d.user_id = ANY(${users}) AND s.expires_at > now()
@@ -452,10 +543,11 @@ export async function liveDevices(sql: Tx, tenantId: string, users: string[], id
 
 /**
  * The `operator_alert` job: checks again that the alert still holds (a request still in the Inbox's waiting list, as it
- * was queued; a request still handled by a person), finds who gets it and sends it to their computers. Sent at most
- * once: a failure is not tried again.
+ * was queued; a request still handled by a person), finds who gets it and sends it to their computers. Safe to run
+ * again after a failure: a computer gets it at most once (pushToDevices); a send the push service did not take is not
+ * tried again.
  */
-export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
+export async function deliverOperatorAlert(deps: AlertDeps, job: AlertJob): Promise<number> {
   const { sql } = deps;
   const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
@@ -502,5 +594,11 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
     const now = await holding();
     return new Set(now ? (await reachable(now)).map((d) => d.id) : []);
   };
-  return pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id), still);
+  try {
+    return await pushToDevices(deps, keys, devices, (language) => alertPayload(p.kind!, language, conv.site, conv.id), still, job);
+  } catch (err) {
+    // Some were not told: the visitor's next message alerts them, without waiting for this one's next attempt.
+    for (const d of devices) lastMessageAlert.delete(`${d.id}:${conv.id}`);
+    throw err;
+  }
 }
