@@ -233,6 +233,7 @@ export default {
   keepAskNo: "Nu",
   keepAskOwn: "Alegeți „Da” doar pe propriul dispozitiv, nu pe un calculator public.",
   keepAskReplaces: "Înlocuiește conversația păstrată aici anterior.",
-  keepAskLeft: "Altfel, răspunsul va putea fi citit doar cât timp această filă este deschisă. Solicitarea rămâne activă în orice caz.",
+  keepAskLeft: "Solicitarea rămâne activă în orice caz.",
+  keepAskTab: "Dacă această conversație nu este păstrată, răspunsul va putea fi citit doar cât timp această filă este deschisă.",
   conversationGone: "Această conversație nu mai este disponibilă.",
 } satisfies Strings;

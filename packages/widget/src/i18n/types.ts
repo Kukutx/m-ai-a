@@ -362,8 +362,13 @@ export interface Strings {
   keepAskNo: string;
   keepAskOwn: string;
   keepAskReplaces: string;
-  /** First in that card's line while a request left for the team waits (1.0.56), in place of `keepAskWho`: where its reply can be read when the conversation is not kept, and that neither answer cancels it. */
+  /**
+   * Last in that card's line while a request left for the team waits (1.0.56): neither answer cancels it; and, unless the
+   * visitor left a contact, where its reply can be read if the conversation is not kept. Both name what they speak of, no
+   * pronoun: the sentences before them speak of the conversation by one.
+   */
   keepAskLeft: string;
+  keepAskTab: string;
   /** A conversation opened from History or the start screen is gone on the server (deleted, or past its retention; 1.0.55). */
   conversationGone: string;
 }

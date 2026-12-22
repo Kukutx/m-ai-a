@@ -404,6 +404,47 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     }
   });
 
+  it("the visitor's conversation and its events name the group the open request is with; the settings say when each closed one is back (1.0.56)", async () => {
+    const shut = await team("Ufficio Tributi", { hours: closedHours() });
+    const away = await team("Anagrafe");
+    try {
+      // The general queue is closed too, and back a day before the group (in its week: its special days hold for groups too).
+      const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
+      const general = { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" };
+      await admin("PUT", "/operator-hours", { hours: general }, 200);
+      const { languages } = await config("main");
+      expect(Object.keys(languages.it.handoff.teams.back).sort()).toEqual(["Anagrafe", "Ufficio Tributi"]);
+      expect(languages.it.handoff.teams.back["Ufficio Tributi"]).toMatch(/9:00/);
+      expect(languages.it.handoff.teams.back.Anagrafe).toBe(languages.it.availability);
+
+      const a = await waiting("main", shut.id);
+      expect(await visitorConv(a.token, a.conv)).toMatchObject({ handoffTeam: "Ufficio Tributi" });
+      expect(await visitorConv(a.token, a.conv)).not.toHaveProperty("handoffTransfer");
+      // The other tabs learn it with the request.
+      expect((await updatesSince(a.conv, 0)).at(-1)).toMatchObject({ handoffTeam: "Ufficio Tributi", handoffExpiresAt: null });
+      const before = await lastEvent(a.conv);
+      await admin("POST", `/conversations/${a.conv}/transfer`, { teamId: away.id }, 200);
+      expect((await updatesSince(a.conv, before)).at(-1)).toMatchObject({ handoffTeam: "Anagrafe", handoffTransfer: { team: "Anagrafe" } });
+      // A group deleted: the general queue. No request waits any more: nothing is said.
+      await admin("DELETE", `/teams/${away.id}`, undefined, 204);
+      expect((await visitorConv(a.token, a.conv)).handoffTeam).toBeNull();
+      await json(req("POST", `/v1/conversations/${a.conv}/handoff/cancel`, { token: a.token }), 200);
+      expect(await visitorConv(a.token, a.conv)).not.toHaveProperty("handoffTeam");
+      // \u00abNot sure\u00bb: the general queue.
+      const b = await waiting("main", null);
+      expect((await visitorConv(b.token, b.conv)).handoffTeam).toBeNull();
+      expect((await updatesSince(b.conv, 0)).at(-1)!.handoffTeam).toBeNull();
+      // Open again: no return to say.
+      await openAllWeek();
+      await admin("PUT", `/teams/${shut.id}`, { name: "Ufficio Tributi", description: "", hours: null, contacts: null, memberIds: [] }, 200);
+      expect((await config("main")).languages.it.handoff.teams).not.toHaveProperty("back");
+    } finally {
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
   it("moves a waiting request to another group with a note the next group reads", async () => {
     const tributi = await team("Tributi", { memberIds: [people.tributi.id] });
     const anagrafe = await team("Anagrafe", { memberIds: [people.anagrafe.id] });

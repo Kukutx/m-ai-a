@@ -233,6 +233,7 @@ export default {
   keepAskNo: "Ne",
   keepAskOwn: "»Da« izberite samo na svoji napravi, ne na javnem računalniku.",
   keepAskReplaces: "Nadomesti pogovor, ki je bil tu shranjen prej.",
-  keepAskLeft: "Sicer bo odgovor mogoče prebrati le, dokler je ta zavihek odprt. Zahteva v vsakem primeru ostane aktivna.",
+  keepAskLeft: "Zahteva v vsakem primeru ostane aktivna.",
+  keepAskTab: "Če pogovor ni shranjen, bo odgovor mogoče prebrati le, dokler je ta zavihek odprt.",
   conversationGone: "Ta pogovor ni več na voljo.",
 } satisfies Strings;

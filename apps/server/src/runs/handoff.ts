@@ -275,7 +275,8 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       } else {
         expires = await startWait(tx, p.tenantId, row.id, handoffOf(p.assistant.handoff).waitMinutes!);
       }
-      waiting = { ...row, handoff_expires_at: expires };
+      // With its group, which every open tab names (1.0.56).
+      waiting = { ...row, handoff_expires_at: expires, team: group && { id: group.id, name: group.name } };
     }
     // The visitor's choice on a card with groups (1.0.55), with the group proposed on it: logged for each new request.
     if (row && (conv.fresh || conv.released) && p.teamId !== undefined) {

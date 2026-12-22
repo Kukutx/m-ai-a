@@ -39,7 +39,15 @@ describe("renderMarkdown", () => {
   });
 
   it("no link where only a part of an address was read, nor inside another link", () => {
-    for (const text of ["d'amico@example.it", "nicol\u00f2.rossi@example.it", "uffici/urp@example.it", "nome@example", "nome@example.i", "@utente", "a@b.c.d"]) expect(html(text).querySelector("a"), text).toBeNull();
+    for (const text of [
+      ...["d'amico@example.it", "d\u2019amico@example.it", "nicol\u00f2.rossi@example.it", "nicolo\u0300.rossi@example.it", "uffici/urp@example.it", "nome@example", "nome@example.i", "@utente", "a@b.c.d"],
+      // A domain with an accent, two addresses run together, a handle, a file's name, an escaped header (review of 1.0.56).
+      ...["info@comune.forl\u00ec.it", "info@citt\u00e0.example.it", "anagrafe@comune.it-tributi@comune.it", "@comune@social.example.it", "logo@2x.png", "foto@home.jpg"],
+      ...["a%0abcc%3aaltro@example.it", "a%0abcc%3a@example.it", "info@example.it.Orari", "a..b@example.it", "nome.@example.it", "info@-example.it"],
+    ]) {
+      expect(html(text).querySelector("a"), text).toBeNull();
+      expect(html(text).textContent).toBe(text);
+    }
     const d = html("[info@example.org](mailto:info@example.org) e [https://www.example.org/a](https://www.example.org/a)");
     expect(d.querySelectorAll("a")).toHaveLength(2);
     expect(d.querySelector("a a")).toBeNull();
@@ -47,6 +55,33 @@ describe("renderMarkdown", () => {
     expect(d.querySelectorAll("a")[1]!.textContent).toBe("example.org/a");
     // In code it stays as written.
     expect(html("`info@example.org`").querySelector("a")).toBeNull();
+  });
+
+  it("an address with a hyphen or a plus, at a sentence's end, in brackets, in a table, by itself in capitals, in Japanese: a link to the whole of it (1.0.56)", () => {
+    const linked = (md: string) => [...html(md).querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    for (const [md, ...to] of [
+      ["Ufficio: ufficio-tributi@comune-di.example.it.", "ufficio-tributi@comune-di.example.it"],
+      ["Scrivere a nome+pratica@example.it!", "nome+pratica@example.it"],
+      ["(info@example.it), [urp@example.it], <pec@example.it>, \u00abprotocollo@example.it\u00bb", "info@example.it", "urp@example.it", "pec@example.it", "protocollo@example.it"],
+      ["| Ufficio | E-mail |\n|---|---|\n| Anagrafe | anagrafe@example.it |\n| Tributi | tributi@example.it, imu@example.it |", "anagrafe@example.it", "tributi@example.it", "imu@example.it"],
+      ["INFO@EXAMPLE.IT", "INFO@EXAMPLE.IT"],
+      ["\u304a\u554f\u3044\u5408\u308f\u305b\u306finfo@example.jp\u307e\u3067", "info@example.jp"],
+    ] as [string, ...string[]][])
+      expect(linked(md), md).toEqual(to.map((x) => `mailto:${x}`));
+  });
+
+  it("a long text made to look like addresses is read in a time that grows with its length only (1.0.56)", () => {
+    const took = (text: string) => {
+      const t = performance.now();
+      html(text);
+      return performance.now() - t;
+    };
+    for (const part of ["a", "a@", "a.", "a@b.", "a@b.it-", "b-"]) {
+      const text = (n: number) => `a@${part.repeat(n / part.length)}`;
+      took(text(20_000));
+      // Eight times the text: 64 times the time if it grew with the square.
+      expect(took(text(400_000)), part).toBeLessThan(24 * Math.max(took(text(50_000)), 10));
+    }
   });
 
   it("never interprets HTML", () => {

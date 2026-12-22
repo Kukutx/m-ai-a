@@ -47,11 +47,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLEl
 }
 
 // Code spans are cut out first (see protectCode), so this pattern never sees backticks as syntax.
-// Links and images: the address may hold one level of parentheses ("…/Foo_(bar)"). A bare address: of a page, or an e-mail.
+// Links and images: the address may hold one level of parentheses ("…/Foo_(bar)"). A bare address: of a page, or an e-mail
+// where it is clearly one: no letter with an accent beside it or in it (\u1fff: up to Greek, Cyrillic and Arabic; Chinese and
+// Japanese write no space before it), no file's name ("logo@2x.png"), no word run on after its last dot ("example.it.The").
 const INLINE =
-  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000]|\w[\w.%+-]{0,63}@(?:[\w-]{1,63}\.)+[A-Za-z]{2,}(?![\w@-]|\.\w))/g;
+  /\*\*([\s\S]+?)\*\*|\*([^*\s](?:[\s\S]*?[^*\s])?)\*|(!?)\[([^\]\n]*)\]\(((?:[^()\s\uE000]|\([^()\s\uE000]*\))+)(?:\s+"[^"]*")?\)|\[(\d{1,2})\]|(https?:\/\/[^\s<>()\uE000]*[^\s<>().,;:!?'"*\uE000]|\w(?:[\w+-]|\.(?![.@])){0,63}@(?!\S{0,63}\.(?:png|jpe?g|gif|svg|webp|pdf)\b)(?:\w[\w-]{0,62}\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w@\u00c0-\u1fff-]|\.[\w\u00c0-\u1fff]))/g;
 /** Before a bare e-mail address (1.0.56): what may be a part of it that INLINE does not read, so it is no link. */
-const MAIL_CUT = /[\w!#-'+./=?^{|}~\u2019\u00c0-\u024f-]/;
+const MAIL_CUT = /[\w!#-'+./=?@^{|}~\u2019\u00c0-\u1fff-]/;
 /** A bare number, maybe one to call (see isPhone): digits with single spaces, slashes or dashes between them. */
 const PHONE_NUMBER = String.raw`|(\+?\d(?:[ \u00a0/-]?\d){5,})`;
 /** One link with text, maybe bold, maybe followed by its citations and a period. */
@@ -282,7 +284,7 @@ function inline(text: string, parent: Node, opts: RenderOptions, codes: string[]
       } else parent.appendChild(document.createTextNode(m[0]));
     } else if (m[7] !== undefined) {
       const mail = !m[7].includes("://");
-      const href = mail ? (MAIL_CUT.test(text[m.index - 1] ?? "") ? null : safeUrl(`mailto:${m[7]}`)) : safeUrl(m[7]);
+      const href = mail && MAIL_CUT.test(text[m.index - 1] ?? "") ? null : safeUrl(mail ? `mailto:${m[7]}` : m[7]);
       // A bare address shows its readable part, not its parameters; an e-mail address is never broken inside a word.
       const shown = mail ? breakable(m[7]) : [href ? shortUrl(href) : m[7]];
       if (href && !inLink) {

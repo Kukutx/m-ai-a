@@ -246,7 +246,7 @@ for (const choice of ["No", "Sì, conserva"])
     const anon = await inTab(page, w.id, "anon");
     await leaveRequest(panel);
     await closeButton(panel).click();
-    await expect(card(panel)).toContainText("La richiesta resta comunque attiva.");
+    await expect(card(panel)).toContainText("La richiesta resta attiva in ogni caso.");
     await answer(panel, choice).click();
     await closed(panel);
     const open = async () => expect(await w.admin("GET", `/conversations/${id}`)).toMatchObject({ handoffEnded: null, waitingSince: expect.any(String) });
