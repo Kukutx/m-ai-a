@@ -254,3 +254,29 @@ test("who answered is a figure as the others: the most used kind's share, the ot
   await expect(who.locator(".small.muted").first()).toHaveText("Modello cloud");
   await expect(who.locator("li")).toHaveText([/^Solo citazioni\s*10%$/, /^Non più configurato\s*1%$/]);
 });
+
+// «Needs attention» says a failing knowledge source and MCP server in the person's words, the same sentences as the pages
+// it leads to and «Health and forecast»; the server's own text (English, for whoever runs the server) stays on those
+// pages under «Technical details».
+test("Needs attention says a failing source and MCP server in the person's language, without the server's own text", async ({ page }) => {
+  const sourceError = "the site does not answer at https://example.org/ (the name was not found), so no page was read and nothing changed";
+  const mcpError = "The server could not be reached (ENOTFOUND): check the address and that the server is online.";
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const failedSources = [{ id: "src_e2e", name: "Sito informativo e2e", error: sourceError }];
+    const failedMcpServers = [{ id: "mcp_e2e", name: "Agenda degli uffici e2e", error: mcpError }];
+    await route.fulfill({ response, json: { ...body, attention: { ...body.attention, failedSources, failedMcpServers } } });
+  });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "overview");
+  const card = page.locator("section.page:not(.pending) .card").filter({ has: page.getByRole("heading", { name: "Da controllare", exact: true }) });
+  await expect(card.getByRole("link", { name: "Aggiornamento della fonte non riuscito: Sito informativo e2e", exact: true })).toBeVisible();
+  await expect(card.getByRole("link", { name: "Server MCP non raggiungibile: Agenda degli uffici e2e", exact: true })).toBeVisible();
+  await expect(card).toContainText("Apri Base di conoscenza e usa Aggiorna ora; se non riesce di nuovo, verifica che il sito o l'API siano raggiungibili.");
+  await expect(card).toContainText("Non è stato possibile raggiungere il server, oppure non ha risposto come un server MCP.");
+  const text = await card.innerText();
+  expect(text).not.toContain(sourceError);
+  expect(text).not.toContain(mcpError);
+  expect(text).not.toMatch(/ENOTFOUND|could not be reached|does not answer|nothing changed/);
+});
