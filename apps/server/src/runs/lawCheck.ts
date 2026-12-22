@@ -25,15 +25,14 @@ interface Unit {
 /** A line that ends its sentence, or leads into what follows («…:»), citation marks and closing marks after it included. */
 const LINE_ENDS = /[.!?;:…](?:\s*\[\d+\]|["»”’)\]*_])*\s*$/;
 
-/**
- * Whether a line break falls inside a sentence: the line before it ends none, and the next goes on in lower case (a
- * list's letter, «a) …», starts an item). Null while too little of the next line is there to tell.
- */
-function goesOn(line: string, next: string): boolean | null {
-  if (!line.trim() || LINE_ENDS.test(line) || /^\s*(?:#{1,6}\s|\|)/.test(line)) return false;
-  if (/^[^\S\n]*(?:\p{Ll}\)?)?$/u.test(next)) return null;
-  return /^[^\S\n]*(?!\p{Ll}\)\s)\p{Ll}/u.test(next);
-}
+/** A line of its own: a heading, a table's row, a line all in bold. */
+const LINE_ALONE = /^\s*(?:#{1,6}\s|\||(\*\*|__).+\1\s*$)/;
+/** A line that starts anew in lower case: a list's letter («a) …»), an address, a label or a contact («orari: …», «tel. …»). */
+const LINE_ANEW = /^\s*(?:\p{Ll}\)|https?:|www\.|\S+@|(?:tel|fax|cell|pec|e-?mail)\b|[\p{L}.'’-]+(?: \p{L}+)?:)/iu;
+
+/** Whether a line break falls inside a sentence: the line before it ends none, and the next goes on in lower case. */
+const goesOn = (line: string, next: string): boolean =>
+  !!line.trim() && !LINE_ENDS.test(line) && !LINE_ALONE.test(line) && /^\s*\p{Ll}/u.test(next) && !LINE_ANEW.test(next);
 
 /** Splits the answer into sentences and list items, keeping everything between them so it can be put back. */
 export function answerUnits(text: string): Unit[] {
@@ -296,9 +295,10 @@ function sentenceEnd(text: string): number {
       if (/^\s*\d{1,2}$/.test(line)) continue;
       return m.index + 1;
     }
-    const inside = m.index > 0 && goesOn(line, text.slice(m.index + 1));
-    if (inside === null) return -1;
-    if (!inside) return m.index + 1;
+    // The next line's first two words tell whether the sentence goes on in it («orari ufficio: …» does not).
+    const next = text.slice(m.index + 1);
+    if (m.index > 0 && /^[^\S\n]*(?:\p{Ll}\S*(?: \S*)?)?$/u.test(next) && goesOn(line, "a")) return -1;
+    if (m.index === 0 || !goesOn(line, next.split("\n", 1)[0]!)) return m.index + 1;
   }
   return -1;
 }
