@@ -4,6 +4,7 @@
 // frame, and a footer text of the longest length wraps instead of widening the page. Saving the organization's look keeps the frame; signing out leaves no
 // frame on the sign-in page. Settings → Console frame saves it.
 import { allowConsoleError, expect, openPage, seed, signIn, test, title } from "./helpers.js";
+import { openCards } from "./dialog-actions.js";
 import { barStates } from "./frame-bar.js";
 
 /** 8 by 8 pixels, generated: a plain colour for the logos, a plain pattern for the picture. */
@@ -62,12 +63,13 @@ test("off, nothing of the frame; on, band, box and footer, the Inbox fits, and s
   expect(side.x).toBeGreaterThanOrEqual(layout.x);
   expect(await noSideScroll(page)).toBe(true);
 
-  // The Inbox fills the window under the band: its bottom edge (the reply box's place) in view, near the box's own.
+  // The Inbox fills the window under the band: its bottom edge (the reply box's place) in view, near the box's own, which is
+  // at the window's bottom.
   await openPage(page, "inbox");
   const inbox = await rect(page, "section.page:not(.pending)");
   const boxed = await rect(page, "#app > .layout");
-  expect(boxed.bottom).toBeLessThanOrEqual(900);
-  expect(inbox.bottom).toBeLessThanOrEqual(boxed.bottom);
+  expect(Math.abs(boxed.bottom - 900)).toBeLessThanOrEqual(1);
+  expect(inbox.bottom).toBeLessThanOrEqual(900);
   expect(inbox.bottom).toBeGreaterThan(boxed.bottom - 40);
 
   // The organization's look saved in Settings: the frame stays (PATCH /settings answers no frame).
@@ -127,6 +129,37 @@ for (const width of [320, 390]) {
     expect(await noSideScroll(page)).toBe(true);
   });
 }
+
+test("on a phone the bar keeps one order, its logo before Help: at first, after saving the look, reloaded, in another language, signed in again", async ({ page, request }) => {
+  await setFrame(request, ON);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page);
+  const bar = page.locator(".mobilebar");
+  const order = async (when) => {
+    await expect(bar.locator("img.cf-bar-logo"), when).toBeVisible();
+    await expect(bar.locator(".help-open"), when).toBeVisible();
+    expect(await bar.evaluate((el) => [...el.children].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((x) => ["brand", "cf-bar-logo", "help-open"].find((c) => x.matches(`.${c}`)) ?? "menu")), when).toEqual(["menu", "brand", "cf-bar-logo", "help-open"]);
+  };
+  await order("at first");
+  await page.goto("/admin/#/settings");
+  await openCards(page);
+  const look = page.locator("form:has(input[name='brand.name'])");
+  for (const name of ["Example Office", ""]) {
+    await look.locator("input[name='brand.name']").fill(name);
+    await look.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(bar.locator(".brand")).toContainText(name || "M-AI-A");
+    await order(`after saving «${name}»`);
+  }
+  await page.reload();
+  await order("reloaded");
+  await page.evaluate(() => localStorage.setItem("m-ai-a-admin-lang", "it"));
+  await page.reload();
+  await expect(bar.getByRole("button", { name: "Aiuto" })).toBeVisible();
+  await order("in Italian");
+  await page.evaluate(() => (sessionStorage.clear(), localStorage.setItem("m-ai-a-admin-lang", "en")));
+  await signIn(page);
+  await order("signed in again");
+});
 
 // A narrow window (a phone, or a computer zoomed to 200 %): the menu button on the band keeps a ring and an icon that read.
 for (const scheme of ["light", "dark"]) {

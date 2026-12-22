@@ -58,6 +58,7 @@ import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
 import { mentionsAi, voiceProblems } from "../../runs/draftVoice.js";
 import { visitorNameOf } from "../../runs/handoff.js";
+import { peopleAlerts, toldOfAlerts } from "../../inbox/alertsState.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
@@ -330,15 +331,16 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         shownFrame(a.tenantId),
         sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${a.tenantId}`,
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
-        sql<{ label: "groups" | "offices" | null; count: number }[]>`
-          SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count`,
+        sql<{ label: "groups" | "offices" | null; count: number; mine: number }[]>`
+          SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count,
+            (SELECT count(*)::int FROM team_members WHERE tenant_id = ${a.tenantId} AND user_id = ${a.id}) AS mine`,
       ]);
       return c.json({
-        // An operator in the platform organization's own console says so (its platform role: GET /v1/platform/me).
-        type: a.platformRole ? "operator" : a.type, id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
+        // An operator in the platform organization's own console says so, with its platform role (its permissions: GET /v1/platform/me).
+        type: a.platformRole ? "operator" : a.type, ...(a.platformRole ? { platformRole: a.platformRole } : {}), id: a.id, name: a.name, email: a.email, role: a.role, permissions: [...a.permissions], tenantId: a.tenantId,
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, cfg) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
-        teams: { label: g?.label ?? "groups", count: g?.count ?? 0 },
+        teams: { label: g?.label ?? "groups", count: g?.count ?? 0, mine: g?.mine ?? 0 },
       });
     });
 
@@ -376,11 +378,18 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   // ------------------------------------------------------------------ users
-  route(app, { method: "get", path: "/v1/admin/users", tag: A, summary: "List console users", auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) } },
+  route(app, {
+      method: "get", path: "/v1/admin/users", tag: A, summary: "List console users",
+      description:
+        "`alertsOn` (1.0.56), for people who may answer requests and have signed in: whether alerts reach a computer of theirs now with the console closed. " +
+        "Left out through support access, and when the server sends no alerts.",
+      auth: "admin", response: { status: 200, schema: z.array(ConsoleUser) },
+    },
     async (c) => {
       const users = await listUsers(sql, c.get("tenantId"));
       const held = await signIns(s).heldUsers(users);
-      return c.json(users.map((u) => toConsoleUser({ ...u, held: held.has(u.id) })));
+      const alerts = toldOfAlerts(c.get("actor")) ? await peopleAlerts({ sql, cfg, key: s.secretsKey, log: s.log }, c.get("tenantId")) : null;
+      return c.json(users.map((u) => ({ ...toConsoleUser({ ...u, held: held.has(u.id) }), ...(u.last_login_at && alerts?.has(u.id) ? { alertsOn: alerts.get(u.id)! } : {}) })));
     });
 
   route(app, {

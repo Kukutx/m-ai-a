@@ -12,7 +12,7 @@ export default {
   resumeFirst: "Pentru a atașa un fișier, alegeți mai întâi „{continue}” sau „{new}”.",
   clearChat: "Ștergeți conversația",
   chatCleared: "Conversația a fost ștearsă de pe acest dispozitiv.",
-  chatClearedHere: "Conversația a fost ștearsă de pe acest dispozitiv, dar serverul nu poate fi contactat: o altă filă deschisă cu ea o poate afișa în continuare.",
+  chatClearedHere: "Conversația a fost ștearsă de pe acest dispozitiv, dar o altă filă deschisă cu ea o poate afișa în continuare.",
   back: "Înapoi",
   placeholder: "Scrieți întrebarea dumneavoastră…",
   send: "Trimiteți",

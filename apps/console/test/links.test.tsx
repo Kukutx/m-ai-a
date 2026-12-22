@@ -3,13 +3,21 @@
 // its item, in a new tab, and says so to screen readers.
 import { cleanup, render, screen } from "@testing-library/react";
 import { Outlet, RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
-import { PageLink, classicHref, movedPage, opensHere } from "../src/links";
+import { EntryLink, PageLink, classicHref, movedPage, opensHere } from "../src/links";
+import { bridgeSignIn, bridgeSignOut } from "../src/session/api";
 import { ACCOUNT_PAGE, GROUPS } from "../src/shell/nav";
 
-afterEach(cleanup);
+const me = vi.hoisted(() => ({ type: "user" }));
+vi.mock("../src/session/session", () => ({ useSession: () => ({ state: { status: "signed-in", me } }) }));
+
+afterEach(() => {
+  cleanup();
+  bridgeSignOut();
+  me.type = "user";
+});
 
 /** A page that moved and one that has not, as the page table says now: a page moving breaks no test here. */
 const PAGES = [...GROUPS.flatMap((g) => g.pages), ACCOUNT_PAGE];
@@ -76,5 +84,47 @@ describe("page links", () => {
     expect(last.textContent).toBe("desk");
     expect(last.querySelector("svg[aria-hidden=true]")).not.toBeNull();
     expect(desk.querySelectorAll(":scope > svg")).toHaveLength(0);
+  });
+});
+
+describe("the menu's entries", () => {
+  /** Every page of the menu and the account page, each drawn as its entry. */
+  async function entries() {
+    const root = createRootRoute({
+      component: () =>
+        PAGES.map((page) => (
+          <EntryLink key={page.id} page={page} data-testid={page.id}>
+            <span>{page.title}</span>
+          </EntryLink>
+        )),
+    });
+    const router = createRouter({ routeTree: root, basepath: "/console", history: createMemoryHistory({ initialEntries: ["/console/"] }) });
+    render(
+      <I18nProvider initial="it" catalogs={CATALOGS}>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+    await screen.findByTestId(PAGES[0]!.id);
+    return PAGES.map((page) => {
+      const a = screen.getByTestId(page.id);
+      return { id: page.id, href: a.getAttribute("href"), target: a.getAttribute("target"), title: a.getAttribute("title"), sign: a.querySelectorAll("svg").length, last: a.lastElementChild!.textContent };
+    });
+  }
+  const here = (page: (typeof PAGES)[number]) => ({ id: page.id, href: `/console/${page.id}`, target: null, title: null, sign: 0, last: page.title });
+  const there = (page: (typeof PAGES)[number], target: string | null) => ({ id: page.id, href: `/admin/#/${page.id}`, target, title: "Si apre nella console classica", sign: 1, last: page.title });
+
+  it("open a built page here, and any other in the classic console, in this tab, with a sign", async () => {
+    expect(PAGES.some((p) => p.built)).toBe(true);
+    expect(await entries()).toEqual(PAGES.map((p) => (p.built ? here(p) : there(p, null))));
+  });
+
+  it("open the classic console in a new tab while this console keeps its sign-in in its page", async () => {
+    bridgeSignIn("a credential");
+    expect(await entries()).toEqual(PAGES.map((p) => (p.built ? here(p) : there(p, "_blank"))));
+  });
+
+  it("stay here inside a customer's console: the classic console is not on that session", async () => {
+    me.type = "support";
+    expect(await entries()).toEqual(PAGES.map(here));
   });
 });

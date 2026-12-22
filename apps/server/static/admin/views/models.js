@@ -2,7 +2,7 @@
 // Models this tenant connects itself (a cloud API key or its own model server), and which model
 // serves each alias. Models from the server's configuration are listed but changed there.
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask } from "../lib/ui.js";
+import { address, api, busy, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDuration, guardUnsaved, h, headRow, markField, modal, NOT_SIGN_IN, notice, present, safely, secretInput, showError, technicalDetails, unmarkField, viewerZone, helpLine, typeName, formActions, ask, rowAction } from "../lib/ui.js";
 import { advanced, check, field, follow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { allowed } from "../lib/auth.js";
@@ -131,8 +131,8 @@ export async function models(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.name }), h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
+                  { "data-id": x.id },
+                  h("td", {}, h("strong", { dir: "auto", text: x.name }), x.name === presetLabel(presetOf(x)) ? null : h("div", { class: "small muted", text: presetLabel(presetOf(x)) })),
                   h("td", { "data-label": tx("Model") }, h("code", { text: x.model }), " ", placeBadge(x), regionResetNote(x), x.baseUrl ? h("div", { class: "small muted mono" }, address(x.baseUrl)) : null),
                   h("td", { "data-label": tx("Used for") }, x.aliases.map((a) => h("span", { class: "badge", title: ALIAS_INFO()[a] ?? "", text: typeName(a) })), " "),
                   h(
@@ -158,14 +158,12 @@ export async function models(main) {
                   ),
                   h(
                     "td",
-                    { class: "row" },
-                    write ? h("button", { class: "btn", type: "button", onclick: () => testDialog(x), text: tx("Test") }) : null,
-                    write ? h("button", { class: "btn", type: "button", onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)), text: tx("Edit") }) : null,
+                    { class: "row keep-line" },
+                    write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
+                    write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Disconnect"),
+                      ? rowAction("unlink", tx("Disconnect"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await deleteItem(`/model-connections/${x.id}`);
@@ -1215,8 +1213,7 @@ function modelForm(x, names, markings, first, taken = []) {
     h("div", { class: "row" }, testButton),
     result,
     more,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Connect") }), { msg }),
   );
 
   applyPreset(false);

@@ -492,6 +492,11 @@ const EnvSchema = z.object({
   /** Serve the built-in admin console at /admin and the demo page at /demo. */
   SERVE_CONSOLE: bool.default(true),
   /**
+   * The built server gives the console at /admin/ as one script and one stylesheet (consoleBundle.ts). Off: as its
+   * source files, one request each, to look into a problem or, in the browser tests, to reach the page's modules.
+   */
+  CONSOLE_BUNDLE: bool.default(true),
+  /**
    * Serve the new console (React, preview) at /console/ as well. Needs SERVE_CONSOLE. `true`: for everyone, with its
    * session in the browser's cookie. `platform`: for the provider's operators and the support sessions they open
    * only; anyone else who signs in there is sent to the classic console, and the session in the cookie stays off, as

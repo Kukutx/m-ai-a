@@ -3,10 +3,10 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask, fewNames } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
-import { clock, toast } from "../lib/saving.js";
-import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
+import { clock, toast, toastText } from "../lib/saving.js";
+import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
 import { otherSiteImage, pictureFrame } from "../lib/previewPicture.js";
@@ -40,21 +40,22 @@ export async function widgets(main) {
   // From the pause dialog of a widget without a notice for every visitor: its form, on the Notice field.
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
-   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first. In a wide card: Embed,
-   * Edit, Pause and «⋯» with the test page and what breaks what a site already uses and asks first (Rotate secret,
-   * Delete). In a narrow one (admin.css .row-wide/.row-narrow, GitHub and Linear): Edit and one «⋯» with the rest, safe
-   * first, destructive last.
+   * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
+   * list (GitHub's and Linear's rows): the main action first (Edit, or View for who may only read), then the frequent
+   * harmless ones (Embed, and Pause or Resume, looked for in a hurry), as icons (ui.js rowAction), then «⋯» with the test
+   * page and, after a line, what breaks what a site uses and asks first (Rotate secret, Delete), in words. A paused widget
+   * also says so under its name.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
     const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
-    pause?.classList.add("row-wide");
     // In the widget's language, else the console's: the test page itself is in English.
-    const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
+    const tryIt = { glyph: "external", label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
       canWrite
         ? {
+            glyph: "key",
             label: tx("Rotate secret"),
             danger: true,
             run: safely(async () => {
@@ -70,6 +71,7 @@ export async function widgets(main) {
         : null,
       canDelete
         ? {
+            glyph: "trash",
             label: tx("Delete"),
             danger: true,
             run: safely(async () => {
@@ -80,21 +82,18 @@ export async function widgets(main) {
           }
         : null,
     ];
-    const wide = rowMenu(label, [tryIt, ...risky]);
-    wide?.classList.add("row-wide");
-    // The same actions as the wide set: Pause through its own button (its dialogs and its focus).
-    const narrow = rowMenu(label, [{ label: tx("Embed"), run: () => embed() }, tryIt, pause ? { label: pause.textContent, run: () => pause.click() } : null, ...risky]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       { class: "row keep-line" },
-      h("button", { class: "btn row-wide", type: "button", onclick: embed, text: tx("Embed") }),
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(w, signal), forms) }),
+      rowAction("code", tx("Embed"), { onclick: embed }),
       pause,
-      wide,
-      narrow,
+      rowMenu(label, [tryIt, ...risky]),
     );
   };
+  // A paused widget, under its name: the mark and what visitors see; Resume is in the row's actions.
+  const pausedLine = (w) =>
+    h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) }));
   main.append(
     canWrite ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", disabled: !assistantsList.length, onclick: opener((e, signal) => edit(null, signal), forms), text: tx("New widget") })) : "",
     h(
@@ -118,10 +117,11 @@ export async function widgets(main) {
                     // The name alone: the technical id is in Embed, where the site's code uses it.
                     h("strong", { dir: "auto", text: w.name }),
                     w.identitySecretUnreadable ? h("div", { class: "small bad", text: tx("Identity secret not readable: rotate it and give the new one to your site.") }) : null,
-                    w.paused ? h("div", { class: "small" }, h("span", { class: "badge warn", text: tx("Paused") }), " ", h("span", { class: "muted", text: pauseText(w.paused, true, pausedExtras(w)) })) : null,
+                    w.paused ? pausedLine(w) : null,
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
-                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
+                  // Each address whole, the line breaking between them; only one longer than the column breaks inside (form.css).
+                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? h("span", { class: "origins" }, fewNames(w.allowedOrigins, address)) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   widgetActions(w),
                 ),
               ),
@@ -157,16 +157,14 @@ async function backToToggle(id) {
  * Pause or Resume (config:write), each asked first; acts at once, apart from the widget's form (the API keeps the pause
  * out of PATCH). `done(widget)`: the widget as it is after the change. `addTexts()`: opens where its notice is written,
  * after "Pause and add a notice" in the pause dialog of a widget whose main texts have none (it pauses first). `inForm`:
- * in the widget's form, where Resume points to its fields rather than to Edit.
+ * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
  */
 function pauseButton(w, done, addTexts = null, inForm = false) {
+  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
-    return h("button", {
-      class: "btn",
-      type: "button",
+    return button("play", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
       "data-focus-key": "pause",
-      text: tx("Resume"),
       onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
@@ -175,16 +173,32 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
       }),
     });
   }
-  return h("button", {
-    class: "btn",
-    type: "button",
+  return button("pause", tx("Pause"), {
     "data-focus-key": "pause",
-    text: tx("Pause"),
     onclick: safely(async () => {
-      const mode = await pauseDialog(w, Boolean(addTexts));
-      if (!mode) return;
-      // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved.
-      const paused = await api("POST", `/widgets/${w.id}/pause`, { mode: mode === ADD_TEXTS ? "notice" : mode });
+      // Read again first, as the widget is now: its notice and links (changed meanwhile, what visitors would read), and
+      // whether someone paused it meanwhile, with a notice a Pause from this page would turn into hiding: then the question
+      // is the one of a paused widget, its choice as it is, and says so. Deleted meanwhile: said at once (readItem).
+      const fresh = await readItem(`/widgets/${w.id}`, ...gone(w));
+      const meanwhile = Boolean(fresh.paused);
+      const mode = await pauseDialog(fresh, Boolean(addTexts), meanwhile);
+      if (!mode) {
+        if (meanwhile) await done(fresh);
+        return;
+      }
+      // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved. Paused
+      // meanwhile, only what visitors see changes (whilePaused): resumed again while the question was open, nothing is
+      // paused again, and the list says how it is.
+      let paused;
+      try {
+        paused = await api("POST", `/widgets/${w.id}/pause`, { mode: mode === ADD_TEXTS ? "notice" : mode, ...(meanwhile ? { whilePaused: true } : {}) });
+      } catch (err) {
+        if (!meanwhile || err.status !== 409 || err.details?.reason !== "not_paused") throw err;
+        await done(await readItem(`/widgets/${w.id}`, ...gone(w)));
+        // Not a failure: the list shows it running again, and the toast says why nothing changed.
+        toast(tx("Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed."), { tone: "warn" });
+        return;
+      }
       await done(paused);
       if (mode === ADD_TEXTS) addTexts();
     }),
@@ -198,9 +212,10 @@ const ADD_TEXTS = "add-texts";
  * Asks what pausing does and what visitors see meanwhile (hide the chat, the default, or a notice); resolves with the mode,
  * or null. On a paused widget it changes only what visitors see (it stays paused). It says what visitors will read, from
  * the widget's main texts and the languages that have their own (see pausedExtras). When the main texts have no notice
- * and `canAdd`, the notice option offers "Pause and add a notice" (resolves ADD_TEXTS).
+ * and `canAdd`, the notice option offers "Pause and add a notice" (resolves ADD_TEXTS). `meanwhile`: Pause found the widget
+ * paused already (pauseButton reads it again), which the dialog says first.
  */
-function pauseDialog(w, canAdd = false) {
+function pauseDialog(w, canAdd = false, meanwhile = false) {
   return new Promise((resolve) => {
     let mode = null;
     const current = w.paused?.mode ?? "hide";
@@ -264,7 +279,9 @@ function pauseDialog(w, canAdd = false) {
     // Paused already: only what visitors see changes, so what pausing does is not said again. What it means for the
     // team and for answers being written is behind «?»: the choice comes first.
     const intro = w.paused
-      ? null
+      ? meanwhile
+        ? h("p", { id, class: "notice", text: tx("This widget was paused meanwhile, from another page or by someone else. Choose what visitors see, or Cancel to leave it as it is.") })
+        : null
       : helpLine(
           tx("While the widget is paused, the assistant answers nobody. You can resume at any time."),
           tx("New questions are refused at once and reach no AI model (an answer already being written finishes, unless it then needs a tool). Conversations already with a person go on, and the team can still reply in the Inbox, also with Draft with AI."),
@@ -435,6 +452,25 @@ async function showSnippet(w, signal) {
   );
 }
 
+/**
+ * After a save, the readiness check may open a dialog over the message that said it (a modal comes above what was in the
+ * top layer before it): said again, quietly, while it is still shown, so it is drawn in that dialog, above it.
+ */
+export function toastAboveDialog(text) {
+  if (text && toastText() === text && document.querySelector("dialog[open]")) toast(text, { quiet: true });
+}
+
+/**
+ * A label whose technical term in brackets, «(z-index)», stays on one line: the line breaks before it, never at its
+ * hyphen. `control` keeps the whole text as its name in error messages.
+ */
+function keepWhole(text, control) {
+  control.dataset.label = text;
+  const term = text.match(/\([^()\s]*-[^()\s]*\)/);
+  if (!term) return text;
+  return h("span", {}, text.slice(0, term.index), h("span", { style: "white-space:nowrap", text: term[0] }), text.slice(term.index + term[0].length));
+}
+
 const MAX_START_LINKS = 6;
 /** Numbers the column headings of the links editors (one per language can be open). */
 let linkHeads = 0;
@@ -458,7 +494,7 @@ const PRESETS = () => [
 
 /** Icons of a start-screen link (LinkIcon); "" = none chosen, the widget shows the generic link icon. */
 const LINK_ICONS = () => [
-  ["", tx("Default")],
+  ["", tx("Default icon")],
   ["link", tx("Link")],
   ["doc", tx("Document")],
   ["calendar", tx("Calendar")],
@@ -535,8 +571,9 @@ function privacyAckEditor(initial) {
   const add = h("button", { type: "button", class: "btn", text: tx("Add a language") });
   const row = (lang = "", text = "") => {
     // A row needs its language while the acknowledgement is on (syncShown); its text may stay empty (the built-in one).
-    const code = h("input", { value: lang, maxlength: 35, placeholder: tx("e.g. it"), "aria-label": tx("Language"), required: enabled.checked });
-    const body = h("textarea", { value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default", "aria-label": tx("Text (optional)") });
+    const code = h("input", { id: `ack-field-${++linkHeads}`, value: lang, maxlength: 35, placeholder: tx("e.g. it"), required: enabled.checked });
+    const body = h("textarea", { id: `ack-field-${++linkHeads}`, value: text, maxlength: 500, rows: 2, placeholder: tx("I have read the [privacy notice]"), "data-placeholder": "default" });
+    const cell = (part, control, name) => h("div", { class: `link-cell ack-${part}` }, h("label", { class: "link-cell-name", for: control.id, text: name }), control);
     // Named after its place in the API, and labelled with its language in error messages.
     const sync = () => {
       const lang = languageOf(code.value);
@@ -550,18 +587,11 @@ function privacyAckEditor(initial) {
     const el = h(
       "div",
       { class: "ack-row" },
-      code,
-      body,
-      h("button", {
-        type: "button",
-        class: "btn",
-        text: "×",
-        title: tx("Remove language"),
-        "aria-label": tx("Remove language"),
-        onclick: () => {
-          el.remove();
-          rows.dispatchEvent(new Event("change", { bubbles: true }));
-        },
+      cell("lang", code, tx("Language")),
+      cell("text", body, tx("Text (optional)")),
+      removeCell(tx("Remove language"), () => {
+        el.remove();
+        rows.dispatchEvent(new Event("change", { bubbles: true }));
       }),
     );
     el.ackValue = () => [languageOf(code.value), body.value.trim()];
@@ -575,7 +605,7 @@ function privacyAckEditor(initial) {
   });
   // Empty says what it means in the hint (the address or the text changes), not again in a placeholder.
   const reask = h("input", { type: "number", min: 1, max: 3650, value: initial?.reaskDays ?? "", name: "theme.privacyAck.reaskDays" });
-  // What else waits for it besides questions, files and requests for a person (the data protection officer decides).
+  // What else waits for it besides questions, files and requests for a person.
   const beforeBox = (value) => h("input", { type: "checkbox", value, checked: initial?.alsoBefore?.includes(value) === true, name: "theme.privacyAck.alsoBefore" });
   const before = { conversation: beforeBox("conversation"), search: beforeBox("search") };
   const alsoBefore = h(
@@ -584,7 +614,7 @@ function privacyAckEditor(initial) {
     h("legend", { text: tx("Also ask before") }),
     tick(before.conversation, tx("A new conversation"), tx("Only for other apps that use the API."), tx("The chat itself starts a conversation only with the first question or request for a person, after the acknowledgement.")),
     tick(before.search, tx("A search"), tx("Searches in the chat's Help tab and from your site."), tx("Off: the words searched are kept for the statistics and go to the search service before the visitor confirms.")),
-    helpLine(tx("Your data protection officer decides on these two; both are off by default."), tx("Questions, files, requests for a person and messages to them always wait for the acknowledgement.")),
+    helpLine(tx("Questions, files and requests for a person always wait for the confirmation; tick these two if they must wait for it too."), tx("Questions, files, requests for a person and messages to them always wait for the acknowledgement.")),
   );
   const textsHint = helpLine(
     tx("One text per language. [Words in brackets] link to the privacy notice."),
@@ -652,6 +682,16 @@ function privacyAckEditor(initial) {
   };
 }
 
+/** A repeating row's remove button («×», named by `label`), under a blank name so it lines up with the row's fields. */
+function removeCell(label, run) {
+  return h(
+    "div",
+    { class: "link-cell link-remove" },
+    h("span", { class: "link-cell-name", "aria-hidden": "true", text: "\u00a0" }),
+    h("button", { type: "button", class: "btn", text: "×", title: label, "aria-label": label, onclick: run }),
+  );
+}
+
 /**
  * One row per start-screen link (label, address, optional description, icon); other keys of a saved link are kept.
  * A version's links (`language`) are named under texts.<language>.links and have their own hint.
@@ -661,7 +701,9 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
   const rows = h("div", { class: "link-rows" });
   const add = h("button", { type: "button", class: "btn", text: tx("Add link") });
   // Column headings over the rows (Stripe's and GitHub's repeating rows): each field is named by its column, and a
-  // placeholder only gives an example. The last cell keeps the remove button's width, so the columns line up.
+  // placeholder only gives an example. The last cell keeps the remove button's width, so the columns line up. Where the
+  // editor is narrow (admin.css .link-box) the headings give way to a label over each field, each link a block of its own
+  // (GOV.UK's «add another»).
   const heads = [tx("Label"), tx("Address"), tx("Short description (optional)"), tx("Icon")].map((text) => h("span", { id: `link-head-${++linkHeads}`, text }));
   const head = h("div", { class: "link-row link-head" }, ...heads, h("span", { class: "btn", "aria-hidden": "true", style: "visibility:hidden", text: "×" }));
   const sync = () => {
@@ -675,25 +717,23 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
     const description = h("input", { value: l.description ?? "", maxlength: 140, placeholder: tx("e.g. Phone numbers and e-mail of the offices"), ...named(2), dir: "auto", lang: language ?? undefined });
     const icon = choice(LINK_ICONS(), l.icon ?? "");
     icon.setAttribute("aria-labelledby", heads[3].id);
+    // The field's own label: named by its column all the same (aria-labelledby); a click on it goes to the field.
+    const cell = (part, control, i) => {
+      control.id = `link-field-${++linkHeads}`;
+      return h("div", { class: `link-cell link-${part}` }, h("label", { class: "link-cell-name", for: control.id, text: heads[i].textContent }), control);
+    };
     const el = h(
       "div",
       { class: "link-row" },
-      label,
-      url,
-      description,
-      icon,
-      h("button", {
-        type: "button",
-        class: "btn",
-        text: "×",
-        title: tx("Remove link"),
-        "aria-label": tx("Remove link"),
-        onclick: () => {
-          el.remove();
-          // A removed link is an unsaved change (the row itself is gone, so the list reports it).
-          rows.dispatchEvent(new Event("change", { bubbles: true }));
-          sync();
-        },
+      cell("label", label, 0),
+      cell("url", url, 1),
+      cell("desc", description, 2),
+      cell("icon", icon, 3),
+      removeCell(tx("Remove link"), () => {
+        el.remove();
+        // A removed link is an unsaved change (the row itself is gone, so the list reports it).
+        rows.dispatchEvent(new Event("change", { bubbles: true }));
+        sync();
       }),
     );
     // An icon never set stays unset (undefined is left out of the JSON).
@@ -712,8 +752,7 @@ function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your h
       "fieldset",
       { class: "box" },
       h("legend", { text: tx("Links on the start screen") }),
-      head,
-      rows,
+      h("div", { class: "link-box" }, head, rows),
       h("div", { class: "row" }, add),
       h("span", { class: "hint" }, hint),
     ),
@@ -1370,7 +1409,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
     // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" shows it
-    // and keeps it: its own choice, which a later default does not change.
+    // and keeps it: its own choice, which a later default does not change. Both are named for what they do; the hint
+    // under the field says which of them follows the default (resumeField).
     resumeConversation: choice(
       [
         ["", tx("New conversation")],
@@ -1521,19 +1561,53 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     field(tx("Sign-in page address (optional)"), f.signInUrl, tx("Empty: the message has no button."), tx("Where visitors who are not signed in can sign in.")),
     field(tx("Message for visitors who are not signed in (optional)"), f.signInMessage, tx("Empty: the built-in text, in the visitor's language.")),
   );
-  const syncAccess = () => (signIn.hidden = f.access.value !== "signed-in");
+  // A choice's hint says what the option chosen does, not what another one would (GOV.UK's hints; GitHub's settings).
+  const accessField = field(
+    tx("Who can use the assistant"),
+    f.access,
+    null,
+    tx("Your site must identify signed-in visitors (MAiA.identify, see the guide). Information meant for the public should normally stay open to everyone."),
+  );
+  const ACCESS_HINTS = () => ({ everyone: tx("Anyone on the allowed websites can ask."), "signed-in": tx("Visitors who are not signed in see a button to sign in instead.") });
+  const syncAccess = () => {
+    signIn.hidden = f.access.value !== "signed-in";
+    setHint(accessField, ACCESS_HINTS()[f.access.value] ?? null);
+  };
   f.access.addEventListener("change", syncAccess);
   syncAccess();
   // The font names matter only with "Other fonts" (1.0.49). Their shape is in the placeholder.
   const fontStackField = field(tx("Font names"), f.fontStack, tx("Separated by commas: letters, digits, spaces, hyphens and quotes only."));
+  const fontField = field(tx("Font"), f.font, null, tx("Other fonts: font names separated by commas. The site must load them; where one is missing, the device's own font is used."));
+  const FONT_HINTS = () => ({
+    "": tx("The font of the style chosen."),
+    site: tx("The font of the page the chat is on."),
+    system: tx("The font of the visitor's device."),
+    custom: tx("The fonts named below, which the site loads."),
+  });
   const syncFont = () => {
+    setHint(fontField, FONT_HINTS()[f.font.value] ?? null);
     fontStackField.hidden = f.font.value !== "custom";
     // Hidden, it cannot be pointed at: required only for a font of one's own.
-    f.fontStack.required = f.font.value === "custom";
     f.fontStack.required = f.font.value === "custom";
   };
   f.font.addEventListener("change", syncFont);
   syncFont();
+  // What a visitor coming back finds; the hint says which choice follows the installation's default if it changes later.
+  const resumeField = field(
+    tx("When the chat is opened again"),
+    f.resumeConversation,
+    null,
+    tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
+  );
+  const RESUME_HINTS = () => ({
+    "": tx("The default: if it changes, this widget follows it."),
+    new: tx("Chosen for this widget: it stays if the default changes."),
+    ask: tx("For shared computers: ask, or start a new one."),
+    continue: tx("For shared computers: ask, or start a new one."),
+  });
+  const syncResume = () => setHint(resumeField, RESUME_HINTS()[f.resumeConversation.value] ?? null);
+  f.resumeConversation.addEventListener("change", syncResume);
+  syncResume();
   // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
   const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("From 1 to 30 days. The chat's menu shows the end date."));
   const keepBox = h(
@@ -1542,8 +1616,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     tick(
       f.keep,
       tx("Visitors can keep a conversation on their device"),
-      tx("Visitors can keep a conversation after closing the browser. Leave it off on public computers."),
-      tx("Meanwhile anyone using the same browser can open it. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
+      tx("Visitors can keep a conversation after closing the browser. Where computers are shared, turn on \"Ask when the chat is closed\" too: each person decides."),
+      tx("Meanwhile anyone using the same browser can open it. On a kiosk, where every visitor uses the same browser, leave it off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
     ),
     narrow(keepDaysField),
   );
@@ -1558,7 +1632,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+      tx("On a shared computer, No deletes the conversation from this device, as Delete conversation does; Yes keeps it for the days above. The server keeps it for the retention period in Settings either way. Not asked while a person is waited for or answers, nor to signed-in visitors. With a request left for the team it is asked also before an answer, and No then deletes nothing: the reply comes into the conversation. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the tab's last 6 conversations and the one kept, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
     askTexts,
@@ -1653,7 +1727,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
   const pauseSlot = h("div");
-  const cats = widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
+  // An item of the readiness check opened from Embed, fixed in this form: its category and field shown here, the check
+  // closed, nothing typed lost (showField is set once the form is built).
+  let showField = () => {};
+  const fixHere = (item) => {
+    const place = item.fix?.id === w?.id ? widgetFixPlace(item) : null;
+    const label = place && cats.label(place.section);
+    return label ? { text: tx("Open {0}", label), go: () => (place.field ? showField(place.field) : cats.select(place.section, true)) } : null;
+  };
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere });
   const form = h(
     "form",
     {
@@ -1772,7 +1854,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
-          if (w) toast(tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()));
+          const said = w ? tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()) : null;
+          if (said) toast(said);
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1783,7 +1866,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
               { wide: true },
             );
             copySnippet.focus();
-          } else showReadinessIfOpen({ widgetId: w.id }).catch(showError);
+          } else
+            showReadinessIfOpen({ widgetId: w.id })
+              .then(() => toastAboveDialog(said))
+              .catch(showError);
         } catch (err) {
           msg.replaceChildren(errorNotice(err, form));
           // A refused value: its category is shown, and its language's tab when it is a text of another language.
@@ -1823,7 +1909,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // A field a link names (the readiness check's, lib/readiness.js WIDGET_FIELDS): its category and language shown, the
   // field in view with the focus. Any other name in the address is ignored.
   const LINKED_FIELDS = ["origins", "privacyUrl"];
-  const showField = (name) => {
+  showField = (name) => {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
@@ -1838,7 +1924,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).
@@ -1877,12 +1963,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           tx("Access"),
           null,
-          field(
-            tx("Who can use the assistant"),
-            f.access,
-            tx("Signed in only: the others see a button to sign in."),
-            tx("Your site must identify signed-in visitors (MAiA.identify, see the guide). Information meant for the public should normally stay open to everyone."),
-          ),
+          accessField,
           signIn,
         ),
         advanced(
@@ -1931,12 +2012,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             null,
             null,
             row(
-              field(
-                tx("Font"),
-                f.font,
-                tx("As on the site: the font of the page the chat is on."),
-                tx("Other fonts: font names separated by commas. The site must load them; where one is missing, the device's own font is used."),
-              ),
+              fontField,
               field(tx("Text size"), f.textSize, tx("On top of the text size each visitor has set.")),
             ),
             fontStackField,
@@ -1991,13 +2067,13 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
             ),
             row(
               field(
-                tx("Stacking order (z-index)"),
+                keepWhole(tx("Stacking order (z-index)"), f.zIndex),
                 f.zIndex,
                 tx("Of the button."),
                 tx("Empty: 1035 for the Institutional style, otherwise above everything on the page. Set it if the button covers cookie banners or menus, or they cover it."),
               ),
               field(
-                tx("Stacking order of the open chat (z-index)"),
+                keepWhole(tx("Stacking order of the open chat (z-index)"), f.zIndexOpen),
                 f.zIndexOpen,
                 null,
                 tx("Empty: above accessibility tools and cookie banners, so nothing covers the open chat. Set a lower value only if something on the site must stay on top of it."),
@@ -2068,7 +2144,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
     {
       key: "privacy",
       label: tx("Privacy and features"),
-      intro: tx("Choices about visitors' data: decide them with your data protection officer."),
+      intro: tx("How conversations are kept and what visitors can send. Remember to state in your privacy notice what you turn on here."),
       content: [
         group(
           tx("Conversation"),
@@ -2076,12 +2152,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           narrow(field(tx("Where the conversation is kept"), f.storage, tx("In the browser: kept after closing it. Only in the open tab: for shared computers."), tx("The conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it."))),
           keepBox,
           row(
-            field(
-              tx("When the chat is opened again"),
-              f.resumeConversation,
-              tx("For shared computers: ask, or start a new one."),
-              tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
-            ),
+            resumeField,
             field(
               tx("New conversation after inactivity (optional)"),
               unit(f.resumeAfterMinutes, tx("minutes")),
@@ -2093,18 +2164,18 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
         group(
           tx("Features"),
           tx("Off until you turn them on."),
-          tick(f.voice, tx("Voice input"), tx("Uses the browser's speech recognition."), tx("Chrome and Edge send the audio to their vendor's speech service; Safari may process it on the device.")),
+          tick(f.voice, tx("Voice input"), tx("Chrome and Edge send the audio to their maker to recognize it."), tx("It uses the browser's speech recognition; Safari may process it on the device.")),
           tick(f.attachments, tx("Attachments"), tx("PDF, Word, text files and screenshots."), tx("Files work with any model; images need a model that supports them (AI models).")),
           tick(
             f.attachmentsToPerson,
             tx("Files to the team"),
-            tx("Files to the operator handling the conversation. Turn on only once your privacy notice covers it."),
+            tx("The visitor can send files to the operator handling the conversation."),
             tx("Images and documents (PDF, Word, text), also ones the assistant cannot read. They are kept with the conversation."),
           ),
           tick(
             f.contactForm,
             tx("Leave-a-contact form"),
-            tx("A contact and message when nobody answers. Turn on only once your privacy notice covers it."),
+            tx("When nobody answers, the visitor can leave a contact and a message."),
             tx("After the wait limit, or outside operator hours: an e-mail or phone number and a short message, shown in the Inbox."),
           ),
         ),
@@ -2118,7 +2189,7 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
       intro: tx("The code to paste on the pages of an allowed website, and what may still be missing."),
       content: [embed],
       // Read when the category is first shown.
-      onShow: () => w && embedCode(w, embed),
+      onShow: () => w && embedCode(w, embed, fixHere),
     },
   ];
   const cats = sections({
@@ -2135,8 +2206,22 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
   return cats;
 }
 
+/**
+ * The readiness check opened from the editor's Embed: an item fixed in this form links to its category and field there
+ * (`fixHere`), closing the check; other items link to their pages.
+ */
+function readinessHere(w, fixHere) {
+  let dlg = null;
+  const inPlace = fixHere && ((item) => {
+    const local = fixHere(item);
+    // After the check's own close (the focus back on its button), so the field keeps the focus.
+    return local && { ...local, go: () => (dlg.addEventListener("close", local.go, { once: true }), dlg.close()) };
+  });
+  dlg = modal(tx("Readiness check"), readinessBox(w.id, { here: "widgets", inPlace }), { wide: true, subtitle: w.name });
+}
+
 /** The widget's code to embed, with Copy, the readiness check and the attributes for developers. */
-async function embedCode(w, box) {
+async function embedCode(w, box, fixHere = null) {
   box.replaceChildren(h("p", { class: "muted", text: tx("Loading…") }));
   try {
     const { html } = await api("GET", `/widgets/${w.id}/snippet`);
@@ -2146,7 +2231,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => readinessHere(w, fixHere) })),
       ),
       disclosure(
         tx("For developers"),

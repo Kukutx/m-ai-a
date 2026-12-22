@@ -283,6 +283,10 @@ describe("readiness: what a version lacks of the main texts", () => {
     expect(widgetVersions(w({ theme: own, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks }))).toEqual({ en: { missing: ["notice", "links", "keepAskQuestion", "keepAskYes"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks, texts: { en: { subtitle: "Town", keepAskQuestion: "Keep it for {n} days?" } } }))).toEqual({ en: { missing: ["notice", "links", "keepAskYes"], onScreen: true } });
+    // The line on replacing the one kept before: also after Keep in the menu, with the question off (1.0.56).
+    const line = { ...w().theme, keepAskReplaces: "Sostituisce quella di prima." } as WidgetRow["theme"];
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links", "keepAskReplaces"], onScreen: true } });
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keep: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
   });
 });
 

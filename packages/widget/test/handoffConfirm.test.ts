@@ -1444,6 +1444,32 @@ describe("operator hours (1.0.49)", () => {
     expect([state.textContent, state.getAttribute("lang")]).toEqual([BACK, "it"]);
   });
 
+  it("an English visitor there while the settings have that line in English too, with the same return: read in English, on the person button too (1.0.56)", async () => {
+    const EN = "The team is back on Monday at 9:00.";
+    const at = iso(3600_000);
+    const cfg = config({ availability: { open: false, opensAt: at } }, { availability: BACK });
+    (cfg.handoff as Json).returns = [
+      { teams: ["Tributi"], at: iso(7200_000), texts: { it: "no", en: "no" } },
+      { teams: [null], at, texts: { it: BACK, en: EN } },
+    ];
+    server({ config: cfg });
+    const w = tab("en");
+    await until(() => row(w));
+    const state = w.$(".ga-team-text > span")!;
+    await until(() => state.textContent === EN);
+    expect(state.getAttribute("lang")).toBe("en");
+    expect(w.$(`.ga-icon-btn[aria-label$="${EN}"]`)!.getAttribute("lang")).toBe("en");
+    unmount();
+    // Someone answers now: the settings have only the Italian line, marked as such.
+    const open = config({ availability: { open: true, opensAt: null, closesAt: iso(3600_000) } }, { availability: OPEN });
+    (open.handoff as Json).returns = [{ teams: ["Tributi"], at: null, texts: { it: "no", en: "no" } }];
+    server({ config: open });
+    const v = tab("en");
+    await until(() => row(v));
+    const now = v.$(".ga-team-text > span")!;
+    expect([now.textContent, now.getAttribute("lang")]).toEqual([OPEN, "it"]);
+  });
+
   it("the start screen's row asks for a person as the header's button does, and goes while the request is open", async () => {
     // Asked first: the card in the conversation.
     server({ config: closed() });
@@ -1745,6 +1771,19 @@ describe("operator hours (1.0.49)", () => {
       await until(() => v.$(".ga-busy"));
       await tick(80);
       expect(v.$(".ga-contact-form")).toBeNull();
+    });
+
+    it("a contact on its way: the other tabs hear in which conversation, also when it is refused (1.0.56)", async () => {
+      const { w, sent } = await askOutside(true, (path) => (path === CONTACT ? json({ error: { code: "internal_error", message: "no" } }, 500) : undefined));
+      const heard: unknown[] = [];
+      const there = new BroadcastChannel("m-ai-a:wgt_1:tabs");
+      there.onmessage = (e: MessageEvent) => void heard.push(e.data);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      form.querySelector<HTMLInputElement>("input[type=email]")!.value = "maria@example.com";
+      form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+      await until(() => sent().length && heard.length);
+      expect(heard).toEqual([{ p: "conv_1" }]);
+      there.close();
     });
 
     it("on: labelled fields, the privacy line with the notice, checks announced on the field, then sent and thanked", async () => {
@@ -2663,6 +2702,194 @@ describe("nobody from the team can answer now (1.0.54)", () => {
   });
 });
 
+describe("a request that finds its group by itself (1.0.56)", () => {
+  const WORDS = { pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
+  const TEAMS = [
+    { id: "team_a", name: "Anagrafe", open: true },
+    { id: "team_t", name: "Tributi", open: true },
+  ];
+  const CHANGE = "Cambiare destinatario";
+  const KEEP = "Lasciare così";
+  const cfg = () => config({ teams: TEAMS, auto: true }, { handoff: { ...HO, teams: WORDS } });
+  const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Quanto costa la TARI?", citations: [], status: "complete", feedback: null, createdAt: OLD };
+  const labels = (w: Tab) => w.$$(".ga-propose button").map((b) => b.textContent);
+  /** The card to change the group, of a request now with `now`. */
+  const change = (now: string) => ({ label: CHANGE, question: CHANGE, line: `Se ne occupa: ${now}.`, yes: HO.yes, no: KEEP, lang: "it", teams: TEAMS.filter((t) => t.name !== now), teamTexts: WORDS });
+  const requested = (id: string, name: string, message: string) => json({ message, url: null, requestedAt: iso(-1000), expiresAt: iso(179_000), team: { id, name }, change: change(name) });
+  /** The server's answers in order, one per request for a person. */
+  const answers = (...list: (() => Response)[]): Route => (path, method) => (path === "/v1/conversations/conv_1/handoff" && method === "POST" ? list.shift()!() : undefined);
+  const asked = (card: Json) => () => json({ error: { code: "conflict", message: "ask first", details: { reason: "handoff_ask", card: { ...HO, lang: "it", ...card } } } }, 409);
+  /** A tab in the conversation with the question about the TARI. */
+  const open = async (route: Route, more: Json = {}) => {
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const s = server({ config: cfg(), messages: [question], route, ...more });
+    const w = tab();
+    await until(() => w.$(".ga-msg-user") && w.person()?.hidden === false);
+    return { s, w };
+  };
+
+  it("the person button asks the server: its card names the group, Yes sends the request, one tap changes the group", async () => {
+    const { s, w } = await open(
+      answers(
+        asked({ line: `${HO.line} Se ne occupa: Tributi.`, team: { id: "team_t", name: "Tributi" } }),
+        () => requested("team_t", "Tributi", "Se ne occupa: Tributi. Un operatore ti risponderà qui."),
+        () => requested("team_a", "Anagrafe", "La richiesta è stata passata a: Anagrafe."),
+      ),
+    );
+    w.person()!.click();
+    await until(() => w.card());
+    expect(s.handoffs().map((r) => r.body)).toEqual([{ ask: true }]);
+    // No list to choose from: the group is named.
+    expect(w.card()!.textContent).toContain("Se ne occupa: Tributi.");
+    expect(labels(w)).toEqual([HO.yes, HO.no]);
+    expect(w.$(".ga-handoff")).toBeNull();
+    w.button(HO.yes)!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs()[1]!.body).toEqual({});
+    expect(w.$(".ga-handoff")!.textContent).toContain("Se ne occupa: Tributi.");
+
+    const button = w.$<HTMLButtonElement>(".ga-handoff > button")!;
+    expect(button.textContent).toBe(CHANGE);
+    button.click();
+    await until(() => w.card());
+    // The other groups, the general queue and leaving it so; the one it is with is not among them.
+    expect(labels(w)).toEqual(["Anagrafe", WORDS.any, KEEP]);
+    w.button("Anagrafe")!.click();
+    await until(() => w.$$(".ga-handoff").length === 2);
+    // Only the request that waits: never a new one.
+    expect(s.handoffs()[2]!.body).toEqual({ teamId: "team_a", change: true });
+    expect(w.$$(".ga-handoff")[1]!.textContent).toContain("La richiesta è stata passata a: Anagrafe.");
+    expect(w.card()).toBeNull();
+  });
+
+  it("not the group they want: its card shows them all before anyone is told, and the one chosen is sent as the answer to the same card", async () => {
+    const named = {
+      line: `${HO.line} Se ne occupa: Tributi.`,
+      team: { id: "team_t", name: "Tributi" },
+      changeLabel: CHANGE,
+      change: { ...HO, lang: "it", teams: TEAMS, teamTexts: WORDS },
+    };
+    const { s, w } = await open(
+      answers(asked(named), () => json({ message: "Ho inoltrato la richiesta a: Anagrafe.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000), team: { id: "team_a", name: "Anagrafe" } })),
+    );
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual([HO.yes, HO.no, CHANGE]);
+    w.button(CHANGE)!.click();
+    await until(() => w.button("Anagrafe"));
+    // The card of a visitor who chooses, in its place: every group, none marked; nothing was sent for it.
+    expect(w.$$(".ga-propose")).toHaveLength(1);
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
+    expect(w.card()!.textContent).not.toContain("Se ne occupa");
+    expect(s.handoffs()).toHaveLength(1);
+    const lines = w.notices().length;
+    w.button("Anagrafe")!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs()[1]!.body).toEqual({ teamId: "team_a" });
+    // The visitor's yes stays as a line, as after any card.
+    expect(w.notices().length).toBeGreaterThan(lines);
+  });
+
+  describe("nobody there now: the line above the message box", () => {
+    const TIMES = { queue: "Il team torna venerd\u00ec alle 15:00.", Tributi: "Il team torna gioved\u00ec alle 9:00.", Anagrafe: "Il team torna luned\u00ec alle 8:00." };
+    const closed = () => {
+      const c = cfg();
+      (c.handoff as Json).returns = Object.entries(TIMES).map(([name, it], i) => ({ teams: [name === "queue" ? null : name], at: iso(7_200_000 * (i + 1)), texts: { it } }));
+      return c;
+    };
+    const left = (id: string, name: string) => ({ message: `Se ne occupa: ${name}. Al momento non c'\u00e8 nessuno.`, url: null, requestedAt: iso(-1000), expiresAt: null, recorded: true, available: false, opensAt: iso(7_200_000), team: { id, name }, change: change(name) });
+    const strip = (w: Tab) => [w.$(".ga-wait-text")!.textContent, w.$(".ga-wait-more")!.textContent];
+
+    it("names the group the request went to and when that one is back; after the change, the other one's", async () => {
+      const { w } = await open(answers(() => json(left("team_t", "Tributi")), () => json(left("team_a", "Anagrafe"))), { config: closed() });
+      w.person()!.click();
+      await until(() => !w.waitBar().hidden);
+      expect(strip(w)).toEqual([IT.requestLeftTo.replace("{team}", "Tributi"), TIMES.Tributi]);
+      w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+      await until(() => w.card());
+      w.button("Anagrafe")!.click();
+      await until(() => w.$$(".ga-handoff").length === 2);
+      expect(strip(w)).toEqual([IT.requestLeftTo.replace("{team}", "Anagrafe"), TIMES.Anagrafe]);
+    });
+
+    it("the same where the assistant passes it on without asking: never the general queue's time first", async () => {
+      const answer = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "", citations: [], status: "complete", feedback: null, createdAt: iso(-1000) };
+      const { s, w } = await open(answers(), {
+        config: closed(),
+        runs: [[["run.started", {}], ["message.started", { messageId: "msg_a" }], ["handoff.requested", left("team_t", "Tributi")], ["message.completed", { message: answer }], ["run.completed", { usage: null }]]],
+      });
+      const seen: string[] = [];
+      const watch = new MutationObserver(() => !w.waitBar().hidden && seen.push(strip(w)[1]!));
+      watch.observe(w.waitBar(), { attributes: true, childList: true, subtree: true, characterData: true });
+      w.type("Voglio parlare con un operatore");
+      await until(() => w.$(".ga-handoff"));
+      // The line waits for the conversation's update, which says when it was asked and of whom.
+      s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: null, handoffTeam: "Tributi" });
+      await until(() => !w.waitBar().hidden);
+      watch.disconnect();
+      expect(strip(w)).toEqual([IT.requestLeftTo.replace("{team}", "Tributi"), TIMES.Tributi]);
+      expect(seen).not.toContain(TIMES.queue);
+    });
+  });
+
+  it("the request cancelled: the card to change its group goes with it", async () => {
+    const { s, w } = await open((path, method) =>
+      path === "/v1/conversations/conv_1/handoff" && method === "POST"
+        ? requested("team_t", "Tributi", "Ho inoltrato la richiesta a: Tributi.")
+        : path === "/v1/conversations/conv_1/handoff/cancel"
+          ? json({ id: "conv_1", title: null, createdAt: OLD, updatedAt: OLD, mode: "assistant", handoffRequestedAt: iso(-1000), handoffAskedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null, handoffEnded: "cancelled" })
+          : undefined,
+    );
+    w.person()!.click();
+    await until(() => w.$(".ga-handoff > button"));
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button("Anagrafe"));
+    w.$<HTMLButtonElement>(".ga-wait button")!.click();
+    await until(() => !w.card());
+    expect(s.handoffs()).toHaveLength(1);
+  });
+
+  it("leaving the group as it is sends nothing and adds no line", async () => {
+    const { s, w } = await open(answers(() => requested("team_t", "Tributi", "Se ne occupa: Tributi. Un operatore ti risponderà qui.")));
+    w.person()!.click();
+    await until(() => w.$(".ga-handoff > button"));
+    const lines = w.notices();
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button(KEEP));
+    w.button(KEEP)!.click();
+    await until(() => !w.card());
+    expect(w.notices()).toEqual(lines);
+    expect(s.handoffs()).toHaveLength(1);
+    // Again: the same card.
+    w.$<HTMLButtonElement>(".ga-handoff > button")!.click();
+    await until(() => w.button("Anagrafe"));
+  });
+
+  it("no group fits clearly: the server's card lists them, none marked, and the choice is sent", async () => {
+    const { s, w } = await open(answers(asked({ teams: TEAMS, teamTexts: WORDS }), () => json({ message: "Un operatore ti risponderà qui.", url: null, requestedAt: iso(-1000), expiresAt: iso(179_000) })));
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(w.$$(".ga-teams .ga-btn-primary")).toEqual([]);
+    w.button("Tributi")!.click();
+    await until(() => w.$(".ga-handoff"));
+    expect(s.handoffs().map((r) => r.body)).toEqual([{ ask: true }, { teamId: "team_t" }]);
+    // The visitor's own choice: no button to change it.
+    expect(w.$(".ga-handoff button")).toBeNull();
+  });
+
+  it("with nothing written yet there is nothing to go by: the card with the groups at once, no request to the server", async () => {
+    const s = server({ config: cfg() });
+    const w = tab();
+    await until(() => w.person()?.hidden === false);
+    w.person()!.click();
+    await until(() => w.card());
+    expect(labels(w)).toEqual(["Anagrafe", "Tributi", WORDS.any, HO.no]);
+    expect(s.handoffs()).toEqual([]);
+  });
+});
+
 describe("groups to write to (1.0.55)", () => {
   const WORDS = { pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" };
   const TEAMS = [
@@ -3129,6 +3356,36 @@ describe("groups to write to (1.0.55)", () => {
         expect(strip(w)).toEqual([IT.requestLeft, !line]);
         expect(w.$(".ga-wait-more")!.textContent).toBe(line);
         for (const handle of mounted.splice(0)) handle.destroy();
+      }
+    });
+
+    it("a return past by the server's clock, not yet by this device's: not said", async () => {
+      server({ config: withBack(), conversation: conv(waiting({ handoffTeam: "Tributi" })), messages: [question], ahead: 7_300_000 });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      await until(() => !w.waitBar().hidden);
+      expect([...strip(w), w.$(".ga-wait-more")!.textContent]).toEqual([LEFT_TO("Tributi"), true, ""]);
+    });
+
+    it("the chat left open past the return the line says: it says it no more", async () => {
+      const s = server({ config: withBack(), conversation: conv(waiting({ handoffTeam: "Tributi" })), messages: [question] });
+      vi.stubGlobal("localStorage", memoryStorage(STORED));
+      const w = tab();
+      const more = w.$(".ga-wait-more")!;
+      await until(() => !w.waitBar().hidden && s.follows.length === 1);
+      expect(more.textContent).toBe(THURSDAY.it);
+      // Tributi is back in 7200 s, the general queue in 9000.
+      const now = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 7_300_000);
+      try {
+        s.update(waiting({ handoffTeam: "Tributi" }));
+        await until(() => more.hidden);
+        expect([more.textContent, ...strip(w)]).toEqual(["", LEFT_TO("Tributi"), true]);
+        s.update(waiting({ handoffTeam: null }));
+        await until(() => !more.hidden);
+        expect(more.textContent).toBe(FRIDAY.it);
+      } finally {
+        clock.mockRestore();
       }
     });
 

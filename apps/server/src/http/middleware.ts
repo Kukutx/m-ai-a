@@ -7,7 +7,7 @@ import { isOriginAllowed } from "../auth/origin.js";
 import { keyActor, personActor } from "../auth/permissions.js";
 import { adminBearerFor } from "../platform/hooks.js";
 import { findAdminKey, getWidgetById, identityClosure, type Owner, type WidgetRow } from "../db/store.js";
-import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
+import { ApiError, badRequest, forbidden, identityEnded, signInRequired, unauthorized } from "../lib/errors.js";
 import { randomUlid } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
 import { connectionFree, type Sql } from "../db/pool.js";
@@ -259,8 +259,6 @@ export function sessionAuth(s: Services, widgets: WidgetCache): MiddlewareHandle
 export async function anonymousIdEnded(sql: Sql, owner: Owner): Promise<boolean> {
   return !!(await identityClosure(sql, { tenantId: owner.tenantId, widgetId: owner.widgetId, subjectId: owner.subjectId }))?.ended;
 }
-
-export const identityEnded = (): ApiError => new ApiError(ErrorCode.Unauthorized, "this visitor id has ended: start with a new one", { reason: "identity_ended" });
 
 /**
  * Answers on the visitor API's sessions and conversations hold a visitor's conversation, or say why not: no browser or

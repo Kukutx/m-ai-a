@@ -54,7 +54,7 @@ Ognuno accede con un account personale: con e-mail e password (proprietari e amm
 
 ## Accesso alla console
 
-1. Apri nel browser l'indirizzo della console, ad esempio `https://assistente.example.com/admin/` (l'indirizzo esatto te lo comunica l'assistenza tecnica).
+1. Apri nel browser l'indirizzo della console, ad esempio `https://assistente.example.com/admin/` (l'indirizzo esatto te lo comunica l'assistenza tecnica). Serve un browser aggiornato: Chrome o Edge 117, Firefox 128, Safari 17 o una versione successiva; con uno più vecchio la pagina di accesso lo dice. La chat sul sito funziona anche con browser meno recenti.
 2. Scrivi **E-mail** e **Password** e premi **Accedi**. Se usi la verifica in due passaggi (proprietari e amministratori devono usarla; gli altri possono attivarla in **Il mio account**), inserisci il **Codice dell'app di autenticazione**, oppure premi **Usa una passkey**; se hai perso il telefono, **Usa un codice di recupero**. La prima volta usa il link per impostare la password che hai ricevuto via e-mail o dall'amministratore.
 3. Se la tua organizzazione usa il single sign-on, premi **Accedi con single sign-on** ed entra con il tuo solito account di lavoro.
 4. La chiave di amministrazione si inserisce da **Altri modi per accedere** → **Chiave di amministrazione** → **Accedi con la chiave**. In una nuova installazione, finché nessun account ha una password e non c'è il single sign-on, la pagina mostra subito la chiave: accedi con quella, poi invita te stesso come **Proprietario** in **Utenti e accesso**.

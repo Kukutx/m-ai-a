@@ -17,7 +17,7 @@
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
-import { INBOX_WAITING, operatorHoursOf } from "../db/store.js";
+import { INBOX_WAITING, operatorHoursOf, tenantOperatorHours } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
 import { sendFailure, sendOrError, type Mailer } from "../lib/mail.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
@@ -65,6 +65,16 @@ export interface ReminderDeps {
   mailer: Mailer;
   log: Pick<Logger, "warn">;
   cfg: ReminderConfig;
+}
+
+/** Whether one of `users` would be reminded by e-mail of a request made now that nobody takes (1.0.56): reminders on and not held back, within the organization's hours. */
+export async function wouldRemind(deps: Pick<ReminderDeps, "sql" | "mailer"> & { cfg: Pick<Config, "OPERATOR_REMINDER_MINUTES"> }, tenantId: string, users: string[]): Promise<boolean> {
+  const { sql } = deps;
+  if (!users.length || !remindersAvailable(deps.cfg, deps.mailer)) return false;
+  const [one] = await sql`SELECT 1 FROM operator_reminders r WHERE r.tenant_id = ${tenantId} AND r.user_id = ANY(${users}) AND ${sql.unsafe(NOT_HELD_BACK)} LIMIT 1`;
+  if (!one) return false;
+  const hours = await tenantOperatorHours(sql, tenantId);
+  return !hours || hoursStatus(hours, new Date()).open;
 }
 
 export interface DueRequest {
