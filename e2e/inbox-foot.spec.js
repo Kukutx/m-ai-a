@@ -206,9 +206,11 @@ test("«Disponibile» that could not be read shows no state, and the switch once
     return route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } });
   });
   await page.setViewportSize({ width: 1509, height: 790 });
+  // Loaded anew, so nothing read before is known.
   await page.goto("/admin/#/inbox");
   await page.reload();
   const shown = page.locator("section.page:not(.pending):not([aria-busy])");
+  await expect(shown.locator(".ib")).toBeVisible({ timeout: 15_000 });
   const row = shown.locator(".ib-presence-switch");
   await expect(shown.getByText("Non è stato possibile leggere se sei disponibile. Riprova più tardi.")).toBeVisible();
   await expect(row).toBeVisible();
