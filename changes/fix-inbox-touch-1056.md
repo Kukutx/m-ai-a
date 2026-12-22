@@ -1,5 +1,22 @@
 ### Changed
 
+- **The Inbox opens on one's own groups.** Someone who belongs to at least one group (or office) sees its requests and
+  the general queue; «All groups» is one press away and says how many wait in all. The last choice is kept in that
+  browser. Someone without a group sees everything, as before, and a request of another group still opens from its
+  address or an alert. `GET /v1/admin/me` gives `teams.mine`, how many groups the caller belongs to.
+- **The Inbox fits the window.** With the installation's frame on or off, the page itself no longer scrolls: only the
+  list and the open conversation do, each with a thin bar that takes no room from the text. The installation's footer is
+  one line there, and in a window up to 760 px high the page's title gives its room to the conversation (the menu and the
+  list say where one is; screen readers still read it).
+- **The Inbox's column of views always shows whole**, with Available, Alerts, Unanswered after and Quick replies at its
+  bottom. Where the channels do not all fit, those with requests waiting and the one chosen stay in sight and the others
+  are under «More channels», whose list opens beside it.
+- **In a window narrower than 1280 px and on a phone the list's title opens the views in a panel**, in place of a bar
+  cut at the screen's edge. «My groups» and the channel chosen are named above the list, with × to remove them.
+- **A narrow conversation has a short header**: the title, the buttons, and the wait and the reason on one line; «Show
+  all» opens the rest, so more than one message is in sight on a small laptop.
+- **Available, Alerts, Unanswered after and Quick replies are four rows of one kind**, with their icon, the text of the
+  views above them and their value at the end: Alerts says whether they are on for this computer.
 - **A request's title takes two lines in the Inbox before «…».** It was cut after one, so requests that start with the
   same words looked alike. The rows of a list keep one height whatever their titles' length, and a list of short titles
   stays compact.
@@ -9,10 +26,9 @@
 - **An open request in the Inbox no longer shakes.** At some window widths a reason just too long for its line made the
   head of the conversation change height on every frame, and the messages under it with it. «Show all» now keeps its room
   while it is not needed.
-- **Inbox on a small laptop screen (1366 × 768 with Windows' text at 125 %): both choices of groups are in sight.** «My
-  groups» was cut at the edge of the bar of views with nothing to say so. «All groups» and «My groups» are above the
-  list there, and the bar fades on the side where it goes on.
-- **On a phone the bar of views fades where it goes on** and keeps the chosen view in sight.
+- **The knob of «Available» is in the middle of its switch**, and turning it off moves nothing: what «away» means shows
+  over the rows, and screen readers read it with the switch.
+- **The keyboard's focus stays on a view of the Inbox when the list updates.** It was lost every 8 seconds.
 - **On a touch screen the «?» of a help text answers on 44 × 44 px** (it was 42 × 34) and takes no tap from the field,
   button or link beside it: its circle looks as before. Between two fields with the text at 100 %, where they leave less
   than 44 px, the target is as tall as the space (41 px).
@@ -21,6 +37,18 @@
 
 ### Modifiche
 
+- **Le Richieste all'operatore si aprono sui propri uffici.** Chi fa parte di almeno un ufficio vede subito le
+  richieste dei suoi e quelle della coda generale; **Tutti gli uffici** è a un clic e dice quante persone attendono in
+  tutto. L'ultima scelta resta in quel browser.
+- **Le Richieste all'operatore stanno intere nella finestra.** Scorrono solo l'elenco e la conversazione, ognuno con una
+  barra sottile, e la colonna di sinistra mostra sempre anche le sue ultime voci. Se i canali sono molti, restano in
+  vista quelli con richieste in attesa; gli altri sono in **Altri canali**.
+- **Su un portatile piccolo, su un tablet e sul telefono le viste si aprono dal titolo dell'elenco**, in un riquadro che
+  le mostra tutte: prima erano una barra tagliata sul bordo dello schermo.
+- **Sullo schermo di un portatile piccolo si leggono più messaggi**: l'intestazione della conversazione è più bassa e
+  **Mostra tutto** apre il resto.
+- **Disponibile, Avvisi, Senza risposta dopo e Risposte rapide sono quattro righe uguali**, con il loro valore in fondo:
+  **Avvisi** dice se sono attivi su questo computer.
 - **Nelle Richieste all'operatore il titolo di una richiesta occupa fino a due righe** prima dei puntini: le richieste
   che iniziano con le stesse parole si distinguono a colpo d'occhio. Le righe dell'elenco restano tutte della stessa
   altezza.
@@ -29,8 +57,6 @@
 
 - **La conversazione aperta nelle Richieste all'operatore non trema più.** Con certe larghezze della finestra un motivo
   della richiesta appena più lungo della riga faceva cambiare altezza di continuo all'intestazione, e con lei ai messaggi.
-- **Richieste all'operatore sui portatili con lo schermo piccolo: Tutti gli uffici e I miei uffici si vedono per
-  intero.** Prima la seconda scelta era tagliata sul bordo. Ora sono sopra l'elenco, e la barra delle viste sfuma dal
-  lato in cui continua.
+- **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.**
 - **Dal telefono il «?» di un testo di aiuto si tocca più facilmente**, senza premere per errore il campo o il pulsante
   accanto.

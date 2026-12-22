@@ -1,7 +1,7 @@
 /**
  * Console: where the Inbox's requests come from (1.0.54). A website's widget and a messaging channel are both a
  * «channel» in the Inbox: its column of views lists them with those waiting first, shows eight and counts the others
- * behind «More channels», open from the start when the channel chosen is among them. Its texts name no website. The
+ * behind «More channels»; the channel chosen is always among those shown. Its texts name no website. The
  * console modules run on a small stand-in for the browser's DOM, in English.
  */
 import { readFileSync } from "node:fs";
@@ -40,7 +40,7 @@ class El {
 }
 
 type Widget = { id: string; name: string };
-let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number) => { shown: Widget[]; hidden: Widget[]; open: boolean };
+let channelRail: (widgets: Widget[], waitingBy?: Record<string, number>, current?: string, shown?: number) => { shown: Widget[]; hidden: Widget[] };
 let sourceSelects: (src: unknown, current: { site: string; assistant: string }, onChange: () => void, opts?: { channels?: boolean }) => El[];
 
 beforeAll(async () => {
@@ -87,7 +87,6 @@ describe("console: the Inbox's channels", () => {
     // Seven waiting before two; two and two by name; none waiting by name.
     expect(names(rail.shown)).toEqual(["Channel 02", "Channel 04", "Channel 05", "Channel 01", "Channel 03"]);
     expect(rail.hidden).toEqual([]);
-    expect(rail.open).toBe(false);
     // Nothing waiting anywhere, or no counts at all: by name, whatever order the server gave.
     expect(names(channelRail([c3!, c1!, c2!]).shown)).toEqual(["Channel 01", "Channel 02", "Channel 03"]);
     expect(names(channelRail([c3!, c1!, c2!], {}).shown)).toEqual(["Channel 01", "Channel 02", "Channel 03"]);
@@ -108,15 +107,15 @@ describe("console: the Inbox's channels", () => {
     expect(channelRail(channels(9)).hidden).toHaveLength(1);
   });
 
-  it("opens «More channels» from the start only when the channel chosen is behind it", () => {
+  it("keeps the channel chosen in sight, after the first eight, also when nothing waits there", () => {
     const all = channels(12);
-    expect(channelRail(all, {}, all[10]!.id).open).toBe(true);
-    expect(channelRail(all, {}, all[2]!.id).open).toBe(false);
-    expect(channelRail(all, {}, "").open).toBe(false);
-    // A channel that is not in the list (another organization's, deleted): nothing opens.
-    expect(channelRail(all, {}, "wgt_gone").open).toBe(false);
-    // The same channel, in sight once requests wait there.
-    expect(channelRail(all, { [all[10]!.id]: 1 }, all[10]!.id).open).toBe(false);
+    const rail = channelRail(all, {}, all[10]!.id);
+    expect(names(rail.shown)).toEqual([...names(all.slice(0, 8)), "Channel 11"]);
+    expect(names(rail.hidden)).toEqual(["Channel 09", "Channel 10", "Channel 12"]);
+    // One of the first eight keeps its place.
+    expect(names(channelRail(all, {}, all[2]!.id).shown)).toEqual(names(all.slice(0, 8)));
+    // A channel that is not in the list (another organization's, deleted) changes nothing.
+    expect(names(channelRail(all, {}, "wgt_gone").shown)).toEqual(names(all.slice(0, 8)));
   });
 
   it("names the filter by channel, on the Inbox, Conversations and Insights alike", () => {

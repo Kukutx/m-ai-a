@@ -41,7 +41,7 @@ export function teamWords(label = me?.teams?.label) {
 
 /** After a change: the menu and the Inbox know the word and whether there are groups, without reading /me again. */
 function keep(list) {
-  if (me) me.teams = { label: list.label, count: list.teams.length };
+  if (me) me.teams = { label: list.label, count: list.teams.length, mine: list.teams.filter((t) => t.memberIds.includes(me.id)).length };
   const names = { teams: teamWords(list.label).title, hours: list.teams.length ? tx("General hours") : tx("Operator hours") };
   for (const [view, name] of Object.entries(names)) {
     const item = document.querySelector(`.nav [data-view="${view}"] span`);

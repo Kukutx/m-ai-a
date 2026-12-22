@@ -226,7 +226,11 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect((await admin("GET", "/teams", undefined, 200)).teams.map((x: { name: string }) => x.name)).toEqual(["Anagrafe", "Ufficio tributi"]);
       await admin("PUT", "/team-settings", { label: "offices" }, 200);
       expect((await admin("GET", "/teams", undefined, 200)).label).toBe("offices");
-      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2 });
+      // Each person reads how many of them are theirs (1.0.56): the Inbox opens on those. A key belongs to none.
+      expect((await admin("GET", "/me", undefined, 200, people.tributi.token)).teams).toEqual({ label: "offices", count: 2, mine: 1 });
+      expect((await admin("GET", "/me", undefined, 200, people.anagrafe.token)).teams).toEqual({ label: "offices", count: 2, mine: 0 });
+      expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "offices", count: 2, mine: 0 });
+      expect((await admin("GET", "/me", undefined, 200, otherKey)).teams).toMatchObject({ count: 0, mine: 0 });
       // Who may be a member (those who may reply, by name), for those who change groups only.
       expect((await admin("GET", "/teams", undefined, 200)).people.map((p: { name: string }) => p.name)).toEqual(["Aldo", "Tina"]);
       expect(await admin("GET", "/teams", undefined, 200, people.tributi.token)).not.toHaveProperty("people");

@@ -1,11 +1,10 @@
 // The Inbox on a laptop and on wide external screens (1.0.54): the list column holds its rows without a sideways scroll
 // and grows a little with the screen, the conversation reads in a column of bounded width, and the column of views lists
-// the channels with requests waiting first, eight in sight and the idle others behind «More channels», open from the
-// start when the channel chosen is among them. Then, after the review of the screens: a row's channel is one unit on a
-// line of its own; every number on screen refreshes together and no channel moves; the channel chosen stays named on
-// narrow screens; the header keeps who asks and why to a line each, with the rest on demand, and leaves the messages
-// their room on a laptop; the bar of a narrower screen holds two rows of channels; the focus follows the work; the
-// dialogs end in Cancel and Save.
+// the channels with requests waiting first, eight in sight with the one chosen and the idle others behind «More channels».
+// Then, after the review of the screens: a row's channel is one unit on a line of its own; every number on screen
+// refreshes together and no channel moves; the channel chosen stays named on narrow screens; the header keeps who asks and
+// why to a line each, with the rest on demand, and leaves the messages their room on a laptop; the focus follows the work;
+// the dialogs end in Cancel and Save. The window, the panel of views and holding still: inbox-window.spec.js.
 import { randomBytes } from "node:crypto";
 import { adminKeyForm, expect, seed, signIn, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
@@ -220,7 +219,7 @@ test("channels with requests waiting come first; «More channels» counts and li
   expect(new Set(names).size).toBe(all.length);
 });
 
-test("choosing a channel behind «More channels» keeps it open, marks the channel and scrolls it into sight", async ({ page }) => {
+test("a channel chosen behind «More channels» joins the column, marked, after those with requests waiting", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });
   await signIn(page);
   // «Zz … 11» sorts last and has nothing waiting: behind the expander.
@@ -230,31 +229,21 @@ test("choosing a channel behind «More channels» keeps it open, marks the chann
   await more.locator("summary").click();
   await more.locator(".ib-site", { hasText: last.name }).click();
   await expect(page).toHaveURL(new RegExp(`site=${last.id}`));
-  const now = page.locator("section.page:not(.pending) .ib-sites details.ib-more");
-  await expect(now).toHaveAttribute("open", "");
-  await expect(now.locator(".ib-site.current")).toHaveText(last.name);
-  await expect(now.locator(".ib-site.current")).toBeVisible();
-  // Straight from an address too.
-  const direct = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
-  await expect(direct.locator(".ib-sites details.ib-more")).toHaveAttribute("open", "");
-  // On a short screen the column scrolls to the channel chosen, which would otherwise sit below its fold.
-  await page.setViewportSize({ width: 1366, height: 600 });
-  const short = await inboxAt(page, `#/inbox?site=${last.id}`);
-  const rail = short.locator(".ib-rail");
-  await expect(rail.locator(".ib-site.current")).toHaveText(last.name);
-  await expect
-    .poll(() =>
-      rail.evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        const a = el.querySelector(".ib-site.current").getBoundingClientRect();
-        return { scrolls: el.scrollHeight > el.clientHeight, inSight: a.top >= r.top && a.bottom <= r.bottom };
-      }),
-    )
-    .toEqual({ scrolls: true, inSight: true });
-  // A channel in sight leaves it closed.
-  const other = await inboxAt(page, `#/inbox?site=${made.widgets[9].id}`);
-  await expect(other.locator(".ib-sites details.ib-more")).not.toHaveAttribute("open", /.*/);
+  const current = page.locator("section.page:not(.pending) .ib-sites > .ib-views > .ib-site.current");
+  await expect(current).toHaveText(last.name);
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("section.page:not(.pending) .ib-sites details.ib-more")).not.toHaveAttribute("open", /.*/);
+  // Straight from an address too, and in a low window, where most of the others are behind.
+  for (const height of [1080, 660]) {
+    await page.setViewportSize({ width: 1366, height });
+    const direct = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
+    await expect(direct.locator(".ib-sites > .ib-views > .ib-site.current")).toHaveText(last.name);
+    await expect(direct.locator(".ib-sites > .ib-views > .ib-site.current")).toBeInViewport({ ratio: 1 });
+    expect(await direct.locator(".ib-rail").evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  }
   // With a channel chosen its name leaves the rows: every row would repeat it.
+  const other = await inboxAt(page, `#/inbox?site=${made.widgets[9].id}`);
+  await expect(other.locator(".ib-item").first()).toBeVisible();
   await expect(other.locator(".ib-item .ib-from-site")).toHaveCount(0);
 });
 
@@ -288,7 +277,7 @@ test("requests that start waiting on an idle channel: every number refreshes tog
     // Within a refresh: the list shows them, «More channels» counts them, and the view, the list's own number and the
     // menu all say the organization's number now.
     await expect(shown.locator(`.ib-item .ib-open[href*="${ids[0]}"]`)).toHaveCount(1, { timeout: 20_000 });
-    await expect(shown.locator(".ib-more > summary")).toHaveText(/· 3 waiting$/);
+    await expect(shown.locator(".ib-more > summary .ib-count")).toHaveAttribute("aria-label", "3 waiting");
     await expect.poll(agree, { timeout: 30_000 }).toBe(true);
     // Nothing in the column moved under the pointer.
     expect(await sites(shown)).toEqual(before);
@@ -316,10 +305,6 @@ test("on a narrower screen the channel chosen is named above the list, and remov
   expect(await chip.locator("span[dir]").evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe("2");
   await chip.getByRole("button", { name: "Remove the channel filter" }).click();
   await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
-  // A channel the bar above shows, marked there: no chip.
-  const inBar = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[9].id}`);
-  await expect(inBar.locator(".ib-sites .ib-site.current")).toBeVisible();
-  await expect(inBar.locator(".ib-chip")).toBeHidden();
   // On a phone too.
   await page.setViewportSize({ width: 390, height: 844 });
   const phone = await inboxAt(page, `#/inbox?tab=resolved&site=${last.id}`);
@@ -385,7 +370,7 @@ test("the conversation's header: who asks whole, the wait first, a line each wit
   expect(layout).toEqual({ overTitle: false, outOfBox: false });
 });
 
-test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 and 20 px text: title and buttons on one row, the name under the buttons, a line each for who and why", async ({ page }) => {
+test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 and 20 px text: title and buttons on one row at 16, the name under the buttons, a line each for who and why", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   // The console's text at 20 px, as with a larger default font size in the browser, in the second pass.
   await page.addInitScript(() => {
@@ -425,12 +410,20 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         scrolls: document.scrollingElement.scrollHeight > innerHeight,
       };
     });
+    // At 20 px the conversation is narrow for its text (inbox.css, under 32rem): the title on one line, the buttons under
+    // it, the rest behind «Mostra tutto», and the messages keep more room.
+    if (px === 20) {
+      expect(m, "20 px").toMatchObject({ besideTitle: false, whyLines: 1, send: true, scrolls: false });
+      await expect(shown.locator(".ib-as")).toBeHidden();
+      expect(m.thread, "20 px").toBeGreaterThanOrEqual(200);
+      continue;
+    }
     // As before 1.0.54 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
     // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
     expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
     expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);
     expect(m.head, `${px} px: nothing but the row and the two lines`).toBeLessThanOrEqual(m.row + m.info + 32);
-    expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 240 : 150);
+    expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(240);
   }
   // The buttons get their room before the title grows: side by side as soon as the title keeps 12em beside them (at
   // 1366 that is within a pixel or two, so it is checked a little wider, where the title alone could take the rest).
@@ -699,103 +692,28 @@ test("whoever signs in next in the same tab gets the channels in the order of th
   }
 });
 
-test("from 901 to 1180 px the channels take two rows of the bar at most, the others behind «More channels» with their requests waiting; the messages and Send keep their room", async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await signIn(page);
-  const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
-  const group = shown.locator(".ib-sites");
-  const more = group.locator("details.ib-more");
-  await expect(more.locator("summary")).toBeVisible();
-  const bar = await group.evaluate((g) => {
-    const visible = [...g.querySelectorAll(":scope > .ib-views > .ib-site, :scope > .ib-more > summary")].filter((el) => el.getClientRects().length);
-    // Rows by their middle: a link and the summary on one row differ by a pixel or two.
-    const mids = visible.map((el) => el.getBoundingClientRect()).map((r) => r.top + r.height / 2).sort((x, y) => x - y);
-    const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 8).length;
-    return { rows, inBar: visible.filter((el) => el.matches(".ib-site")).map((el) => el.dataset.site) };
-  });
-  expect(bar.rows).toBeLessThanOrEqual(2);
-  // In their order: the most waiting first.
-  expect(bar.inBar[0]).toBe(made.widgets[9].id);
-  // Behind it, counted, with how many wait there: every channel once, in the bar or in its list.
-  const behind = await more.locator(".ib-views > .ib-site").evaluateAll((els) => els.map((el) => el.dataset.site));
-  const all = await (await page.request.get("/v1/admin/widgets", { headers: headers() })).json();
-  await expect(more.locator("summary")).toContainText(`More channels (${behind.length})`);
-  expect(new Set([...bar.inBar, ...behind]).size).toBe(all.length);
-  expect(bar.inBar.length + behind.length).toBe(all.length);
-  const waitingBehind = await more.locator(".ib-views > .ib-site .ib-count").count();
-  if (waitingBehind) await expect(more.locator("summary .ib-more-wait")).toHaveText(/· \d+ waiting$/);
-  // A list that opens under it, over the page. Escape from inside it closes it and gives the focus back to «More
-  // channels».
-  const summary = more.locator("summary");
-  await summary.click();
-  const list = more.locator(".ib-views");
-  await expect(list).toBeVisible();
-  const [s, l] = [await summary.boundingBox(), await list.boundingBox()];
-  expect(l.y).toBeGreaterThanOrEqual(s.y + s.height - 1);
-  await list.locator(".ib-site").first().focus();
-  await page.keyboard.press("Escape");
-  await expect(list).toBeHidden();
-  await expect(summary).toBeFocused();
-  // The focus leaving it closes it: what it covers never takes the focus hidden under it.
-  await summary.click();
-  await list.locator(".ib-site").last().focus();
-  await page.keyboard.press("Tab");
-  await expect(list).toBeHidden();
-  // Open with the focus elsewhere, Escape closes it and leaves the focus where it was.
-  await summary.click();
-  await page.evaluate(() => document.activeElement.blur());
-  await expect(list).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(list).toBeHidden();
-  await expect(summary).not.toBeFocused();
-  // The messages and the reply box keep their room: Send in sight, the thread not squeezed.
-  const room = await shown.locator(".ib-pane").evaluate((pane) => ({
-    send: pane.querySelector('.ib-tools [type="submit"]').getBoundingClientRect().bottom <= innerHeight,
-    thread: Math.round(pane.querySelector(".ib-thread").getBoundingClientRect().height),
-  }));
-  expect(room.send).toBe(true);
-  expect(room.thread).toBeGreaterThanOrEqual(60);
-});
-
-test("in the bar a long channel name gives way, whole in its tip, so the next channel still fits beside it", async ({ page }) => {
-  // Thirty requests waiting put the channel with the long name first.
-  const long = made.widgets[10];
-  const ids = [];
-  for (let i = 0; i < 30; i++) ids.push(await oneRequest(long, (i + 1) * 1000, `Richiesta ${i + 1}`));
-  try {
-    await page.setViewportSize({ width: 1024, height: 768 });
-    await signIn(page);
-    const shown = await inboxAt(page, "#/inbox?tab=waiting");
-    const first = shown.locator(".ib-sites > .ib-views > .ib-site").first();
-    await expect(first).toHaveAttribute("data-site", long.id);
-    await expect(first).toHaveAttribute("title", `Only ${long.name}`);
-    const m = await first.evaluate((a) => {
-      const name = a.querySelector(".ib-view-name");
-      return {
-        width: a.getBoundingClientRect().width,
-        rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
-        cut: name.scrollWidth > name.clientWidth + 1,
-        sameRow: Math.abs(a.nextElementSibling.getBoundingClientRect().top - a.getBoundingClientRect().top) < 4,
-      };
-    });
-    expect(m.width).toBeLessThanOrEqual(24 * m.rem + 1);
-    expect(m).toMatchObject({ cut: true, sameRow: true });
-  } finally {
-    await drop(ids);
-  }
-});
-
-test("across 1180 px and back, «More channels» opened for the channel chosen behind it is open again", async ({ page }) => {
+test("across 1280 px and back: the column of views, a panel behind the list's title, and the column again", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await signIn(page);
-  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[10].id}`);
-  const more = shown.locator(".ib-sites details.ib-more");
-  await expect(more).toHaveAttribute("open", "");
-  // Half the screen: a bar, its list closed.
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&site=${made.widgets[9].id}`);
+  const rail = shown.locator(".ib-rail");
+  await expect(rail).toBeVisible();
+  await expect(shown.locator(".ib-views-btn")).toHaveCount(0);
+  // Half the screen: the views are behind the title, whose button opens them; a wider window takes them back.
   await page.setViewportSize({ width: 960, height: 1080 });
-  await expect(more).not.toHaveAttribute("open", /.*/);
+  await expect(rail).toBeHidden();
+  await shown.locator(".ib-views-btn").click();
+  await expect(rail).toBeVisible();
+  await expect(rail.locator(".ib-sites .ib-site.current")).toContainText(made.widgets[9].name);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await expect(more).toHaveAttribute("open", "");
+  await expect(shown.locator(".ib-views-btn")).toHaveCount(0);
+  await expect(shown.locator(".ib-listtitle h2")).toHaveText("Waiting");
+  await expect(rail).toBeVisible();
+  const place = await shown.locator(".ib").evaluate((ib) => {
+    const [box, r, l] = [ib, ib.querySelector(".ib-rail"), ib.querySelector(".ib-listpane")].map((el) => el.getBoundingClientRect());
+    return { first: Math.abs(r.left - box.left) <= 2, beside: Math.abs(l.left - r.right) <= 1, tall: Math.abs(r.height - box.height) <= 3 };
+  });
+  expect(place).toEqual({ first: true, beside: true, tall: true });
 });
 
 test("the header's reason in its own direction, its first words in sight; «Show all» as soon as anything on the two lines is cut", async ({ page }) => {

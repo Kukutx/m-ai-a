@@ -5,11 +5,12 @@
 // Away is also said by the name in the account menu, on every page; both are read again when the page is seen again,
 // so a change made in another tab or on another device shows.
 import { tx } from "./i18n.js";
-import { announce, api, h } from "./ui.js";
+import { announce, api, h, icon } from "./ui.js";
 
 /** What shows the state: `draw(state)`, and `failed()` when it could not be read. */
 const views = new Set();
 let reading = null;
+let boxes = 0;
 
 /** Reads the state once (a read on its way is shared) and shows it everywhere. */
 function read() {
@@ -33,8 +34,10 @@ window.addEventListener("focus", seen);
 /** The switch and, while away, what it means; empty until the state is read, and for those who do not answer. */
 export function presenceBox() {
   const box = h("div", { class: "ib-presence", hidden: true });
-  const input = h("input", { type: "checkbox", role: "switch" });
-  const hint = h("span", { class: "ib-presence-hint small muted" });
+  // What «away» means is read with the switch, and shown over the rows above it while it is pointed at or has the focus.
+  const about = `presence-hint-${++boxes}`;
+  const input = h("input", { type: "checkbox", role: "switch", "aria-describedby": about });
+  const hint = h("span", { class: "ib-presence-hint small", id: about });
   const error = h("span", { class: "ib-presence-hint small error", role: "alert", hidden: true });
   let saving = false;
   let known = false;
@@ -78,7 +81,8 @@ export function presenceBox() {
       input.removeAttribute("aria-busy");
     }
   });
-  box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, input, h("span", { text: tx("Available") })), hint, error);
+  // A row like the others at the foot of the column of views (inbox.css .ib-foot-link), the switch at its end.
+  box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, icon("account"), h("span", { class: "ib-foot-text" }, h("span", { class: "ib-foot-name", text: tx("Available") })), input), hint, error);
   views.add({ el: box, draw, failed });
   read();
   return box;

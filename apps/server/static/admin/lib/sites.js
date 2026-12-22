@@ -42,9 +42,9 @@ export function channelOrder(widgets, waitingBy = {}, before = null) {
 }
 
 /**
- * The Inbox's channels as its column of views lists them, in `order` (see channelOrder): the first `shown` in sight,
- * and any other with requests waiting too, so waiting work is never out of sight; only idle ones go behind «More
- * channels», open from the start when the one chosen is among them.
+ * The Inbox's channels as its views list them, in `order` (see channelOrder): the first `shown` in sight, and any other
+ * with requests waiting or chosen now, so waiting work and the filter in use are never out of sight; only idle ones go
+ * behind «More channels».
  */
 export function channelRail(widgets, waitingBy = {}, current = "", shown = 8, order = channelOrder(widgets, waitingBy)) {
   const byId = new Map(widgets.map((w) => [w.id, w]));
@@ -53,8 +53,8 @@ export function channelRail(widgets, waitingBy = {}, current = "", shown = 8, or
   order
     .map((id) => byId.get(id))
     .filter(Boolean)
-    .forEach((w, i) => (i < shown || (waitingBy[w.id] ?? 0) > 0 ? inSight : hidden).push(w));
-  return { shown: inSight, hidden, open: !!current && hidden.some((w) => w.id === current) };
+    .forEach((w, i) => (i < shown || (waitingBy[w.id] ?? 0) > 0 || w.id === current ? inSight : hidden).push(w));
+  return { shown: inSight, hidden };
 }
 
 /**

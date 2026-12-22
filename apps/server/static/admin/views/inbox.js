@@ -4,10 +4,9 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, placeMenu, present, safely, showError } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
-import { edgeFade } from "../lib/edgeFade.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
 import { alertsOn, alertsPanel, answers, notificationsSupported } from "../lib/alerts.js";
@@ -198,6 +197,8 @@ let resolvedNote = null;
  * belongs there, but the rows under the pointer do not move; it leaves the list once another request or view opens.
  */
 let openRow = null;
+/** Where the list was read (its view and filters, how far down), for the page drawn next. */
+let listRead = null;
 // Requests left out of a bulk «Resolve» because a colleague took them over during its question: named once above the list.
 let bulkSkipped = null;
 let lastFocused = null;
@@ -209,6 +210,7 @@ onIdentityChange(() => {
   railOrder = null;
   focusNext = null;
   openRow = null;
+  listRead = null;
 });
 /** Focuses `el` once its page is on screen (a page is drawn hidden, then shown), then runs `done`. */
 function focusWhenShown(el, done, tries = 60) {
@@ -232,6 +234,27 @@ function savedViews() {
 }
 /** How many views a person keeps in this browser. */
 const VIEWS_MAX = 30;
+// Every group's requests, or only those of the caller's groups and the general queue (1.0.56). Someone who belongs to a
+// group sees theirs, until they choose otherwise: the last choice is kept, per person, in this browser. Without a group of
+// one's own, every request, as before. The address says it (`team=mine`, `team=all`) wherever a choice is possible, so a
+// link or the way back shows the same list.
+const teamKey = () => `m-ai-a-admin-inbox-team:${me?.id ?? ""}`;
+const hasOwnTeam = () => !!(me?.teams?.count && me.teams.mine);
+/** The filter by group for the address's `asked` ("" : every request). */
+function teamShown(asked) {
+  if (!me?.teams?.count || asked === "all") return "";
+  if (asked || !hasOwnTeam()) return asked ?? "";
+  try {
+    return localStorage.getItem(teamKey()) === "all" ? "" : "mine";
+  } catch {
+    return "mine";
+  }
+}
+const keepTeam = (v) => {
+  try {
+    localStorage.setItem(teamKey(), v || "all");
+  } catch {}
+};
 /** Keeps `list` in this browser: false when it refuses (storage off or full), and then nothing changed. */
 function storeViews(list) {
   try {
@@ -242,9 +265,29 @@ function storeViews(list) {
   }
 }
 
-/** Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per computer). */
+/** A row at the foot of the column of views: its icon, its name and, when it has one, its value now (inbox.css). */
+function footRow(tag, attrs, name, label, value = null) {
+  return h(tag, { class: "ib-foot-link", ...attrs }, icon(name), h("span", { class: "ib-foot-text" }, h("span", { class: "ib-foot-name", text: label }), value === null ? null : [" ", h("span", { class: "ib-foot-value", text: value })]));
+}
+
+/**
+ * Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per
+ * computer); for people who answer, with whether they are on here, as the bell in the list's title row.
+ */
 function alertsBox() {
-  return h("button", { class: "ib-foot-link", type: "button", text: tx("Alerts"), onclick: () => modal(tx("Alerts"), alertsBody()) });
+  const b = footRow("button", { type: "button", onclick: () => modal(tx("Alerts"), alertsBody()) }, "bell", tx("Alerts"), answers() ? "" : null);
+  if (answers()) {
+    b.classList.add("ib-foot-alerts");
+    drawAlertsRow(b);
+  }
+  return b;
+}
+function drawAlertsRow(b) {
+  const on = alertsOn();
+  b.title = on ? tx("Alerts: on for this computer") : tx("Alerts: off for this computer");
+  b.querySelector(".icon").replaceWith(icon(on ? "bell" : "belloff"));
+  // «on» and «off» are said of the alerts (plural where the language has it).
+  b.querySelector(".ib-foot-value").textContent = on ? tx("on") : tx("off");
 }
 
 function alertsBody() {
@@ -278,9 +321,10 @@ function drawBell(b) {
   b.title = label;
   b.replaceChildren(icon(on ? "bell" : "belloff"));
 }
-/** After alerts were turned on or off here: the bells on screen say so, and the offer goes once they are on. */
+/** After alerts were turned on or off here: what on screen shows it says so, and the offer goes once they are on. */
 function drawBells() {
   document.querySelectorAll(".ib-bell").forEach(drawBell);
+  document.querySelectorAll(".ib-foot-alerts").forEach(drawAlertsRow);
   if (alertsOn()) document.querySelectorAll(".ib-alerts-offer").forEach((o) => o.remove());
 }
 
@@ -315,7 +359,8 @@ function alertsOffer() {
 /** When a request counts as unanswered: the organization's setting, for those who may change it. */
 function staleSetting(hours) {
   if (!allowed("security:manage")) return null;
-  return h("button", { class: "ib-foot-link", type: "button", text: tx("Unanswered after"), onclick: () => modal(tx("Unanswered after"), staleBody(hours)) });
+  const time = new Intl.NumberFormat(LANG, { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours);
+  return footRow("button", { type: "button", onclick: () => modal(tx("Unanswered after"), staleBody(hours)) }, "hours", tx("Unanswered after"), time);
 }
 
 function staleBody(hours) {
@@ -369,13 +414,15 @@ export async function inbox(main) {
   const assistant = params.get("assistant") ?? "";
   const q = params.get("q") ?? "";
   // 1.0.55: «mine», the caller's groups and the general queue (only with groups).
-  const team = me?.teams?.count ? (params.get("team") ?? "") : "";
+  const team = teamShown(params.get("team"));
+  const inAddress = (v) => v || (hasOwnTeam() ? "all" : "");
   const filtered = !!(site || assistant || q);
   const state = { tab, c: openId, site, assistant, q, team };
   const go = (next, quiet = false) => {
     const s = { ...state, ...next };
     const p = new URLSearchParams();
     p.set("tab", s.tab);
+    s.team = inAddress(s.team);
     for (const k of ["site", "assistant", "q", "team", "c"]) if (s[k]) p.set(k, s[k]);
     const hash = `#/inbox?${p}`;
     // After one's own action the address follows without asking about leaving what is written: the page drawn again
@@ -383,13 +430,19 @@ export async function inbox(main) {
     if (!quiet) location.hash = hash;
     else if (location.hash !== hash) history.pushState(null, "", hash);
   };
-  const filterQuery = () => {
+  const filterQuery = (everyTeam = false) => {
     const p = new URLSearchParams();
     if (site) p.set("widgetId", site);
     if (assistant) p.set("assistantId", assistant);
     if (q) p.set("q", q);
-    if (team) p.set("team", team);
+    if (team && !everyTeam) p.set("team", team);
     return p.toString();
+  };
+  // The counts beside the views; with only the caller's groups shown, how many wait in all of them too (`everywhere`).
+  const readCounts = async () => {
+    const read = (query) => api("GET", `/conversations/counts${query ? `?${query}` : ""}`).catch(() => null);
+    const [own, all] = await Promise.all([read(filterQuery()), team === "mine" ? read(filterQuery(true)) : null]);
+    return own && { ...own, everywhere: all?.waiting ?? null };
   };
   const withFilters = (base) => [base, filterQuery()].filter(Boolean).join("&");
   // Where «← Inbox» on Quick replies goes back to: this list, with its view, channel and open request.
@@ -399,12 +452,17 @@ export async function inbox(main) {
 
   // What the page needs, at once: the counts, the sites' and assistants' names, the hours (only for roles that may read them).
   const [counts, src, hoursView] = await Promise.all([
-    api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null),
+    readCounts(),
     sources(),
     allowed("config:read") ? api("GET", "/operator-hours").catch(() => null) : null,
     // Groups made since the console opened (1.0.55): their filter and «Transfer to…» without a reload.
     me && !me.teams?.count ? api("GET", "/me").then((m) => m?.teams && (me.teams = m.teams), () => null) : null,
   ]);
+  // Groups made meanwhile, the caller in one of them: drawn again, on theirs.
+  if (teamShown(params.get("team")) !== team) {
+    [carried, resolvedNote, bulkSkipped] = [carry, resolved, skipped];
+    return inbox(main);
+  }
   const hours = counts?.staleHours ?? 24;
   const views = VIEWS(hours);
   const view = views.find((v) => v.id === tab) ?? views[0];
@@ -426,6 +484,8 @@ export async function inbox(main) {
 
   // ------------------------------------------------------------ views (left)
   const countOf = (v, from = counts) => (from ? from[v.count] : null);
+  /** This list's address, with `change`. */
+  const hrefOf = ({ c, ...change }) => `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, ...change, team: inAddress(change.team ?? team), c }).filter(([, x]) => x))}`;
   const viewLink = (v, from = counts) => {
     const n = countOf(v, from);
     const current = v.id === view.id;
@@ -433,7 +493,7 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view${current ? " current" : ""}${v.warn && n ? " warn" : ""}${v.urgent && n ? " urgent" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: v.id, ...(site ? { site } : {}), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}), ...(team ? { team } : {}) })}`,
+        href: hrefOf({ tab: v.id }),
         "aria-current": current ? "page" : "false",
         "data-view": v.id,
         title: v.hint ?? "",
@@ -463,7 +523,7 @@ export async function inbox(main) {
       "a",
       {
         class: `ib-view ib-site${w.id === site ? " current" : ""}`,
-        href: `#/inbox?${new URLSearchParams({ tab: view.id, ...(w.id === site ? {} : { site: w.id }), ...(assistant ? { assistant } : {}), ...(q ? { q } : {}), ...(team ? { team } : {}) })}`,
+        href: hrefOf({ site: w.id === site ? "" : w.id }),
         "aria-current": w.id === site ? "true" : "false",
         "data-site": w.id,
         title: w.id === site ? `${w.name} · ${tx("Show every channel")}` : tx("Only {0}", w.name),
@@ -472,42 +532,35 @@ export async function inbox(main) {
       h("span", { class: "ib-view-name", dir: "auto", text: w.name }),
       siteCount(by[w.id]),
     );
-  // The idle ones behind a click, counted: open from the start when the channel chosen is one of them. Requests that
+  // The others behind a click, counted: the idle ones and those the column has no room for (fitChannels). Requests that
   // start waiting there meanwhile are counted on it until the page is drawn again, which brings that channel in sight.
-  // In the bar of a narrower screen, also the channels past its two rows (fitBar).
   let behind = chans.hidden;
-  const moreText = (by) => {
-    const n = behind.reduce((sum, w) => sum + (by[w.id] ?? 0), 0);
-    return [tx("More channels ({0})", fmtNumber(behind.length)), ...(n ? [h("span", { class: "ib-more-wait", text: ` · ${waitingText(n)}` })] : [])];
-  };
+  const moreText = (by) => present(h("span", { class: "ib-more-name", text: tx("More channels ({0})", fmtNumber(behind.length)) }), siteCount(behind.reduce((sum, w) => sum + (by[w.id] ?? 0), 0)));
   const moreList = h("div", { class: "ib-views" }, chans.hidden.map((w) => siteLink(w)));
-  const moreSites =
-    widgets.length > 1 ? h("details", { class: "ib-more", open: chans.open, hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
+  const moreSites = widgets.length > 1 ? h("details", { class: "ib-more", hidden: !behind.length }, h("summary", {}, ...moreText(bySite)), moreList) : null;
   const mine = savedViews();
   // With groups (1.0.55): everything, or only the caller's groups and the general queue. Everyone still sees all.
-  const teamLinks = () =>
-    h(
-      "div",
-      { class: "ib-views" },
-      [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
-        h("a", {
+  // While only the caller's show, «All groups» says how many wait in all, as the menu does.
+  const teamLinks = (from = counts) =>
+    [["", teamWords().all], ["mine", teamWords().mine]].map(([v, label]) =>
+      h(
+        "a",
+        {
           class: `ib-view${team === v ? " current" : ""}`,
-          href: `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team: v }).filter(([, x]) => x))}`,
+          href: hrefOf({ team: v }),
           "aria-current": team === v ? "true" : "false",
           "data-team": v || "all",
-          text: label,
-        }),
+          onclick: () => keepTeam(v),
+        },
+        h("span", { class: "ib-view-name", text: label }),
+        v ? null : siteCount(from?.everywhere),
       ),
     );
-  // Where the column of views is one row that scrolls sideways (a short laptop or tablet screen, inbox.css) the groups
-  // are above the list instead (1.0.56): both choices in sight, and the conversation keeps its height.
-  const teamsHere = me?.teams?.count ? h("div", { class: "ib-teams-here", role: "group", "aria-label": teamWords().title }, teamLinks()) : null;
   const rail = h(
     "nav",
     { class: "ib-rail", "aria-label": tx("Inbox views") },
-    // On a phone the views are one row that scrolls sideways; on a short laptop or tablet screen the whole bar is.
-    edgeFade(h("div", { class: "ib-views" }, views.map((v) => viewLink(v)))),
-    me?.teams?.count ? h("div", { class: "ib-rail-group ib-teams" }, h("div", { class: "ib-rail-label", text: teamWords().title }), teamLinks()) : null,
+    h("div", { class: "ib-views" }, views.map((v) => viewLink(v))),
+    me?.teams?.count ? h("div", { class: "ib-rail-group ib-teams" }, h("div", { class: "ib-rail-label", text: teamWords().title }), h("div", { class: "ib-views" }, teamLinks())) : null,
     widgets.length > 1
       ? h("div", { class: "ib-rail-group ib-sites" }, h("div", { class: "ib-rail-label", text: tx("Channels") }), h("div", { class: "ib-views" }, chans.shown.map((w) => siteLink(w))), moreSites)
       : null,
@@ -523,7 +576,7 @@ export async function inbox(main) {
               h(
                 "div",
                 { class: "ib-saved" },
-                h("a", { class: "ib-view", href: `#/inbox?${new URLSearchParams(Object.entries({ tab: v.tab, site: v.site, assistant: v.assistant, q: v.q }).filter(([, x]) => x))}`, dir: "auto", text: v.name }),
+                h("a", { class: "ib-view", href: `#/inbox?${new URLSearchParams(Object.entries({ tab: v.tab, site: v.site, assistant: v.assistant, q: v.q, team: v.team }).filter(([, x]) => x))}`, dir: "auto", text: v.name }),
                 h("button", { class: "ib-x", type: "button", "aria-label": tx("Remove the view {0}", v.name), text: "×", onclick: () => (storeViews(mine.filter((_, j) => j !== i)), route()) }),
               ),
             ),
@@ -531,10 +584,8 @@ export async function inbox(main) {
         )
       : null,
     // First: whether I count as available for visitors (1.0.55), for those who answer.
-    h("div", { class: "ib-rail-foot" }, canReply ? presenceBox() : null, alertsBox(), staleSetting(hours), canReply ? h("a", { class: "ib-foot-link", href: "#/replies", text: tx("Quick replies") }) : null),
+    h("div", { class: "ib-rail-foot" }, canReply ? presenceBox() : null, alertsBox(), staleSetting(hours), canReply ? footRow("a", { href: "#/replies" }, "actions", tx("Quick replies")) : null),
   );
-
-  edgeFade(rail);
 
   // ------------------------------------------------------------ list (middle)
   const list = h("div", { class: "ib-list", role: "list" });
@@ -549,9 +600,26 @@ export async function inbox(main) {
       : view.id === "unanswered"
         ? tx("Every request has been taken within {0} hours.", fmtNumber(hours))
         : tx("Nothing here.");
-  const empty = h("p", { class: "ib-empty", text: emptyText });
+  // Nobody waits for the caller's groups (1.0.56) while others wait elsewhere: said, with the way there.
+  const nobody = team === "mine" && view.id === "waiting" && !filtered;
+  const others = nobody ? h("a", { class: "btn", href: hrefOf({ team: "" }), onclick: () => keepTeam("") }) : null;
+  const drawOthers = (n) => {
+    if (!others) return;
+    others.hidden = !n;
+    others.textContent = `${teamWords().all} (${fmtNumber(n ?? 0)})`;
+  };
+  drawOthers(counts?.everywhere);
+  const empty = h(
+    "p",
+    { class: "ib-empty" },
+    h("span", { text: !nobody ? emptyText : me.teams.label === "offices" ? tx("Nobody is waiting for your offices.") : tx("Nobody is waiting for your groups.") }),
+    others,
+  );
   const more = h("button", { class: "btn ghost", type: "button", style: "margin:8px auto;display:flex", text: tx("Load more"), hidden: true });
   const staleMs = hours * 3600_000;
+  // Ticked to be taken over or resolved together: in the views where that can be done.
+  const pickable = canReply && view.id !== "resolved";
+  let lastPicked = null;
   const bulkBar = h("div", { class: "ib-bulk", hidden: true });
   const drawBulk = () => {
     bulkBar.hidden = !selected.size;
@@ -575,9 +643,9 @@ export async function inbox(main) {
         if (failed.length) showError(failed[0]);
         route();
       });
-    bulkBar.replaceChildren(
+    const parts = present(
       h("span", { class: "ib-bulk-n", text: tx("Selected: {0}", fmtNumber(ids.length)) }),
-      canReply && view.id !== "resolved"
+      pickable
         ? h("button", {
             class: "btn",
             type: "button",
@@ -585,7 +653,7 @@ export async function inbox(main) {
             onclick: (e) => each(e.currentTarget, (id) => api("POST", `/conversations/${encodeURIComponent(id)}/assign`, {}), (n) => tx("{0} taken over.", fmtNumber(n))),
           })
         : null,
-      canReply && view.id !== "resolved"
+      pickable
         ? h("button", {
             class: "btn",
             type: "button",
@@ -617,8 +685,19 @@ export async function inbox(main) {
             },
           })
         : null,
-      h("button", { class: "btn ghost ib-bulk-x", type: "button", "aria-label": tx("Clear selection"), title: tx("Clear selection"), text: "×", onclick: () => (selected.clear(), list.querySelectorAll(".ib-check").forEach((x) => (x.checked = false)), drawBulk()) }),
+      h("button", { class: "btn ghost ib-bulk-x", type: "button", "aria-label": tx("Clear selection"), title: tx("Clear selection"), text: "×", onclick: clearPicked }),
     );
+    bulkBar.replaceChildren(...parts);
+  };
+  // «×»: nothing ticked any more, and the focus back on the last tick.
+  const clearPicked = () => {
+    selected.clear();
+    for (const el of list.querySelectorAll(".ib-item.picked")) {
+      el.classList.remove("picked");
+      el.querySelector(".ib-check").checked = false;
+    }
+    drawBulk();
+    lastPicked?.focus({ preventScroll: true });
   };
   const itemOf = (c) => {
     let el = nodes.get(c.id);
@@ -629,16 +708,17 @@ export async function inbox(main) {
         if (check.checked) selected.set(c.id, (items.find((x) => x.id === c.id) ?? c).assignment);
         else selected.delete(c.id);
         el.classList.toggle("picked", check.checked);
+        lastPicked = check;
         drawBulk();
       };
       const open = h("a", { class: "ib-open", href: "#" });
       // Opened from the list (by click or Enter): the conversation's heading takes the focus.
       open.addEventListener("click", () => wantFocus("heading"));
-      el = h("div", { class: "ib-item", role: "listitem" }, canReply ? check : null, open);
+      el = h("div", { class: "ib-item", role: "listitem" }, pickable ? check : null, open);
       nodes.set(c.id, el);
     }
     const open = el.querySelector(".ib-open");
-    open.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team, c: c.id }).filter(([, x]) => x))}`;
+    open.href = hrefOf({ c: c.id });
     el.classList.toggle("current", c.id === openId);
     if (c.id === openId) open.setAttribute("aria-current", "true");
     else open.removeAttribute("aria-current");
@@ -702,22 +782,34 @@ export async function inbox(main) {
     }
     return el;
   };
+  /** Scrolls `box`, and nothing else, until `el` is in its sight. */
+  const intoSight = (box, el) => {
+    if (!el) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 12;
+    else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
+  };
+  let openInSight = !!openId;
   // Rows of one height whatever their title's length (inbox.css .ib-text): only the browser knows where a text wraps, so
   // the lines are counted once drawn, and again when the column's width or the fonts change.
   const evenRows = () => {
     const texts = [...list.querySelectorAll(".ib-text")];
     if (!texts.length || !list.clientWidth) return;
     const line = parseFloat(getComputedStyle(texts[0].querySelector(".ib-title")).lineHeight);
-    const lines = (el) => Math.round(el.offsetHeight / line);
-    const titles = texts.map((t) => lines(t.querySelector(".ib-title")));
-    texts.forEach((t, i) => t.classList.toggle("short", titles[i] < 2));
-    list.classList.toggle("tall", titles.some((n) => n > 1) || texts.some((t) => lines(t.querySelector(".ib-line2")) > 1));
+    const short = texts.map((t) => t.querySelector(".ib-title").offsetHeight < 1.5 * line);
+    texts.forEach((t, i) => t.classList.toggle("short", short[i]));
+    list.classList.toggle("tall", short.includes(false));
   };
   let listWidth = 0;
   new ResizeObserver(() => {
-    if (list.clientWidth === listWidth) return;
-    listWidth = list.clientWidth;
-    evenRows();
+    if (list.clientWidth !== listWidth) {
+      listWidth = list.clientWidth;
+      evenRows();
+    }
+    // The request open stays in sight when the list gets lower (the page shown after another, a smaller window), unless
+    // the person has scrolled away from it.
+    if (openInSight) intoSight(list, nodes.get(openId));
   }).observe(list);
   document.fonts?.ready.then(evenRows);
   const drawList = () => {
@@ -777,7 +869,7 @@ export async function inbox(main) {
         toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
         return saveName.focus();
       }
-      if (!storeViews([...others, { name, tab: view.id, site, assistant, q }])) {
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q, team: inAddress(team) }])) {
         toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
         return saveName.focus();
       }
@@ -812,22 +904,23 @@ export async function inbox(main) {
           },
         })
       : null;
+  const listTitle = h("h2", { text: view.heading ?? view.label });
   const n = countOf(view);
   const listCount = h("span", { class: "muted", hidden: n === null || n === undefined, text: n === null || n === undefined ? "" : fmtNumber(n) });
-  // The channel chosen, named and removable here too, where the column of views cannot show it: on a phone, and on a
-  // narrower screen when the channel is not among those in sight there (inbox.css: off-rail).
-  const chip = site
-    ? h(
-        "div",
-        { class: `ib-chips${chans.shown.some((w) => w.id === site) ? "" : " off-rail"}` },
-        h(
-          "span",
-          { class: "ib-chip", title: siteName.get(site) ?? site },
-          h("span", { dir: "auto", text: tx("Channel: {0}", siteName.get(site) ?? site) }),
-          h("button", { type: "button", class: "ib-chip-x", title: tx("Remove the channel filter"), "aria-label": tx("Remove the channel filter"), text: "×", onclick: () => go({ site: "", c: null }) }),
-        ),
-      )
-    : null;
+  // What narrows the list, named and removable here where the views are behind its title (a narrower window, inbox.css):
+  // the caller's groups and the channel chosen.
+  const chip = (text, remove, change, tip = text) =>
+    h(
+      "span",
+      { class: "ib-chip", title: tip },
+      h("span", { dir: "auto", text }),
+      h("button", { type: "button", class: "ib-chip-x", title: remove, "aria-label": remove, text: "×", onclick: () => ("team" in change && keepTeam(change.team), go({ ...change, c: null })) }),
+    );
+  const siteTitle = siteName.get(site) ?? site;
+  const chips = present([
+    team === "mine" ? chip(teamWords().mine, teamWords().all, { team: "" }) : null,
+    site ? chip(tx("Channel: {0}", siteTitle), tx("Remove the channel filter"), { site: "" }, siteTitle) : null,
+  ]);
   // Requests that came in since the last refresh (tick): their rows lit up a moment, and a way to them when they land out
   // of sight (in «Waiting», at the end: the longest waiting first). The way goes once the row is in sight.
   const newPill = h("button", { class: "btn ib-newpill", type: "button", hidden: true });
@@ -869,10 +962,9 @@ export async function inbox(main) {
     h(
       "div",
       { class: "ib-listhead" },
-      h("div", { class: "ib-listtitle" }, h("h2", { text: view.heading ?? view.label }), listCount, filtersButton, alertsButton()),
-      teamsHere,
-      chip,
+      h("div", { class: "ib-listtitle" }, listTitle, listCount, filtersButton, alertsButton()),
       search,
+      chips.length ? h("div", { class: "ib-chips" }, chips) : null,
       filters,
       ...present(outsideHoursBanner(hoursView)),
       alertsOffer(),
@@ -894,77 +986,130 @@ export async function inbox(main) {
   // ------------------------------------------------------------ conversation (right)
   const pane = h("section", { class: "ib-pane", "aria-label": tx("Conversation") });
   main.closest(".page")?.classList.add("ib-page");
-  main.append(h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane));
+  const box = h("div", { class: `ib${openId ? " has-open" : ""}` }, rail, listPane, pane);
+  // A narrower window has no room for a column of views (1.0.56): the list's title is a button with the view's name and
+  // number that opens them in a panel over the page (a popover: a click elsewhere or Escape closes it and the focus goes
+  // back to the button). A choice in it closes it at once; the switch stays under the finger.
+  const inPanel = matchMedia("(max-width:1279px)");
+  const viewsButton = h("button", { class: "ib-views-btn", type: "button", title: tx("Inbox views"), "aria-expanded": "false" }, h("span", { class: "ib-views-name", text: view.heading ?? view.label }));
+  const placeViews = () => {
+    const had = document.activeElement === viewsButton;
+    if (inPanel.matches) {
+      rail.popover = "auto";
+      viewsButton.popoverTargetElement = rail;
+      viewsButton.append(listCount);
+      listTitle.replaceChildren(viewsButton);
+    } else {
+      rail.popover = null;
+      rail.removeAttribute("style");
+      listTitle.replaceChildren(view.heading ?? view.label);
+      listTitle.after(listCount);
+      if (had) rail.querySelector(".ib-view.current")?.focus({ preventScroll: true });
+    }
+  };
+  let placed = inPanel.matches;
+  placeViews();
+  new ResizeObserver(() => {
+    if (placed === inPanel.matches) return;
+    placed = inPanel.matches;
+    placeViews();
+  }).observe(box);
+  // Its size is known once it is open: placed then, and drawn from the next frame.
+  rail.addEventListener("beforetoggle", (e) => {
+    if (e.newState === "open") rail.style.visibility = "hidden";
+  });
+  rail.addEventListener("toggle", (e) => {
+    const open = e.newState === "open";
+    viewsButton.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    fitChannels();
+    placeMenu(rail, viewsButton.getBoundingClientRect());
+    rail.style.visibility = "";
+    rail.querySelector(".ib-view.current")?.focus({ preventScroll: true });
+  });
+  rail.addEventListener(
+    "click",
+    (e) => {
+      if (inPanel.matches && e.target.closest("a, button.ib-foot-link")) rail.hidePopover();
+    },
+    true,
+  );
+  main.append(box);
   // Resolved from its page: the focus on what says so (it was left on the page), with **Open** next.
   if (resolvedBox) focusWhenShown(resolvedBox, () => {});
-  // The column and the list are drawn anew with the page: the channel chosen (behind «More channels» too) and the
-  // request open (from a link, say) are scrolled into their sight, inside their own column only.
-  const intoSight = (box, el) => {
-    if (!el) return;
-    const b = box.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 12;
-    else if (r.top < b.top) box.scrollTop -= b.top - r.top + 12;
-  };
-  requestAnimationFrame(() => {
-    // The rows' height first: the open request is brought into sight at its final place.
+  // The list is drawn anew with the page: it stays where it was read, with the request open (from a link, say) in sight,
+  // before the page shows, so no row moves under the pointer.
+  const placeList = () => {
     evenRows();
-    if (chans.open) intoSight(rail, rail.querySelector(".ib-site.current"));
+    if (listRead?.key === listKey) list.scrollTop = listRead.top;
     if (openId) intoSight(list, nodes.get(openId));
+  };
+  placeList();
+  // Again once the page shows: the first drawing after another page has another height until then.
+  requestAnimationFrame(() => {
+    placeList();
+    const read = () => {
+      if (!list.isConnected || list.closest(".pending")) return;
+      listRead = { key: listKey, top: list.scrollTop };
+      const row = nodes.get(openId);
+      openInSight = !!row && inSight(row);
+    };
+    list.addEventListener("scroll", read, { passive: true });
   });
-  // From 901 to 1180 px the column of views is a bar above the list (inbox.css): its channels take two rows at most,
-  // in their order, and those past them go behind «More channels», a list that opens under it, counted with their
-  // requests waiting, so the list, the messages and the reply box keep their room. The chip above the list names the
-  // channel chosen when the bar does not show it. Fitted again when the width changes.
-  const barQuery = matchMedia("(min-width:901px) and (max-width:1180px)");
-  const fitBar = () => {
-    const row = rail.querySelector(".ib-sites > .ib-views");
-    if (!row || !moreSites || !rail.isConnected) return;
-    const links = [...row.children];
-    for (const a of links) a.classList.remove("ib-off");
-    let over = [];
-    if (barQuery.matches && links.length) {
-      if (!moreSites.dataset.bar) moreSites.open = false;
-      moreSites.dataset.bar = "1";
-      moreSites.hidden = false;
-      // A third row starts at least two rows below the first.
-      const limit = links[0].offsetTop + 2 * links[0].offsetHeight;
-      over = links.filter((a) => a.offsetTop >= limit);
-      for (const a of over) a.classList.add("ib-off");
-      const shown = links.filter((a) => !a.classList.contains("ib-off"));
-      while (moreSites.offsetTop >= limit && shown.length) {
-        const last = shown.pop();
-        last.classList.add("ib-off");
-        over.unshift(last);
-      }
-    } else if (moreSites.dataset.bar) {
-      // Back in the column: open again while the channel chosen is behind it, as when the page was drawn.
-      delete moreSites.dataset.bar;
-      moreSites.open = chans.open;
-    }
+
+  // The column of views never scrolls while there is a way to fit it (1.0.56): every channel in sight when all fit, else
+  // only those with requests waiting and the one chosen, as many as fit, in their order; the others are behind «More
+  // channels», counted with their requests waiting. Measured again when the column's height or width changes. In the
+  // panel of a narrower window (above) it is the same, for the panel's height.
+  const fitChannels = () => {
+    const links = [...(rail.querySelector(".ib-sites > .ib-views")?.children ?? [])];
+    if (!moreSites || !rail.clientHeight) return;
     const byId = new Map(widgets.map((w) => [w.id, w]));
-    const next = [...over.map((a) => byId.get(a.dataset.site)).filter(Boolean), ...chans.hidden];
+    const off = new Set();
+    const over = () => rail.scrollHeight > rail.clientHeight;
+    const draw = () => {
+      for (const a of links) a.classList.toggle("ib-off", off.has(a));
+      behind = [...links.filter((a) => off.has(a)).map((a) => byId.get(a.dataset.site)), ...chans.hidden];
+      moreSites.hidden = !behind.length;
+      moreSites.querySelector("summary").replaceChildren(...moreText(lastBy));
+    };
+    moreSites.open = false;
+    draw();
+    if (over()) {
+      for (const a of links) if (a.dataset.site !== site && !lastBy[a.dataset.site]) off.add(a);
+      draw();
+    }
+    for (const a of links.toReversed()) {
+      if (!over()) break;
+      if (a.dataset.site === site || off.has(a)) continue;
+      off.add(a);
+      draw();
+    }
     // Drawn again only when it changes, so a focus inside it stays.
-    if (next.map((w) => w.id).join() !== [...moreList.children].map((a) => a.dataset.site).join()) moreList.replaceChildren(...next.map((w) => siteLink(w)));
-    behind = next;
-    moreSites.querySelector("summary").replaceChildren(...moreText(lastBy));
-    moreSites.hidden = !behind.length;
-    const inBar = links.some((a) => a.dataset.site === site && !a.classList.contains("ib-off"));
-    chip?.classList.toggle("off-rail", !inBar);
+    if (behind.map((w) => w.id).join() !== [...moreList.children].map((a) => a.dataset.site).join()) moreList.replaceChildren(...behind.map((w) => siteLink(w)));
   };
   if (moreSites) {
-    typeof ResizeObserver === "function" ? new ResizeObserver(() => fitBar()).observe(rail) : requestAnimationFrame(fitBar);
-    // The list under the bar closes when the focus leaves it (it would hide what the focus went to), with a click
-    // elsewhere, and with Escape from anywhere on the page: the focus goes back to «More channels» only from inside it.
-    const dropped = () => moreSites.open && moreSites.dataset.bar;
-    // In a bar that scrolls sideways (a short tablet screen, inbox.css) the list is fixed to the screen: under its
-    // button, at its right edge, within the screen.
-    moreSites.addEventListener("toggle", () => {
-      const list = moreSites.querySelector(":scope > .ib-views");
-      if (!moreSites.open || !list || getComputedStyle(list).position !== "fixed") return;
-      const at = moreSites.querySelector("summary").getBoundingClientRect();
-      list.style.top = `${Math.round(at.bottom + 2)}px`;
-      list.style.right = `${Math.max(8, Math.round(innerWidth - at.right))}px`;
+    let size = "";
+    new ResizeObserver(() => {
+      const now = `${rail.clientWidth}x${rail.clientHeight}`;
+      if (now === size || inPanel.matches) return;
+      size = now;
+      fitChannels();
+    }).observe(rail);
+    // In the column «More channels» opens a list by its button, over the page, placed before it shows. It closes when the
+    // focus leaves it (it would hide what the focus went to), with a click elsewhere and with Escape from anywhere on the
+    // page: the focus goes back to «More channels» only from inside it. In the panel it opens in its place.
+    const dropped = () => moreSites.open && !inPanel.matches;
+    const summary = moreSites.querySelector("summary");
+    summary.addEventListener("click", (e) => {
+      if (inPanel.matches) return;
+      e.preventDefault();
+      moreSites.open = !moreSites.open;
+      if (!moreSites.open) return;
+      const at = summary.getBoundingClientRect();
+      placeMenu(moreList, at);
+      // From the column towards the list, never over the menu at its side.
+      moreList.style.left = `${Math.round(Math.min(at.left, innerWidth - 8 - moreList.offsetWidth))}px`;
     });
     moreSites.addEventListener("focusout", (e) => {
       if (dropped() && e.relatedTarget instanceof Node && !moreSites.contains(e.relatedTarget)) moreSites.open = false;
@@ -977,7 +1122,7 @@ export async function inbox(main) {
       if (e.key !== "Escape" || e.defaultPrevented || !dropped()) return;
       const inside = moreSites.contains(document.activeElement);
       moreSites.open = false;
-      if (inside) moreSites.querySelector("summary").focus();
+      if (inside) summary.focus();
     };
     document.addEventListener("keydown", onEscape);
   }
@@ -988,7 +1133,7 @@ export async function inbox(main) {
   const oldestSlot = h("p", { class: "ib-oldest" }, oldestLink);
   const drawOldest = () => {
     const oldest = !openId && (view.id === "waiting" || view.id === "unanswered") ? items[0] : null;
-    if (oldest) oldestLink.href = `#/inbox?${new URLSearchParams(Object.entries({ tab: view.id, site, assistant, q, team, c: oldest.id }).filter(([, x]) => x))}`;
+    if (oldest) oldestLink.href = hrefOf({ c: oldest.id });
     oldestSlot.hidden = !oldest;
   };
   if (!openId) {
@@ -1028,7 +1173,7 @@ export async function inbox(main) {
   // Refresh the queue and the counts while the page is open, without redrawing what someone is using.
   const stateOf = (c) => JSON.stringify([c.mode ?? null, c.assignee?.id ?? null, c.assignee?.name ?? null, c.handoffRequestedAt ?? null, c.handoffResolvedAt ?? null, c.handoffReleasedAt ?? null, c.handoffEnded ?? null]);
   let stale = null;
-  let lastWaiting = counts?.waiting;
+  let lastWaiting = counts?.everywhere ?? counts?.waiting;
   /**
    * The open request changed (taken over, handed back, resolved, the wait ended): drawn again when nobody is working on
    * the page, else said above it with a way to the latest. Asked by the list's refresh and, at once, by the open
@@ -1074,12 +1219,16 @@ export async function inbox(main) {
       if (added) showNew(newIds);
       drawOldest();
       // The counts beside the views, in place.
-      const now = await api("GET", `/conversations/counts${filterQuery() ? `?${filterQuery()}` : ""}`).catch(() => null);
+      const now = await readCounts();
       if (now && rail.isConnected) {
         // Every number on the page at once (the views, the channels, the list's own, the menu's), so none disagree.
         for (const v of views) {
           const link = rail.querySelector(`[data-view="${v.id}"]`);
-          if (link) link.replaceWith(viewLink(v, now));
+          if (!link) continue;
+          const next = viewLink(v, now);
+          const focused = link === document.activeElement;
+          link.replaceWith(next);
+          if (focused) next.focus({ preventScroll: true });
         }
         // The channels keep their places: only their numbers change.
         const by = now.waitingBySite ?? {};
@@ -1090,12 +1239,18 @@ export async function inbox(main) {
           if (c) a.append(c);
         }
         rail.querySelector(".ib-more > summary")?.replaceChildren(...moreText(by));
+        const all = rail.querySelector('[data-team="all"]');
+        all?.querySelector(".ib-count")?.remove();
+        all?.append(...present([siteCount(now.everywhere)]));
+        drawOthers(now.everywhere);
+        if (!inPanel.matches && rail.scrollHeight > rail.clientHeight) fitChannels();
         const m = countOf(view, now);
         listCount.hidden = m === null || m === undefined;
         listCount.textContent = listCount.hidden ? "" : fmtNumber(m);
         // The menu's number and the tab's title, asked again as soon as the number waiting changed.
-        if (now.waiting !== lastWaiting) checkWaitingNow();
-        lastWaiting = now.waiting;
+        const waiting = now.everywhere ?? now.waiting;
+        if (waiting !== lastWaiting) checkWaitingNow();
+        lastWaiting = waiting;
       }
       if (added) announce(plural(added, tx("{0} new conversation in this list.", fmtNumber(added)), tx("{0} new conversations in this list.", fmtNumber(added))));
       if (await checkOpen()) return;
@@ -1579,11 +1734,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     hidden: true,
     "aria-expanded": "false",
     text: tx("Show all"),
-    onclick: (e) => {
+    onclick: () => {
+      const before = whyAll.getBoundingClientRect().top;
       const open = lines.classList.toggle("open");
       wholeTitle.hidden = !open || !cut(heading);
-      e.currentTarget.textContent = open ? tx("Show less") : tx("Show all");
-      e.currentTarget.setAttribute("aria-expanded", String(open));
+      whyAll.textContent = open ? tx("Show less") : tx("Show all");
+      whyAll.setAttribute("aria-expanded", String(open));
+      // It stays where it was pressed, so a second press closes: the lines grow under it. What shows above it (a title
+      // whole, the buttons of a narrow conversation) moves it by that much.
+      Object.assign(whyAll.style, { alignSelf: open ? "start" : "", marginTop: "" });
+      if (open) whyAll.style.marginTop = `${Math.max(0, Math.round((before - whyAll.getBoundingClientRect().top) * 10) / 10)}px`;
     },
   });
   // A title cut past its two lines (look.css): shown whole under the row with «Show all», or a tap on it, and hidden again.
@@ -1728,7 +1888,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     if (had && had !== document.activeElement && header.contains(had)) had.focus({ preventScroll: true });
   };
   placeHead();
-  const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: 3, "aria-label": tx("Reply") });
+  const input = h("textarea", { class: "ib-input", placeholder: !human ? (state?.handoffResolvedAt ? tx("Replying reopens the request…") : tx("Replying takes the conversation over from the assistant…")) : provider ? tx("Reply {0}…  Type / for quick replies", onChannel(provider)) : tx("Write a reply…  Type / for quick replies"), rows: matchMedia("(min-width:901px) and (max-height:760px)").matches ? 2 : 3, "aria-label": tx("Reply") });
   const draftNote = h("div", { class: "ib-note", "aria-live": "polite" });
   // Bumped on every edit and send, so a draft that arrives after the person changed the reply is dropped.
   let revision = 0;
@@ -1891,7 +2051,9 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     const open = lines.classList.contains("open");
     // The reason on a line of its own (a phone): the wait ends its line, without the «·» that would dangle there.
     waitPart?.classList.toggle("alone", !open && !!reasonPart && reasonPart.offsetTop > waitPart.offsetTop);
-    whyAll.hidden = !open && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
+    // In a narrow conversation some parts show only with it (inbox.css).
+    const folded = [...header.querySelectorAll(".ib-as, .ib-team-history:not(:empty), .ib-head-from, .ib-buttons > .btn")].some((el) => getComputedStyle(el).display === "none");
+    whyAll.hidden = !open && !folded && ![heading, person, fromPart, waitPart, reasonPart].some(cut);
   };
   if (typeof ResizeObserver === "function") {
     const measure = new ResizeObserver(measureWhy);
