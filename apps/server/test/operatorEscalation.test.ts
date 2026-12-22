@@ -17,7 +17,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
-import { deliverOperatorEscalation, dueAt, escalationRecipients, queueEscalation } from "../src/inbox/escalation.js";
+import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -92,6 +92,36 @@ describe("an escalation's reminder time counts within the group's hours", () => 
   });
 });
 
+describe("an escalation due at a closing still sends", () => {
+  const morning = [{ from: "09:00", to: "13:00" }];
+  const office = {
+    timeZone: "Europe/Rome",
+    weekly: { mon: morning, tue: morning, wed: morning, thu: morning, fri: morning, sat: [], sun: [] },
+    exceptions: [],
+  } as unknown as OperatorHours;
+  const closing = Date.parse("2026-12-16T12:00:00Z");
+  const min = 60_000;
+
+  it("time that runs out exactly at a closing is due then, not at the next opening", () => {
+    // Tuesday 22:00 in Rome with «After 4 hours»: Wednesday 13:00, the closing.
+    expect(dueAt(office, 240, new Date("2026-12-15T21:00:00Z"))?.toISOString()).toBe("2026-12-16T12:00:00.000Z");
+  });
+
+  it("sends at the closing and a few minutes after it, mid-hours as ever; not well after it", () => {
+    expect(openFor(office, new Date(closing), new Date(closing + 500))).toBe(true);
+    expect(openFor(office, new Date(closing - 5 * min), new Date(closing + 3 * min))).toBe(true);
+    expect(openFor(office, new Date(closing - 5 * min), new Date(closing + 20 * min))).toBe(false);
+    expect(openFor(office, new Date(closing - 60 * min), new Date(closing - 59 * min))).toBe(true);
+    // Due while closed, or queued before the due time was kept: only while open.
+    expect(openFor(office, new Date(closing + 60 * min), new Date(closing + 61 * min))).toBe(false);
+    expect(openFor(office, null, new Date(closing + 500))).toBe(false);
+    // Open now: it sends whatever the due time (queued before it was kept, or run well late on a later opening).
+    expect(openFor(office, null, new Date(closing - 30 * min))).toBe(true);
+    expect(openFor(office, new Date(closing - 24 * 60 * min - 5 * min), new Date(closing - 30 * min))).toBe(true);
+    expect(openFor(null, null, new Date(closing + 500))).toBe(true);
+  });
+});
+
 // Each test makes several requests and moves through the API: more than the default time on a busy machine.
 describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", { timeout: 60_000 }, () => {
   let sql: Sql;
@@ -146,7 +176,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     await json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { reason: VISITOR_TEXT, teamId } }), 200);
     return { token, conv };
   };
-  type Job = { id: string; payload: { conversationId: string; teamId: string; since: string }; status: string; due_in: number };
+  type Job = { id: string; payload: { conversationId: string; teamId: string; since: string; due?: string }; status: string; due_in: number };
   const escalations = (conv?: string) =>
     sql<Job[]>`SELECT id, payload, status, extract(epoch FROM run_after - now())::float AS due_in FROM jobs
       WHERE type = 'operator_escalation' ${conv ? sql`AND payload->>'conversationId' = ${conv}` : sql``} ORDER BY created_at, id`;
@@ -327,21 +357,58 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(await runDue()).toEqual(["/olga"]);
     await admin("DELETE", `/teams/${empty}`, undefined, 204);
   });
-  it("a request that comes shortly before the group closes is due the rest of its reminder time after it opens again", async () => {
-    const now = new Date();
-    const m = now.getUTCHours() * 60 + now.getUTCMinutes();
-    // Open from an hour ago until 5 minutes from now, every day (not near midnight UTC, where the range would wrap).
-    if (m < 61 || m > 1430) return;
+  /** Hours every day, `from` to `to` minutes from `now`, in a fixed zone where it is about noon: they never wrap past midnight. */
+  const noonHours = (from: number, to: number, now: Date) => {
+    const shift = 12 - now.getUTCHours();
+    const timeZone = shift === 0 ? "Etc/GMT" : shift > 0 ? `Etc/GMT-${shift}` : `Etc/GMT+${-shift}`;
+    const m = 12 * 60 + now.getUTCMinutes();
     const hhmm = (x: number) => `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
-    const r = [{ from: hhmm(m - 60), to: hhmm(m + 5) }];
-    const week = { mon: r, tue: r, wed: r, thu: r, fri: r, sat: r, sun: r };
-    await sql`UPDATE teams SET hours = ${sql.json({ timeZone: "UTC", weekly: week, exceptions: [] })} WHERE id = ${teams.anagrafe}`;
+    const r = [{ from: hhmm(m + from), to: hhmm(m + to) }];
+    return { timeZone, weekly: { mon: r, tue: r, wed: r, thu: r, fri: r, sat: r, sun: r }, exceptions: [] };
+  };
+
+  it("a request that comes shortly before the group closes is due the rest of its reminder time after it opens again", async () => {
+    // Open from an hour ago until 5 minutes from now, every day.
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-60, 5, new Date()))} WHERE id = ${teams.anagrafe}`;
     const { conv } = await waiting(teams.anagrafe);
     // What is left after the closing (15 minutes less the open time before it) runs from tomorrow's opening, 23 h 55 min
     // after the closing less the hour before: 82,500 s plus 900 s from the arrival.
     const [job] = await escalations(conv);
     expect(job!.due_in).toBeGreaterThan(82_500 + 900 - 15);
     expect(job!.due_in).toBeLessThanOrEqual(82_500 + 900);
+    // The due time travels with the job, for delivery at a closing.
+    expect(Math.abs((Date.parse(job!.payload.due!) - Date.now()) / 1000 - job!.due_in)).toBeLessThan(5);
+    // Run now, while the group is still open: it sends.
+    expect(await runDue()).toEqual(["/otto"]);
+  });
+
+  it("sends one due exactly at the group's closing and run just after it; not one well after a closing", async () => {
+    const { conv } = await waiting(teams.anagrafe);
+    const [job] = await sql<{ tenant_id: string; payload: Record<string, unknown> }[]>`
+      DELETE FROM jobs WHERE type = 'operator_escalation' AND payload->>'conversationId' = ${conv} RETURNING tenant_id, payload`;
+    const now = new Date();
+    const closing = new Date(now);
+    closing.setUTCSeconds(0, 0);
+    const at = (due: Date) => ({ ...job!, payload: { ...job!.payload, due: due.toISOString() } });
+    // Closed since this minute began; due at that closing.
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-60, 0, now))} WHERE id = ${teams.anagrafe}`;
+    expect(await deliverOperatorEscalation(deps, at(closing))).toBe(1);
+    // Due 5 minutes before a closing 20 minutes ago: closed, nothing.
+    await sql`UPDATE teams SET hours = ${sql.json(noonHours(-80, -20, now))} WHERE id = ${teams.anagrafe}`;
+    expect(await deliverOperatorEscalation(deps, at(new Date(closing.getTime() - 25 * 60_000)))).toBe(0);
+  });
+
+  it("a request asked again after a hand-back is due the reminder time after the new ask, not at once", async () => {
+    const { token, conv } = await waiting(teams.anagrafe);
+    await admin("POST", `/conversations/${conv}/assign`, {}, 200, people.aldo.token);
+    await admin("POST", `/conversations/${conv}/release`, { resolve: false });
+    // Handed back an hour ago: the queue lists it from then, the visitor asks again now.
+    await sql`UPDATE conversations SET handoff_at = handoff_at - interval '2 hours', handoff_released_at = now() - interval '1 hour' WHERE id = ${conv}`;
+    await sql`DELETE FROM jobs`;
+    await json(req("POST", `/v1/conversations/${conv}/handoff`, { token, body: { reason: VISITOR_TEXT, teamId: teams.anagrafe } }), 200);
+    const [job] = await escalations(conv);
+    expect(job!.due_in).toBeGreaterThan(15 * 60 - 15);
+    expect(job!.due_in).toBeLessThanOrEqual(15 * 60);
   });
 
   it("sends nothing once «No reminder» is chosen after it was queued", async () => {

@@ -15,7 +15,7 @@ import { tenantOperatorHours, VISITOR_WAITING } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { readHandoffMail } from "../runs/handoffMail.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
-import { hoursStatus, type HoursState } from "../runs/hours.js";
+import { hoursStatus } from "../runs/hours.js";
 import { alertPayload, alertRecipients, liveDevices, pushKeys, pushToDevices, type AlertConversation, type AlertDeps } from "./alerts.js";
 import { eligibleUsers } from "./eligible.js";
 import { getTeam, hoursForTeam } from "./teams.js";
@@ -35,8 +35,19 @@ async function groupHours(sql: Tx, tenantId: string, teamId: string): Promise<Op
   return hoursForTeam(await getTeam(sql, tenantId, teamId), await tenantOperatorHours(sql, tenantId));
 }
 
-/** Whether the group's hours are open now; null: always open. */
-const openNow = (hours: OperatorHours | null): HoursState | null => (hours ? hoursStatus(hours, new Date()) : null);
+/** How late a job due in the last moments of an opening may still send once the group has closed. */
+export const LATE_GRACE_MS = 10 * 60_000;
+
+/**
+ * Whether an escalation due at `due` may send at `now`: the group is open now, or it was open just before the due time
+ * and the job is less than LATE_GRACE_MS late (one due exactly at a closing, or picked up a little after it). No hours:
+ * always open.
+ */
+export function openFor(hours: OperatorHours | null, due: Date | null, now: Date): boolean {
+  if (!hours || hoursStatus(hours, now).open) return true;
+  if (!due || now.getTime() - due.getTime() >= LATE_GRACE_MS) return false;
+  return hoursStatus(hours, new Date(due.getTime() - 1)).open;
+}
 
 /** Open spans walked at most: a reminder longer than this many openings and closings is not looked for. */
 const MAX_SPANS = 400;
@@ -71,6 +82,8 @@ export interface EscalationPayload {
   conversationId: string;
   teamId: string;
   since: string;
+  /** When it is due (ISO; absent in jobs queued before 1.0.55): at a closing, or a little after it, it still sends. */
+  due?: string;
 }
 
 /**
@@ -92,16 +105,18 @@ export async function queueEscalation(sql: Tx, conv: Pick<AlertConversation, "id
 async function escalate(tx: import("postgres").TransactionSql<{}>, conv: Pick<AlertConversation, "id" | "tenant_id">): Promise<void> {
   const [any] = await tx`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
   if (!any) return;
-  const [r] = await tx<{ team_id: string | null; since: string }[]>`
-    SELECT team_id, ${tx.unsafe(ARRIVED)} AS since FROM conversations
+  const [r] = await tx<{ team_id: string | null; since: string; asked: Date | null }[]>`
+    SELECT team_id, ${tx.unsafe(ARRIVED)} AS since, handoff_asked_at AS asked FROM conversations
     WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`;
   if (!r?.team_id) return;
   const minutes = (await readHandoffMail(tx, conv.tenant_id, false)).reminderMinutes;
   if (minutes === null) return;
-  // The reminder time counts within the group's hours from the arrival, carried over its closings (none in sight: none).
-  const due = dueAt(await groupHours(tx, conv.tenant_id, r.team_id), minutes, new Date(r.since));
+  // The reminder time counts within the group's hours, carried over its closings (none in sight: none), from the arrival
+  // or the visitor's latest ask (asked again after a hand-back: the queue lists it from the hand-back, the wait is new).
+  const from = new Date(Math.max(Date.parse(r.since), r.asked?.getTime() ?? 0));
+  const due = dueAt(await groupHours(tx, conv.tenant_id, r.team_id), minutes, from);
   if (!due) return;
-  const payload: EscalationPayload = { conversationId: conv.id, teamId: r.team_id, since: r.since };
+  const payload: EscalationPayload = { conversationId: conv.id, teamId: r.team_id, since: r.since, due: due.toISOString() };
   // Two queuing one for the same request take turns, so it is queued once.
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`operator_escalation:${conv.id}`}, 0))`;
   const [queued] = await tx`
@@ -134,9 +149,9 @@ export async function deliverOperatorEscalation(deps: AlertDeps, job: Pick<JobRo
     if (!conv || conv.assignee_id || conv.team_id !== p.teamId || conv.since !== p.since) return null;
     // «No reminder» chosen since it was queued: none, as the office e-mail's reminder.
     if ((await readHandoffMail(sql, conv.tenant_id, false)).reminderMinutes === null) return null;
-    // Outside the group's hours (closed again since it was queued) nobody is expected to take it.
-    const hours = openNow(await groupHours(sql, conv.tenant_id, p.teamId!));
-    if (hours && !hours.open) return null;
+    // Outside the group's hours (closed again since it was queued) nobody is expected to take it; one due at a closing,
+    // or picked up a little after it, still sends.
+    if (!openFor(await groupHours(sql, conv.tenant_id, p.teamId!), p.due ? new Date(p.due) : null, new Date())) return null;
     return conv;
   };
   const reachable = async (conv: AlertConversation) => liveDevices(sql, conv.tenant_id, await escalationRecipients(sql, conv), deps.cfg.CONSOLE_IDLE_MINUTES);
