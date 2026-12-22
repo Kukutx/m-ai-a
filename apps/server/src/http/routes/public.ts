@@ -9,7 +9,9 @@ import {
   PROTOCOL_VERSION,
   PublicWidgetConfig,
   Session,
+  WidgetPreset,
 } from "@m-ai-a/protocol";
+import { z } from "zod";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, handoffOf, operatorOnline, pauseOf, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { availabilityText, hoursStatus, withPresence } from "../../runs/hours.js";
@@ -17,6 +19,7 @@ import { messages } from "../../i18n/messages.js";
 import { publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
+import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
 import { ApiError, notFound, signInRequired } from "../../lib/errors.js";
@@ -72,7 +75,19 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
   }
 
   /** The saved theme for visitors: `brand` becomes the address of the organization's logo, or the fallback icon without one. */
-  async function publicTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
+  /** The installation's mascot pictures, for the mascot design (1.0.55). */
+  const mascot = mascotPictures(s.cfg);
+
+  /**
+   * The saved theme for visitors: `brand` becomes the address of the organization's logo, or the fallback icon without
+   * one. The mascot design (saved, or `asked` by the page, 1.0.55) gets its parts (mascotLook).
+   */
+  async function publicTheme(widget: WidgetRow, asked?: z.infer<typeof WidgetPreset>): Promise<PublicWidgetConfig["theme"]> {
+    const t = await savedTheme(widget);
+    return (asked ?? t.preset) === "mascot" ? mascotLook(t, mascot, widget.theme.welcomeStyle, asked === "mascot") : t;
+  }
+
+  async function savedTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
     // not set it serves the config it served before.
     const { welcomeStyle, ...saved } = themeOf(widget);
@@ -91,12 +106,16 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       summary: "Public widget configuration",
       description: "Everything the widget needs to render before the first message. Cacheable for a minute (so a pause or a resume reaches pages loaded afterwards within a minute; questions are refused at once).",
       auth: "none",
+      // The design the page asks for (data-preset, 1.0.55), whose parts the server resolves (the mascot's pictures); a
+      // name it does not know is the widget's own.
+      query: z.object({ preset: z.string().max(40).optional() }),
       response: { status: 200, schema: PublicWidgetConfig },
     },
-    async (c) => {
+    async (c, { query }) => {
       const widget = await widgets.get(param(c, "widgetId"));
       if (!widget) throw notFound("widget");
       assertOrigin(c, widget);
+      const asked = WidgetPreset.safeParse(query.preset);
       const assistant = await getAssistant(s.sql, widget.tenant_id, widget.assistant_id);
       if (!assistant) throw notFound("widget");
       const models = s.models.forTenant(widget.tenant_id);
@@ -116,7 +135,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // hint has questions to show when a visitor may ask (not signed-in only) and a language lists one now (the lists
       // hold only those of the answer mode).
       const asks = widget.access !== "signed-in" && [lists.main, ...Object.values(lists.texts)].some((v) => !!v.suggestions?.some((q) => q.trim()));
-      const look = launcherLookOf(await publicTheme(widget), lists.texts, asks, pause?.mode ?? null);
+      const look = launcherLookOf(await publicTheme(widget, asked.success ? asked.data : undefined), lists.texts, asks, pause?.mode ?? null);
       // With handoff on (1.0.47): asking first, the limit on a wait and what follows it, and the card's texts per language.
       const handoff = handoffOf(assistant.handoff);
       // Operator hours (1.0.49): whether the team answers now, shown before the visitor asks; pressing still asks the server.

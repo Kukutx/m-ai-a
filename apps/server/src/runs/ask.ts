@@ -16,6 +16,7 @@ import { budgetUsedUp as usedUp } from "../lib/rateLimit.js";
 import { tokenCeilingReached } from "../platform/tokenCeiling.js";
 import { messages } from "../i18n/messages.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
+import { queueOperatorAlert } from "../inbox/alerts.js";
 import type { RefusedRun, RunSubject } from "./executor.js";
 
 type Tx = import("postgres").TransactionSql<{}>;
@@ -253,6 +254,8 @@ export async function postVisitorMessage(
   });
   const message = toMessage(msg);
   await s.bus.appendConversation(conv.id, "message.created", { message });
+  // The person handling the request, on their computers (1.0.55).
+  await queueOperatorAlert(sql, conv, "message", s.log);
   void emitWebhook(sql, conv.tenant_id, "message.received", {
     conversationId: conv.id,
     message,

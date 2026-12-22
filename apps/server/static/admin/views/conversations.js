@@ -16,10 +16,20 @@ const MESSAGE_STATUS = { streaming: tx("in progress"), failed: tx("error"), canc
 /** An answer's (or a run's) state; one stopped by a pause of the widget (its run's code) says so, apart from one the visitor stopped. */
 const answerState = (status, t) => (status === "cancelled" && t?.error?.code === "widget_paused" ? tx("stopped by the pause") : (MESSAGE_STATUS[status] ?? status));
 
-/** How the latest request for a person ended without one (1.0.47), in words; null otherwise. */
-export const endedText = (c) => ({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null;
-/** The badge of a request: a warning, but for one the visitor cancelled (their own choice, nothing to catch up on). */
-export const endedBadge = (c) => (c.handoffEnded === "cancelled" ? "badge" : "badge warn");
+/** How the latest request for a person ended (1.0.47; closed by the team, with when and by whom, since 1.0.55), in words; null otherwise. */
+export const endedText = (c) =>
+  c.handoffEnded === "resolved"
+    ? c.handoffResolvedAt
+      ? c.handoffResolvedBy
+        ? tx("Resolved by {0}: {1}", c.handoffResolvedBy, fmtDate(c.handoffResolvedAt))
+        : tx("Resolved: {0}", fmtDate(c.handoffResolvedAt))
+      : tx("Resolved request")
+    : (({ expired: tx("Nobody joined in time"), cancelled: tx("Cancelled by the person") })[c.handoffEnded] ?? null);
+/** The badge of a request: done when resolved; plain when the visitor cancelled (their own choice); a warning otherwise. */
+export const endedBadge = (c) => (c.handoffEnded === "resolved" ? "badge ok" : c.handoffEnded === "cancelled" ? "badge" : "badge warn");
+/** A request's state in the list: how it ended, else who handles it, else that it waits for a person. */
+const requestText = (c) =>
+  endedText(c) ?? (c.mode === "human" ? (c.assignee?.name ? tx("Handled by {0}", c.assignee.name) : tx("Handled by someone on the team")) : tx("Handoff requested"));
 
 /** How long the visitor waited for the latest request that ended (1.0.47); null while waiting or when not known. */
 export const waitedText = (c) =>
@@ -99,7 +109,7 @@ export async function conversations(main) {
         "td",
         { "data-label": tx("Conversation") },
         h("button", { class: "btn cell-btn", type: "button", title: c.title ? maskedText(c.title).slice(0, 500) : undefined, onclick: () => transcript(c) }, h("span", { class: "clamp", dir: "auto", text: c.title ? maskedText(c.title) : tx("(untitled)") })),
-        c.handoffRequestedAt ? [" ", h("span", { class: endedBadge(c), text: endedText(c) ?? tx("Handoff requested") })] : null,
+        c.handoffRequestedAt ? [" ", h("span", { class: endedText(c) || c.mode !== "human" ? endedBadge(c) : "badge", text: requestText(c) })] : null,
         // A person on a channel by name and number (to those who may reply), not by the conversation's inner id.
         c.channel
           ? h("div", { class: "small muted ellipsis", dir: "auto", text: personText(c.channel) })
