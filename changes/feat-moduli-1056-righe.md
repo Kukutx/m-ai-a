@@ -36,7 +36,7 @@
   conoscenza, Analisi, Chiavi API, Canali, Azioni, Server MCP, Procedure, Orari degli operatori) sono icone con il
   loro nome al passaggio del mouse, e su uno schermo grande sono parole; ogni riga ha lo stesso aspetto. «Elimina» e
   «Revoca» restano scritte per esteso; «Elimina» nella Base di conoscenza e «Rimuovi» nei Server MCP sono sotto «⋯», e
-  su tablet la Base di conoscenza vi mette anche «Carica file» e «Sincronizza», così l'elenco non scorre di lato. Le impostazioni decise dal gestore del server si leggono come testo invece che
+  su tablet la Base di conoscenza vi mette anche «Carica file» e «Aggiorna ora», così l'elenco non scorre di lato. Le impostazioni decise dal gestore del server si leggono come testo invece che
   come un modulo grigio. In «Analisi» un articolo suggerito mostra i primi due punti, gli altri con «Mostra tutto», e
   sul telefono le domande si leggono per intero. Una nuova azione che modifica dati chiede conferma al visitatore
   prima di ogni chiamata.
