@@ -10,11 +10,11 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { ErrorCode, MyAlerts, MyAlertsDevice } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
-import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, type AlertDeps } from "../../inbox/alerts.js";
+import { alertLanguage, alertPayload, liveDevices, pushEndpointAllowed, pushKeys, pushToDevices, reachOf, sealSubscription, usableKeys, type AlertDeps } from "../../inbox/alerts.js";
 import { eventCursor, lateEvents, newestEventId, resumeAfter } from "../../inbox/eventCursor.js";
-import { encrypt, sha256 } from "../../lib/crypto.js";
+import { sha256 } from "../../lib/crypto.js";
 import { streamIds } from "../../lib/streamIds.js";
-import { ApiError, badRequest, forbidden } from "../../lib/errors.js";
+import { ApiError, badRequest, forbidden, unauthorized } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { route } from "../define.js";
 import { streamAccess, writeGate } from "../streamAccess.js";
@@ -50,10 +50,12 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
     const answers = actor.type === "user" && !!token && can(actor, "conversations:reply");
     const keys = answers ? await pushKeys(deps) : null;
     const [d] = answers
-      ? await sql<{ last_sent_at: Date | null; failures: number }[]>`
-          SELECT last_sent_at, failures FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}`
+      ? await sql<{ subscription: string; last_sent_at: Date | null; failures: number }[]>`
+          SELECT subscription, last_sent_at, failures FROM operator_push_devices WHERE session_hash = ${sha256(token!)} AND user_id = ${actor.id}`
       : [];
-    return { push: !!keys, publicKey: keys?.publicKey ?? null, device: !!d, lastSentAt: d?.last_sent_at?.toISOString() ?? null, failures: d?.failures ?? 0, answers };
+    // One this server cannot reach (saved under another SECRET_KEY) counts as none: the console registers it again.
+    const device = !!d && (!keys || typeof reachOf(s.secretsKey, d.subscription, keys) === "object");
+    return { push: !!keys, publicKey: keys?.publicKey ?? null, device, lastSentAt: d?.last_sent_at?.toISOString() ?? null, failures: d?.failures ?? 0, answers };
   };
 
   route(app, {
@@ -72,28 +74,35 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. Registers this browser's push subscription for the caller and their current sign-in, replacing the one this sign-in had and taking the " +
         "subscription over from any other sign-in. Alerts say «New request» or «New message in a request» and the site's name, never a visitor's words. " +
         "They end when this sign-in ends (signing out included). 409 `push_off` when the server sends no alerts while the console is closed; " +
-        "400 `push_service` for an address that is not a browser's push service.",
+        "400 `push_service` for an address that is not a browser's push service, `push_keys` for keys no push can be encrypted with (`p256dh` is a point of " +
+        "P-256, `auth` 16 bytes).",
       auth: "admin", body: MyAlertsDevice, response: { status: 200, schema: MyAlerts },
     },
     async (c, { body }) => {
       const { actor, hash } = person(c);
       await s.limiter.hit(`alerts-device:${actor.id}`, 20, 60);
-      if (!(await pushKeys(deps, { make: true }))) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
+      const keys = await pushKeys(deps, { make: true });
+      if (!keys) throw new ApiError(ErrorCode.Conflict, "this server sends no alerts while the console is closed (WEB_PUSH)", { reason: "push_off" });
       const sub = body.subscription;
       if (!pushEndpointAllowed(sub.endpoint, cfg)) throw badRequest("the address is not one of a browser's push service", { reason: "push_service" });
+      if (!usableKeys(sub.keys)) throw badRequest("no push can be encrypted with these keys", { reason: "push_keys" });
       const endpointHash = sha256(sub.endpoint);
-      const stored = encrypt(s.secretsKey, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }));
+      const stored = sealSubscription(s.secretsKey, sub, keys);
       await sql.begin(async (tx) => {
         // One registration of a sign-in at a time (tabs restored together each register), and of a computer at a time
         // (two sign-ins in one browser share its subscription): the second waits for the first, then finds its row.
-        await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${hash} FOR UPDATE`;
+        const [open] = await tx`SELECT 1 FROM console_sessions WHERE token_hash = ${hash} FOR UPDATE`;
+        // Signed out since the request was let in (another tab): there is no sign-in left to register for.
+        if (!open) throw unauthorized();
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`push-endpoint:${endpointHash.toString("hex")}`}, 0))`;
         // Already registered by this sign-in (another of its tabs got there first): kept as it is, in the language sent now.
         const kept = await tx`
           UPDATE operator_push_devices SET subscription = ${stored}, language = ${alertLanguage(body.language)}
           WHERE session_hash = ${hash} AND endpoint_hash = ${endpointHash} AND user_id = ${actor.id} RETURNING id`;
         if (kept.length) return;
-        // One computer per sign-in, one sign-in per computer: the newest registration wins both.
+        // One computer per sign-in, one sign-in per computer: the newest registration wins both. Taken in id order, as the
+        // rotation of SECRET_KEY takes them: no deadlock with it.
+        await tx`SELECT 1 FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash} ORDER BY id FOR UPDATE`;
         await tx`DELETE FROM operator_push_devices WHERE session_hash = ${hash} OR endpoint_hash = ${endpointHash}`;
         await tx`
           INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription, language)
@@ -127,7 +136,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!keys) return c.json({ sent: false, reason: "no_device" as const });
       const [mine] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE session_hash = ${hash} AND user_id = ${actor.id}`;
       const device = (await liveDevices(sql, actor.tenantId, [actor.id], cfg.CONSOLE_IDLE_MINUTES)).find((d) => d.id === mine?.id);
-      if (!device) return c.json({ sent: false, reason: "no_device" as const });
+      if (!device || reachOf(s.secretsKey, device.subscription, keys) === "kept") return c.json({ sent: false, reason: "no_device" as const });
       const sent = (await pushToDevices(deps, keys, [device], (language) => alertPayload("test", language, ""))) > 0;
       return c.json(sent ? { sent } : { sent, reason: "push_failed" as const });
     });
@@ -196,7 +205,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               lastRead = Date.now();
               const { upTo, held, more, skipped } = await settled(last, await newestEventId(sql));
               late.add(skipped);
-              const lateIds = late.ids();
+              const lateIds = late.ids(last);
               if (lateIds.length) {
                 const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; message: boolean }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id, c.tenant_id,
@@ -239,6 +248,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                   }
                   const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
                   await stream.writeSSE({ id: ids.position(tenantId, Number(r.id)), event: "changed", data: JSON.stringify(data) });
+                  late.found(Number(r.id));
                   lastWrite = Date.now();
                 }
                 if (ended) break;

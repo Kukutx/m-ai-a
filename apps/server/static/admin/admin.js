@@ -383,10 +383,13 @@ window.addEventListener("hashchange", async (e) => {
     return;
   }
   if (!me) return;
-  // The console still shows, but its sign-in ended ("Sign in again" closed): the page stays and the dialog comes back.
+  // The console still shows, but its sign-in ended ("Sign in again" closed): the page stays, with the dialogs on it, and
+  // the dialog comes back; once signed in, the console goes where they were going.
   if (!signedInHere()) {
+    e.stopImmediatePropagation();
+    const to = location.hash;
     history.pushState(null, "", e.oldURL);
-    askToSignInAgain();
+    askToSignInAgain(to);
     return;
   }
   // Another change (Back, Forward) while the question is open: that answer decides.
