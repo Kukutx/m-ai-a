@@ -26,6 +26,12 @@
 - **An open request in the Inbox no longer shakes.** At some window widths a reason just too long for its line made the
   head of the conversation change height on every frame, and the messages under it with it. «Show all» now keeps its room
   while it is not needed.
+- **Ticking a request no longer moves the list.** The actions for the requests ticked take the place of the list's title
+  and search (on a phone, the bottom of the screen), so a second tick hits the request it is on. Requests can be ticked
+  only in the views where something can be done to several: in Resolved the bar said «nullnull».
+- **Quick replies open at the height they keep**, not in two steps, and **«Show all» stays where it was pressed**.
+- **The bar of channels no longer jumps between 901 and 1180 px.** At some widths it measured itself with the numbers it
+  had before and was laid out again on every frame. The panel of views replaces it.
 - **The knob of «Available» is in the middle of its switch**, and turning it off moves nothing: what «away» means shows
   over the rows, and screen readers read it with the switch.
 - **The keyboard's focus stays on a view of the Inbox when the list updates.** It was lost every 8 seconds.
@@ -57,6 +63,9 @@
 
 - **La conversazione aperta nelle Richieste all'operatore non trema più.** Con certe larghezze della finestra un motivo
   della richiesta appena più lungo della riga faceva cambiare altezza di continuo all'intestazione, e con lei ai messaggi.
+- **Selezionare più richieste non sposta più l'elenco**: le azioni prendono il posto del titolo e della ricerca, e sul
+  telefono stanno in fondo allo schermo. Così il secondo clic cade sulla richiesta giusta.
+- **Le risposte rapide si aprono in un solo passo e «Mostra tutto» resta sotto il puntatore.**
 - **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.**
 - **Dal telefono il «?» di un testo di aiuto si tocca più facilmente**, senza premere per errore il campo o il pulsante
   accanto.

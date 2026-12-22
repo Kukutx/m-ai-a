@@ -46,7 +46,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 }
 
 /* ------------------------------------------------------------ views */
-.ib-rail{display:flex;flex-direction:column;gap:16px;padding:12px 8px;background:var(--side);border-right:1px solid var(--border);overflow-y:auto;min-width:0}
+.ib-rail{--rail-end:12px;display:flex;flex-direction:column;gap:16px;padding:var(--rail-end) 8px;background:var(--side);border-right:1px solid var(--border);overflow-y:auto;min-width:0}
 .ib-views{display:grid;gap:1px}
 .ib-view{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:var(--radius-control);color:var(--muted);text-decoration:none;font-weight:500;min-width:0}
 .ib-view:hover{background:var(--hover);color:var(--fg)}
@@ -69,7 +69,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-saved:hover .ib-x,.ib-x:focus-visible{opacity:1}
 .ib-x:hover{background:var(--hover);color:var(--fg)}
 /* Always in sight, also where the views above it scroll (many saved views, a large text). */
-.ib-rail-foot{position:sticky;bottom:-12px;z-index:1;margin:auto 0 -12px;display:grid;gap:2px;padding:10px 0 12px;border-top:1px solid var(--border);background:inherit}
+.ib-rail-foot{position:sticky;bottom:calc(-1*var(--rail-end));z-index:1;margin:auto 0 calc(-1*var(--rail-end));display:grid;gap:2px;padding:10px 0 var(--rail-end);border-top:1px solid var(--border);background:inherit}
 /* The channels past the column's height (views/inbox.js fitChannels) are behind «More channels», a list by its button. */
 .ib-site.ib-off{display:none}
 .ib-more[hidden]{display:none}
@@ -379,6 +379,13 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
   .ib-rail .ib-foot-link{min-height:calc(2.5em + 1px);padding-block:0}
   .ib-teams>.ib-rail-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
+/* A small laptop's window (1366 px with the browser's own bars, about 650 px high): closer still. */
+@media (min-width:1280px) and (max-height:700px){
+  .ib-rail{--rail-end:8px;gap:8px}
+  .ib-rail .ib-view{padding-block:3px}
+  .ib-rail-foot{gap:0;padding-top:6px}
+  .ib-sites>.ib-rail-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
 /* No room for a column of views (1.0.56): the list's title is a button that opens them in a panel over the page (a popover,
    views/inbox.js), never a strip cut at the screen's edge. */
 @media (max-width:1279px){
@@ -496,7 +503,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
   .ib-composer .ib-hint,.ib-composer .ib-tool-text{display:none}
 }
 /* A narrow reply box keeps its actions and Send on one row, without the shortcut beside it. */
-@container (max-width:30rem){.ib-hint{display:none}.ib-tools>[type=submit]{margin-left:auto}}
+@container (max-width:34rem){.ib-hint{display:none}.ib-tools>[type=submit]{margin-left:auto}}
 @media (max-width:640px){
   .rp-item{grid-template-columns:minmax(0,1fr);padding:12px 0}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}

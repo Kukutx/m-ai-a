@@ -88,6 +88,7 @@ const covered = (shown, selector) =>
 const LAPTOPS = [
   [1509, 790],
   [1366, 768],
+  [1366, 650],
   [1280, 720],
   [1920, 1080],
 ];
@@ -152,7 +153,7 @@ for (const frame of [false, true]) {
 }
 
 test("the channel chosen stays in the column, marked, also when nothing waits there and the window is low", async ({ page }) => {
-  await page.setViewportSize({ width: 1366, height: 660 });
+  await page.setViewportSize({ width: 1366, height: 650 });
   await signInAs(page, "admin", { lang: "it" });
   const last = made.widgets[11];
   const shown = await inboxAt(page, "#/inbox?tab=waiting");
@@ -487,42 +488,3 @@ test("a window made smaller and larger: every part takes its place at once and h
   }
   expect(late).toEqual({});
 });
-
-for (const [width, height] of [
-  [1093, 614],
-  [1366, 768],
-  [1526, 790],
-  [1920, 1080],
-  [2560, 1290],
-]) {
-  test(`at ${width} × ${height} nothing moves by itself: 60 frames of the list and of an open request`, async ({ page, request }) => {
-    await api(request)("PATCH", "/settings/console-frame", FRAME);
-    await page.setViewportSize({ width, height });
-    await signInAs(page, "admin", { lang: "it" });
-    for (const hash of ["#/inbox?tab=waiting", `#/inbox?tab=waiting&c=${made.open[2]}`]) {
-      const shown = await inboxAt(page, hash);
-      if (hash.includes("c=")) await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
-      await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(300);
-      // Every box of the page, on each of 60 frames, against the first.
-      const seen = await page.evaluate(
-        () =>
-          new Promise((done) => {
-            const els = [...document.querySelectorAll(".cf-band, .cf-foot, .side, .side *, section.page:not(.pending), section.page:not(.pending) *")];
-            const at = () => els.map((el) => { const r = el.getBoundingClientRect(); return `${r.left} ${r.top} ${r.width} ${r.height}`; });
-            const first = at();
-            const moved = new Set();
-            let n = 0;
-            const frame = () => {
-              at().forEach((b, i) => b !== first[i] && moved.add(els[i].getAttribute("class") || els[i].tagName));
-              if (++n < 60) requestAnimationFrame(frame);
-              else done({ n, boxes: els.length, moved: [...moved] });
-            };
-            requestAnimationFrame(frame);
-          }),
-      );
-      expect(seen.boxes, hash).toBeGreaterThan(100);
-      expect({ n: seen.n, moved: seen.moved }, hash).toEqual({ n: 60, moved: [] });
-    }
-  });
-}

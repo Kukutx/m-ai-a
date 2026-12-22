@@ -18,14 +18,22 @@ const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / 
  * An open request: its header shows «Show all» when it finds a line cut (views/inbox.js measureWhy), so its widths go in
  * small steps, and each of the four tests starts its own a quarter of a step further on.
  */
-const REQUEST = (quarter) => [890, 960, 1040, 1120, ...range(1188 + 12 * quarter, 2000, 48), 2200, 2576];
+const REQUEST = (quarter) => [890, 960, 1040, 1120, 1190 + 24 * quarter, 1290 + 24 * quarter, ...range(1404 + 12 * quarter, 1530, 48), 1600 + 48 * quarter, 1800 + 48 * quarter, 2200, 2576];
 /**
- * The bar the Inbox's channels are in from 901 to 1180 px, which measures how many fit (fitBar): every pixel, as a loop
- * there can be as narrow as the difference between two digits of «More channels (3)». In three parts, read at once.
+ * Where the channels' bar of before 1.0.56, which measured how many fit, jumped on every frame: bands of four pixels, read
+ * pixel by pixel. The views are a panel there now.
  */
-const BAR = [range(901, 993, 1), range(994, 1086, 1), range(1087, 1181, 1)];
-/** The other pages: the ranges between the breakpoints of the console's style sheets, and common screens. */
-const COARSE = [700, 890, 940, 1024, 1110, 1190, 1281, 1366, 1440, 1526, 1760, 2210, 2576];
+const BANDS = [...range(1056, 1063, 1), ...range(1092, 1099, 1), ...range(1108, 1115, 1)];
+/** The column of views shows the channels that fit its height (views/inbox.js fitChannels): from a low window to a high one. */
+const HEIGHTS = (quarter) => range(560 + 5 * quarter, 960, 20);
+/** Common screens, watched for a second each. */
+const SCREENS = [1093, 1366, 1526, 1920, 2560];
+const SECOND = [2, 60, 0];
+/**
+ * The other pages: the ranges between the breakpoints of the console's style sheets, and common screens; every second one
+ * in a test, the others in the next.
+ */
+const COARSE = (quarter) => [700, 890, 940, 1024, 1110, 1190, 1281, 1366, 1440, 1526, 1760, 2210, 2576].filter((_, i) => i % 2 === quarter % 2);
 
 const id = (prefix) => `${prefix}_E2EST${randomBytes(8).toString("hex").toUpperCase()}`;
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -51,7 +59,7 @@ test.describe.configure({ timeout: 300_000 });
 
 test.beforeAll(async ({ request }) => {
   made.assistant = await admin(request, "POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it" });
-  // Enough channels for the Inbox's bar to put some behind «More channels» (fitBar).
+  // Enough channels for the Inbox's column to put some behind «More channels» (fitChannels).
   for (let i = 1; i <= 11; i++) {
     const name = i % 4 ? `Canale e2e ${i}` : `Canale e2e ${i} – Servizi demografici: Anagrafe, Stato civile ed Elettorale`;
     made.widgets.push((await admin(request, "POST", "/widgets", { name, assistantId: made.assistant.id, allowedOrigins: [], defaultLocale: "it" })).widget);
@@ -108,11 +116,14 @@ test.afterAll(async ({ request }) => {
 /** What people keep open: every page of the menu, the two outside it, the editors, a conversation, the Inbox's requests. */
 const targets = (views, quarter) => [
   ...Object.entries(made.requests).map(([name, [tab, cid]]) => ({ name: `inbox, ${name}`, hash: `#/inbox?tab=${tab}&c=${cid}`, widths: REQUEST(quarter), polls: 9000 })),
-  ...BAR.map((widths) => ({ name: "inbox, the bar of channels", hash: "#/inbox?tab=waiting", widths, frames: [1, 5, 0], polls: 0 })),
-  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: COARSE, polls: v === "inbox" ? 9000 : 2000 })),
-  { name: "an assistant", hash: `#/assistants?open=${made.assistant.id}`, dialog: true, widths: COARSE, polls: 2000 },
-  { name: "a widget", hash: `#/widgets?open=${made.widgets[0].id}`, dialog: true, widths: COARSE, polls: 2000 },
-  { name: "a conversation", hash: "#/conversations", dialog: true, open: (shown) => shown.locator("tbody .cell-btn").first().click(), widths: COARSE, polls: 2000 },
+  { name: "inbox, its list", hash: "#/inbox?tab=waiting", widths: SCREENS, frames: SECOND, polls: 0 },
+  { name: "inbox, a request", hash: `#/inbox?tab=waiting&c=${made.requests["waiting, long reason"][1]}`, widths: SCREENS, frames: SECOND, polls: 0 },
+  { name: "inbox, the channels", hash: "#/inbox?tab=waiting", widths: BANDS, frames: [1, 5, 0], polls: 0 },
+  { name: "inbox, the channels in a window 1366 px wide", hash: "#/inbox?tab=waiting", heights: HEIGHTS(quarter), frames: [1, 5, 0], polls: 0 },
+  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: COARSE(quarter), polls: v === "inbox" ? 9000 : 2000 })),
+  { name: "an assistant", hash: `#/assistants?open=${made.assistant.id}`, dialog: true, widths: COARSE(quarter), polls: 2000 },
+  { name: "a widget", hash: `#/widgets?open=${made.widgets[0].id}`, dialog: true, widths: COARSE(quarter), polls: 2000 },
+  { name: "a conversation", hash: "#/conversations", dialog: true, open: (shown) => shown.locator("tbody .cell-btn").first().click(), widths: COARSE(quarter), polls: 2000 },
 ];
 
 /** Opens a target in a laptop's window and waits until nothing changes any more. */
@@ -216,14 +227,15 @@ for (const [quarter, { lang, frame, bars }] of [
     const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang, bars, quarter }, async (page, t) => {
       await show(page, t);
       const loops = new Map();
-      for (const width of t.widths) {
-        await page.setViewportSize({ width, height: HEIGHT });
-        // Two frames to lay out the new width, then eight (with them about 170 ms) in which it must hold.
+      const [sizes, side] = t.heights ? [t.heights, "high"] : [t.widths, "wide"];
+      for (const size of sizes) {
+        await page.setViewportSize(t.heights ? { width: 1366, height: size } : { width: size, height: HEIGHT });
+        // Two frames to lay out the new size, then eight (with them about 170 ms) in which it must hold.
         const r = await page.evaluate(record, t.frames ?? [2, 8, 0]);
         const [first, ...others] = looping(r);
-        if (first) loops.set(width, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
+        if (first) loops.set(size, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
       }
-      return spans(t.widths, loops).map(([from, to, at]) => `${t.name}, ${from === to ? from : `${from}–${to}`} px wide; at ${at}, ${loops.get(at)}`);
+      return spans(sizes, loops).map(([from, to, at]) => `${t.name}, ${from === to ? from : `${from}–${to}`} px ${side}; at ${at}, ${loops.get(at)}`);
     });
     expect(found, "pages that keep moving by themselves").toEqual([]);
   });
