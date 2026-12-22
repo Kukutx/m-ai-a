@@ -565,6 +565,16 @@ describe("short follow-ups (unit)", () => {
     }
   });
 
+  it("gives of the earlier service, for a thing it names, the passages about it, not one that mentions it further on", async () => {
+    const TARI_Q = "Come si paga la TARI?";
+    const title = "TARI - Tassa sui rifiuti";
+    const about = passage("compost", "Sconto del 20% per chi fa il compostaggio domestico.", { documentId: "doc_tari", title, heading: "Compostaggio" });
+    const mention = passage("pay", "La TARI si paga in due rate. Chi fa il compostaggio lo dichiara una volta.", { documentId: "doc_tari", title, heading: "Pagamento" });
+    const s = stub({ "E il compostaggio?": [], [`${TARI_Q} E il compostaggio?`]: [about, mention], [TARI_Q]: [about, mention] });
+    const r = await turnPassages(s.find, s.findWords, { query: "E il compostaggio?", question: "E il compostaggio?", history: history(TARI_Q) });
+    expect(r.sources.map((x) => x.chunkId)).toEqual(["compost"]);
+  });
+
   it("takes from the earlier topic for a follow-up with a subject only its passages that name it, whatever the quote floor", async () => {
     const PREVIOUS = "Agevolazioni TARI";
     const reductions = passage("reductions", "Riduzione del 30% per i pensionati che vivono da soli.", { documentId: "doc_reductions", title: "Agevolazioni TARI" });
