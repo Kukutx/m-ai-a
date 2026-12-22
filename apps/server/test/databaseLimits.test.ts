@@ -373,16 +373,22 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
   });
 
   it("a slow answer of the busy pool lets in as many of those who wait as it has connections, first come first served", async () => {
-    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.8)`));
-    const before = sleeping(2);
-    await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0 }));
-    const started: number[] = [];
-    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 2000).then((room) => room && started.push(i)));
-    const after = sleeping(2);
-    await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 5000, interval: 5 });
-    expect(started).toEqual([0, 1]);
-    await Promise.all([before, after, ...waiting]);
-    expect(started).toEqual([0, 1, 2, 3, 4, 5]);
+    // A pool of its own: these queries run past the statement limit of the others.
+    const pool = createSql(DB!, 2);
+    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => pool`SELECT pg_sleep(0.8)`));
+    try {
+      const before = sleeping(2);
+      await vi.waitFor(() => expect(pool.stats).toMatchObject({ connections: 2, opening: 0, idle: 0 }));
+      const started: number[] = [];
+      const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(pool, 2000).then((room) => room && started.push(i)));
+      const after = sleeping(2);
+      await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 5000, interval: 5 });
+      expect(started).toEqual([0, 1]);
+      await Promise.all([before, after, ...waiting]);
+      expect(started).toEqual([0, 1, 2, 3, 4, 5]);
+    } finally {
+      await pool.end({ timeout: 5 });
+    }
   });
 
   /** Requests, one every `every` ms, that each make two queries once let in: how long they waited to be, shortest first. */
