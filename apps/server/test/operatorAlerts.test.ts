@@ -721,15 +721,15 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const r = await request();
     const [job] = await claimAll();
     const [device] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`;
+    const resting = new Map([[device!.id, Date.now() + 10_000]]);
+    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting }]]);
     const to: string[] = [];
-    const rested = Date.now() + 400;
-    // Anna's rest is over well after the batch began and well before Bruno's answer.
     const send: NonNullable<AlertDeps["send"]> = async (sub) => {
       to.push(new URL(sub.endpoint).pathname);
-      if (to.length === 1) await until(() => Date.now() > rested + 100);
+      // Anna's rest is over once the batch began and before Bruno's answer.
+      resting.set(device!.id, Date.now() - 1);
       return 201;
     };
-    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting: new Map([[device!.id, rested]]) }]]);
     expect(await deliverOperatorAlert({ ...deps, send, services }, job!)).toBe(2);
     expect(to).toEqual(["/bruno35", "/anna35"]);
     await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
