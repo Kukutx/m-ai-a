@@ -50,14 +50,18 @@ export async function actions(main) {
                 h(
                   "tr",
                   {},
-                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
+                  h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", { style: "overflow-wrap:anywhere" }, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
-                  // On a phone, no «Rules» title over an empty cell.
+                  // On a phone, no «Rules» title over an empty cell; the chips a gap apart, not touching.
                   ((rules) => h("td", { "data-label": rules.length ? tx("Rules") : "" }, rules))(
                     present(
-                      x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
-                      x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
-                      x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
+                      ((chips) => (chips.length ? h("span", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, chips) : null))(
+                        present(
+                          x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                          x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
+                          x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
+                        ),
+                      ),
                       x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                     ),
                   ),
