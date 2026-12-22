@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "هذه المعلومة غير موجودة على الموقع: أخذتها من الموقع {source} ({link}).",
     lawStep: "جارٍ قراءة نص القانون",
     lawNotRead: "لم أتمكن من قراءة النص النافذ للقانون الذي استند إليه جزء من الإجابة، لذا حذفته.",
-    lawNotReadLink: "يمكنك قراءة المادة هنا: {link}",
+    lawNotReadLink: "يمكن قراءة المادة هنا: {link}",
     listTotals: {
       title: "قوائم الموقع",
       intro: "عدد العناصر في كل قائمة من قوائم الموقع الآن، محسوبة من العناصر المنشورة:",
@@ -74,6 +74,7 @@ export default {
     answersOnlyIn: "أجيب باللغات التالية فقط: {languages}.",
     languageInList: "{language}",
     officialIn: "النص الرسمي باللغة {language}: {refs}",
+    pdfPage: "الصفحة {n}",
     channel: {
       privacy: "إشعار الخصوصية: {url}",
       failed: "عذرًا، تعذّر إكمال الإجابة. يُرجى إرسال سؤالك مرة أخرى.",

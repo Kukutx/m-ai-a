@@ -74,6 +74,7 @@ export default {
     answersOnlyIn: "{languages}でのみ回答します。",
     languageInList: "{language}",
     officialIn: "{language}の正式な文面：{refs}",
+    pdfPage: "{n}ページ",
     channel: {
       privacy: "プライバシーポリシー：{url}",
       failed: "回答を完了できませんでした。もう一度質問を送ってください。",

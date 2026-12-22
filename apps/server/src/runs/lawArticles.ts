@@ -14,6 +14,7 @@ import type { SourcePassage, ToolDef } from "../models/types.js";
 import { messages } from "../i18n/messages.js";
 import { sourcesBlock, withAnswerLanguage, type PromptClock } from "./prompt.js";
 import { withPreviousQuestion } from "./assist.js";
+import type { AnswerIn } from "./answerIn.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -176,7 +177,7 @@ export interface LawReadingRun {
   /** The answer's passages: new ones are added with the next numbers. */
   sources: SourcePassage[];
   signal: AbortSignal;
-  answerIn?: string | undefined;
+  answerIn?: AnswerIn | undefined;
   language: string;
   now?: PromptClock | undefined;
   max?: number;

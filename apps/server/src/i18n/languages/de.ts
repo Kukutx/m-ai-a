@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Das habe ich in der Dokumentation gefunden:",
     extractiveNothing:
-      "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Formulieren Sie die Frage bitte anders oder wenden Sie sich an das Support-Team.",
+      "In der Dokumentation, auf die ich Zugriff habe, habe ich dazu nichts gefunden. Eine andere Formulierung der Frage oder das Support-Team kann weiterhelfen.",
     refusal: "Entschuldigung, bei dieser Anfrage kann ich nicht helfen.",
     failed: {
       model_error: "Der KI-Dienst ist vorübergehend nicht erreichbar. Bitte versuchen Sie es gleich noch einmal.",
@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "Diese Information steht nicht auf der Website: Ich habe sie der Website {source} ({link}) entnommen.",
     lawStep: "Gesetzestext wird gelesen",
     lawNotRead: "Den geltenden Text des Gesetzes, auf das sich ein Teil der Antwort stützte, konnte ich nicht lesen; diesen Teil habe ich weggelassen.",
-    lawNotReadLink: "Den Artikel finden Sie hier: {link}",
+    lawNotReadLink: "Der Artikel ist hier nachzulesen: {link}",
     listTotals: {
       title: "Listen der Website",
       intro: "Wie viele Einträge jede Liste der Website jetzt hat, gezählt nach den veröffentlichten Einträgen:",
@@ -74,6 +74,7 @@ export default {
     answersOnlyIn: "Ich antworte nur auf {languages}.",
     languageInList: "{language}",
     officialIn: "Offizieller Text auf {language}: {refs}",
+    pdfPage: "Seite {n}",
     channel: {
       privacy: "Datenschutzhinweise: {url}",
       failed: "Die Antwort konnte nicht abgeschlossen werden. Bitte senden Sie Ihre Frage erneut.",

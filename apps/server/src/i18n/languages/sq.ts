@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "Ja çfarë gjeta në burimet e disponueshme:",
     extractiveNothing:
-      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Provoni ta riformuloni pyetjen ose drejtojuni zyrës përkatëse.",
-    refusal: "Më vjen keq, nuk mund t'ju ndihmoj me këtë kërkesë.",
+      "Nuk gjeta asgjë për këtë temë në burimet që mund të konsultoj. Mund të ndihmojë riformulimi i pyetjes ose zyra përkatëse.",
+    refusal: "Më vjen keq, nuk mund të ndihmoj me këtë kërkesë.",
     failed: {
       model_error: "Shërbimi i inteligjencës artificiale nuk është i disponueshëm për momentin. Provoni sërish pas pak.",
       timeout: "Përgjigjja kërkoi shumë kohë. Provoni sërish.",
@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "Ky informacion nuk gjendet në faqe: e kam marrë nga faqja {source} ({link}).",
     lawStep: "Po lexohet ligji",
     lawNotRead: "Nuk arrita të lexoja tekstin në fuqi të ligjit mbi të cilin mbështetej një pjesë e përgjigjes, prandaj e hoqa.",
-    lawNotReadLink: "Nenin mund ta lexoni këtu: {link}",
+    lawNotReadLink: "Neni është i disponueshëm këtu: {link}",
     listTotals: {
       title: "Listat e faqes",
       intro: "Sa elemente ka tani secila listë e faqes, të numëruara nga elementet e publikuara:",
@@ -74,6 +74,7 @@ export default {
     answersOnlyIn: "Përgjigjem vetëm në {languages}.",
     languageInList: "{language}",
     officialIn: "Teksti zyrtar në {language}: {refs}",
+    pdfPage: "Faqja {n}",
     channel: {
       privacy: "Njoftimi i privatësisë: {url}",
       failed: "Na vjen keq, përgjigjja nuk mund të përfundohej. Ju lutemi dërgoni përsëri pyetjen tuaj.",
