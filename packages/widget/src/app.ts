@@ -1823,6 +1823,9 @@ class App {
   /** The card of leave(): `go` closes the chat (`close`) or starts the new conversation. */
   private askKeep(id: string, close: boolean, go: () => void) {
     const { chat, client } = this;
+    // Asked from another view (History's or an article's New conversation): the chat first, as drawing it drops the
+    // banners of the view left, a card already made with them.
+    if (this.nav.view !== "chat") this.renderChat();
     const t = this.env.t;
     const days = client.keepDays;
     const theme = this.env.cfg?.theme;
@@ -1876,7 +1879,6 @@ class App {
       if (this.keepCard === card) this.dropKeepCard();
       else card.remove();
     });
-    if (this.nav.view !== "chat") this.renderChat();
     // A banner belongs to its view (chrome): so does the card, gone when the visitor moves on.
     this.bannerMoves = this.nav.moves;
     this.bannerSlot.replaceChildren(card);
