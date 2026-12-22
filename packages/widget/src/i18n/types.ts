@@ -59,8 +59,8 @@ export interface Strings {
   contactEmailInvalid: string;
   contactPhoneInvalid: string;
   /**
-   * The one line the AI notice folds into after the first complete answer (1.0.55): the widget's own words, pressing it
-   * shows the customer's full text; short enough for one line with the privacy link at 320px.
+   * The one line shown for the widget's own AI notice (`disclaimerDefault`), which a press on it shows whole (1.0.56): it
+   * says AI answers and can be wrong, short enough for one line with the privacy link on a phone, with larger text too.
    */
   disclaimerShort: string;
   retry: string;
@@ -264,7 +264,7 @@ export interface Strings {
   reconnecting: string;
   /** `{n}`: the longest text a question can have. */
   textCut: string;
-  /** Footer notice when the assistant has none of its own. */
+  /** The AI notice when the assistant has none of its own; shown as `disclaimerShort` until pressed. */
   disclaimerDefault: string;
   /** The footer notice while a person from the team answers (1.0.54), in place of the assistant's. */
   personFooter: string;
