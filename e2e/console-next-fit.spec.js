@@ -172,6 +172,8 @@ const closed = (page, name) =>
       const texts = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
       const words = document.createRange();
       while (texts.nextNode()) {
+        // A label for screen readers alone takes no line.
+        if (texts.currentNode.parentElement.closest(".sr-only")) continue;
         words.selectNodeContents(texts.currentNode);
         // A title cut to its first line keeps the others in its box, out of sight.
         const box = (texts.currentNode.parentElement.closest("[dir=auto]") ?? li).getBoundingClientRect();
