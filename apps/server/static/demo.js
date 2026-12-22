@@ -192,7 +192,8 @@ async function start() {
  * questions when it has none (never questions in another language). Otherwise the page chooses, for page, chat and
  * questions alike (as a widget with several takes a site's language): of the languages the widget has texts in (its main
  * texts' and each version's), in the order of the browser's, its default language, its main texts' language and the
- * others, the first that has questions, else the first.
+ * others, the first, as the chat itself takes it on a site; its questions, or none when it has none of its own (a
+ * language without questions never gives way to one with them: the chat would not).
  * `accent`: the chat's colour, for the page's.
  */
 async function single(widget) {
@@ -207,7 +208,7 @@ async function single(widget) {
   const many = offered.length > 1;
   const own = (many ? offered.includes(locale) && locale : locale || baseLanguage(cfg?.defaultLocale)) || "";
   const asked = [...browser, cfg?.defaultLocale, main, ...offered].map(baseLanguage).filter((l) => offered.includes(l));
-  const lang = own || (asked.find((l) => questions(l).length) ?? asked[0] ?? (browser.map(baseLanguage).find(Boolean) || "en"));
+  const lang = own || (asked[0] ?? (browser.map(baseLanguage).find(Boolean) || "en"));
   // The page in the chat's colour (?accentColor, else its saved one), as a site in its brand colour.
   const accent = [params.get("accentColor"), cfg?.theme?.accentColor].find((c) => /^#[0-9a-f]{6}$/i.test(c ?? ""));
   return { lang, own: !!own || !!locale, questions, accent };

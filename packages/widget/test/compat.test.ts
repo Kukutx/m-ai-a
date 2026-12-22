@@ -66,6 +66,13 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "/(?<y>a)|(?<y>b)/.test(s)",
       'new RegExp("(?i:a)b").test(s)',
       'new RegExp("(?<y>a)|(?<y>b)").test(s)',
+      // A check of something else, or the wrong way round, guards nothing: another receiver's field of the same name,
+      // a check that the built-in is missing, an early exit when it is there.
+      "return o.at && xs.at(-1)",
+      "return o.at ? xs.at(-1) : null",
+      'return typeof o.at === "string" ? xs.at(-1) : null',
+      'return typeof structuredClone !== "function" ? structuredClone(v) : v',
+      "if (o.findLast) return 1; return xs.findLast(Boolean)",
     ];
     for (const sample of samples) {
       const code = shipped(`export const f = (xs, o, k, v, s, d, f) => {\n${sample};\n};`);
@@ -107,6 +114,11 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       'if (typeof AbortSignal.timeout !== "function") return fetch(s); return fetch(s, { signal: AbortSignal.timeout(5) })',
       'if (!("at" in Array.prototype)) return xs[xs.length - 1]; return xs.at(-1)',
       'return typeof TextDecoderStream === "function" ? xs.pipeThrough(new TextDecoderStream()) : read(xs)',
+      // The same receiver checked, also the other way round, and a check on the prototype.
+      "return xs.at ? xs.at(-1) : xs[xs.length - 1]",
+      "if (!xs.findLast) return null; return xs.findLast(Boolean)",
+      'if (typeof structuredClone === "undefined") return v; return structuredClone(v)',
+      "return Array.prototype.at && xs.at(-1)",
     ];
     for (const sample of samples) {
       const code = shipped(`export const f = (xs, o, k, v, s, read) => {\n${sample};\n};`);
