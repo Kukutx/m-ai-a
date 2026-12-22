@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **The card marks a group as suggested only when it clearly fits.** One word of a group's sentence, or the model's choice alone, was enough in 1.0.55, and the mark was at times on the wrong group. Now nothing is marked unless one group clearly fits, by the rule the automatic choice uses; the groups some word points to are listed first, unmarked. A sentence alone marks no group any more: add topics to get the marks back. The model's tool now answers for the group each time it passes a request on, «None of them» when it is unsure. The names on the card stand in the middle of their buttons.
+- **The card marks a group as suggested only when it clearly fits.** One word of a group's sentence, or the model's choice alone, was enough in 1.0.55, and the mark was at times on the wrong group. Now nothing is marked unless one group clearly fits, by the rule the automatic choice uses; the groups some word points to are listed first, unmarked. A sentence alone marks no group any more: add topics to get the marks back. The model's tool can now answer «None of them» for the group; with that, or with no group named, the visitor is asked. The names on the card stand in the middle of their buttons.
 
 ## Per i clienti
 
