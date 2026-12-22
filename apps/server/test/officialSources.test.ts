@@ -1136,7 +1136,7 @@ describe.skipIf(!DB)("official websites in answers (postgres)", () => {
     // Websites listed while it is off change nothing.
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });
     expect(await review()).toMatchObject({ state: "confirmed", confirmation: { outdated: false } });
-    // On: what was reviewed has changed, and the list says so without asking again (1.0.56).
+    // On: what was reviewed has changed, and the list says so without asking again (1.0.57).
     await setOfficial({ enabled: true, domains: ["interno.gov.it"] });
     expect(await review()).toMatchObject({ state: "confirmed", later: true, confirmation: { outdated: true } });
     await setOfficial({ enabled: false, domains: ["interno.gov.it"] });

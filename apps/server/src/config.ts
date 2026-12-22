@@ -419,7 +419,7 @@ const EnvSchema = z.object({
   READINESS_EVAL_PASS_PERCENT: z.coerce.number().int().min(0).max(100).default(80),
   /**
    * The readiness check's privacy review (a note of who reviewed how visitors' data is processed). `advice` (the
-   * default): listed apart, for when the contract is signed, never counted as open and asked once (1.0.56). `block`: it
+   * default): listed apart, for when the contract is signed, never counted as open and asked once (1.0.57). `block`: it
    * blocks going live and opens again when a setting it covers changes.
    */
   READINESS_PRIVACY_REVIEW: z.enum(["block", "advice"]).default("advice"),

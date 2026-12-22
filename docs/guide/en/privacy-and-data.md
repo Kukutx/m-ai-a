@@ -243,7 +243,7 @@ Replace the parts in square brackets and adapt the text to your organization.
 >
 > On this site you can use a virtual assistant based on artificial intelligence, which answers using the content published on the site. Its answers are generated automatically and may contain errors: check important information on the pages it cites.
 >
-> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. [If enabled: Some data, such as e-mail addresses and phone numbers, is hidden automatically.]
+> **Data processed.** The text of your questions and of the answers, the address of the page you are writing from, and a random identifier saved in your browser [if you are signed in: your user identifier]. [If enabled: the files and images you attach.] Do not enter personal data you do not need, and in particular no health information, passwords or payment details. [If enabled: [If masking is on: some data, such as e-mail addresses and phone numbers, is hidden automatically.]]
 >
 > **Purpose and legal basis.** To answer your questions and improve the service [legal basis, for example: performance of a task in the public interest / our legitimate interest in offering an information service].
 >

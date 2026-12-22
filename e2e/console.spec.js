@@ -2016,7 +2016,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await expect(review).toContainText("Note: DPO opinion of 20 December");
     await expect(review).not.toContainText("has changed since");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    // Open again: for later by default (1.0.56; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»), in a group
+    // Open again: for later by default (1.0.57; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»), in a group
     // of its own after the list.
     await expect(panel.getByRole("group", { name: "When you sign the contract" }).locator('[data-check="privacy_review"]')).toContainText("For later");
     await expect(panel.locator(".rd-list").first().locator('[data-check="privacy_review"]')).toHaveCount(0);
@@ -2138,7 +2138,7 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"], theme: { aiNotice: "always" } } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, for later by default since 1.0.56; quotes only while no model answers),
+  // What a person decides (the DPO's review, for later by default since 1.0.57; quotes only while no model answers),
   // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
     if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;

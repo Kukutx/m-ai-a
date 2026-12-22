@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The classic console's readiness list (static/admin/lib/readiness.js), on happy-dom, in English: an item for later
- * (ReadinessItem.later, 1.0.56) is listed under its own words after the things to do, and once confirmed it is never
+ * (ReadinessItem.later, 1.0.57) is listed under its own words after the things to do, and once confirmed it is never
  * asked again: when a setting it covers has changed since, it says so and can be updated in place, by who may, from the
  * note already written; a note someone else saved meanwhile is read before it is replaced.
  */

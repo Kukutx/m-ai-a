@@ -26,7 +26,7 @@ export function readinessRoutes(app: Hono<AppEnv>, s: Services): void {
     "Each item has a stable `id`, a `severity` (`blocking` or `advice`), a `state` (`ok`, `todo`, `confirmed`), a `reason` code with `params`, " +
     "and `fix` (the console page and item where it is fixed). Manual items are never decided by the server: they stay `todo` until an admin confirms them. " +
     "A confirmation holds while what it covered stays the same; after a change it comes back with `outdated: true` and the item is `todo` again. " +
-    "An item with `later: true` (1.0.56) is for when the contract is signed: listed last, never counted in `open`, and once confirmed it stays `confirmed`; " +
+    "An item with `later: true` (1.0.57) is for when the contract is signed: listed last, never counted in `open`, and once confirmed it stays `confirmed`; " +
     "when what it covered has changed since, it carries `outdated: true` with its `fingerprint` and can be confirmed again in place. " +
     "`tz`: the viewer's time zone (IANA), in which the days to a model's end date are counted; absent or unknown: UTC. " +
     "The checks and their reasons are listed in docs/operations.md (Readiness check). It is advice: nothing stops a widget that is not ready.";

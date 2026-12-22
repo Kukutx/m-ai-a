@@ -243,7 +243,7 @@ Sostituisci le parti tra parentesi quadre e adatta il testo alla vostra organizz
 >
 > Su questo sito è disponibile un assistente virtuale basato sull'intelligenza artificiale, che risponde utilizzando i contenuti pubblicati sul sito. Le risposte sono generate automaticamente e possono contenere errori: si raccomanda di verificare le informazioni importanti nelle pagine indicate come fonti.
 >
-> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. [Se attivo: Alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.]
+> **Dati trattati.** Il testo delle domande e delle risposte, l'indirizzo della pagina da cui si scrive e un identificativo casuale salvato nel browser [per gli utenti che hanno effettuato l'accesso: l'identificativo utente]. [Se attivo: i file e le immagini allegati.] Si raccomanda di non inserire dati personali non necessari e in particolare informazioni sulla salute, password o dati di pagamento. [Se attivo: [Se l'oscuramento è attivo: alcuni dati, come indirizzi e-mail e numeri di telefono, vengono oscurati automaticamente.]]
 >
 > **Finalità e base giuridica.** Rispondere alle domande degli utenti e migliorare il servizio [base giuridica, ad esempio: esecuzione di un compito di interesse pubblico / legittimo interesse del titolare a offrire un servizio di informazione].
 >

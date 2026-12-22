@@ -5387,7 +5387,7 @@ export const ReadinessConfirmation = z.object({
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
    * again; one for later (`later`) stays confirmed and can be confirmed again as it is now. A confirmation from before
-   * 1.0.43 does not say what it covered: true, except for one for later (1.0.56). Absent before 1.0.43.
+   * 1.0.43 does not say what it covered: true, except for one for later (1.0.57). Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5411,7 +5411,7 @@ export const ReadinessItem = z.object({
   /** Where it is fixed: a console page (`#/<page>`) and the item to open there, if any. */
   fix: z.object({ page: z.string(), id: z.string().nullable() }),
   /**
-   * For later (1.0.56): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
+   * For later (1.0.57): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
    * stays `confirmed` (`confirmation.outdated` still says when what it covered has changed since). Absent: an ordinary item.
    */
   later: z.boolean().optional(),
@@ -5419,7 +5419,7 @@ export const ReadinessItem = z.object({
   confirmation: ReadinessConfirmation.nullable(),
   /**
    * What a confirmation given now would cover, for an item a person can confirm now (manual or confirmable, and open; one
-   * for later also while its confirmation is `outdated`, 1.0.56); null otherwise. Send it back with the confirmation: it
+   * for later also while its confirmation is `outdated`, 1.0.57); null otherwise. Send it back with the confirmation: it
    * then covers what was shown.
    */
   fingerprint: z.string().nullable(),

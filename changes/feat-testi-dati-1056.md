@@ -11,6 +11,10 @@
 - **Readiness check: a note someone else saved meanwhile is shown before it is replaced.** When an item changed while the confirmation dialog was open, the dialog shows it again; if a colleague saved another note in the meantime, their note is there too, with who and when, in both consoles.
 - **Guides: what to write in the privacy notice is in one place.** The privacy guide has a section with a sentence to paste for each feature that sends or keeps data (attachments, voice input, contacts left, replies by e-mail, webhooks, actions, channels, search services, a model outside the EU…) and the example text; the other guides point to it. *Who receives data* now also lists the messaging services of the channels, a partner's gateway included, the web search for official websites, Normattiva and the official websites that are opened, and the browser's notification service; it says what each kind of webhook event carries.
 
+### Fixes
+
+- **The example privacy text no longer promises masking that is off.** The sentence saying that some data is hidden automatically is now one of its optional parts, in square brackets: masking is off until it is turned on for an assistant. Whoever copied the example should check that sentence in their own privacy notice.
+
 ## Per i clienti
 
 ### Modifiche
@@ -18,3 +22,7 @@
 - **Le funzioni si attivano senza passaggi in più.** I testi della console non dicono più di sentire prima il responsabile della protezione dei dati: spiegano che cosa fa ogni funzione e dove vanno i dati, e al massimo ricordano di scriverlo nell'informativa privacy.
 - **Verifica prima della pubblicazione: la verifica del responsabile della protezione dei dati è un punto per dopo.** Sta in fondo all'elenco, in **Quando firmi il contratto**, e non viene più contata tra i punti da completare. La confermi una volta sola: se poi cambia un'impostazione che riguarda i dati dei visitatori, la conferma resta e puoi aggiornarla con **Aggiorna la conferma…**.
 - **Guida: che cosa scrivere nell'informativa privacy.** La guida su privacy e dati ha una frase pronta per ogni funzione, da aggiungere all'informativa quando la attivi, e un testo di esempio.
+
+### Correzioni
+
+- **Testo di esempio per l'informativa.** La frase sull'oscuramento automatico di e-mail e numeri di telefono è ora tra parentesi quadre, da tenere solo se l'oscuramento è attivo: all'inizio è disattivato. Chi ha già copiato l'esempio verifichi quella frase nella propria informativa.

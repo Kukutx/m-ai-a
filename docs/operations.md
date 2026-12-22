@@ -878,7 +878,7 @@ attention**. Over the API: `GET /v1/admin/widgets/{id}/readiness` and `GET /v1/a
 Each item has a stable id, a severity (`blocking`: do not go live without it; `advice`: worth doing) and
 a state (`ok`, `todo`, or `confirmed` by a person). Some apply only to some audiences: a check with a tag
 applies only to widgets whose assistant was created from a template with that tag (`minors` for public
-services and education). An item with `later: true` (1.0.56; the data protection officer's review) is for when the
+services and education). An item with `later: true` (1.0.57; the data protection officer's review) is for when the
 contract is signed: it is listed last, in a group of its own (*When you sign the contract*), and never counted as
 open.
 

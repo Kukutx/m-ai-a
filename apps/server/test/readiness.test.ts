@@ -302,7 +302,7 @@ describe("readiness checks", () => {
     expect(confirmProblem("nope")).toBe("unknown_check");
   });
 
-  it("the DPO's review is for later: last, not counted, and confirmed once whatever changes after it, or again in place (1.0.56)", () => {
+  it("the DPO's review is for later: last, not counted, and confirmed once whatever changes after it, or again in place (1.0.57)", () => {
     const open = evaluate(ready({ retentionDays: null }), new Map());
     expect(open.at(-1)).toMatchObject({ id: "privacy_review", state: "todo", severity: "advice", later: true, manual: true });
     // After what is done, too: nothing else is for later.
@@ -564,7 +564,7 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 204);
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 404);
     r = await admin("GET", `/widgets/${w.id}/readiness`);
-    // For later by default (1.0.56): open, it neither holds the widget back nor counts as advice to consider;
+    // For later by default (1.0.57): open, it neither holds the widget back nor counts as advice to consider;
     // READINESS_PRIVACY_REVIEW=block makes it blocking.
     expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, itemOf(r, "privacy_review")!.later, r.ready]).toEqual(["todo", "advice", true, true]);
     const advice = (x: { items: ReadinessItem[] }) => x.items.filter((i) => i.state === "todo" && i.severity === "advice").map((i) => i.id);

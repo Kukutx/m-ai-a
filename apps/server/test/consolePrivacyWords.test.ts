@@ -30,10 +30,8 @@ const FACTS = [
   // The readiness item for when the contract is signed (ReadinessItem.later).
   "Review by the data protection officer",
 ];
-/** The widget editor's («Privacy and features», views/widgets.js): the first two go with that editor's next change, the line for minors stays. */
+/** The widget editor's («Privacy and features», views/widgets.js): the line for minors. */
 const WIDGET_EDITOR = [
-  "Your data protection officer decides on these two; both are off by default.",
-  "Choices about visitors' data: decide them with your data protection officer.",
   "Language codes without the region (it, en, pt…). [words](https://…) link another page, such as the terms of use. A language without a text gets the built-in one. To add a line, for example for minors, paste the whole text approved by your data protection officer.",
 ];
 
@@ -56,6 +54,6 @@ describe("console texts: no switch sends people to a data protection officer", (
   });
 
   it("allows no text that is gone", () => {
-    expect(FACTS.filter((en) => !entries.some((e) => e.en === en))).toEqual([]);
+    expect([...FACTS, ...WIDGET_EDITOR].filter((en) => !entries.some((e) => e.en === en))).toEqual([]);
   });
 });

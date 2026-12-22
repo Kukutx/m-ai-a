@@ -292,7 +292,7 @@ export interface CheckDef {
   /** Decided by a person: no evaluate, open until confirmed. */
   manual?: boolean;
   /**
-   * For later (ReadinessItem.later, 1.0.56), while it says so: listed apart, never counted as open, and a confirmation
+   * For later (ReadinessItem.later, 1.0.57), while it says so: listed apart, never counted as open, and a confirmation
    * holds whatever changes after it (`outdated` still says that something it covered has changed).
    */
   later?: () => boolean;
@@ -841,7 +841,7 @@ export const CHECKS: CheckDef[] = [
     evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
   // D13 item 7: a note of who reviewed what this site does with visitors' data (PRIVACY_REVIEW_COVERS), for the
-  // documents of the contract. For later (1.0.56): no feature waits for it, and it is asked once. An installation that
+  // documents of the contract. For later (1.0.57): no feature waits for it, and it is asked once. An installation that
   // wants it before going live makes it blocking (1.0.55, READINESS_PRIVACY_REVIEW=block): then it opens again on a change.
   {
     id: "privacy_review",
