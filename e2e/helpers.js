@@ -366,8 +366,11 @@ export async function openCategory(page, name) {
  */
 export const consolePages = () => {
   const src = join(import.meta.dirname, "..", "apps", "console", "src");
-  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
+  const pages = [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
     id,
     built: existsSync(join(src, "pages", id, "page.ts")),
   }));
+  // A menu written another way would leave the tests with nothing to look at, and green.
+  if (pages.length < 15) throw new Error(`consolePages: only ${pages.length} pages found in apps/console/src/shell/nav.ts`);
+  return pages;
 };
