@@ -30,7 +30,7 @@ async function newWebhook(page, size, answer) {
 /** Where the dialog's body, its foot, the answer and `control` are; what the answer needs and has. */
 const places = (dialog, control) =>
   dialog.evaluate((dlg, name) => {
-    const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
+    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, height: r.height }; };
     const answer = dlg.querySelector(".form-actions>.form-answer");
     const field = dlg.querySelector(`[name="${name}"]`);
     return { dialog: box(dlg), body: box(dlg.querySelector(".dlg-body")), foot: box(dlg.querySelector(".form-actions")), answer: box(answer), save: box(dlg.querySelector('[type="submit"]')), field: box(field), focus: document.activeElement === field, wide: answer.scrollWidth - answer.clientWidth, more: answer.scrollHeight - answer.clientHeight };
@@ -43,8 +43,10 @@ for (const size of SIZES) {
       const before = await places(dialog, "url");
       const alone = await dialog.locator(".form-actions").evaluate((foot) => { const msg = foot.querySelector(".form-answer"); const at = msg.nextSibling; msg.remove(); const height = foot.getBoundingClientRect().height; at.before(msg); return height; });
       expect(before.foot.height).toBeCloseTo(alone, 0);
-      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      // Pressed where it is seen: a click of the test's own would scroll the form to its end first.
+      await page.mouse.click(before.save.left + 10, (before.save.top + before.save.bottom) / 2);
       await expect(dialog.locator(".form-actions").getByRole("alert")).toBeVisible();
+      expect(await dialog.locator(".dlg-body").evaluate((body) => body.scrollTop), "the form stays where it was").toBe(0);
       const at = await places(dialog, "url");
       expect(at.answer.height).toBeGreaterThan(10);
       expect(at.answer.top).toBeGreaterThanOrEqual(at.body.top - 1);
