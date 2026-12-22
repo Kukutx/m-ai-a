@@ -965,8 +965,11 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 .hours-day:first-of-type{border-top:0}
 .hours-ranges{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:34px}
 .hours-range,.hours-range>span{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
-/* A time's list (timeSelect): as wide as «24:00» (5ch), its padding, border and arrow; on a narrow schedule (a phone)
-   16 px less room between the time and the arrow, so that a range keeps one line at 390 px with text at 125 %. */
+/* A time's list (timeSelect): room for «24:00» (5ch, the font's widest digit five times) and its padding, border and
+   arrow. The arrow's room is the browser's own, in px whatever the text size (Chromium: 4 px before the text, 16 after,
+   besides the padding): 5ch + 48 px keeps 6 px to spare. In a range on a narrow schedule (a phone) the padding goes
+   instead of the time's room, so that a range keeps one line at 390 px with text at 125 % and no digit is cut; a list on
+   its own line (Settings' nightly update) keeps the usual one. */
 select.hours-time{width:calc(5ch + 48px);flex:none}
 .hours-range input[type=time]{width:auto}
 /* A time typed to the minute in place of the list (timeSelect); a range's error on its own line under it. */
@@ -982,7 +985,7 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
 .hours-special>.hours-ranges{grid-area:hours}
 .hours-special>.hours-note{grid-area:note}
 .hours-special>.hours-remove{grid-area:remove;justify-self:start}
-@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}select.hours-time{width:calc(5ch + 32px)}}
+@container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}.hours-range select.hours-time{width:calc(5ch + 30px);padding-inline:2px 0}}
 @container (min-width:64rem){.hours-special{grid-template-columns:11rem minmax(0,1fr) minmax(10rem,16rem) auto;grid-template-areas:"date hours note remove" "yearly hours . ."}}
 @container (max-width:520px){.hours-special{grid-template-areas:"date" "yearly" "hours" "note" "remove"}}
 /* The schedule takes its columns from the room it has, not from the window. Operator hours' form, as wide as its
