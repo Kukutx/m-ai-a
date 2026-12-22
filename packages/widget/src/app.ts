@@ -1722,8 +1722,8 @@ class App {
   /**
    * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
    * the open menu, nor where the conversation is lower than the button with its margin (54 px, styles/panel.ts): it
-   * would lie over the header's Close. The shadow at the bottom of the body: in every view, while anything is below the
-   * fold.
+   * would lie under the header, and show through a transparent one behind Close. The shadow at the bottom of the body: in
+   * every view, while anything is below the fold.
    */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;

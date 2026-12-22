@@ -8,7 +8,7 @@
 ### Fixes
 
 - **An e-mail address in an answer is a link.** An address written without a link opens the visitor's mail program, as a phone number calls, and breaks over lines only after a dot, «@» or a dash, never inside a word. Where only a part of an address could be read, it stays text.
-- **A landscape phone with large text and the keyboard open keeps the waiting line.** With text at 200 % and 170 px of visible height, «Request left for the team» and its cancel button were cut to a sliver; at 200 px the card that offers a person showed only its top edge. On a window under 480 px high that is short of room, the header now takes one line (the subtitle beside the name where it fits whole) and the message box less padding. The round button to the newest content no longer lies over the header's Close there: it is left out while the conversation is lower than the button.
+- **A landscape phone with large text and the keyboard open keeps the waiting line.** With text at 200 % and 170 px of visible height, «Request left for the team» and its cancel button were cut to a sliver; at 200 px the card that offers a person showed only its top edge. On a window under 480 px high that is short of room, the header now takes one line (the subtitle beside the name where it fits whole) and the message box less padding. The round button to the newest content no longer lies under the header there, showing through behind Close: it is left out while the conversation is lower than the button.
 
 ## Per i clienti
 
@@ -22,4 +22,4 @@
 ### Correzioni
 
 - **Gli indirizzi e-mail nelle risposte sono link.** Si toccano per scrivere, come i numeri di telefono per chiamare, e non vanno più a capo a metà parola.
-- **Telefono in orizzontale con testo grande.** Con la tastiera aperta e il testo al 200 % restano leggibili la riga «Richiesta lasciata al team» e il pulsante «Annulla la richiesta», e la scheda per parlare con un operatore mostra la sua domanda. Il pulsante tondo con la freccia non copre più «Chiudi».
+- **Telefono in orizzontale con testo grande.** Con la tastiera aperta e il testo al 200 % restano leggibili la riga «Richiesta lasciata al team» e il pulsante «Annulla la richiesta», e la scheda per parlare con un operatore mostra la sua domanda. Il pulsante tondo con la freccia non si sovrappone più a quello di chiusura.

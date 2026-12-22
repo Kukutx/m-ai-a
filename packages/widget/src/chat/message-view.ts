@@ -418,8 +418,8 @@ function fillMessage(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
     const quiet = done && vm.tools.every((x) => x.state === "done");
     const list = h("div", { class: quiet ? "ga-tools ga-tools-done" : "ga-tools" });
     for (const { state, title } of vm.tools) {
-      const icon = state === "running" ? h("span", { class: "ga-spin" }) : h("span", { html: state === "done" ? I.ok : state === "waiting" || state === "unknown" ? I.tool : I.x });
-      const word = state === "declined" ? t.declined : state === "unknown" ? t.unsure : "";
+      const icon = h("span", state === "running" ? { class: "ga-spin" } : { html: state === "done" ? I.ok : state === "waiting" || state === "unknown" ? I.tool : I.x });
+      const word = ({ declined: t.declined, unknown: t.unsure } as { [state: string]: string | undefined })[state];
       list.appendChild(h("span", { class: `ga-tool${state === "error" ? " ga-tool-error" : ""}` }, icon, h("span", { text: word ? `${title} · ${word}` : title })));
     }
     wrap.appendChild(list);

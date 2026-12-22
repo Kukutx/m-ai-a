@@ -2128,7 +2128,7 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     body.dispatchEvent(new Event("scroll"));
     await until(() => !btn.hidden);
     expect(btn.getAttribute("aria-label")).toBe(IT.toLatest);
-    // A conversation lower than the button (a landscape phone with its keyboard open): not over the header (1.0.56).
+    // A conversation lower than the button (a landscape phone with its keyboard open): not under the header (1.0.56).
     height = 53;
     body.dispatchEvent(new Event("scroll"));
     await until(() => btn.hidden);

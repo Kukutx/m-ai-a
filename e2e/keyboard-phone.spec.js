@@ -357,7 +357,8 @@ test.describe("a landscape phone with its keyboard open, at 200 % text (1.0.56)"
           await whole(panel.locator(".ga-wait-text"), `the waiting line at ${visible}px`);
           await whole(cancel, `the cancel button at ${visible}px`);
           for (const sel of [".ga-input", ".ga-send"]) await whole(panel.locator(sel), `${sel} at ${visible}px`);
-          // Scrolled back, with more below: the button to the newest content never lies over Close.
+          // Scrolled back, with more below: the button to the newest content is there while it has room, never under the
+          // header (behind Close, which stays what a tap hits).
           const below = await panel.locator(".ga-body").evaluate((b) => {
             b.style.scrollBehavior = "auto";
             b.scrollTop = 0;
@@ -365,6 +366,10 @@ test.describe("a landscape phone with its keyboard open, at 200 % text (1.0.56)"
           });
           expect(below).toBeGreaterThan(80);
           await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+          const toLatest = panel.locator(".ga-to-latest");
+          if (visible === 240) await expect(toLatest).toBeVisible();
+          const under = await toLatest.evaluate((b) => !b.hidden && b.closest(".ga-panel").querySelector(".ga-header").getBoundingClientRect().bottom - b.getBoundingClientRect().top);
+          expect(under === false || under <= 0, `the button to the newest content at ${visible}px: ${under}px under the header`).toBe(true);
           await whole(panel.locator(".ga-header").getByRole("button", { name: "Chiudi la chat" }), `Close at ${visible}px`);
         }
         await cancel.click();
