@@ -252,7 +252,10 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
 
   // Each test registers its own computers.
   beforeEach(async () => {
-    if (sql) await sql`DELETE FROM operator_push_devices`;
+    if (!sql) return;
+    await sql`DELETE FROM operator_push_devices`;
+    // One visitor's address asks for a person in every test.
+    await sql`DELETE FROM rate_limits`;
   });
 
   afterAll(async () => {
@@ -431,7 +434,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
     expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
     // Nor is one sent to without end while it answers nothing: with so many waiting for it, the next wait for their turn.
-    const full = new Map([["mixed.push.example", { slowUntil: 0, waiting: 64, resting: new Map<string, number>() }]]);
+    const full = new Map([["mixed.push.example", { usedAt: 0, slowUntil: 0, waiting: 64, resting: new Map<string, number>() }]]);
     to.length = 0;
     expect(await pushToDevices({ ...deps, send, services: full, alertTimeMs: 300 }, keys, at("mixed.push.example", 9), (l) => alertPayload("test", l, ""))).toBe(0);
     expect(to).toEqual([]);
