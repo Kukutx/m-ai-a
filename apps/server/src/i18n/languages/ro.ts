@@ -68,6 +68,11 @@ export default {
     availableUntil: "O persoană din echipă este disponibilă până la ora {time}.",
     handoffRecorded: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni: echipa revine {when} și vă va răspunde aici.",
     handoffRecordedSoon: "Am transmis solicitarea dumneavoastră echipei. Momentan nu este disponibil nimeni. Echipa vă va răspunde aici când va fi cineva disponibil.",
+    handoffTo: {
+      sent: "Am transmis solicitarea dumneavoastră către: {team}. Veți primi un răspuns cât mai curând posibil.",
+      back: "Am transmis solicitarea dumneavoastră către: {team}. Momentan nu este disponibil nimeni: programul se reia {when} și veți primi răspunsul aici.",
+      soon: "Am transmis solicitarea dumneavoastră către: {team}. Momentan nu este disponibil nimeni. Veți primi răspunsul aici când va fi cineva disponibil.",
+    },
     when: {
       at: { today: "astăzi la ora {time}", tomorrow: "mâine la ora {time}", weekday: "{weekday} la ora {time}", date: "{weekday}, {date}, la ora {time}" },
     },
@@ -119,6 +124,10 @@ export default {
       released: "Vă răspunde din nou asistentul. Solicitarea dumneavoastră rămâne în așteptare: un operator vă poate răspunde în continuare aici.",
       moved: "Cererea dumneavoastră a fost transmisă către: {team}. Veți primi un răspuns aici cât mai curând.",
       movedQueue: "Cererea dumneavoastră a fost transmisă altei persoane din echipă. Veți primi un răspuns aici cât mai curând.",
+      movedBack: "Cererea dumneavoastră a fost transmisă către: {team}. Momentan nu este disponibil nimeni: programul se reia {when} și veți primi răspunsul aici.",
+      movedSoon: "Cererea dumneavoastră a fost transmisă către: {team}. Momentan nu este disponibil nimeni. Veți primi răspunsul aici când va fi cineva disponibil.",
+      movedQueueBack: "Cererea dumneavoastră a fost transmisă echipei. Momentan nu este disponibil nimeni: echipa revine {when} și vă va răspunde aici.",
+      movedQueueSoon: "Cererea dumneavoastră a fost transmisă echipei. Momentan nu este disponibil nimeni. Echipa vă va răspunde aici când va fi cineva disponibil.",
       cancelled: "Ați anulat solicitarea.",
       offerNo: "Ați ales să continuați cu asistentul.",
       contactPage: "Pagina de contact",
