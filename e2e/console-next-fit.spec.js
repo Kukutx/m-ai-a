@@ -38,6 +38,17 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
+/** Six conversations, answered in the browser: titles from one word to a whole question, whatever the other specs left here. */
+async function withConversations(page) {
+  const { widgetId } = seed(preview.state);
+  const titles = ["Opening hours", "Which documents do I need to renew the identity card of a minor?", "Hi", null, "Where can I pay the school canteen", "Garden waste"];
+  const items = titles.map((title, i) => {
+    const at = new Date(Date.UTC(2026, 10, 28, 9, 41) - i * 3_700_000).toISOString();
+    return { id: `conv_fit_${i}`, assistantId: "asst_fit", widgetId, subjectId: `visitor-fit-${i}`, subjectKind: "anonymous", title, messageCount: 2 + i, handoffRequestedAt: i === 2 ? at : null, metadata: {}, createdAt: at, updatedAt: at };
+  });
+  await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items, nextCursor: null } }));
+}
+
 // Columns of several parts (DataTable's `stack`) share the room with the name instead of fitting their values.
 const STACKED = ["Site", "Scope", "Problems", "Suggested article", "Models (in the order they take over)"];
 
@@ -61,9 +72,11 @@ const loose = (page) =>
     };
     const out = [];
     let tables = 0;
+    let under = 0;
     for (const table of document.querySelectorAll("main table")) {
       if (!table.checkVisibility()) continue;
       tables++;
+      under += table.querySelectorAll(":scope>tbody>tr>td[colspan] dl").length;
       const box = table.parentElement;
       if (box.scrollWidth > box.clientWidth + 1) out.push(`a table ${box.scrollWidth} px wide in ${box.clientWidth} px`);
       const heads = [...table.querySelectorAll(":scope>thead>tr>th")];
@@ -79,7 +92,7 @@ const loose = (page) =>
         if (lines(th) > 1) out.push(`«${th.textContent.trim()}»: its heading on ${lines(th)} lines`);
       });
     }
-    return { tables, out };
+    return { tables, under, out };
   }, STACKED);
 
 for (const [width, height, text] of [
@@ -96,22 +109,30 @@ for (const [width, height, text] of [
     await page.setViewportSize({ width, height });
     if (text !== 1)
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
+    await withConversations(page);
     await signIn(page);
     let tables = 0;
+    let under = 0;
     const out = [];
     for (const id of ["usage", "conversations", "settings"]) {
       await openFromMenu(page, id);
       const seen = await loose(page);
       tables += seen.tables;
+      under += seen.under;
       out.push(...seen.out.map((x) => `${id}: ${x}`));
     }
     expect(out).toEqual([]);
     // The pages' lists are tables at each of these widths, never tall cards (Usage has none before the first answers).
     expect(tables, "tables were measured").toBeGreaterThan(1);
+    // On a tablet the conversations' columns do not all fit: those left out are in a line under each row.
+    if (width === 768) expect(under, "lines under a row").toBeGreaterThan(0);
   });
 }
 
-/** For each table: the widest gap between a row's name and its first value, and the room inside its card after it. */
+/**
+ * For each table: the widest gap between a row's name and its first value, the least (after the longest name), and the
+ * room inside its card after it.
+ */
 const spread = (page) =>
   page.evaluate(() => {
     const edges = (el) => {
@@ -124,15 +145,19 @@ const spread = (page) =>
       .filter((t) => t.checkVisibility())
       .map((table) => {
         let gap = 0;
+        let least = Infinity;
         for (const tr of table.querySelectorAll(":scope>tbody>tr")) {
           const [name, ...rest] = [...tr.children].map(edges);
           const next = rest.find(Boolean);
-          if (name && next) gap = Math.max(gap, Math.round(next.left - name.right));
+          if (!name || !next) continue;
+          gap = Math.max(gap, Math.round(next.left - name.right));
+          least = Math.min(least, Math.round(next.left - name.right));
         }
         const card = table.parentElement.parentElement;
         return {
           name: table.getAttribute("aria-label"),
           gap,
+          least,
           after: Math.round(card.getBoundingClientRect().width - table.getBoundingClientRect().width),
           share: table.getBoundingClientRect().width / card.parentElement.getBoundingClientRect().width,
         };
@@ -146,6 +171,7 @@ for (const [width, height] of [
   test(`${width} px: a table with short names is as wide as its content, one of long titles the whole width`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
+    await withConversations(page);
     await signIn(page);
     const wrong = [];
     let seen = 0;
@@ -158,11 +184,13 @@ for (const [width, height] of [
       }
     }
     await openFromMenu(page, "conversations");
-    for (const t of await spread(page)) {
+    const conversations = await spread(page);
+    expect(conversations).toHaveLength(1);
+    for (const t of conversations) {
       seen++;
       if (t.share < 0.98) wrong.push(`conversations «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
       // A title and its values read as one line: the room after the longest title is no more than after another column.
-      if (t.gap > 480) wrong.push(`conversations «${t.name}»: ${t.gap} px between a title and its first value`);
+      if (t.least > 480) wrong.push(`conversations «${t.name}»: ${t.least} px between the longest title and its first value`);
     }
     expect(wrong).toEqual([]);
     expect(seen, "tables were measured").toBeGreaterThan(1);
