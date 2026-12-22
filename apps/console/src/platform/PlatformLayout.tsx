@@ -36,7 +36,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { LogOut, ShieldAlert, UserRound } from "lucide-react";
+import { ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
 import { brandLogos, brandMarks, brandName, useTabIcon } from "../brand";
 import { NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
@@ -129,10 +129,12 @@ function SecondFactorFirst() {
           <EmptyDescription>{t("The provider console opens only for operators with an authenticator app: entering a customer's console and changing its management ask for its code. Set it up in My account, then come back.")}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
+          {/* My account is still in the classic console (pages/ClassicPage.tsx): open it there directly. */}
           <Button asChild>
-            <Link to="/$pageId" params={{ pageId: "account" }}>
+            <a href="/admin/#/account" target="_blank" rel="noopener">
               {t("My account")}
-            </Link>
+              <ExternalLink aria-hidden="true" />
+            </a>
           </Button>
         </EmptyContent>
       </Empty>
@@ -239,10 +241,10 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+              <a href="/admin/#/account" target="_blank" rel="noopener" onClick={() => setOpenMobile(false)}>
                 <UserRound aria-hidden="true" />
                 {t("My account")}
-              </Link>
+              </a>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <PrefsItems />
