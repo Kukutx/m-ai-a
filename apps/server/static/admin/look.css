@@ -77,7 +77,7 @@
   .side-edge:is(:hover,:has(:focus-visible))::before{background:color-mix(in srgb,var(--accent) 55%,transparent)}
   .side-edge>[role=separator]{position:sticky;top:0;display:grid;align-items:center;justify-items:center;height:min(100dvh - var(--cf-top,0px),100%);border-radius:var(--radius-small)}
   .side-edge>[role=separator]:focus-visible{outline-offset:-1px}
-  .side-edge>[role=separator]::before{content:"";width:4px;height:2.25rem;border-radius:var(--radius-pill);background:var(--border-strong)}
+  .side-edge>[role=separator]::before{content:"";width:3px;height:1.75rem;border-radius:var(--radius-pill);background:color-mix(in srgb,var(--border-strong) 50%,var(--menu-ground));transition:background-color .12s}
   .side-edge:is(:hover,:has(:focus-visible))>[role=separator]::before,[data-pulling] .side-edge>[role=separator]::before{background:var(--accent)}
   [data-pulling] .side-edge::before{background:var(--accent)!important}
   /* The account's menu goes over it. */
@@ -100,8 +100,9 @@
   :root[data-side="rail"]{--side-w:var(--rail-w);--rail-in:calc(var(--rail-w) - 1px - 2 * var(--space-2))}
   [data-side="rail"] .side .nav-item{gap:0;padding-inline:calc((var(--rail-in) - 1.125rem) / 2)}
   [data-side="rail"] .side :is(.nav-item>span:not(.nav-count),.brand-text,.who-text){flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;opacity:0}
+  [data-side="rail"] .side .nav-group{grid-template-columns:minmax(0,1fr)}
   [data-side="rail"] .side .nav-label{height:1px;margin-bottom:calc(var(--space-2) - 1px);padding:0;overflow:hidden;background:var(--border);color:transparent}
-  [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;top:-3px;min-width:1rem;padding:0 .25rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
+  [data-side="rail"] .side .nav-count{inset-inline:calc(var(--rail-in) / 2 + 1px) auto;top:-3px;min-width:1rem;padding:0 .1875rem;line-height:1rem;box-shadow:0 0 0 2px var(--menu-ground)}
   [data-side="rail"] .side .brand{gap:0;padding-inline:calc((var(--rail-w) - 1px - var(--mark)) / 2)}
   [data-side="rail"] .side .help-entry{flex-direction:column;flex-wrap:nowrap}
   [data-side="rail"] .side .help-entry>.nav-item{flex:none;width:100%}

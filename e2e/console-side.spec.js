@@ -36,8 +36,14 @@ async function pull(page, to, { hold = false, steps = 6 } = {}) {
   await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
   if (!hold) await page.mouse.up();
 }
-/** What passes the page's edges: the page itself, and what in it is cut off without a scroll bar of its own. */
-const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** How far the page can be scrolled sideways. */
+const sideways = (page) =>
+  page.evaluate(() => {
+    scrollBy(500, 0);
+    const by = scrollX;
+    scrollBy(-500, 0);
+    return by;
+  });
 
 for (const frame of [true, false]) {
   test(`with the frame ${frame ? "on" : "off"}, the edge is pulled from 200 to 320 px, folds the menu well under that, and opens it again`, async ({ page, request }) => {
