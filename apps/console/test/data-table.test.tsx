@@ -131,11 +131,14 @@ it("shares the room left in a table of long titles among its columns", () => {
   const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
   const table = (rows: Row[]) => <DataTable label="Rows" rows={rows} rowKey={(r) => r.id} columns={COLUMNS} fill />;
   const { rerender } = render(table(ROWS));
-  const spare = () => within(screen.getByRole("table", { name: "Rows" })).getAllByRole("columnheader").map((th) => (th.firstElementChild as HTMLElement).style.marginInlineEnd);
+  const spare = () => {
+    const el = screen.getByRole("table", { name: "Rows" });
+    return [el.style.getPropertyValue("--spare"), ...within(el).getAllByRole("columnheader").map((th) => th.firstElementChild!.matches(".me-\\(--spare\\)"))];
+  };
   // 600 px left, after each of the four columns before the menu.
-  expect(spare()).toEqual(["150px", "150px", "150px", "150px", ""]);
+  expect(spare()).toEqual(["150px", true, true, true, true, false]);
   // Longer titles: measured again, nothing left.
   width.mockReturnValue(1000);
   rerender(table([...ROWS]));
-  expect(spare()).toEqual(["", "", "", "", ""]);
+  expect(spare()).toEqual(["", false, false, false, false, false]);
 });

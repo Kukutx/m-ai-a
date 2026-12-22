@@ -114,14 +114,15 @@ export function DataTable<T>({
   const beside = columns.filter((c) => !moved.has(c));
   const short = (c: Column<T>) => c !== first && !c.stack;
   /** In a `fill` table, the room after a column: its share of what the content leaves. */
-  const room = (c: Column<T>) => (spare && c !== beside.at(-1) ? { marginInlineEnd: spare } : undefined);
+  const room = (c: Column<T>) => (spare && c !== beside.at(-1) ? "me-(--spare)" : undefined);
+  const sizes = { ...(name ? { "--name": `${name}px` } : null), ...(spare ? { "--spare": `${spare}px` } : null) } as React.CSSProperties;
   /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width, or at a few words where
    *  there is less room (narrower than that, a column leaves the table instead). */
   const content = (c: Column<T>, r: T) => {
-    if (short(c)) return <div style={room(c)} className="whitespace-nowrap">{c.cell(r)}</div>;
-    if (c !== first) return <div style={room(c)} className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96")}>{c.cell(r)}</div>;
+    if (short(c)) return <div className={cn("whitespace-nowrap", room(c))}>{c.cell(r)}</div>;
+    if (c !== first) return <div className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96", room(c))}>{c.cell(r)}</div>;
     return (
-      <div data-slot="row-name" style={{ minWidth: name || undefined, ...room(c) }} className={name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96"}>
+      <div data-slot="row-name" className={cn(name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96", name && "min-w-(--name)", room(c))}>
         {c.cell(r)}
       </div>
     );
@@ -135,14 +136,12 @@ export function DataTable<T>({
       </ul>
       <div className="hidden @lg/rows:block">
         <div className={cn("rounded-lg border bg-card", !fill && "w-fit max-w-full")}>
-          <Table aria-label={label} className={fill && spare !== null ? undefined : "w-auto"}>
+          <Table aria-label={label} style={sizes} className={fill && spare !== null ? undefined : "w-auto"}>
             <TableHeader>
               <TableRow>
                 {beside.map((c) => (
                   <TableHead key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
-                    <span style={room(c)} className={c.corner ? "sr-only" : short(c) ? "whitespace-nowrap" : undefined}>
-                      {c.head}
-                    </span>
+                    <span className={cn(c.corner ? "sr-only" : short(c) && "whitespace-nowrap", room(c))}>{c.head}</span>
                   </TableHead>
                 ))}
               </TableRow>
