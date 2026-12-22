@@ -8,7 +8,8 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  --side-w:248px;
+  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
+  --side-w:max(248px,min(12.4rem,30vw));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;

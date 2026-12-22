@@ -213,6 +213,7 @@ function keepFocus(oldPages, page) {
 function render(error) {
   if (!signedInHere()) {
     stopWaiting();
+    closeNav();
     app.replaceChildren(loginView(error));
     return;
   }
@@ -261,7 +262,11 @@ function render(error) {
   const openNav = () => {
     document.body.classList.add("nav-open");
     document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "true");
-    document.querySelector(".nav [aria-current=page]")?.focus();
+    behindNav(true);
+    (document.querySelector(".nav [aria-current=page]") ?? document.querySelector(".nav-item"))?.focus();
+    // A phone's Back closes it, where the browser tells the page of it, instead of leaving the page.
+    navBack = "CloseWatcher" in window ? new CloseWatcher() : null;
+    if (navBack) navBack.onclose = () => closeNav(document.querySelector(".mobilebar .btn"));
   };
   app.replaceChildren(
     skipLink("main"),
@@ -317,6 +322,8 @@ function render(error) {
     ),
   );
   drawFrame();
+  // Drawn again under the open drawer (another language): the drawer is this one now.
+  if (document.body.classList.contains("nav-open")) closeNav(), openNav();
   // The bar's height, for what stays in sight under it on a phone (inbox.css: an open request's row). Kept while the bar
   // is hidden (a wider window), so it is right at once when the window narrows again.
   const bar = document.querySelector(".mobilebar");
@@ -368,12 +375,21 @@ function serverVersion() {
   return line;
 }
 
+/** The page behind the open drawer is out of reach, of Tab and of screen readers. */
+const behindNav = (on) => document.querySelectorAll("#app > :not(.layout), .layout > :not(.side-col, .backdrop)").forEach((el) => el.toggleAttribute("inert", on));
+let navBack = null;
+// In a window made wider the menu is beside the page again.
+matchMedia("(min-width: 901px)").addEventListener("change", (e) => e.matches && closeNav());
+
 // Closes the menu drawer if it is open and moves focus to `focusTo`, so keyboard users are not left
 // inside a hidden drawer.
 function closeNav(focusTo) {
   if (!document.body.classList.contains("nav-open")) return;
   document.body.classList.remove("nav-open");
   document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "false");
+  behindNav(false);
+  navBack?.destroy();
+  navBack = null;
   focusTo?.focus({ preventScroll: true });
 }
 

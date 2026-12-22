@@ -11,11 +11,12 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { CircleQuestionMark, X } from "lucide-react";
+import { menuIcon } from "@m-ai-a/ui/lib/menu-icon";
+import { X } from "lucide-react";
 import { api } from "../session/api";
 import { ErrorNotice } from "./ErrorNotice";
 
-export const HelpIcon = CircleQuestionMark;
+export const HelpIcon = menuIcon("help");
 
 /** Why there is no written answer, in words. */
 const WHY: Record<HelpNoAnswer, string> = {

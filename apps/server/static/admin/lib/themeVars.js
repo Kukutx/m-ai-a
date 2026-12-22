@@ -96,6 +96,10 @@ export const SHAPE_VARS = {
   "--fill-primary-hover": "button-fill-hover",
   "--fill-active": "tint-fill",
   "--fill-decor": "decor-fill",
+  // The side menu: its ground, an entry under the pointer, the entry of the page open now.
+  "--menu-ground": "menu-ground",
+  "--menu-hover": "menu-hover",
+  "--menu-chosen": "menu-chosen",
   "--shadow-primary": "button-shadow",
 };
 

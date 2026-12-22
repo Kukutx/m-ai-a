@@ -4,34 +4,8 @@
  * A page is built when its folder is in pages/ (pages/registry.ts); otherwise it is still in the classic console
  * (design §9.1).
  */
-import {
-  Activity,
-  Bot,
-  Book,
-  Building,
-  Building2,
-  KeyRound,
-  ChartNoAxesColumn,
-  CircleCheck,
-  Clock,
-  Cpu,
-  Gauge,
-  Inbox,
-  LayoutGrid,
-  Link,
-  ListChecks,
-  MessageSquare,
-  Plug,
-  ScrollText,
-  Settings,
-  ShieldCheck,
-  Smartphone,
-  SquareCode,
-  UserCog,
-  Users,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { Activity, Building2, KeyRound, ScrollText, ShieldCheck, UserCog, type LucideIcon } from "lucide-react";
+import { menuIcon } from "@m-ai-a/ui/lib/menu-icon";
 import { PAGES } from "../pages/registry";
 import { msg } from "@m-ai-a/ui/i18n";
 import type { PlatformPermission } from "@m-ai-a/protocol";
@@ -52,49 +26,49 @@ export interface Group {
   pages: Page[];
 }
 
-/** The menu as written below, in its order, with the classic console's icons; each page marked built when its folder is in pages/. */
+/** The menu as written below, in its order; each page marked built when its folder is in pages/. */
 const withBuilt = (groups: { label: string | null; pages: Omit<Page, "built">[] }[]): readonly Group[] =>
   groups.map((g) => ({ ...g, pages: g.pages.map((p) => ({ ...p, built: PAGES.has(p.id) })) }));
 
 export const GROUPS: readonly Group[] = withBuilt([
-  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: LayoutGrid, perm: "analytics:read" }] },
+  { label: null, pages: [{ id: "overview", title: msg("Overview"), icon: menuIcon("overview"), perm: "analytics:read" }] },
   {
     label: msg("Activity"),
     pages: [
-      { id: "inbox", title: msg("Inbox"), icon: Inbox, perm: "conversations:read" },
-      { id: "hours", title: msg("Operator hours"), icon: Clock, perm: "config:read" },
-      { id: "teams", title: msg("Groups"), icon: Building, perm: "config:read" },
-      { id: "conversations", title: msg("Conversations"), icon: MessageSquare, perm: "conversations:read" },
-      { id: "insights", title: msg("Insights"), icon: ChartNoAxesColumn, perm: "analytics:read" },
+      { id: "inbox", title: msg("Inbox"), icon: menuIcon("inbox"), perm: "conversations:read" },
+      { id: "hours", title: msg("Operator hours"), icon: menuIcon("hours"), perm: "config:read" },
+      { id: "teams", title: msg("Groups"), icon: menuIcon("teams"), perm: "config:read" },
+      { id: "conversations", title: msg("Conversations"), icon: menuIcon("conversations"), perm: "conversations:read" },
+      { id: "insights", title: msg("Insights"), icon: menuIcon("insights"), perm: "analytics:read" },
     ],
   },
   {
     label: msg("Build"),
     pages: [
-      { id: "assistants", title: msg("Assistants"), icon: Bot, perm: "config:read" },
-      { id: "models", title: msg("AI models"), icon: Cpu, perm: "config:read" },
-      { id: "knowledge", title: msg("Knowledge"), icon: Book, perm: "config:read" },
-      { id: "actions", title: msg("Actions"), icon: Zap, perm: "config:read" },
-      { id: "playbooks", title: msg("Playbooks"), icon: ListChecks, perm: "config:read" },
-      { id: "mcp", title: msg("MCP servers"), icon: Plug, perm: "config:read" },
-      { id: "evals", title: msg("Quality tests"), icon: CircleCheck, perm: "config:read" },
+      { id: "assistants", title: msg("Assistants"), icon: menuIcon("assistants"), perm: "config:read" },
+      { id: "models", title: msg("AI models"), icon: menuIcon("models"), perm: "config:read" },
+      { id: "knowledge", title: msg("Knowledge"), icon: menuIcon("knowledge"), perm: "config:read" },
+      { id: "actions", title: msg("Actions"), icon: menuIcon("actions"), perm: "config:read" },
+      { id: "playbooks", title: msg("Playbooks"), icon: menuIcon("playbooks"), perm: "config:read" },
+      { id: "mcp", title: msg("MCP servers"), icon: menuIcon("mcp"), perm: "config:read" },
+      { id: "evals", title: msg("Quality tests"), icon: menuIcon("evals"), perm: "config:read" },
     ],
   },
   {
     label: msg("Deploy"),
     pages: [
-      { id: "widgets", title: msg("Widgets"), icon: SquareCode, perm: "config:read" },
-      { id: "channels", title: msg("Channels"), icon: Smartphone, perm: "config:read" },
-      { id: "webhooks", title: msg("Webhooks"), icon: Link, perm: "config:read" },
+      { id: "widgets", title: msg("Widgets"), icon: menuIcon("widgets"), perm: "config:read" },
+      { id: "channels", title: msg("Channels"), icon: menuIcon("channels"), perm: "config:read" },
+      { id: "webhooks", title: msg("Webhooks"), icon: menuIcon("webhooks"), perm: "config:read" },
     ],
   },
   {
     label: msg("Administration"),
     pages: [
-      { id: "team", title: msg("Team and sign-in"), icon: Users, perm: "security:manage" },
-      { id: "audit", title: msg("Audit log"), icon: ScrollText, perm: "security:manage" },
-      { id: "usage", title: msg("Usage"), icon: Gauge, perm: "analytics:read" },
-      { id: "settings", title: msg("Settings"), icon: Settings, perm: "security:manage" },
+      { id: "team", title: msg("Team and sign-in"), icon: menuIcon("team"), perm: "security:manage" },
+      { id: "audit", title: msg("Audit log"), icon: menuIcon("audit"), perm: "security:manage" },
+      { id: "usage", title: msg("Usage"), icon: menuIcon("usage"), perm: "analytics:read" },
+      { id: "settings", title: msg("Settings"), icon: menuIcon("settings"), perm: "security:manage" },
     ],
   },
 ]);

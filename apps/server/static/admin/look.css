@@ -4,15 +4,14 @@
    Calm and formal: tinted surfaces instead of gradients, one accent for what is current, soft depth. */
 
 /* ---------------------------------------------------------------- sidebar */
-.side-col{--side-bg:color-mix(in srgb,var(--accent) 3%,var(--side))}
-.side{background:var(--side-bg);border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
+.side{background:var(--menu-ground);border-right-color:color-mix(in srgb,var(--border) 80%,transparent)}
 /* The menu's column is as tall as the page. In it the menu is at least as tall as the window with the frame's band in sight
    (or as the column), and its foot is never higher than the window's bottom. One taller than the window (data-moves) is
    never lower than with its top at the window's either, and goes from one edge to the other with the page. --side-h its
    height, --side-at where it rests in the column: lib/menu.js. The place kept above it adds nothing to the column's height,
    so to the page's. */
 @media (min-width:901px){
-  .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--side-bg);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
+  .side-col{display:flex;flex-direction:column;overflow-anchor:none;background:var(--menu-ground);border-right:1px solid color-mix(in srgb,var(--border) 80%,transparent)}
   .side-col::before{content:"";flex:none;height:max(0px,min(var(--side-at,0px),100% - var(--side-h,0px)))}
   .side{flex:none;position:sticky;top:calc(100dvh - var(--side-h,100dvh));min-height:min(100dvh - var(--cf-top,0px),100%)}
   .side-col[data-moves]>.side{bottom:calc(100dvh - var(--side-h))}
@@ -28,10 +27,10 @@
 .nav-label{font-size:var(--text-2xs);font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);padding:2px 10px 2px}
 .nav-item{gap:8px;padding:5px 8px;border-radius:var(--radius-control);color:var(--fg);font-weight:500;font-size:.8125rem}
 .nav-item>.icon{color:var(--icon)}
-.nav-item:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--ink)}
+.nav-item:hover{background:var(--menu-hover);color:var(--ink)}
 .nav-item:hover>.icon{color:var(--fg)}
-.nav-item[aria-current="page"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
-.nav-item[aria-current="page"]>.icon{color:var(--accent)}
+.nav-item[aria-current="page"]{background:var(--menu-chosen);color:var(--active-fg)}
+.nav-item[aria-current="page"]>.icon{color:inherit}
 .nav-count{min-width:18px;padding:0 6px;font-size:var(--text-2xs);line-height:18px;font-weight:600}
 /* The Inbox's entry keeps room for its number («99+» at most), so it is as tall without one. */
 .nav-item[data-view="inbox"]{position:relative;padding-inline-end:calc(8px + 2.375rem)}
@@ -48,7 +47,7 @@
 .help-entry>.nav-item{flex:none;width:auto}
 .help-entry>.help-open{flex:1}
 @media (max-width:900px){
-  .side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--side-bg));pointer-events:none}
+  .side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--menu-ground));pointer-events:none}
   .side::-webkit-scrollbar{width:6px}
 }
 .account{border-top:0;padding:var(--space-1) var(--space-2) var(--space-2);z-index:1}
@@ -206,10 +205,10 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
 
 /* ---------------------------------------------------------------- Inbox (on inbox.css) */
 .ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
-.ib-rail{background:color-mix(in srgb,var(--accent) 3%,var(--side))}
+.ib-rail{background:var(--menu-ground)}
 .ib-view{padding:6px 10px}
 .ib-rail-label{text-transform:none;letter-spacing:.02em;font-weight:500}
-.ib-view.current{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--active-fg)}
+.ib-view.current{background:var(--menu-chosen);color:var(--active-fg)}
 .ib-listpane{background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
 .ib-listhead{background:var(--panel)}
 /* The requests as cards: the visitor, the last message, the time and the state; the open one tinted. */

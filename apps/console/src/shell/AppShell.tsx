@@ -154,7 +154,7 @@ function PhoneBar({ me, frame, help, onHelp }: { me: Me; frame: Frame | null } &
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
     <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
       {/* Both buttons are as large as a finger needs on a touch screen; the blank around their icons is taken back. */}
-      <SidebarTrigger className="-ms-1 pointer-coarse:-ms-3 pointer-coarse:-me-2 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Open the menu")} />
+      <SidebarTrigger className="-ms-2 -me-1 pointer-coarse:-ms-3 pointer-coarse:-me-2" aria-label={t("Open the menu")} />
       <Brand me={me} compact />
       <FrameBarLogo frame={frame} />
       <Button id={HELP_BUTTON} type="button" variant="ghost" size="icon" className="-me-2 pointer-coarse:-ms-2.5 pointer-coarse:min-h-(--target-touch) pointer-coarse:min-w-(--target-touch)" aria-label={t("Help")} title={t("Help")} aria-expanded={help} onClick={onHelp}>
