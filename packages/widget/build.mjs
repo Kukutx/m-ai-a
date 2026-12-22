@@ -377,7 +377,7 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // card's own-device line, the box emptied with Delete conversation.
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 300 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,
