@@ -292,13 +292,13 @@ for (const frame of [true, false]) {
 
     // The number is whole, over the rail; the entry of the page open now has a ground of its own.
     const seen = await page.evaluate(() => {
-      const [n, c] = [document.querySelector(".side .nav-count"), document.querySelector(".side-col")].map((el) => el.getBoundingClientRect());
+      const [n, c, i] = [".side .nav-count", ".side-col", '.side [data-view="inbox"] .icon'].map((q) => document.querySelector(q).getBoundingClientRect());
       const at = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2);
       const ground = (el) => getComputedStyle(el).backgroundColor;
       const [current, other] = [document.querySelector('.side [aria-current="page"]'), document.querySelector('.side [data-view="conversations"]')];
-      return { inside: n.left >= c.left && n.right <= c.right, whole: n.width > 20 && n.height >= 16, onTop: !!at.closest(".nav-count"), current: ground(current) !== ground(other) };
+      return { inside: n.left >= c.left && n.right <= c.right, besideTheIcon: n.left >= i.left + i.width / 2 && n.top < i.top, whole: n.width > 20 && n.height >= 16, onTop: !!at.closest(".nav-count"), current: ground(current) !== ground(other) };
     });
-    expect(seen).toEqual({ inside: true, whole: true, onTop: true, current: true });
+    expect(seen).toEqual({ inside: true, besideTheIcon: true, whole: true, onTop: true, current: true });
 
     // Help and the account's menu work from the rail; the account says who and that they are away.
     const card = page.locator(CLASSIC.card);
@@ -469,6 +469,10 @@ test("under 901 px the menu is the phone's drawer, whatever was chosen; wider ag
   await expect(button(page)).toBeHidden();
   await expect(page.locator(".side-edge")).toBeHidden();
   await expect(page.locator('.side [data-view="conversations"] > span')).toBeInViewport();
+  // The entries say their names themselves.
+  await page.locator('.side [data-view="conversations"]').hover();
+  await page.waitForTimeout(600);
+  await expect(page.locator(".tip:popover-open")).toHaveCount(0);
   expect((await page.locator(".side").boundingBox()).width).toBeCloseTo(300, 1);
   await page.setViewportSize({ width: 901, height: 768 });
   expect(await width(page)).toBe(RAIL);
