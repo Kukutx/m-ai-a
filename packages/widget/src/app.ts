@@ -337,6 +337,8 @@ class App {
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      // Closed for good: a read still on its way arms no clock on the widget taken off the page (teamClock).
+      this.opened = false;
       clearTimeout(this.teamTimer);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);

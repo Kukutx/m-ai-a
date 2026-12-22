@@ -1536,6 +1536,7 @@ describe("operator hours (1.0.49)", () => {
 
   /** The clock moved so that the next whole minute, when the settings are read again, comes `ms` from now. */
   const nearMinute = (ms: number) => {
+    if (vi.isMockFunction(Date.now)) vi.mocked(Date.now).mockRestore();
     const real = Date.now.bind(Date);
     const shift = 60500 - ms - (real() % 60e3);
     const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
@@ -1572,6 +1573,53 @@ describe("operator hours (1.0.49)", () => {
     cfg = { ...closed(), ...helpTabs };
     await until(() => w.person()?.dataset.open === "false", 4000);
     expect(w.person()!.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
+  });
+
+  it("the minute's read redraws nothing that did not change: a focused privacy link keeps the focus, the notice block's links stay (1.0.55)", async () => {
+    nearMinute(2000);
+    const privacy = "https://www.comune.example.com/privacy";
+    const cfg = { ...closed(), privacyAck: { version: "v1", url: privacy, texts: {}, reaskDays: null } };
+    (cfg.theme as Json).privacyUrl = privacy;
+    const s = server({ route: (path) => (path.endsWith("/config") ? json(cfg) : undefined) });
+    const reads = () => s.sent.filter((r) => r.path.endsWith("/config")).length;
+    const w = tab();
+    w.handle.open();
+    await until(() => row(w) && w.$(".ga-disclaimer a") && w.$(".ga-ack-text a"));
+    const footer = w.$<HTMLAnchorElement>(".ga-disclaimer a")!;
+    const notice = w.$<HTMLAnchorElement>(".ga-ack-text a")!;
+    footer.focus();
+    expect(w.root.activeElement).toBe(footer);
+    const before = reads();
+    await until(() => reads() > before, 4000);
+    await tick(100);
+    expect(w.root.activeElement).toBe(footer);
+    expect(footer.isConnected && notice.isConnected).toBe(true);
+    expect(w.$(".ga-ack-text a")).toBe(notice);
+  });
+
+  it("taken off the page while the minute's read is on its way: no clock is left behind (1.0.55)", async () => {
+    nearMinute(1500);
+    let release: (() => void) | null = null;
+    let n = 0;
+    const s = server({
+      route: (path) => {
+        if (!path.endsWith("/config")) return undefined;
+        n++;
+        return n === 2 ? new Promise<Response>((r) => (release = () => r(json(closed())))) : json(closed());
+      },
+    });
+    const reads = () => s.sent.filter((r) => r.path.endsWith("/config")).length;
+    const w = tab();
+    w.handle.open();
+    await until(() => row(w)?.open === "false");
+    await until(() => release !== null, 3000);
+    w.handle.destroy();
+    mounted.splice(mounted.indexOf(w.handle), 1);
+    // The next whole minute near again: a clock armed by the late read would read once more.
+    nearMinute(800);
+    release!();
+    await tick(1800);
+    expect(reads()).toBe(2);
   });
 
   it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {
