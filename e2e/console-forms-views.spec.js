@@ -601,6 +601,53 @@ async function toastOnTop(page, text) {
 
 // The toast «… saved at …» stays above the readiness check that opens after the save (RF-19), for a widget and for an
 // assistant whose widget is not ready; each in a browser of its own, as the check opens once for the same items.
+// RF-18: on a phone the categories are one row that scrolls sideways; the side with more of them fades out (the console's
+// one rule for such rows, lib/edgeFade.js, as the Inbox's views), on both sides at once too, and the chosen category is
+// in sight clear of the fade. The text and the gaps stay as they are.
+test("the editor's categories on a phone: the row scrolls, fades where it goes on, and keeps the chosen one in sight", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page, { lang: "it" });
+  await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+  const dialog = page.locator("dialog[open]");
+  const nav = dialog.locator(".sf-nav");
+  await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Generale/);
+  /** The row as drawn: the shared rule's classes, the fade's width at each side, where the chosen tab stands. */
+  const seen = () =>
+    nav.evaluate((row) => {
+      const style = getComputedStyle(row);
+      const box = row.getBoundingClientRect();
+      const on = row.querySelector('[aria-selected="true"]').getBoundingClientRect();
+      const tab = getComputedStyle(row.querySelector("[role=tab]"));
+      return {
+        shared: row.classList.contains("edge-fade"),
+        scrolls: row.scrollWidth > row.clientWidth + 1 && ["auto", "scroll"].includes(style.overflowX) && style.flexWrap === "nowrap",
+        start: row.classList.contains("more-start"),
+        end: row.classList.contains("more-end"),
+        mask: style.maskImage || style.webkitMaskImage,
+        fade: parseFloat(style.getPropertyValue("--edge-fade")),
+        clear: on.left >= box.left + (row.classList.contains("more-start") ? 40 : 0) - 1 && on.right <= box.right - (row.classList.contains("more-end") ? 40 : 0) + 1,
+        text: tab.fontSize,
+      };
+    });
+  let now = await seen();
+  expect(now).toMatchObject({ shared: true, scrolls: true, start: false, end: true, fade: 40, clear: true });
+  expect(now.mask).toContain("40px");
+  const text = now.text;
+  // A category in the middle: both sides fade, with the shared fade (not the one of 1.0.55 that won there).
+  await nav.getByRole("tab", { selected: true }).focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Testi per i visitatori/);
+  await expect.poll(async () => (await seen()).start).toBe(true);
+  now = await seen();
+  expect(now).toMatchObject({ start: true, end: true, clear: true });
+  expect(now.mask).toContain("40px");
+  expect(now.mask).not.toContain("32px");
+  await page.keyboard.press("End");
+  await expect(nav.getByRole("tab", { selected: true })).toHaveText(/^Codice di incorporamento/);
+  await expect.poll(async () => (await seen()).end).toBe(false);
+  expect(await seen()).toMatchObject({ start: true, end: false, clear: true, text });
+});
+
 test("the widget's saved toast stays above the readiness check that opens after the save", async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const stamp = Date.now() % 100000;

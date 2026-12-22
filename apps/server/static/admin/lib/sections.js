@@ -1,12 +1,13 @@
 // A long settings form in categories, as mature consoles show them (Intercom's Messenger settings, Stripe's settings):
 // a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
 import { tx } from "./i18n.js";
+import { edgeFade } from "./edgeFade.js";
 import { trackSave } from "./saving.js";
 import { h } from "./ui.js";
 
 let sectionIds = 0;
-/** Width of the fade at a side of the categories' row with more categories (admin.css, phones). */
-const FADE = 32;
+/** Width of the fade at a side of the categories' row with more categories (admin.css .edge-fade, phones). */
+const FADE = 40;
 
 /**
  * The categories of a form: vertical tabs (WAI-ARIA tabs pattern: one tab stop, arrow keys, Home and End) and a panel
@@ -109,12 +110,10 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   new MutationObserver(refreshMarks).observe(main, { attributes: true, attributeFilter: ["aria-invalid"], subtree: true });
 
   // Phones: the categories are one row that scrolls sideways. The side with more of them fades out, so the row shows that
-  // it goes on, and the chosen one is scrolled into the row (clear of the fade).
-  const edges = () => {
-    const end = list.scrollWidth - list.clientWidth;
-    list.classList.toggle("more-start", end > 1 && list.scrollLeft > 1);
-    list.classList.toggle("more-end", end > 1 && list.scrollLeft < end - 1);
-  };
+  // it goes on, and the chosen one is in the row, clear of the fade, when it is drawn and when its width changes: the
+  // console's one rule for such rows (lib/edgeFade.js, as the Inbox's views). One chosen here meanwhile (a refused value
+  // in a hidden category, say) is brought into the row by inView.
+  edgeFade(list);
   function inView(tab) {
     if (list.scrollWidth <= list.clientWidth) return;
     const row = list.getBoundingClientRect();
@@ -122,12 +121,6 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     if (box.left < row.left + FADE) list.scrollLeft -= row.left + FADE - box.left;
     else if (box.right > row.right - FADE) list.scrollLeft += box.right - (row.right - FADE);
   }
-  list.addEventListener("scroll", edges, { passive: true });
-  new ResizeObserver(() => {
-    edges();
-    const on = pages.find((p) => !p.panel.hidden);
-    if (on) inView(on.tab);
-  }).observe(list);
 
   const first = pages.find((p) => p.key === start) ?? pages[0];
   if (first) select(first);
