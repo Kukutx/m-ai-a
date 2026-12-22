@@ -203,7 +203,7 @@ test("Analytics' top questions: what «Add» does said once under the title, no 
   // The buttons' column has no visible heading, its name for screen readers only, as in every list.
   await expect(card.locator("thead th")).toHaveText(["Question", "Times asked", "Row actions"]);
   expect(await card.locator("thead th").last().evaluate((th) => getComputedStyle(th.firstElementChild).position)).toBe("absolute");
-  await expect(card.locator("h2 + p")).toHaveText("Add a question to those the chat suggests to visitors.");
+  await expect(card.locator("h2 + p")).toHaveText("Add a question to those the chat suggests to people.");
   const add = card.getByRole("button", { name: "Add to suggested questions" });
   await expect(add).toHaveCount(5);
   // From 90rem its short word (rowAction's `short`), its whole name on hover and focus; no icon.
@@ -406,23 +406,71 @@ test("A group's own hours, in Italian: one column in its dialog, each range on o
   }
 });
 
-test("Playbooks: «3 steps» on one line at 1526 px", async ({ page, request }) => {
-  const made = await (await request.post("/v1/admin/playbooks", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe playbook with a longer title", description: "When someone asks to change an appointment they booked on the website or by phone, and gives its number.", instructions: "1. Ask for the number.\n2. Look it up.\n3. Offer the new times." } })).json();
+test("Playbooks: «3 steps» and «1 step» on one line at 1366 and 1526 px; «disabled» a gap from the title", async ({ page, request }) => {
+  const post = async (data) => (await request.post("/v1/admin/playbooks", { headers: auth(), data: { name: `righe_${stamp()}${Math.random().toString(36).slice(2, 6)}`, description: "When someone asks to change an appointment they booked on the website or by phone, and gives its number.", ...data } })).json();
+  const made = [await post({ title: "Righe playbook with a longer title", instructions: "1. Ask for the number.\n2. Look it up.\n3. Offer the new times." }), await post({ title: "Righe one step", instructions: "Ask for the number.", enabled: false })];
   try {
     await page.setViewportSize({ width: 1526, height: 900 });
     await signIn(page);
     await openPage(page, "playbooks");
-    const cell = shownPage(page).locator("tr", { hasText: "Righe playbook" }).locator('td[data-label="Steps"]');
-    await expect(cell).toHaveText("3 steps");
-    const lines = await cell.evaluate((td) => {
-      const r = document.createRange();
-      r.selectNodeContents(td);
-      return new Set([...r.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size;
-    });
-    expect(lines).toBe(1);
+    const lines = (cell) =>
+      cell.evaluate((td) => {
+        const r = document.createRange();
+        r.selectNodeContents(td);
+        return new Set([...r.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size;
+      });
+    for (const width of [1526, 1366]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [title, steps] of [["Righe playbook", "3 steps"], ["Righe one step", "1 step"]]) {
+        const cell = shownPage(page).locator("tr", { hasText: title }).locator('td[data-label="Steps"]');
+        await expect(cell).toHaveText(steps);
+        expect(await lines(cell), `${width} px, ${steps}`).toBe(1);
+      }
+    }
+    const name = shownPage(page).locator("tr", { hasText: "Righe one step" }).locator("td").first();
+    const gap = await name.evaluate((td) => td.querySelector(".badge").getBoundingClientRect().left - td.querySelector("strong").getBoundingClientRect().right);
+    expect(gap).toBeGreaterThanOrEqual(4);
   } finally {
-    if (made?.id) await request.delete(`/v1/admin/playbooks/${made.id}`, { headers: auth() });
+    for (const x of made) if (x?.id) await request.delete(`/v1/admin/playbooks/${x.id}`, { headers: auth() });
   }
+});
+
+test("MCP servers: a connected server says «Connected» in its chip and its protocol on a grey line; its chips a gap apart", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `chip${stamp().slice(-6)}`, title: "Chip desk", url: "http://127.0.0.1:9/mcp" } })).json();
+  try {
+    await page.route("**/v1/admin/mcp-servers", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const list = (await res.json()).map((x) => (x.id === made.id ? { ...x, lastError: null, protocolVersion: "2025-11-25", enabled: false, requireUser: true } : x));
+      await route.fulfill({ response: res, json: list });
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await openPage(page, "mcp");
+    const status = shownPage(page).locator("tr", { hasText: "Chip desk" }).locator('td[data-label="Status"]');
+    await expect(status.locator(".badge.ok")).toHaveText("Connected");
+    await expect(status.getByText("Protocol 2025-11-25")).toHaveClass(/muted/);
+    const [off, signedIn] = [await status.getByText("disabled").boundingBox(), await status.getByText("signed-in only").boundingBox()];
+    expect(signedIn.x - (off.x + off.width) >= 4 || signedIn.y >= off.y + off.height, JSON.stringify([off, signedIn])).toBe(true);
+  } finally {
+    await request.delete(`/v1/admin/mcp-servers/${made.id}`, { headers: auth() });
+  }
+});
+
+test("Insights on a phone: a long question whole, not cut after three lines", async ({ page }) => {
+  const long = "When is the registry office open on Saturday mornings in December, and do I need to book an appointment first or can I just come with my identity card and the form already filled in at home?";
+  await page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), topQuestions: [{ question: long, count: 3 }] } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.evaluate(() => (location.hash = "#/insights"));
+  const q = shownPage(page).locator(".clamp", { hasText: "registry office" }).first();
+  await expect(q).toBeVisible();
+  expect(await q.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeLessThanOrEqual(1);
+  // More than three lines of it in view.
+  expect(await q.evaluate((d) => d.getBoundingClientRect().height / (parseFloat(getComputedStyle(d).lineHeight) || parseFloat(getComputedStyle(d).fontSize) * 1.3))).toBeGreaterThan(3.2);
 });
 
 test("Channels: «Switch on» is quiet while fields are missing and the main action once they are typed; the missing line has no gap of its own", async ({ page, request }) => {
