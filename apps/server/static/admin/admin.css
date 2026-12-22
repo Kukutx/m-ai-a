@@ -914,7 +914,7 @@ label.choice > span{display:flex;flex-direction:column;gap:2px}
 /* A time typed to the minute in place of the list (timeSelect); a range's error on its own line under it. */
 .hours-range .hours-typed{width:6.5ch;min-width:0;box-sizing:content-box}
 .hours-ranges>[data-field-error]{flex-basis:100%;margin-top:-2px}
-.hours-date{display:grid;gap:6px;align-content:start}
+.hours-date{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
 .hours-date input[type=date]{width:auto;max-width:100%}
 @container (max-width:520px){.hours-day{grid-template-columns:minmax(0,1fr);gap:6px}}
 /* A button of the schedule («Copy Monday's hours to Tuesday–Friday») wraps where its line is too short, as GOV.UK's and

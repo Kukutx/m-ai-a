@@ -158,34 +158,34 @@ test("Operator hours: one line on what they apply to, button names that start wi
   await expect(card.getByRole("combobox", { name: "Time zone" })).toHaveValue("Europe/Rome");
 });
 
-test("Operator hours on a phone with larger text, in Italian: each range on one line with its remove button, its times whole", async ({ page }) => {
-  await stubHours(page, HOURS);
-  await signIn(page, { lang: "it" });
-  await openPage(page, "hours");
-  await phone(page);
-  const ranges = shownPage(page).locator(".hours-range");
-  await expect(ranges.first()).toBeVisible();
-  const lines = await ranges.evaluateAll((els) =>
-    els
-      .filter((r) => r.getClientRects().length)
-      .map((r) => {
-        const parts = [...r.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect());
-        const top = Math.min(...parts.map((p) => p.top));
-        const bottom = Math.max(...parts.map((p) => p.bottom));
-        // One line: every part overlaps the band of the tallest one.
-        const tallest = Math.max(...parts.map((p) => p.height));
-        // Within its room, nothing past its edge.
-        const room = r.parentElement.getBoundingClientRect();
-        const inside = parts.every((p) => p.right <= room.right + 1) && r.scrollWidth <= r.clientWidth + 1;
-        return { range: r.getAttribute("aria-label") ?? r.querySelector("select")?.getAttribute("aria-label"), oneLine: bottom - top <= tallest + 2 && inside };
-      }),
-  );
-  expect(lines.length).toBeGreaterThan(2);
-  expect(lines.filter((l) => !l.oneLine)).toEqual([]);
-  // Each time reads whole in its narrower list.
-  const cut = await ranges.locator("select").evaluateAll((els) =>
-    els
-      .filter((el) => el.getClientRects().length)
+/**
+ * Operator hours as drawn now: ranges not on one line (each part within the band of the tallest), controls past their
+ * group's border (the fieldset's padding edge: a parent that grows with its content cannot see an overflow), and times
+ * cut in their list.
+ */
+const hoursLayout = (page) =>
+  shownPage(page).evaluate((root) => {
+    const shown = (el) => el.getClientRects().length > 0;
+    const name = (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent.trim().slice(0, 40);
+    const split = [];
+    for (const r of [...root.querySelectorAll(".hours-range")].filter(shown)) {
+      const parts = [...r.children].filter(shown).map((c) => c.getBoundingClientRect());
+      const tallest = Math.max(...parts.map((p) => p.height));
+      if (Math.max(...parts.map((p) => p.bottom)) - Math.min(...parts.map((p) => p.top)) > tallest + 2) split.push(name(r.querySelector("select")));
+    }
+    const outside = [];
+    for (const box of [...root.querySelectorAll("fieldset.box")].filter(shown)) {
+      const b = box.getBoundingClientRect();
+      const cs = getComputedStyle(box);
+      const left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const right = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      for (const el of [...box.querySelectorAll("input:not([type=checkbox],[type=radio]), select, textarea, button, label.check")].filter(shown)) {
+        const r = el.getBoundingClientRect();
+        if (r.right > right + 1 || r.left < left - 1) outside.push(`${name(el)}: ${Math.round(r.left - left)}..${Math.round(r.right - right)} px`);
+      }
+    }
+    const cut = [...root.querySelectorAll(".hours-range select")]
+      .filter(shown)
       .filter((el) => {
         const cs = getComputedStyle(el);
         const ctx = document.createElement("canvas").getContext("2d");
@@ -193,9 +193,25 @@ test("Operator hours on a phone with larger text, in Italian: each range on one 
         const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
         return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > room;
       })
-      .map((el) => `${el.getAttribute("aria-label")}: ${el.selectedOptions[0]?.textContent}`),
-  );
-  expect(cut).toEqual([]);
+      .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
+    const ranges = root.querySelectorAll(".hours-range").length;
+    return { ranges, split, outside, cut };
+  });
+
+test("Operator hours on a phone with larger text, in Italian: each range on one line with its remove button, its times whole", async ({ page }) => {
+  await stubHours(page, HOURS);
+  await signIn(page, { lang: "it" });
+  await openPage(page, "hours");
+  await phone(page);
+  await expect(shownPage(page).locator(".hours-range").first()).toBeVisible();
+  // 390 px: each range, a special day's too, on one line, and nothing past its group's border.
+  const at390 = await hoursLayout(page);
+  expect(at390.ranges).toBeGreaterThan(2);
+  expect(at390).toMatchObject({ split: [], outside: [], cut: [] });
+  // 360 px: a range that has not the room wraps, its times still whole, nothing past the border.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect.poll(async () => (await hoursLayout(page)).outside).toEqual([]);
+  expect((await hoursLayout(page)).cut).toEqual([]);
   const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
   expect(over).toBe(0);
 });
