@@ -162,7 +162,7 @@ export const SECTORS = () => ({ general: tx("Company or other organization"), pu
  * on its own, as PATCH /settings changes only the fields sent.
  */
 export function sectorCard(st) {
-  const sector = h("select", { name: "sector", style: "width:auto" }, Object.entries(SECTORS()).map(([value, text]) => h("option", { value, text })));
+  const sector = h("select", { name: "sector", style: "width:auto;max-width:100%;min-width:0" }, Object.entries(SECTORS()).map(([value, text]) => h("option", { value, text })));
   sector.value = st?.sector === "public" ? "public" : "general";
   const msg = h("div");
   const form = h(
