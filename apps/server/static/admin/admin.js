@@ -15,6 +15,7 @@ import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
+import { leaveToast } from "./lib/saving.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -410,6 +411,8 @@ watchVersion();
 foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
+/** The page an address names, without its filters. */
+const pageOf = (url) => (url.split("#")[1] ?? "").split("?")[0];
 window.addEventListener("hashchange", async (e) => {
   // A set-password link opened in a tab that already shows the console (signed in or not).
   if (location.hash.startsWith("#/set-password?")) {
@@ -429,6 +432,8 @@ window.addEventListener("hashchange", async (e) => {
   }
   // Another change (Back, Forward) while the question is open: that answer decides.
   if (leaving) return;
+  // Before the question: what a save made on the way out says is told on the next page.
+  if (pageOf(e.oldURL) !== pageOf(location.href)) leaveToast();
   leaving = mayLeave();
   const ok = await leaving.finally(() => (leaving = null));
   if (!ok) {

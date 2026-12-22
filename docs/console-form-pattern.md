@@ -79,7 +79,7 @@ stays formal and plain.
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
 | `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window while the form has changes (rule 9). A refusal takes a third of the window at most, then it scrolls. On a phone the bar is one row, the state and the button; `extra` (a restore, a remove) stands above it, at the form's end. `saved()` after a save that worked. |
 
-Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change; and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
+Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change or with its page; and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
 
 Above a list, a row of filters is marked `filters` (`class: "row filters"`), and a filter without a visible name is
 `filterField(name, control)` of `lib/filters.js`: on a wide screen its first choice or its placeholder says what it is;
@@ -90,8 +90,8 @@ styles its own filters.
 In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
 its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
 in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
-list shows the same actions in the same places. More than one action in a `td.row` is one line at every width with a
-table (admin.css), the other columns wrapping first. A row outside a table marks the group of its actions `row-acts`: they
+list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
+a card of 46rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
 look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
 two or three columns that end together on a wide screen; Settings uses it.
 
