@@ -4,7 +4,13 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Italiano",
   englishName: "Italian",
-  address: { default: "informal", formal: { takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?" } },
+  address: {
+    default: "informal",
+    formal: {
+      takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?",
+      handoffRecordedSoon: "Ho inoltrato la sua richiesta al team. Al momento non c'è nessuno disponibile. Il team le risponderà qui quando qualcuno sarà disponibile.",
+    },
+  },
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:

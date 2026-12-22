@@ -16,7 +16,8 @@ const tid = (c: Context<AppEnv>) => c.get("tenantId");
 
 /**
  * The schedule and, with one, whether the team answers now: by the hours alone (`status`), and as visitors are told
- * (`visitors`, 1.0.55): within the hours, only while someone who answers is online and not away (`online`).
+ * (`visitors`, 1.0.55): the general queue's, within the hours only while someone who answers is online and not away
+ * (`online`); groups with hours of their own and a widget's site are not counted.
  */
 export function hoursView(hours: OperatorHours | null, online: boolean, now = new Date()): OperatorHoursView {
   if (!hours) return { hours, status: null, visitors: null };
@@ -30,7 +31,8 @@ export function operatorHoursRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "get", path: "/v1/admin/operator-hours", tag: A, summary: "Operator hours",
       description:
         "When people of the organization answer requests for a person, and whether they do now (`status`, computed by the server; " +
-        "`visitors`, 1.0.55: what the widget tells visitors, open within the hours only while someone who answers is online and not away). " +
+        "`visitors`, 1.0.55: the general queue's state as visitors are told it, open within the hours only while someone who answers is online and not away; " +
+        "groups with hours of their own and the widget's site are not counted). " +
         "`hours: null` means always: every request is passed on, as before operator hours existed.",
       auth: "admin", response: { status: 200, schema: OperatorHoursView },
     },

@@ -28,7 +28,7 @@ export function handoffMailRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "put", path: "/v1/admin/handoff-mail", tag: A, summary: "Set the e-mail to the office",
       description:
         "Replaces the list of addresses (at most 10; empty: off). The addresses get one e-mail when someone starts waiting for a person and " +
-        "nobody who answers in the Inbox has the console open (after 30 s), or leaves a contact, and one reminder `reminderMinutes` after the " +
+        "nobody who answers in the Inbox is online and available (after 30 s), or leaves a contact, and one reminder `reminderMinutes` after the " +
         "wait started if nobody has taken the request (null: none; omitted: unchanged, 15 on a first save). Events close together go in one " +
         "e-mail, at most one every 2 minutes. The e-mail names the channel, the time and a link to the request, never what the person wrote. " +
         "Requests already waiting when the first address is saved are not mailed about.",

@@ -17,7 +17,7 @@ import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, 
 import { anyDestination, availabilityText, hoursStatus, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
-import { messages } from "../../i18n/messages.js";
+import { addressOf, messages } from "../../i18n/messages.js";
 import { contactNamesIn, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
@@ -169,7 +169,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
                 handoff: { ...messages(l).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l).teamCard } : {}) },
-                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now) } : {}),
+                ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, addressOf(assistant)) } : {}),
               },
             ]),
           )

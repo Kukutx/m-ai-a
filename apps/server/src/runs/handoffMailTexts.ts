@@ -50,7 +50,7 @@ interface Words {
 const W: Record<MailLanguage, Words> = {
   en: {
     heading: {
-      waiting: "Waiting for a person, and nobody who answers has the console open",
+      waiting: "Waiting for a person, and nobody who answers is online and available",
       outside: "Request left outside operator hours",
       contact: "Contact left: the team is to answer",
       reminder: "Still waiting: nobody has taken the request",
@@ -71,11 +71,11 @@ const W: Record<MailLanguage, Words> = {
     why: (o) => `You get this e-mail because this address is set for ${o} in the console, under Operator hours → E-mail to the office.`,
     testSubject: (o) => `Test: e-mail to the office for ${o}`,
     testText: (o) =>
-      `This is a test from the assistant's console of ${o}.\n\nWhen someone waits for a person and nobody who answers has the console open, or leaves a contact, this address gets a short e-mail with the channel, the time and a link to the request: never what the person wrote.\n\nNothing to do.`,
+      `This is a test from the assistant's console of ${o}.\n\nWhen someone waits for a person and nobody who answers is online and available, or leaves a contact, this address gets a short e-mail with the channel, the time and a link to the request: never what the person wrote.\n\nNothing to do.`,
   },
   it: {
     heading: {
-      waiting: "In attesa di un operatore, e nessuno che risponde ha la console aperta",
+      waiting: "In attesa di un operatore, e nessuno che può rispondere è collegato e disponibile",
       outside: "Richiesta lasciata fuori orario",
       contact: "Contatto lasciato: il team deve rispondere",
       reminder: "Ancora in attesa: nessuno ha preso in carico la richiesta",
@@ -96,11 +96,11 @@ const W: Record<MailLanguage, Words> = {
     why: (o) => `Ricevi questa e-mail perché questo indirizzo è impostato per ${o} nella console, in Orari degli operatori → E-mail all'ufficio.`,
     testSubject: (o) => `Prova: e-mail all'ufficio per ${o}`,
     testText: (o) =>
-      `Questa è una prova dalla console dell'assistente di ${o}.\n\nQuando una persona attende un operatore e nessuno che risponde ha la console aperta, o lascia un contatto, questo indirizzo riceve una breve e-mail con il canale, l'ora e un link alla richiesta: mai quello che la persona ha scritto.\n\nNon devi fare nulla.`,
+      `Questa è una prova dalla console dell'assistente di ${o}.\n\nQuando una persona attende un operatore e nessuno che può rispondere è collegato e disponibile, o lascia un contatto, questo indirizzo riceve una breve e-mail con il canale, l'ora e un link alla richiesta: mai quello che la persona ha scritto.\n\nNon devi fare nulla.`,
   },
   zh: {
     heading: {
-      waiting: "正在等待工作人员，且没有能回复的人打开控制台",
+      waiting: "正在等待工作人员，且没有能回复的人在线并可用",
       outside: "在服务时间外留下的请求",
       contact: "已留下联系方式：需要团队回复",
       reminder: "仍在等待：还没有人接手此请求",
@@ -121,7 +121,7 @@ const W: Record<MailLanguage, Words> = {
     why: (o) => `你收到此邮件，是因为在 ${o} 的控制台“人工服务时间 → 发给办公室的邮件”中设置了此地址。`,
     testSubject: (o) => `测试：${o} 发给办公室的邮件`,
     testText: (o) =>
-      `这是来自 ${o} 助手控制台的测试邮件。\n\n当有人等待工作人员而没有能回复的人打开控制台，或有人留下联系方式时，此地址会收到一封简短的邮件，包含渠道、时间和请求链接，绝不包含对方写的内容。\n\n无需任何操作。`,
+      `这是来自 ${o} 助手控制台的测试邮件。\n\n当有人等待工作人员而没有能回复的人在线并可用，或有人留下联系方式时，此地址会收到一封简短的邮件，包含渠道、时间和请求链接，绝不包含对方写的内容。\n\n无需任何操作。`,
   },
 };
 
