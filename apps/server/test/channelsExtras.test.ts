@@ -7,7 +7,9 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
-import { simulatorLog } from "../src/channels/adapters/simulator.js";
+import type { SendResult } from "../src/channels/adapter.js";
+import { simulator, simulatorLog } from "../src/channels/adapters/simulator.js";
+import { ChannelService } from "../src/channels/core.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
@@ -788,6 +790,75 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       expect(simulatorLog.reopened(w.id)).toEqual(["+391045"]);
     } finally {
       await status("active");
+    }
+  }, 90_000);
+
+  it("leaves a text as sent when another pass sent it while this one's try was failing", async () => {
+    const w = await channelWidget("Two passes desk", { reopen: true });
+    const adapter = simulator as unknown as Record<"send" | "reopen", (...args: unknown[]) => Promise<SendResult>>;
+    /** Another process, which takes a thread over once its lease has run out. */
+    const other = new ChannelService(s) as unknown as { pass(threadId: string): Promise<boolean> };
+    const warn = vi.spyOn(s.log, "warn");
+    const complaints = () => warn.mock.calls.filter((c) => c.some((x) => typeof x === "string" && x.includes("could not be sent")));
+    const rowsOf = async (id: string, reopen: boolean) => [
+      ...(await sql<{ kind: string; state: string; attempts: number; error: string | null }[]>`
+        SELECT kind, state, attempts, error FROM channel_outbound WHERE thread_id = ${id} AND kind NOT IN ('offer', 'handoff') AND (kind = 'reopen') = ${reopen} ORDER BY seq`),
+    ];
+    /** This pass's first call to the provider: the lease runs out, the other pass sends everything, then the call fails. */
+    const lateFailure = async (method: "send" | "reopen", address: string, failure: SendResult) => {
+      const t = await askPerson(w, address);
+      if (method === "reopen") await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+      const real = adapter[method];
+      let first = true;
+      let took: boolean | null = null;
+      const spy = vi.spyOn(adapter, method).mockImplementation(async (...args) => {
+        const to = typeof args[1] === "string" ? args[1] : (args[1] as { address: string }).address;
+        if (to !== address || !first) return real(...args);
+        first = false;
+        await sql`UPDATE channel_threads SET lease_until = now() - interval '1 second' WHERE id = ${t.id}`;
+        took = await other.pass(t.id);
+        return failure;
+      });
+      try {
+        await admin("POST", `/conversations/${t.conversation_id}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+        await waitFor(() => took !== null, 10_000, "the other pass");
+        await s.channels!.idle();
+        // Past a wait to try again, had there been one.
+        await sleep(400);
+        await s.channels!.idle();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(took).toBe(true);
+      return t.id;
+    };
+    const failures: SendResult[] = [
+      { ok: false, retry: false, error: "HTTP 400" },
+      { ok: false, retry: true, error: "HTTP 503" },
+      { ok: false, retry: false, optedOut: true, error: "HTTP 403" },
+    ];
+    try {
+      for (const [i, failure] of failures.entries()) {
+        const address = `+39104${7 + i}`;
+        const id = await lateFailure("send", address, failure);
+        const why = JSON.stringify(failure);
+        expect(await rowsOf(id, false), why).toEqual([
+          { kind: "note", state: "sent", attempts: 1, error: null },
+          { kind: "reply", state: "sent", attempts: 1, error: null },
+        ]);
+        expect(sentTo(w, address).slice(2), why).toEqual([T.joined.replace("{name}", "Marco"), "Marco: Your document is ready."]);
+      }
+      for (const [i, failure] of failures.slice(0, 2).entries()) {
+        const address = `+39105${i + 1}`;
+        const id = await lateFailure("reopen", address, failure);
+        const why = JSON.stringify(failure);
+        expect(await rowsOf(id, true), why).toEqual([{ kind: "reopen", state: "sent", attempts: 1, error: null }]);
+        expect(simulatorLog.reopened(w.id).filter((a) => a === address), why).toHaveLength(1);
+      }
+      // Nothing failed, so nothing says so.
+      expect(complaints()).toEqual([]);
+    } finally {
+      warn.mockRestore();
     }
   }, 90_000);
 

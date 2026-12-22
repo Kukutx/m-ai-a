@@ -1620,12 +1620,10 @@ export class ChannelService {
       // have sent it, and each one is billed.
       if (result.retry && !result.unanswered && attempts < this.timing.maxAttempts) {
         const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
-        await sql`UPDATE channel_outbound SET attempts = ${attempts}, error = ${result.error}, next_attempt_at = now() + make_interval(secs => ${wait / 1000}) WHERE id = ${row.id}`;
-        this.wake(ctx.t.id, wait + 20);
+        if (await this.tryLater(row.id, attempts, result.error, wait)) this.wake(ctx.t.id, wait + 20);
         continue;
       }
-      await sql`UPDATE channel_outbound SET state = 'failed', attempts = ${attempts}, error = ${result.error} WHERE id = ${row.id}`;
-      this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id }, "a channel's request to write again could not be sent");
+      if (await this.giveUp(row.id, attempts, result.error)) this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id }, "a channel's request to write again could not be sent");
     }
   }
 
@@ -1958,6 +1956,23 @@ export class ChannelService {
     if (at > now) await sleep(at - now);
   }
 
+  // What a try that failed writes, only on a text still waiting: a pass that outlived its lease may be answered after
+  // the pass that took the thread over has sent the text, and what was sent stays sent. False when nothing changed.
+
+  /** Tried again after `waitMs`. */
+  private async tryLater(id: string, attempts: number, error: string, waitMs: number): Promise<boolean> {
+    const rows = await this.s.sql`
+      UPDATE channel_outbound SET attempts = ${attempts}, error = ${error}, next_attempt_at = now() + make_interval(secs => ${waitMs / 1000})
+      WHERE id = ${id} AND state = 'waiting' RETURNING id`;
+    return rows.length > 0;
+  }
+
+  /** Not tried again by itself. */
+  private async giveUp(id: string, attempts: number, error: string): Promise<boolean> {
+    const rows = await this.s.sql`UPDATE channel_outbound SET state = 'failed', attempts = ${attempts}, error = ${error} WHERE id = ${id} AND state = 'waiting' RETURNING id`;
+    return rows.length > 0;
+  }
+
   /** Send what waits, oldest first; a text that fails for now holds back the ones after it (order). */
   private async send(ctx: Ctx): Promise<void> {
     const { sql } = this.s;
@@ -2012,19 +2027,19 @@ export class ChannelService {
       }
       if (result.optedOut) {
         await this.saveThread(ctx, { opted_out_at: new Date() });
-        await sql`UPDATE channel_outbound SET state = 'failed', error = ${result.error}, attempts = attempts + 1 WHERE id = ${row.id}`;
+        await this.giveUp(row.id, row.attempts + 1, result.error);
         continue;
       }
       const attempts = row.attempts + 1;
       if (result.retry && attempts < this.timing.maxAttempts) {
         // The provider's own wait (Telegram's retry_after, a Retry-After header) when it is longer than the backoff.
         const wait = Math.max(retryDelayMs(this.timing, attempts), result.retryAfterMs ?? 0);
-        await sql`UPDATE channel_outbound SET attempts = ${attempts}, error = ${result.error}, next_attempt_at = now() + make_interval(secs => ${wait / 1000}) WHERE id = ${row.id}`;
+        // No longer waiting: another pass has the thread, and renew() ends this one at the next text.
+        if (!(await this.tryLater(row.id, attempts, result.error, wait))) continue;
         this.wake(ctx.t.id, wait + 20);
         return;
       }
-      await sql`UPDATE channel_outbound SET state = 'failed', attempts = ${attempts}, error = ${result.error} WHERE id = ${row.id}`;
-      this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: row.kind }, "a channel text could not be sent");
+      if (await this.giveUp(row.id, attempts, result.error)) this.log.warn({ widgetId: ctx.widget.id, threadId: ctx.t.id, kind: row.kind }, "a channel text could not be sent");
     }
   }
 
