@@ -183,6 +183,8 @@ The tests and the comparison with reference answers need a language model; with 
 | "This link has expired, was used or was replaced…" | A set-password link lasts 72 hours (a reset 30 minutes), works once, and a new one ends the older ones | Ask whoever invited you for a new link |
 | "This key is wrong or has been revoked…" | Wrong or revoked key | Sign in with your e-mail and password (or single sign-on) instead: the key is only for automation and emergencies. If you really need one, ask an owner for a valid key |
 | Single sign-on refuses you | Not invited, a different e-mail, a domain not allowed, account disabled | Ask an administrator to check **Team and sign-in** |
+| "Your identity provider did not share a verified e-mail address" on a first sign-in | The provider does not say the address is verified (Microsoft Entra ID without its optional `xms_edov` claim, say) | An owner asks IT to send the claim, or ticks **The provider never marks e-mail addresses as verified** for a provider that never does ([admin guide](admin-guide.md#set-up-single-sign-on-with-your-it)) |
+| "The single sign-on settings changed while you were signing in" | An owner saved the single sign-on settings during the sign-in | Sign in again |
 | You were signed out | The tab was closed (the sign-in is kept per tab), the session expired, or your role changed | Sign in again |
 | An error after pressing a button | Your role does not allow that action | Ask an administrator |
 | Text in English in an Italian console | Some error messages come from the server in English | Note the text and pass it to technical support if needed |

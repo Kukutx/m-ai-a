@@ -164,6 +164,12 @@ export function databaseProblem(err: unknown, t: DatabaseTarget, major: number |
     return say(`The database${db} does not exist on the PostgreSQL server at ${where}: create it (${create}) or correct its name in DATABASE_URL.`);
   }
   if (code === "57P03") return say(`PostgreSQL at ${where} is starting up or shutting down: start this server again once the database is ready.`);
+  // A pooler in front of PostgreSQL (PgBouncer, say) refuses parameters of the connection it does not know.
+  if (code === "08P01" && /unsupported startup parameter.*statement_timeout/i.test(text)) {
+    return say(
+      `A connection pooler at ${where} refuses the statement time limit this server sends when it connects: set DATABASE_STATEMENT_TIMEOUT_MS=0 to connect without it (statements then have no time limit).`,
+    );
+  }
   // A migration's lock_timeout, or a deadlock with a transaction of a server still running (PostgreSQL ends one of the
   // two): another connection kept a table it changes; the whole run was rolled back.
   if (code === "55P03" || code === "40P01") {

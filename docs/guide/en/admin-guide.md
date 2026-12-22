@@ -675,8 +675,9 @@ An **Owner** does this (also changing the provider or removing it).
 2. Fill in **Issuer URL**, **Client id** and **Client secret** given by IT.
 3. **Allowed e-mail domains**: your organization's domains.
 4. **Create accounts on first sign-in**: **Off: invited people only (recommended)** is the safest choice.
-5. Keep **Single sign-on enabled** ticked, press **Save**. Then try **Sign in with single sign-on** in a private browser window before you sign out; your admin key keeps working.
-6. When an Owner first signs in with single sign-on, passwords are turned off for your organization: from then on everyone signs in with single sign-on, and the Owners get an e-mail about it.
+5. **The provider never marks e-mail addresses as verified**: leave it off. A person's first sign-in links their invitation, or creates their account, only through an e-mail address the provider says is verified (the `email_verified` claim). Microsoft Entra ID says it in its optional `xms_edov` claim: ask IT to add it, with `email`, to the ID token's optional claims in the app registration. Only the ID token is read for this, not the provider's userinfo. Tick this box only for a provider that never says it: its addresses then count as verified, and one it says is not verified still never does. People who already signed in are not affected either way.
+6. Keep **Single sign-on enabled** ticked, press **Save**. Then try **Sign in with single sign-on** in a private browser window before you sign out; your admin key keeps working.
+7. When an Owner first signs in with single sign-on, passwords are turned off for your organization: from then on everyone signs in with single sign-on, and the Owners get an e-mail about it.
 
 ### Passwords
 
