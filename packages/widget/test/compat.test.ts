@@ -1,9 +1,10 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 // A plain module shared with build.mjs.
-import { ALLOW, CHECKED, newerApis, TARGETS, unsupportedApis } from "../compat.mjs";
+import { ALLOW, CHECKED, newerApis, shippedProblems, shippedScripts, TARGETS, unsupportedApis } from "../compat.mjs";
 import { hasOwn, last } from "../src/compat.js";
 
 const SRC = join(import.meta.dirname, "..", "src");
@@ -78,6 +79,20 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "/(?<y>a)|(?<y>b)/.test(s)",
       'new RegExp("(?i:a)b").test(s)',
       'new RegExp("(?<y>a)|(?<y>b)").test(s)',
+      // A pattern put together from pieces: a constant, String.raw, a template, a choice, another pattern's source.
+      'const B = "(?<=a)b"; new RegExp(B).test(s)',
+      "const B = String.raw`(?<!\\p{L})b`; new RegExp(/a/.source + B, \"u\").test(s)",
+      "new RegExp(`${o.a}(?<=a)b`).test(s)",
+      'const B = "|(?<=a)b"; new RegExp(k ? /a/.source + B : /a/.source, "g").test(s)',
+      'new RegExp("(?i:" + k + ")").test(s)',
+      // A lookbehind in any string, however it reaches the regular expression, or none that can be seen.
+      'const B = { edge: "(?<=a)b" }; new RegExp(B.edge).test(s)',
+      'new RegExp(["(?<=a)", k].join("")).test(s)',
+      'const word = (p) => new RegExp(p, "u"); word("(?<!a)b").test(s)',
+      'new RegExp("a".concat("(?<=a)b", k)).test(s)',
+      's.match("(?<=a)b")',
+      "s.search(`(?<!${k})b`)",
+      'k("(?<=a)b")',
       // A check of something else, or the wrong way round, guards nothing: another receiver's field of the same name,
       // a check that the built-in is missing, an early exit when it is there.
       "return o.at && xs.at(-1)",
@@ -123,6 +138,10 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "Promise.any(xs)",
       "/(?<name>a)|(?<other>b)/.test(s)",
       'new RegExp("a/b", "gu").test(s)',
+      // Pieces that hold nothing newer, a named group among them, and pieces known only at run time.
+      'const B = "(?<name>a)"; new RegExp(`^${B}(?:b|(?=c)|(?!d))$`).test(s)',
+      "new RegExp(k + v).test(s)",
+      'k("(?<name>a) < (b) (?=c) (?!d) (?:e)")',
       "/a/d.exec(s)",
     ];
     for (const sample of samples) {
@@ -177,6 +196,32 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
     // A regular expression is found by itself, with its line, in both.
     expect((newerApis("const a = 1;\nconst r = /(?i:a)b/;") as Found[]).map((f) => [f.key, f.line])).toEqual([["regex", 2]]);
     expect((newerApis("const r = /(?i:a)b/;", { ecmaVersion: "latest" }) as Found[]).map((f) => f.key)).toEqual(["regex"]);
+  });
+
+  it("reads every script of the build's folder, whatever wrote it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "m-ai-a-bundles-"));
+    try {
+      expect(() => shippedScripts(dir)).toThrow(/no script to check/);
+      const app = "export const a = 1;";
+      writeFileSync(join(dir, "assistant.0123.js"), app);
+      writeFileSync(join(dir, "assistant.js"), app);
+      writeFileSync(join(dir, "manifest.json"), "{}");
+      writeFileSync(join(dir, "m-ai-a.d.ts"), "export {};");
+      // The same script under two names is read once.
+      expect(shippedScripts(dir)).toEqual([["assistant.js", app]]);
+      expect(shippedProblems(dir)).toEqual([]);
+      // A chunk nobody listed, also in a folder of its own.
+      writeFileSync(join(dir, "access.4567.js"), "export const f = (s) => /(?<=a)b/.test(s);");
+      mkdirSync(join(dir, "extra"));
+      writeFileSync(join(dir, "extra", "new.mjs"), "export class A { static { } }");
+      expect(shippedProblems(dir)).toEqual([
+        expect.stringMatching(/^access\.4567\.js uses regular expression lookbehind \(Chrome 62, Firefox 78, Safari 16\.4\)/),
+        expect.stringMatching(/^access\.4567\.js: Lookbehind is not supported in Safari 15/),
+        expect.stringMatching(/^extra\/new\.mjs uses syntax/),
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("code it cannot read is a finding", () => {

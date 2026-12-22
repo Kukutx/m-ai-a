@@ -2418,7 +2418,7 @@
 "Visitors can keep a conversation after closing the browser. Leave it off on public computers.": "I visitatori possono conservare una conversazione anche chiudendo il browser. Lascialo spento sui computer pubblici.",
 "Ask when the chat is closed": "Chiedi alla chiusura della chat",
 "After a question and its answer, the first close or New conversation asks whether to keep it on this device.": "Dopo una domanda e la sua risposta, la prima chiusura o «Nuova conversazione» chiede se conservarla su questo dispositivo.",
-"For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox.": "Per i visitatori che usano un proprio dispositivo. «Sì» la conserva per i giorni indicati sopra; «No» la cancella solo da questo dispositivo, come «Cancella conversazione», e il server la conserva per il periodo indicato in Impostazioni. Non si chiede mai mentre si chiede o risponde un operatore, né ai visitatori che hanno effettuato l'accesso. Chiudendo la scheda o il browser non si chiede nulla. Ogni conversazione è conservata da sola, una alla volta: la cronologia mostra l'ultima conservata e nella casella dei messaggi ogni conversazione risulta di un visitatore a sé.",
+"For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox.": "Per i visitatori che usano un proprio dispositivo. «Sì» la conserva per i giorni indicati sopra; «No» la cancella solo da questo dispositivo, come «Cancella conversazione», e il server la conserva per il periodo indicato in Impostazioni. Non si chiede mai mentre si attende o risponde un operatore, né ai visitatori che hanno effettuato l'accesso. Chiudendo la scheda o il browser non si chiede nulla. Ogni conversazione è conservata da sola, una alla volta: la cronologia mostra l'ultima conservata e nella casella dei messaggi ogni conversazione risulta di un visitatore a sé.",
 "With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open.": "Con «Chiedi se continuare» in «Alla riapertura della chat», chi ha chiuso senza scegliere riceve di nuovo una domanda alla riapertura.",
 "Show button text": "Mostra il testo del pulsante",
 "Always": "Sempre",
@@ -3511,6 +3511,7 @@
 "Line under the question": "Riga sotto la domanda",
 "Yes button": "Pulsante «Sì»",
 "No button": "Pulsante «No»",
+"With a request left for the team, No deletes nothing: the conversation stays in the open tab.": "Con una richiesta lasciata al team, «No» non cancella nulla: la conversazione resta nella scheda aperta.",
 "Line when it replaces the conversation kept before": "Riga quando sostituisce la conversazione conservata prima",
 "Question at the first close": "Domanda alla prima chiusura",
 "Texts of the question": "Testi della domanda",
@@ -3710,5 +3711,9 @@
 "Recovery of access approved": "Recupero dell'accesso approvato",
 "Recovery of access: link sent": "Recupero dell'accesso: link inviato",
 "Recovery of access cancelled": "Recupero dell'accesso annullato",
-"Daily token ceiling changed": "Tetto giornaliero di token modificato"
+"Daily token ceiling changed": "Tetto giornaliero di token modificato",
+"Not answered: it refused.": "Senza risposta: ha rifiutato.",
+"Not answered: it handed over to a person.": "Senza risposta: ha passato la richiesta a una persona.",
+"Not answered: no answer.": "Senza risposta: nessuna risposta.",
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi."
 }

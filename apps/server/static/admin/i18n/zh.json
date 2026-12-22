@@ -2418,7 +2418,7 @@
 "Visitors can keep a conversation after closing the browser. Leave it off on public computers.": "访客关闭浏览器后仍可保留对话。在公共电脑上请保持关闭。",
 "Ask when the chat is closed": "关闭聊天时询问",
 "After a question and its answer, the first close or New conversation asks whether to keep it on this device.": "在一次提问并得到回答后，第一次关闭或点“新对话”时会询问是否在此设备上保留该对话。",
-"For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox.": "适用于使用自己设备的访客。“是”按上面的天数保留；“否”只从此设备删除，与“删除对话”相同，服务器按“设置”中的保留期限保存。有人工请求或人工回复时不询问，也不询问已登录的访客。关闭标签页或浏览器时不询问。每个对话单独保留，一次一个：历史记录显示最后保留的那个，收件箱中每个对话都算作一位单独的访客。",
+"For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox.": "适用于使用自己设备的访客。“是”按上面的天数保留；“否”只从此设备删除，与“删除对话”相同，服务器按“设置”中的保留期限保存。等待人工或人工回复时不询问，也不询问已登录的访客。关闭标签页或浏览器时不询问。每个对话单独保留，一次一个：历史记录显示最后保留的那个，收件箱中每个对话都算作一位单独的访客。",
 "With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open.": "如果“重新打开聊天时”选的是“询问是否继续”，关闭时未作选择的访客在下次打开时会再被询问一次。",
 "Show button text": "按钮文字显示方式",
 "Always": "始终显示",
@@ -3511,6 +3511,7 @@
 "Line under the question": "问题下方的说明",
 "Yes button": "“是”按钮",
 "No button": "“否”按钮",
+"With a request left for the team, No deletes nothing: the conversation stays in the open tab.": "如果有留给团队的请求，“否”不会删除任何内容：对话保留在打开的标签页中。",
 "Line when it replaces the conversation kept before": "替换此前保留的对话时的说明",
 "Question at the first close": "首次关闭时的提问",
 "Texts of the question": "提问的文字",
@@ -3710,5 +3711,9 @@
 "Recovery of access approved": "已批准访问恢复",
 "Recovery of access: link sent": "访问恢复：链接已发送",
 "Recovery of access cancelled": "访问恢复已取消",
-"Daily token ceiling changed": "已修改每日 token 上限"
+"Daily token ceiling changed": "已修改每日 token 上限",
+"Not answered: it refused.": "未作答：助手拒绝了。",
+"Not answered: it handed over to a person.": "未作答：已转交给人工。",
+"Not answered: no answer.": "未作答：没有回答。",
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "未作答：没有找到内容，或没有引用任何来源，按「洞察」的算法属于未回答的问题。"
 }
