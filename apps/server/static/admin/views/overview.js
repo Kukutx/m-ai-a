@@ -1,3 +1,4 @@
+import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
@@ -27,6 +28,8 @@ export async function overview(main) {
   };
   // A zone the server does not know (an alias, a newer one): days in UTC, as before.
   const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
+  // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
+  const joining = registering();
   const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
@@ -78,6 +81,22 @@ export async function overview(main) {
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
+  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
+  let unheard = !!ov.attention.nobodyAlerted && !joining;
+  let needs = attention(unheard);
+  /** Read again once this computer is registered, or could not be; and again while it still tries. */
+  const readAlerted = async () => {
+    const still = registering();
+    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
+    if (!now || !needs.isConnected) return;
+    if (!!now.attention.nobodyAlerted !== unheard) {
+      const before = needs;
+      needs = attention((unheard = !unheard));
+      before.replaceWith(needs);
+    }
+    if (unheard) void still?.then(readAlerted);
+  };
+  if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
   main.append(
     ...present(
       first,
@@ -114,7 +133,7 @@ export async function overview(main) {
         ),
         kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
-      h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
+      h("div", { class: "split" }, dailyChart(ov.daily), needs),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
@@ -211,6 +230,9 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
+    a.nobodyAlerted
+      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
+      : null,
     ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
     ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
