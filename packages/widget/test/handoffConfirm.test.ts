@@ -2597,13 +2597,13 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     const s = server({ config: config({ confirm: false }) });
     const w = tab();
     await until(() => w.person()?.hidden === false);
-    const footer = () => w.$(".ga-disclaimer")!.firstChild!.textContent;
+    const footer = () => (w.$(".ga-disclaimer .ga-full") ?? w.$(".ga-disclaimer")!.firstChild)!.textContent;
     expect(footer()).toBe(IT.disclaimerDefault);
     w.person()!.click();
     await until(() => s.handoffs().length === 1 && s.follows.length === 1);
     s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.personFooter);
-    expect(w.$(".ga-disclaimer-text")).toBeNull();
+    expect(w.$(".ga-full")).toBeNull();
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.disclaimerDefault);
   });
@@ -2615,14 +2615,14 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     const s = server({ config: cfg });
     const w = tab();
     await until(() => w.person()?.hidden === false);
-    const footer = () => w.$(".ga-disclaimer")!.firstChild!.textContent;
+    const footer = () => (w.$(".ga-disclaimer .ga-full") ?? w.$(".ga-disclaimer")!.firstChild)!.textContent;
     expect(footer()).toBe(OWN);
     w.person()!.click();
     await until(() => s.handoffs().length === 1 && s.follows.length === 1);
     s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.personFooter);
     expect(w.$(".ga-disclaimer")!.textContent).not.toContain(OWN);
-    expect(w.$(".ga-disclaimer-text")).toBeNull();
+    expect(w.$(".ga-full")).toBeNull();
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === OWN);
   });
@@ -2634,7 +2634,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     const s = server({ config: cfg });
     const w = tab();
     await until(() => w.person()?.hidden === false);
-    const footer = () => w.$(".ga-disclaimer")!.firstChild!.textContent;
+    const footer = () => (w.$(".ga-disclaimer .ga-full") ?? w.$(".ga-disclaimer")!.firstChild)!.textContent;
     // Only while a person answers: the assistant keeps its AI notice.
     expect(footer()).toBe(IT.disclaimerDefault);
     w.person()!.click();
@@ -2642,7 +2642,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     s.update({ mode: "human", agentName: "Maria Rossi", handoffRequestedAt: iso(-1000), handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === LINE);
     expect(w.$(".ga-disclaimer")!.textContent).not.toContain(IT.personFooter);
-    expect(w.$(".ga-disclaimer-text")).toBeNull();
+    expect(w.$(".ga-full")).toBeNull();
     s.update({ mode: "assistant", agentName: null, handoffRequestedAt: iso(-1000), handoffEnded: "resolved", handoffWaitingSince: null, handoffExpiresAt: null });
     await until(() => footer() === IT.disclaimerDefault);
   });
