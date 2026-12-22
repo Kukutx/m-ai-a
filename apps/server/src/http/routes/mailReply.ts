@@ -85,7 +85,7 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c) => {
       const conv = await conversation(sql, c.get("tenantId"), param(c, "id"), false);
       const reason = reasonOf(conv);
-      const contact = can(c.get("actor").role, "conversations:reply");
+      const contact = can(c.get("actor"), "conversations:reply");
       return c.json({
         available: reason === null,
         reason,

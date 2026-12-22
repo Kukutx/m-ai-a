@@ -14,6 +14,7 @@ import { closeDatabase, createServices, serverVersion } from "./services.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
+import { deliverOperatorEscalation } from "./inbox/escalation.js";
 import { remindersAvailable, sendReminders } from "./inbox/reminders.js";
 import { failEvalRun, runEvalJob } from "./evals/evals.js";
 import { analyzeTopicsJob, failTopicReport, scheduleDigests } from "./insights/topics.js";
@@ -21,6 +22,7 @@ import { logUnreadableSecrets, SALT_MOVE_AFTER_MS, secretSaltMover } from "./ops
 import { checkSuggestionsJob } from "./suggestions/check.js";
 import { scheduleSuggestionChecks } from "./suggestions/queue.js";
 import { expireWaits } from "./runs/handoffWaits.js";
+import { lifecycleRound } from "./platform/lifecycleJobs.js";
 import { INSTALLATION_REFRESH_MS, useInstallationLanguage } from "./lib/installation.js";
 import { HANDOFF_MAIL_INTERVAL_MS, mailWaiting } from "./runs/handoffMail.js";
 
@@ -62,6 +64,7 @@ const worker = cfg.RUN_WORKER
       analyze_topics: (job) => analyzeTopicsJob({ sql, models: s.models, log, publicBaseUrl: cfg.PUBLIC_BASE_URL }, job),
       check_suggestions: (job) => checkSuggestionsJob({ sql, models: s.models, log }, job),
       operator_alert: (job) => deliverOperatorAlert({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
+      operator_escalation: (job) => deliverOperatorEscalation({ sql, log, cfg, key: s.secretsKey }, job).then(() => {}),
     }, undefined, undefined, {
       maxRunMs: cfg.JOB_MAX_RUN_MS,
       gaveUp: {
@@ -157,6 +160,8 @@ const timers = [
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
   maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
   maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
+  // Organizations whose scheduled deletion is due, and recovery links whose wait has passed (1.0.55).
+  maintenance("tenant-lifecycle", 5 * 60_000, lifecycleRound(s)),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
   // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.

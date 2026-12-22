@@ -569,7 +569,7 @@ Se la pagina dice che il server non invia e-mail, gli indirizzi vengono salvati 
 Per ogni ufficio (**Nuovo ufficio**):
 
 - **Nome**, come lo vedono i visitatori, e **Di cosa si occupa**: una frase (per esempio «TARI, IMU e tasse locali») con cui l'assistente suggerisce l'ufficio giusto; i visitatori non la vedono, ma viene inviata al modello di IA insieme alle parole del visitatore, quindi non scriverci nulla di riservato;
-- **Utenti**: chi ne fa parte, tra le persone che possono rispondere ai visitatori. Ricevono gli avvisi delle sue richieste; senza membri, gli avvisi vanno a tutti. In questa versione **tutti continuano a vedere tutte le richieste**;
+- **Utenti**: chi ne fa parte, tra le persone che possono rispondere ai visitatori. Ricevono gli avvisi delle sue richieste; senza membri, gli avvisi vanno a tutti. Se nessuno prende in carico una richiesta entro il **Promemoria se nessuno prende in carico la richiesta** di [E-mail all'ufficio](#e-mail-allufficio) (di base 15 minuti; **Nessun promemoria**: mai), l'avviso arriva anche agli amministratori che non ne fanno parte, una sola volta, nell'orario dell'ufficio. In questa versione **tutti continuano a vedere tutte le richieste**;
 - **Orari**: **Come gli orari generali** oppure **Orari propri**, con fuso orario e fasce settimanali; i giorni particolari degli orari generali valgono anche qui. Con almeno un ufficio, **Orari degli operatori** diventa **Orari generali**: vale per le richieste senza ufficio e per gli uffici senza orari propri;
 - **Contatti quando nessuno può rispondere**: pagina, telefono ed e-mail mostrati a chi ha scelto l'ufficio quando nessuno dei suoi è collegato o è fuori dai suoi orari (vuoti: quelli dell'assistente). Se l'[e-mail all'ufficio](#e-mail-allufficio) è attiva, le e-mail sulle sue richieste vanno a questo indirizzo invece che a quelli generali, e «nessuno collegato» si legge tra i suoi membri.
 
@@ -766,6 +766,8 @@ Le copie inviate altrove (un helpdesk, un'esportazione) non vengono toccate: van
 La tabella mostra **Quando**, **Azione**, **Oggetto** (il nome o l'identificativo di ciò che è cambiato) e **Autore**; **non eseguita** indica un tentativo respinto. **Dettagli** apre la voce con l'indirizzo IP e, in **Dettagli tecnici**, tutti i dati registrati (chiavi e password restano nascoste). Per restringere l'elenco usa **Cosa è stato modificato** (un tipo di modifica, oppure **Tutto**), **Dal** e **Al**, oppure scrivi nella casella di ricerca l'identificativo di ciò che è stato modificato (ad esempio `wgt_…`).
 
 Usalo per sapere chi ha modificato un assistente e quando, per verificare con il tuo RPD/DPO esportazioni e cancellazioni, o per capire che cosa è cambiato poco prima di un problema. La semplice lettura di una conversazione non viene registrata: solo modifiche, esportazioni e cancellazioni.
+
+Quando il servizio è gestito per voi da un fornitore, anche ciò che il suo personale fa sulla vostra organizzazione (sospenderla o riattivarla, una chiave di recupero, i dati del fornitore, la pagina di accesso, il tema) resta qui: **Autore** mostra l'indirizzo della persona del fornitore che l'ha fatto, oppure *platform operator* per le procedure automatiche del fornitore.
 
 **Che cosa non fare.** Qui non si può eliminare nulla. Le voci contengono gli indirizzi IP del personale: non condividerle oltre le persone che ne hanno bisogno.
 

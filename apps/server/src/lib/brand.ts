@@ -136,12 +136,13 @@ export async function writeBrand(sql: Tx, tenantId: string, brand: Brand): Promi
 
 /**
  * Whose brand the sign-in page shows, before anyone is signed in: the tenant's own when the
- * installation has exactly one active tenant (suspended ones do not count), otherwise nobody's
+ * installation has exactly one active customer tenant (suspended ones and the platform organization do
+ * not count), otherwise nobody's
  * (the product default: the page cannot know whose it is).
  */
 export async function signInTenant(sql: Tx): Promise<{ id: string; brand: Brand } | null> {
   const rows = await sql<{ id: string; console_brand: unknown }[]>`
-    SELECT id, console_brand FROM tenants WHERE status = 'active' ORDER BY created_at LIMIT 2`;
+    SELECT id, console_brand FROM tenants WHERE status = 'active' AND kind = 'customer' ORDER BY created_at LIMIT 2`;
   return rows.length === 1 ? { id: rows[0]!.id, brand: toBrand(rows[0]!.console_brand) } : null;
 }
 

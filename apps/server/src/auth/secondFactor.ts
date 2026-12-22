@@ -317,7 +317,7 @@ export class SecondFactors {
 
   /** The organization as e-mails and authenticator apps name it (organizationForPeople). */
   private organization(account: AccountRow): Promise<string> {
-    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
+    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
   }
 
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
