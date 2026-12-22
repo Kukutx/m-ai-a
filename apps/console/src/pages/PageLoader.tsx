@@ -6,11 +6,9 @@
  * them is as quick as when every page came with the console.
  */
 import * as React from "react";
-import { Alert, AlertDescription, AlertTitle } from "@m-ai-a/ui/components/alert";
-import { Button } from "@m-ai-a/ui/components/button";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle } from "lucide-react";
+import { NotLoaded } from "../lazyFile";
 import { useSessionIfAny } from "../session/session";
 import { GROUPS, currentPageId, type Page } from "../shell/nav";
 import { PageHeading } from "../shell/PageHeading";
@@ -94,16 +92,7 @@ function LoadFailed({ page }: { page: Page }) {
   return (
     <>
       <PageHeading title={t(page.title)} />
-      <Alert variant="destructive">
-        <AlertCircle />
-        <AlertTitle>{t("This page could not be loaded")}</AlertTitle>
-        <AlertDescription>
-          <p>{t("The connection may have dropped, or a newer version of the console was installed meanwhile. Reload the page to try again.")}</p>
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => window.location.reload()}>
-            {t("Reload the page")}
-          </Button>
-        </AlertDescription>
-      </Alert>
+      <NotLoaded />
     </>
   );
 }
