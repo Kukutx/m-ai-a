@@ -105,13 +105,16 @@ export function SupportEntry() {
  */
 export function SupportEnded() {
   const { t } = useI18n();
+  const { state } = useSession();
   return (
     <Dialog open>
       <DialogContent showCloseButton={false} onEscapeKeyDown={(e) => e.preventDefault()} onPointerDownOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{t("The support session has ended")}</DialogTitle>
           <DialogDescription>
-            {t("It ended after a while without use, or the customer or we closed it. To go on, choose «Enter its console» again on the customer's page.")}
+            {state.status !== "loading" && state.replaced
+              ? t("Someone signed in again in this browser, and it ended with the sign-in it was opened from. To go on, choose «Enter its console» again on the customer's page.")
+              : t("It ended after a while without use, or the customer or we closed it. To go on, choose «Enter its console» again on the customer's page.")}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -2,8 +2,8 @@
  * How the provider looks after a customer (PUT /v1/platform/tenants/{id}/management): «Managed by us», where the
  * customer entrusted its management to the provider and an operator may enter its console, or «Status only», where
  * the provider sees its state and health only. Entering opens the customer's console in a new tab, in a support
- * session (POST /v1/platform/tenants/{id}/enter): its token goes to that tab by a message between the two pages of
- * this console, never in the address or the browser's storage.
+ * session (POST /v1/platform/tenants/{id}/enter): the page gets the session's name, not a token, and gives it to that
+ * tab in a message between the two pages of this console, never in the address (handOver below).
  */
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

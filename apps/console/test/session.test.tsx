@@ -12,6 +12,7 @@ type Api = typeof import("../src/session/api");
 type Session = ReturnType<typeof import("../src/session/session")["useSession"]>;
 
 const KEPT = "m-ai-a-support-session";
+const KEPT_FROM = "m-ai-a-support-from";
 const CHANNEL = "m-ai-a-console-session";
 const settle = (ms = 20) => act(async () => await new Promise((r) => setTimeout(r, ms)));
 
@@ -317,7 +318,8 @@ describe("a tab inside a customer's console", () => {
     at("/console/assistenza");
     const { b, tab } = await inside();
     expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE });
-    expect([sessionStorage.getItem(KEPT), localStorage.length, location.href.includes("sps_")]).toEqual([SUPPORT, 0, false]);
+    // Beside it, the public id of the operator's session it was entered from: neither is a credential.
+    expect([sessionStorage.getItem(KEPT), sessionStorage.getItem(KEPT_FROM), sessionStorage.length, localStorage.length, location.href.includes("sps_")]).toEqual([SUPPORT, b.cookie!.id, 2, 0, false]);
     tab.close();
     at("/console/");
     const before = b.calls.length;
@@ -343,12 +345,14 @@ describe("a tab inside a customer's console", () => {
     const { b, tab } = await inside();
     b.support = null;
     await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
+    await settle();
     expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true });
-    expect(sessionStorage.getItem(KEPT)).toBeNull();
+    expect([sessionStorage.getItem(KEPT), sessionStorage.getItem(KEPT_FROM)]).toEqual([null, null]);
     // Closed while the tab was away: the reload finds it over.
     tab.close();
     at("/console/");
     sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, b.cookie!.id);
     const again = await open();
     expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true });
     await said("in");
@@ -356,12 +360,61 @@ describe("a tab inside a customer's console", () => {
     expect(b.cookie!.who).toBe("O");
   });
 
-  it.each(["out", "in"] as const)("ends as the operator signs %s in another tab", async (what) => {
+  it.each([["out", {}], ["in", { replaced: true }]] as const)("ends as the operator signs %s in another tab, and knows when it was a new sign-in", async (what, why) => {
     at("/console/assistenza");
     const { tab } = await inside();
     await said(what);
-    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true });
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, ...why });
     expect(tab.api.sessionId()).toBeNull();
+  });
+
+  it("knows that a new sign-in replaced the operator's also when no tab said so (one made in the classic console), at once and after a reload", async () => {
+    at("/console/assistenza");
+    const { b, tab } = await inside();
+    const from = b.cookie!.id;
+    b.signIn("O");
+    await act(() => expect(tab.api.api("/v1/admin/sources")).rejects.toMatchObject({ status: 401 }));
+    await settle();
+    expect(tab.session.state).toEqual({ status: "signed-in", me: INSIDE, expired: true, replaced: true });
+    tab.close();
+    at("/console/");
+    for (const [kept, why] of [[from, { replaced: true }], [b.cookie!.id, {}], [null, {}]] as const) {
+      sessionStorage.setItem(KEPT, SUPPORT);
+      if (kept) sessionStorage.setItem(KEPT_FROM, kept);
+      const again = await open();
+      expect(again.session.state).toEqual({ status: "signed-out", ended: true, support: true, ...why });
+      expect(sessionStorage.length).toBe(0);
+      again.close();
+    }
+    // Nobody signed in since: only that it is over.
+    sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, from);
+    b.cookie = null;
+    expect((await open()).session.state).toEqual({ status: "signed-out", ended: true, support: true });
+  });
+
+  it("reloaded once it is over, a sign-in in another tab while it asks why does not open that person's console in it", async () => {
+    const b = browser();
+    const from = b.signIn("O").id;
+    b.signIn("O");
+    sessionStorage.setItem(KEPT, SUPPORT);
+    sessionStorage.setItem(KEPT_FROM, from);
+    const server = globalThis.fetch;
+    let told = false;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/auth/console-session" && !told) {
+        told = true;
+        const bus = new BroadcastChannel(CHANNEL);
+        bus.postMessage("in");
+        await new Promise((r) => setTimeout(r, 10));
+        bus.close();
+      }
+      return server(path, init);
+    });
+    const tab = await open();
+    await settle();
+    expect(tab.session.state).toEqual({ status: "signed-out", ended: true, support: true, replaced: true });
+    expect(b.calls.map((c) => [c.path, c.session])).toEqual([["/v1/admin/me", SUPPORT], ["/auth/console-session", undefined]]);
   });
 
   it("is left alone when it is left: the operator's other tabs stay signed in", async () => {
