@@ -42,8 +42,10 @@ const COUNT_AFTER =
   /^\s+(?:posti|giorni|ore|operatori|linee|minuti|persone|utenti|abitanti|dipendenti|iscritti|alunni|studenti|famiglie|pazienti|letti|sedi|sportelli|volte|mesi|anni|chiamate|telefonate|pratiche|richieste|contatti|accessi|euro|km|mq|kg|unit\u00e0|people|users|calls|hours|days|times|minutes)(?!\p{L})/iu;
 /** Hours or days of opening after a complete number ("… ore 8-20", "… giorni feriali 9-12"), not a count. */
 const HOURS_AFTER = /^\s+(?:ore\s+\d|giorni\s+(?:feriali|festivi|lavorativi|di)(?!\p{L}))/iu;
-/** A word of another number right after a list's next number ("035 000001 (fax)"). */
+/** A word of another number right after a list's next number ("035 000001 fax", "035 000001 (fax)"). */
 const NOT_PHONE_AFTER = /^\s*\(?\s*(?:fax|pratica|prot\p{L}*|cod\p{L}*|c\.?f|p\.?\s?iva)(?!\p{L})/iu;
+/** A note in brackets after any number that names it as another kind, with no number of its own ("035 000000 (fax)"). */
+const NOTE_AFTER = /^\s*\(\s*(?:fax|pratica|prot\p{L}*|cod\p{L}*|matricola|c\.?f|p\.?\s?iva)(?!\p{L})[^)\d]*\)/iu;
 /**
  * A verb of contact in its own clause: "al numero" then names a number to call ("contatta l'ufficio al numero …"). Verb
  * forms only: the noun "Contatti" heads a list of anything.
@@ -158,6 +160,8 @@ export function isPhone(text: string, at: number, end: number, cue: boolean, pre
   const named = how === 2 && !(plus && !/^39[ \u00a0]/.test(bare) && PLURAL_CUE.test(line));
   const italian = /^39/.test(bare) && digits >= 10 && (how > 0 || cue || prev !== null);
   if (QUANTITY.test(bare) && !/^80[0-3]/.test(bare) && (word || !(named || NUMBER_WORD.test(line) || italian))) return false;
+  // "(fax)" after it overrules a cue word or a column ("Tel. 035 000000 (fax)"); "(fax 035 000001)" is about the next one.
+  if (NOTE_AFTER.test(after)) return false;
   if (how) return true;
   if (NOT_PHONE.test(line)) return false;
   // The next number of a list: of the same kind as the one before it (both with a + or neither, about as many digits, the
@@ -223,7 +227,7 @@ export function otherNumber(label: string, href: string): boolean {
 /** A link's text that is only a number written like a phone number: 6 digits or more, of any script; no date, years or amount. */
 export function phoneLike(label: string): boolean {
   const t = ascii(label.replace(/[*_]/g, "").trim());
-  return /^\+?\p{N}[\p{N} \u00a0().\/-]*$/u.test(t) && (t.match(/\p{N}/gu) ?? []).length >= 6 && !NOT_PHONE_SHAPE.test(t.replace(/^\+/, "")) && !/^[1-9]\d{0,2}(?:[ .\u00a0]\d{3})+$/.test(t);
+  return /^\+?\p{N}[\p{N} \u00a0().\/-]*$/u.test(t) && (t.match(/\p{N}/gu) ?? []).length >= 6 && !NOT_PHONE_SHAPE.test(t.replace(/^\+/, "").replace(/[.()]/g, " ")) && !/^[1-9]\d{0,2}(?:[ .\u00a0]\d{3})+$/.test(t);
 }
 
 /**

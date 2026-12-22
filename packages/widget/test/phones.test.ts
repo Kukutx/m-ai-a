@@ -670,3 +670,33 @@ describe("letters at a sentence end, act words, other scripts and +39 lengths (f
     one("Elenco dei telefoni. Telefono: +1 234 567 890", "+1 234 567 890", "tel:+1234567890");
   });
 });
+
+describe("notes in brackets and dates in a link's text (sixth review, 1.0.55)", () => {
+  const none = (inputs: string[]) => {
+    for (const md of inputs) expect(calls(md), md).toEqual([]);
+  };
+  const keep = (label: string, href: string) => expect(links(`[${label}](${href})`), label).toEqual([[label, href]]);
+
+  it("a note in brackets that names a number as another kind overrules a cue word or a column", () => {
+    for (const note of ["fax", "matricola", "pratica", "protocollo", "codice", "c.f.", "p. iva"]) none([`Tel. 035 000000 (${note})`]);
+    none([
+      "Telefono: 035 000000 (fax)",
+      "| Ufficio | Telefono |\n|---|---|\n| URP | 035 000 000 (fax) |",
+      "| Ufficio | Telefono |\n|---|---|\n| URP | +39 035 000 000 (fax) |",
+      "Telefono ufficio: +39 312 000 000 (matricola)",
+    ]);
+    // A note with a number of its own is about that one; a word that only begins like one is no note.
+    expect(calls("Telefono: 035 000000 (fax 035 000001)")).toEqual([["035 000000", "tel:035000000"]]);
+    expect(calls("Tel. 035 000000 (cfr. sopra)")).toEqual([["035 000000", "tel:035000000"]]);
+    // Without brackets, a word of another number after a list's next number still makes it text.
+    expect(calls("Telefono 035 000000 e 035 000001 fax")).toEqual([["035 000000", "tel:035000000"]]);
+  });
+
+  it("a link whose text is only a date, with dots or in another script, keeps its text", () => {
+    keep("12.03.2024", "https://comune.example.it/avvisi/4567890");
+    keep("١٢.٠٣.٢٠٢٤", "https://comune.example.it/avvisi/4567890");
+    keep("۱۲.۰۳.۲۰۲۴", "https://comune.example.it/avvisi/4567890");
+    // Fewer than 6 digits of another script are no number shown.
+    keep("بند ١٢٣٤٥", "https://comune.example.it/avvisi/4567890");
+  });
+});
