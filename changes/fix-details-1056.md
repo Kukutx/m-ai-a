@@ -12,6 +12,11 @@
   together on a wide screen, and the date of a question is under it, so the actions stay on one line.
 - **Users**: a person without a name shows the address once; on a wide screen the single sign-on card has its texts beside
   its form, with no half-empty card. **AI models**: the provider's name is not repeated under an equal name.
+- **The days a page covers** (Overview, Insights, Groups) are one control on every page; on the Overview the numbers of
+  «Needs attention» stand in a column of their own.
+- **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
+- **Nothing moves sideways** when a page becomes longer than the window: the scroll bar keeps its room. The mark of a
+  changed section no longer makes its tab taller.
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
 

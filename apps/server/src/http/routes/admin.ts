@@ -295,7 +295,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         "and `revision` is checked before the items the lists name. A suggestions feed that does not exist is checked first and refused on its own: " +
         "a 400 with one entry in `details` (`path`: `suggestionSources.feedSourceId`; `reason`: `unknown_feed`; `missing`). Then every source, action, " +
         "MCP server or playbook listed that does not exist, all lists at once: a 400 with one entry per list (`path`: `sourceIds`, `actionIds`, " +
-        "`mcpServerIds` or `playbookIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server` or `unknown_playbook`; `missing`: the ids). " +
+        "`mcpServerIds`, `playbookIds` or, 1.0.56, `handoff.teamIds`; `reason`: `unknown_source`, `unknown_action`, `unknown_mcp_server`, `unknown_playbook` or `unknown_team`; `missing`: the ids). " +
         "A list left out is kept as saved and a list sent empty is cleared: send only the lists that changed.",
       auth: "admin", body: AssistantPatch, response: { status: 200, schema: Assistant },
     },
@@ -426,7 +426,7 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
 
   route(app, {
       method: "post", path: "/v1/admin/assistants/{id}/versions/{version}/restore", tag: A, summary: "Restore a saved configuration",
-      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions and MCP servers deleted since are left out. ${REVISION_CHECK}`,
+      description: `Saves it as a new version (history is never rewritten). Knowledge sources, actions, MCP servers, playbooks and groups deleted since are left out. ${REVISION_CHECK}`,
       auth: "admin", body: RestoreVersionInput, response: { status: 200, schema: Assistant },
     },
     async (c, { body }) => {
@@ -438,10 +438,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       if (!models.hasAlias(cfg.modelAlias)) {
         throw badRequest(`version ${n} uses the model alias "${cfg.modelAlias}", which is no longer configured`, { aliases: models.describe().map((m) => m.alias) });
       }
-      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks", ids: string[]) =>
+      const existing = async (table: "knowledge_sources" | "actions" | "mcp_servers" | "playbooks" | "teams", ids: string[]) =>
         ids.length ? new Set((await sql<{ id: string }[]>`SELECT id FROM ${sql(table)} WHERE tenant_id = ${tid(c)} AND id = ANY(${ids})`).map((r) => r.id)) : new Set<string>();
-      const [srcs, acts, mcps, pbks] = await Promise.all([
+      const [srcs, acts, mcps, pbks, teams] = await Promise.all([
         existing("knowledge_sources", cfg.sourceIds), existing("actions", cfg.actionIds), existing("mcp_servers", cfg.mcpServerIds), existing("playbooks", cfg.playbookIds),
+        existing("teams", cfg.handoff.teamIds ?? []),
       ]);
       const feedId = cfg.suggestionSources.feedSourceId;
       const feedKept = !!feedId && (await existing("knowledge_sources", [feedId])).has(feedId);
@@ -452,8 +453,10 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
         actionIds: cfg.actionIds.filter((x) => acts.has(x)),
         mcpServerIds: cfg.mcpServerIds.filter((x) => mcps.has(x)),
         playbookIds: cfg.playbookIds.filter((x) => pbks.has(x)),
+        // Limited to some groups (1.0.56): those still there, none as an empty list (never every group).
+        handoff: { ...cfg.handoff, teamIds: cfg.handoff.teamIds?.filter((x) => teams.has(x)) ?? null },
       };
-      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length;
+      const count = (x: typeof cfg) => x.sourceIds.length + x.actionIds.length + x.mcpServerIds.length + x.playbookIds.length + (x.handoff.teamIds?.length ?? 0);
       const dropped = count(cfg) - count(next) + (feedId && !feedKept ? 1 : 0);
       const note = body.note ?? `Restored version ${n}${dropped ? ` (left out ${dropped} deleted reference${dropped > 1 ? "s" : ""})` : ""}`;
       const a = await updateAssistant(sql, tid(c), param(c, "id"), { ...next, revision: body.revision }, { by: actorName(c), note });

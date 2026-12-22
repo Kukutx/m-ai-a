@@ -66,6 +66,10 @@ const PERSON = both(
 const PERSON_BEFORE_OWN = set("mensch menschen mitarbeiter mitarbeiterin berater beraterin jemandem ansprechpartner");
 const PERSON_BEFORE = both(PERSON_BEFORE_OWN, set("оператором человеком сотрудником специалистом консультантом людиною працівником співробітником"));
 
+/** Whether a word (without accents, in lower case) only says that a person is asked for («operatore», «human», «parlare»). */
+const ASKED = new Set([...TALK, ...PERSON, ...PERSON_BEFORE, ...set("people persons humans agents operators persone operatori personas personnes personen pessoas")].map((w) => w.normalize("NFD").replace(/\p{M}/gu, "")));
+export const asksForAPersonWord = (word: string): boolean => ASKED.has(word);
+
 /** Talking about someone is not asking for them ("talk about people", "parlare di qualcuno"). */
 const ABOUT = set("about of di del della de du des sobre über despre për о об про عن tungkol");
 

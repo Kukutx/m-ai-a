@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { ToolName, ToolParameters } from "./tools.js";
-import { AnswerWritten, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
+import { AnswerWritten, DEFAULT_ACCENT_COLOR, PauseMode, WidgetAccess, WidgetIcon, WidgetStorage, WidgetThemeFields } from "./admin.js";
 import { Text } from "./text.js";
 
 export const PROTOCOL_VERSION = "1";
@@ -125,7 +125,7 @@ export const WidgetTheme = z.object({
   accentColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .default("#2563eb"),
+    .default(DEFAULT_ACCENT_COLOR),
   mode: ThemeMode.default("auto"),
   position: Position.default("bottom-right"),
   radius: z.number().int().min(0).max(24).default(16),
@@ -392,11 +392,17 @@ export const PublicWidgetConfig = z.object({
       phone: z.string().nullable().optional(),
       email: z.string().nullable().optional(),
       /**
-       * The groups a request may go to (1.0.55), in their order, only when the organization has some and the card asks
-       * first (`confirm`): the card shows them as choices, and the chosen one is sent as `teamId`. `open`: whether someone
+       * The groups a request may go to (1.0.55), in their order: the organization's, or those the assistant is limited to
+       * (1.0.56); only when there is one and the card asks first (`confirm`): the card shows them as choices, and the chosen one is sent as `teamId`. `open`: whether someone
        * of it can answer now (its hours, or the organization's, and its members online), up to a minute late.
        */
       teams: z.array(PublicTeam).optional(),
+      /**
+       * A request goes to the group that fits it by itself (1.0.56): in a conversation the person button asks the server
+       * (POST /v1/conversations/{id}/handoff with `ask`), whose card lists the groups only when none clearly fits. A client
+       * that does not know this shows the groups in `teams`, and the visitor's choice holds. Absent otherwise.
+       */
+      auto: z.literal(true).optional(),
     })
     .optional(),
   /**
@@ -658,7 +664,9 @@ export const Conversation = z.object({
    * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move
    * only, while nobody of that group can answer: `available` false, `opensAt` when someone is back (null: not within 400
    * days, or only nobody online), `url` the group's page and `contacts` its phone and e-mail (absent: the assistant's),
-   * shown as for a request passed on while nobody can answer (HandoffResult).
+   * shown as for a request passed on while nobody can answer (HandoffResult); and, 1.0.56, `message`, the whole line to show
+   * in place of the client's own (where the request went and, by that group's hours, when someone is back), in the
+   * conversation's language `lang`.
    */
   handoffTransfer: z
     .object({
@@ -668,6 +676,8 @@ export const Conversation = z.object({
       opensAt: Timestamp.nullable().optional(),
       url: z.string().nullable().optional(),
       contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+      message: z.string().optional(),
+      lang: z.string().optional(),
     })
     .optional(),
   /**
@@ -871,10 +881,17 @@ export const HandoffRequest = z.object({
   proposalId: Id.optional(),
   /**
    * The group the visitor chose on the card (1.0.55), one of `handoff.teams`; absent or null: the general queue. A group
-   * the assistant does not offer (deleted since, or groups not shown for it): 409 `team_not_offered`, and nothing is
+   * the assistant does not offer (deleted since, not one of its `teamIds`, or groups not shown for it): 409 `team_not_offered`, and nothing is
    * recorded; the widget asks again with the groups of now.
    */
   teamId: Id.nullable().optional(),
+  /**
+   * The visitor pressed the person button and this client shows a card when one is needed (1.0.56, with `handoff.auto` in the
+   * settings; else ignored). When they must still be asked, whether they want a person (`confirm`) or which group, nothing is
+   * recorded: 409 with `reason` `handoff_ask` and the `card` (HandoffCard). Without `ask`, a request no group clearly fits
+   * goes to the general queue.
+   */
+  ask: z.literal(true).optional(),
 });
 export type HandoffRequest = z.infer<typeof HandoffRequest>;
 
@@ -941,6 +958,48 @@ const HandoffAvailability = {
  */
 export const HandoffContacts = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
 
+/**
+ * The card that asks the visitor about a person, in their language: what `handoff.proposed` carries besides its message
+ * (see there), and as the `card` of a 409 `handoff_ask` or the `change` of a request (1.0.56).
+ */
+export const HandoffCard = z.object({
+  question: z.string(),
+  line: z.string(),
+  yes: z.string(),
+  no: z.string(),
+  lang: z.string().optional(),
+  availability: z.string().optional(),
+  away: z.string().optional(),
+  leave: z.string().optional(),
+  stay: z.string().optional(),
+  leaveNote: z.string().optional(),
+  contacts: ContactNames.optional(),
+  /**
+   * The groups the request may go to (1.0.55), as `handoff.teams` in the config, and the one the assistant proposes
+   * from the visitor's words (absent: none fits clearly). The visitor chooses with a tap; "yes" without a group is the
+   * general queue. Absent without groups.
+   */
+  teams: z.array(PublicTeam).optional(),
+  proposedTeamId: Id.optional(),
+  teamTexts: TeamTexts.optional(),
+  /**
+   * The group the request goes to by itself with "yes" (1.0.56, `handoff.auto`), which `line` names; no `teams` then: the
+   * visitor is not asked which.
+   */
+  team: z.object({ id: Id, name: z.string() }).optional(),
+});
+export type HandoffCard = z.infer<typeof HandoffCard>;
+
+/**
+ * Where a request went by itself (1.0.56, `handoff.auto`): the group, which `message` names, and, while there is another
+ * to choose, the card to change it (`label`: the words of the button that opens it). The choice is
+ * POST /v1/conversations/{id}/handoff with its `teamId` while nobody has taken the request.
+ */
+const HandoffAssigned = {
+  team: z.object({ id: Id, name: z.string() }).optional(),
+  change: HandoffCard.extend({ label: z.string() }).optional(),
+};
+
 export const HandoffResult = z.object({
   /** Text to show the visitor (configured per assistant). */
   message: z.string(),
@@ -951,6 +1010,7 @@ export const HandoffResult = z.object({
   ...HandoffParts,
   ...HandoffAvailability,
   contacts: HandoffContacts.optional(),
+  ...HandoffAssigned,
 });
 export type HandoffResult = z.infer<typeof HandoffResult>;
 
@@ -1074,34 +1134,13 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("handoff.proposed"),
-    data: z.object({
-      messageId: Id,
-      question: z.string(),
-      line: z.string(),
-      yes: z.string(),
-      no: z.string(),
-      lang: z.string().optional(),
-      availability: z.string().optional(),
-      away: z.string().optional(),
-      leave: z.string().optional(),
-      stay: z.string().optional(),
-      leaveNote: z.string().optional(),
-      contacts: ContactNames.optional(),
-      /**
-       * The groups the request may go to (1.0.55), as `handoff.teams` in the config, and the one the assistant proposes
-       * from the visitor's words (absent: none fits clearly). The visitor chooses with a tap; "yes" without a group is the
-       * general queue. Absent without groups.
-       */
-      teams: z.array(PublicTeam).optional(),
-      proposedTeamId: Id.optional(),
-      teamTexts: TeamTexts.optional(),
-    }),
+    data: HandoffCard.extend({ messageId: Id }),
   }),
   /** The assistant handed the conversation to a human. */
   z.object({
     ...base,
     type: z.literal("handoff.requested"),
-    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional() }),
+    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional(), ...HandoffAssigned }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;

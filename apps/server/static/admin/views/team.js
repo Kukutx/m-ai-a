@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
@@ -128,7 +128,7 @@ function scopeDialog(u, widgets) {
  * else their set-password link), the others behind «⋯», Remove last after a line (GitHub's and Linear's member lists).
  */
 function rowActions(u, { who, mail, passwords, signInReset }) {
-  const link = passwords && !u.disabled && signInReset ? { label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
+  const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
         label: tx("Reset verification"),
@@ -176,7 +176,8 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
   const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
   return [
-    main ? h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }) : null,
+    // Unlock and Enable keep their word: short, and what the person needs now.
+    !main ? null : main.glyph ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
     rowMenu(tx("More actions for {0}", who), items),
   ];
 }
@@ -238,7 +239,8 @@ export async function team(main) {
         h(
           "td",
           { "data-label": tx("Role") },
-          role,
+          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone.
+          u.platformRole ? platformRoleName(u.platformRole) : role,
           // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
           (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
@@ -525,7 +527,7 @@ function ssoCard(sso, { passwords }) {
       h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
       helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
       helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-      h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+      h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     ),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),

@@ -63,14 +63,19 @@ for (const [width, height, count] of [
       // Where each card is seen, frame by frame, from the first time it is painted.
       await page.addInitScript((sel) => {
         window.columnsSeen = {};
-        const frame = () => {
+        const note = () => {
           for (const c of document.querySelectorAll(`${sel}[data-route^="#/settings"] .content .card`)) if (c.offsetHeight) (window.columnsSeen[[...c.classList].find((x) => x.startsWith("set-")) ?? c.id] ??= new Set()).add(Math.round(c.getBoundingClientRect().left));
-          requestAnimationFrame(frame);
         };
-        // After the page's own work for the frame: what is painted.
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => requestAnimationFrame(() => setTimeout(frame));
-        channel.port2.postMessage(0);
+        // A resize observer is told after the frame's own work and before it is painted.
+        const frame = () => {
+          const painted = new ResizeObserver(() => {
+            painted.disconnect();
+            note();
+            requestAnimationFrame(frame);
+          });
+          painted.observe(document.documentElement);
+        };
+        requestAnimationFrame(frame);
       }, PAGE);
       await settings(page);
       const all = await cards(page);

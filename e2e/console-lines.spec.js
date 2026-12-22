@@ -23,7 +23,7 @@ async function fill(request) {
   await post("/users", { email: `lines-${t}@example.com`, name: `Lines ${t}`, role: "editor" });
   await post("/users", { email: `lines-no-name-${t}@example.com`, name: null, role: "agent" });
   await post("/webhooks", { url: `https://hooks.example.com/${t}`, description: "", enabled: true, events: ["handoff.requested", "conversation.created"] });
-  await post("/teams", { name: `Lines ${t}`, description: "Everything about lines" });
+  await post("/teams", { name: `Lines ${t}`, description: "Everything about lines", topics: ["identity card", "change of address", "certificates", "local taxes", "school meals"] });
   return async () => {
     for (const path of made) await request.delete(`/v1/admin${path}`, { headers: auth() });
   };
@@ -157,5 +157,28 @@ test("in a contrast theme the focus shows on the sign-in fields, a page's fields
     expect(await missing("section.page:not(.pending) tbody tr[tabindex]")).toEqual([]);
   } finally {
     await undo();
+  }
+});
+
+test("an address without a page shows the first page as its own address does: marked in the menu, with its period control", async ({ page }) => {
+  await signIn(page);
+  for (const hash of ["#/no-such-page", "#/"]) {
+    await page.evaluate((to) => (location.hash = to), hash);
+    await expect(page, hash).toHaveURL(/#\/overview$/);
+    await expect(page.locator('.nav [data-view="overview"]')).toHaveAttribute("aria-current", "page");
+  }
+  // The days as one control, the same on every page that has it: side by side, the one in force pressed.
+  for (const view of ["overview", "insights"]) {
+    await openPage(page, view);
+    const days = page.locator("section.page:not(.pending)").getByRole("group", { name: "Period" }).getByRole("button");
+    await expect(days).toHaveCount(3);
+    const boxes = await days.evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((b) => [b.left, b.right, b.top]));
+    for (const i of [1, 2]) {
+      expect(Math.abs(boxes[i][0] - boxes[i - 1][1]), view).toBeLessThan(2);
+      expect(boxes[i][2]).toBe(boxes[0][2]);
+    }
+    await days.nth(2).click();
+    await expect(page).toHaveURL(new RegExp(`#/${view}\\?days=90`));
+    await expect(page.locator("section.page:not(.pending)").getByRole("button", { name: "90 days", pressed: true })).toBeVisible();
   }
 });

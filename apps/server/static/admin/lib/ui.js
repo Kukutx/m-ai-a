@@ -120,6 +120,14 @@ export const address = (text) =>
 const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap";
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
+/** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
+ * the page has its figures. */
+export function periodPick(days, pick) {
+  const buttons = [7, 30, 90].map((d) => h("button", { class: "btn", type: "button", text: tx("{0} days", d), "aria-pressed": String(d === days), onclick: (e) => pick(d, e) }));
+  const el = h("div", { class: "period", role: "group", "aria-label": tx("Period") }, buttons);
+  return { el, show: (d) => [7, 30, 90].forEach((x, i) => buttons[i].setAttribute("aria-pressed", String(x === d))) };
+}
+
 /** A table's header row; an empty label is the column of a row's buttons, named for screen readers. */
 export const headRow = (...labels) =>
   h("thead", {}, h("tr", {}, labels.flat().map((t) => (t ? h("th", { scope: "col", text: t }) : h("th", { scope: "col" }, srOnly(tx("Row actions")))))));
@@ -279,6 +287,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -1416,13 +1426,14 @@ export function rowMenu(label, items) {
 /**
  * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
  * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
- * Escape. What deletes or revokes keeps its word (a plain `btn danger`, or an item of rowMenu). `props` as h()'s:
- * onclick, disabled, data-…
+ * Escape. `short`: a shorter word to show on a large screen (a part of `text`, so who speaks what they read reaches it);
+ * `text` is then the name there too, on hover and on focus. What deletes or revokes keeps its word (a plain `btn danger`,
+ * or an item of rowMenu). `props` as h()'s: onclick, disabled, data-…
  */
-export function rowAction(glyph, text, { class: cls = "", ...props } = {}) {
+export function rowAction(glyph, text, { class: cls = "", short = null, ...props } = {}) {
   const name = h("span", { class: "row-act-name", text });
-  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name);
-  // The browser's own tip, as on «⋯»; none where the word is in view.
+  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name, short ? h("span", { class: "row-act-short", "aria-hidden": "true", text: short }) : null);
+  // The browser's own tip, as on «⋯»; none where the whole text is in view.
   button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
   button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
   // On focus the word opens towards the middle of the window, so it is never cut at its edge.
@@ -2048,6 +2059,7 @@ const ICONS = {
   down: "M6 9l6 6 6-6",
   // What a row's actions do (rowAction).
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  view: "M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5S18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
   refresh: "M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5",
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
@@ -2057,6 +2069,7 @@ const ICONS = {
   send: "M21 3L10 14M21 3l-7 18-4-7-7-4z",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   plus: "M12 5v14M5 12h14",
+  copy: "M9 9h11v11H9zM5.5 15H4V4h11v1.5",
   power: "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0",
   tools: "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.9 1.9 0 0 0 2.7 2.7l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.3-.2-.2-2.3z",
   // The sign-in steps: back, and the picture of each step.

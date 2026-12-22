@@ -32,8 +32,13 @@ async function route() {
   // Signed out (a late refresh, say): the sign-in page stays as it is.
   if (!me) return;
   const seq = ++routeSeq;
-  const name = (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
-  const view = VIEWS[name] && allowed(VIEWS[name].perm) ? VIEWS[name] : Object.values(VIEWS).find((v) => allowed(v.perm));
+  const asked = (location.hash.replace(/^#\//, "") || "overview").split(/[/?]/)[0];
+  const known = VIEWS[asked] && allowed(VIEWS[asked].perm);
+  const name = known ? asked : Object.keys(VIEWS).find((v) => allowed(VIEWS[v].perm));
+  const view = VIEWS[name];
+  // An address without a page (none, an old one, or one not for this person): it becomes that of the page shown, which the
+  // menu marks and the page's own style reads.
+  if (view && (!known || !location.hash)) history.replaceState(history.state, "", `#/${name}`);
   document.querySelectorAll(".nav [data-view]").forEach((b) => {
     b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false");
     if (b.dataset.view === name) b.scrollIntoView?.({ block: "nearest" });

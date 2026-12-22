@@ -179,19 +179,27 @@ export const proposeToolDefGeneral: ToolDef = {
   ]),
 };
 
+/** How many of a group's topics the model reads (1.0.56): the first ones, in the administrator's order. */
+const TOPICS_TOLD = 10;
+
 /**
  * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
- * (1.0.55, asking first only) it may name the group that handles the request, from each group's sentence: the card then
- * proposes it, and the visitor chooses. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
+ * (1.0.55, asking first or, 1.0.56, when a request finds its group by itself) it may name the group that handles the
+ * request, from each group's sentence and topics: the card then proposes it, and the visitor chooses, or it goes there when
+ * nothing the visitor wrote points elsewhere. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
  */
-export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = [], sector?: OrganizationSector): ToolDef {
+export function handoffToolFor(confirm: boolean, groups: { name: string; description: string; topics?: string[] }[] = [], sector?: OrganizationSector): ToolDef {
   const general = sector === "general";
-  if (!confirm) return general ? handoffToolDefGeneral : handoffToolDef;
-  const propose = general ? proposeToolDefGeneral : proposeToolDef;
-  if (!groups.length) return propose;
-  const list = groups.map((g) => (g.description.trim() ? `${g.name}: ${g.description.trim()}` : g.name)).join("; ");
+  const def = confirm ? (general ? proposeToolDefGeneral : proposeToolDef) : general ? handoffToolDefGeneral : handoffToolDef;
+  if (!groups.length) return def;
+  const list = groups
+    .map((g) => {
+      const what = [g.description.trim(), g.topics?.length ? `(${g.topics.slice(0, TOPICS_TOLD).join(", ")})` : ""].filter(Boolean).join(" ");
+      return what ? `${g.name}: ${what}` : g.name;
+    })
+    .join("; ");
   return {
-    ...propose,
+    ...def,
     parameters: {
       type: "object",
       properties: {
@@ -287,6 +295,9 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
     ...(r.opensAt !== undefined ? { opensAt: r.opensAt } : {}),
     // A group request's own contacts (1.0.55), as the visitor's own request answers: shown at the end of its wait.
     ...(r.contacts ? { contacts: r.contacts } : {}),
+    // Gone to a group by itself (1.0.56): which, and the card to change it.
+    ...(r.team ? { team: r.team } : {}),
+    ...(r.change ? { change: r.change } : {}),
   };
 }
 

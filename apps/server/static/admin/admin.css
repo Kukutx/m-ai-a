@@ -18,7 +18,8 @@
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
 *{box-sizing:border-box}
-html{background:var(--bg)}
+/* The scroll bar keeps its room, so nothing moves sideways when a page grows past the window or gets shorter. */
+html{background:var(--bg);scrollbar-gutter:stable}
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--text-sm)/1.5 var(--font-text);-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-underline-offset:2px}
 code,pre,.mono{font-family:var(--font-mono);font-size:.78125rem}
@@ -158,6 +159,14 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
   .grid>.stat:not(.kpi){padding:var(--space-4)}
   .grid>.stat:not(.kpi) .v{font-size:min(1.5rem,20cqi)}
 }
+/* The figures with an icon and lines of detail need their room in the reader's text size, not in px (1.0.56): the steps
+   for three and for five to a row again in rem (542 and 914 px at the browser's usual 16 px, so nothing changes there).
+   At 125 % text a 1366 px laptop shows Overview's five as three and two, where five in a row cut their words. */
+@container tiles (max-width:33.874rem){.grid.grid:has(>.kpi)>*:nth-child(n){--cols:1}}
+@container tiles (min-width:33.875rem) and (max-width:57.124rem){
+  .grid.grid:has(>.kpi:nth-child(5):last-child)>*:nth-child(n){--cols:2}
+  .grid.grid:has(>.kpi:nth-child(5):last-child)>*:nth-child(-n+3){--cols:3}
+}
 .grid>.card{margin:0}
 /* A detail too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
@@ -167,6 +176,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    tile narrower than its longest one is as wide as it, so it takes a row of its own rather than splitting it. */
 .stat .v,.stat .k{overflow-wrap:normal}
 .grid>.stat{min-width:min-content}
+/* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
+.grid>.kpi{overflow-wrap:break-word}
 /* Each cell draws its own line: collapsed ones are shared, and a cell that stays in view (the actions) covered half of its. */
 table{width:100%;border-collapse:separate;border-spacing:0}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
@@ -750,7 +761,11 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .chart-max{position:absolute;top:0;left:0;font-size:.71875rem;color:var(--muted)}
 .chart-ticks{display:flex;justify-content:space-between;font-size:.71875rem;color:var(--muted);margin-top:4px}
 .chart-tip{position:absolute;top:0;width:max-content;max-width:min(260px,100%);background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-control);box-shadow:var(--shadow-lg);padding:6px 10px;font-size:.78125rem;pointer-events:none;white-space:normal}
-.attention{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+/* Each line's number in a column of its own: a long text wraps beside it, not under it. */
+.attention{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px var(--space-2)}
+.attention>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:0;align-items:baseline}
+.attention>li>.badge{margin-top:0;justify-self:start}
+.attention>li>:not(.badge){grid-column:2}
 :is(details.fold,details.small:not(.fm-more))>summary{cursor:pointer;list-style:none}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary h2{display:inline;margin:0}
@@ -972,7 +987,7 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .sf-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .sf-tab-name{flex:1;min-width:0}
 .sf-mark{flex:none;min-width:1ch;font-weight:700;text-align:center}
-.sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:1}
+.sf-mark.changed{color:var(--accent);font-size:1.25rem;line-height:0}
 .sf-mark.bad{color:var(--danger)}
 .sf-main{min-width:0;overflow:auto;padding:var(--space-6) var(--space-8) var(--space-8);scroll-padding:var(--space-6)}
 .sf-panel{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5)}
@@ -1262,3 +1277,18 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 .alerts-panel>p[role=status]:empty{display:none}
 .alerts-panel>p.alerts-device:empty{display:none}
 .alerts-panel>p.alerts-device.warn{color:var(--warn);background:var(--warn-soft);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small)}
+
+/* Groups of people who answer (views/teams.js), besides inbox.css .rp- and .tm-. Who chooses a request's group: the two
+   answers side by side where they fit. */
+.tm-choice{all:unset;display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:4px 24px}
+.tm-choice>legend{grid-column:1/-1;padding:0}
+.tm-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
+.tm-period .help-text{flex-basis:100%}
+.tm-period .period{margin:0}
+/* A group's topics, under its text: they wrap in its column and do not widen it. */
+.tm-topics{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
+@media (min-width:761px){.tm-topics{width:0;min-width:max(100%,20rem)}}
+.tm-topics>li:not(.tm-rest){max-width:100%;padding:2px 9px;border-radius:var(--radius-pill);background:var(--code);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
+.tm-topics>li[hidden]{display:none}
+.tm-more{padding:2px 8px;font-size:.8125rem}
+@media (hover:none){.tm-more{min-height:44px}.tm-choice label.check{min-height:44px;align-items:center}}

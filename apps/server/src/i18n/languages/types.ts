@@ -102,6 +102,11 @@ export interface Messages {
    */
   teamCard: { pick: string; suggested: string; unavailable: string; any: string };
   /**
+   * A request that goes to a group by itself (1.0.56): `by`, which one (`{team}`, its name), said before Yes on the card and
+   * before the text of the request, also of one not passed on; the button and card to change it, and to leave it so.
+   */
+  teamAuto: { by: string; change: string; keep: string };
+  /**
    * The office's contacts on the card of a run while nobody of the team can answer (1.0.54, the `handoff.proposed` run
    * event's `contacts`), so the card is all in the visitor's language: the contact page (when the assistant gives its link
    * no text of its own), a phone call, an e-mail, and what screen readers hear after a link that opens a new tab. The
@@ -211,6 +216,15 @@ export interface ChannelMessages {
    */
   moved: string;
   movedQueue: string;
+  /**
+   * Moved while nobody can answer there now (1.0.56), for the widget too (`message` of the move's event): `movedBack`
+   * outside the hours, `{when}` someone is back (as handoffRecorded); `movedSoon` within them; `movedQueueBack` and
+   * `movedQueueSoon` for the general queue.
+   */
+  movedBack: string;
+  movedSoon: string;
+  movedQueueBack: string;
+  movedQueueSoon: string;
   cancelled: string;
   /** The person chose to go on with the assistant (the card's «no»). */
   offerNo: string;

@@ -23,6 +23,7 @@ export interface AssistantRefs {
   templateId?: string | null;
   suggestionSources?: { feedSourceId: string | null };
   officialSources?: { domains: string[] };
+  handoff?: { teamIds?: string[] | null | undefined };
 }
 
 /** A listed website refused (refusedDomains): its index in the list, and why. */
@@ -51,6 +52,7 @@ const LINKED = [
   { field: "actionIds", table: "actions", what: "actions", one: "action", reason: "unknown_action" },
   { field: "mcpServerIds", table: "mcp_servers", what: "MCP servers", one: "MCP server", reason: "unknown_mcp_server" },
   { field: "playbookIds", table: "playbooks", what: "playbooks", one: "playbook", reason: "unknown_playbook" },
+  { field: "handoff.teamIds", table: "teams", what: "groups", one: "group", reason: "unknown_team" },
 ] as const;
 
 /** The ids of `ids` the tenant has no row of in `table`. */
@@ -61,7 +63,7 @@ async function missingIds(sql: Tx, tenantId: string, table: (typeof LINKED)[numb
   return ids.filter((id) => !found.has(id));
 }
 
-/** Refuses (400) a template, feed, playbook, MCP server, action, model alias or knowledge source the tenant does not have. */
+/** Refuses (400) a template, feed, playbook, MCP server, action, model alias, knowledge source or group the tenant does not have. */
 export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs): Promise<void> {
   const refused = refusedDomains(input.officialSources?.domains ?? []);
   if (refused.length)
@@ -81,7 +83,7 @@ export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tena
   // the form was open: untick it, or read the assistant again).
   const missing: ((typeof LINKED)[number] & { missing: string[] })[] = [];
   for (const l of LINKED) {
-    const ids = await missingIds(sql, tenantId, l.table, input[l.field]);
+    const ids = await missingIds(sql, tenantId, l.table, l.field === "handoff.teamIds" ? (input.handoff?.teamIds ?? undefined) : input[l.field]);
     if (ids.length) missing.push({ ...l, missing: ids });
   }
   if (missing.length)

@@ -22,10 +22,36 @@ const api = (request) => async (method, path, data) => {
 async function clean(request) {
   const call = api(request);
   for (const t of (await call("GET", "/teams")).teams) await call("DELETE", `/teams/${t.id}`);
-  await call("PUT", "/team-settings", { label: "groups" });
+  await call("PUT", "/team-settings", { label: "groups", choice: "visitor" });
 }
 
 test.afterEach(({ request }) => clean(request));
+
+test("the groups page: the topics wrap in their column, who chooses is saved, the period changes the numbers in place", async ({ page, request }) => {
+  const call = api(request);
+  const topics = ["Carta d'identità", "Residenza", "Cambio di indirizzo", "Certificati", "Stato civile", "Elettorale", "AIRE", "Matrimoni", "Nascite"];
+  await call("POST", "/teams", { name: "Anagrafe", description: "Certificati e residenza", topics });
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page, { lang: "it" });
+  await openPage(page, "teams");
+  const main = page.locator("section.page:not(.pending)");
+  const row = main.locator("tbody tr", { hasText: "Anagrafe" });
+  // Eight topics and the rest behind a button; they never push the other columns into two lines.
+  await expect(row.locator(".tm-topics>li:visible")).toHaveCount(9);
+  await row.getByRole("button", { name: "Altri 1" }).click();
+  await expect(row.getByText("Nascite")).toBeVisible();
+  const box = await row.locator(".tm-topics").boundingBox();
+  expect(box.width).toBeGreaterThanOrEqual(319);
+  expect((await row.locator("td.row").boundingBox()).width).toBeLessThan(200);
+  expect(await row.locator("td.row .btn").evaluateAll((all) => new Set(all.map((el) => Math.round(el.getBoundingClientRect().top + el.offsetHeight / 2))).size)).toBe(1);
+  await main.getByRole("radio", { name: "Automatico, per argomento" }).check();
+  await expect.poll(async () => (await call("GET", "/teams")).choice).toBe("auto");
+  const days = main.getByRole("group", { name: "Periodo" });
+  await expect(days.getByRole("button", { pressed: true })).toHaveText("30 giorni");
+  await days.getByRole("button", { name: "7 giorni" }).click();
+  await expect(days.getByRole("button", { pressed: true })).toHaveText("7 giorni");
+  await expect(row).toContainText("Nessuna richiesta");
+});
 
 test("the offices page: none at first, one added with its members and own hours, changed, deleted", async ({ page, request }) => {
   const call = api(request);
