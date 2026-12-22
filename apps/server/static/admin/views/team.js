@@ -1,4 +1,5 @@
 // ------------------------------------------------------------------ team and sign-in
+import { registering } from "../lib/alerts.js";
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
@@ -185,12 +186,30 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   ];
 }
 
+/**
+ * Whether alerts reach a person with the console closed (1.0.56), for who may answer requests and has signed in. With
+ * `joining`, their computer registering now, it is not said before that ends, and read again then.
+ */
+function alertsLine(u, joining) {
+  if (u.alertsOn === undefined) return null;
+  const line = h("div", { class: "small muted", style: "min-width:8em" });
+  const say = (on) => (line.textContent = on ? tx("Alerts with the console closed: on") : tx("Alerts with the console closed: off"));
+  if (!joining) say(u.alertsOn);
+  else
+    void joining
+      .then(() => api("GET", "/users"))
+      .then((users) => say(users.find((x) => x.id === u.id)?.alertsOn), () => {});
+  return line;
+}
+
 async function backToRow(id) {
   await route();
   document.querySelector(`section.page:not(.pending) tr[data-user="${id}"]`)?.focus();
 }
 
 export async function team(main) {
+  // This computer registering for alerts with a new sign-in: the line of the person signed in waits for it.
+  const joining = registering();
   const [users, sso, methods, settings, widgets] = await Promise.all([
     api("GET", "/users"),
     api("GET", "/sso"),
@@ -257,6 +276,7 @@ export async function team(main) {
           { "data-label": tx("Status") },
           u.disabled ? h("span", { class: "badge bad", text: tx("disabled") }) : u.lastLoginAt ? h("span", { class: "badge ok", text: tx("active") }) : h("span", { class: "badge warn", text: tx("invited") }),
           u.signInHeld ? [h("span", { class: "badge warn", text: tx("sign-in held") }), h("div", { class: "small muted", text: tx("Unlock lets them try again at once.") })] : null,
+          alertsLine(u, self && !u.alertsOn ? joining : null),
         ),
         h(
           "td",

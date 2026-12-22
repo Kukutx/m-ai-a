@@ -1186,7 +1186,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       // An older page saves a group without topics: they stay. An empty list takes them away.
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", revision: 0 }, 200)).topics).toEqual(["TARI", "IMU"]);
       expect((await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", topics: [], revision: 1 }, 200)).topics).toEqual([]);
-      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "sport"] }, 400);
+      const wrong = await admin("POST", "/teams", { name: "Sportello", topics: ["informazioni", "PAS", "sport"] }, 400);
       expect(wrong.error.details).toMatchObject({ reason: "team_topic", topics: ["informazioni"] });
       await admin("GET", "/teams?days=8", undefined, 400);
       expect((await config("main")).handoff.auto).toBe(true);
@@ -1700,6 +1700,31 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       await online(people.tributi.id, false);
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a return is told in the time of its own hours, and none for a destination where someone answers now (1.0.56)", async () => {
+    const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const day = (timeZone: string, from: string, to: string) => ({ timeZone, weekly: {}, exceptions: [{ date, ranges: [{ from, to }] }] });
+    // The same moment by two clocks: midnight in UTC is nine in the morning in Tokyo.
+    await team("Tokyo", { hours: day("Asia/Tokyo", "09:00", "10:00") });
+    await team("Londra", { hours: day("UTC", "00:00", "01:00") });
+    try {
+      await openAllWeek();
+      const returns = async () => (await config("main")).handoff.returns as { teams: (string | null)[]; at: string | null; texts: Record<string, string> }[];
+      const all = await returns();
+      const of = (name: string | null) => all.find((r) => r.teams.includes(name))!;
+      expect([of("Tokyo").at, of("Londra").at, of(null).at]).toEqual([`${date}T00:00:00.000Z`, `${date}T00:00:00.000Z`, null]);
+      expect(of("Tokyo").texts.it).toMatch(/\D9:00\.$/);
+      expect(of("Londra").texts.it).toMatch(/\D0?0:00\.$/);
+      // Someone of the general queue is there: nothing to say of it.
+      await online(people.tributi.id, true);
+      expect((await config("main")).handoff.availability).toMatchObject({ open: true });
+      expect((await returns()).map((r) => r.teams).sort()).toEqual([["Londra"], ["Tokyo"]]);
+    } finally {
+      await online(people.tributi.id, false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
       await removeTeams();
     }
   });
