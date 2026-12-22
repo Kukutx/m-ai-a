@@ -22,8 +22,10 @@ function usable(el: HTMLElement): boolean {
   return typeof el.checkVisibility === "function" ? el.checkVisibility() : true
 }
 
+/** Never a «?», nor the close button that the header holds before the content (DialogHeader). */
+const SKIPPED = new Set(["field-help", "dialog-close"])
 const firstOf = (box: HTMLElement, selector: string) =>
-  [...box.querySelectorAll<HTMLElement>(selector)].find((el) => usable(el) && el.dataset.slot !== "field-help") ?? null
+  [...box.querySelectorAll<HTMLElement>(selector)].find((el) => usable(el) && !SKIPPED.has(el.dataset.slot ?? "")) ?? null
 
 const isFilter = (el: HTMLElement) => el instanceof HTMLInputElement && el.type === "search" && !el.closest("form")
 

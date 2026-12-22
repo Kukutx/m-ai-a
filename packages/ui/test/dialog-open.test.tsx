@@ -296,6 +296,24 @@ describe("a dialog's header and its close button", () => {
     expect(dialog.className).toContain("roomy:has-[>[data-slot=dialog-header]]:scroll-pt-");
   });
 
+  it("opens on its first control, not on the close button its header holds before the content", async () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete the source?</DialogTitle>
+            <DialogDescription>Its documents go with it.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button type="button">Cancel</button>
+            <button type="button">Delete</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })));
+  });
+
   it("without a header of its own, keeps the close button in the dialog's corner", () => {
     titled(false);
     const close = screen.getByRole("button", { name: "Close" });
