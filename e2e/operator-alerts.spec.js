@@ -506,37 +506,65 @@ async function takenOver(page) {
 }
 
 test("the sign-in ending while a reply is being written does not cut into it: «Sign in again» waits for a pause, and takes none of it", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);
   await prepare(page);
   const id = await signInAs(page, "agent");
   const { v, reply } = await takenOver(page);
   const again = page.getByRole("dialog", { name: "Sign in again" });
-  await reply.click();
-  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
-  // The visitor writes: the page reads the request again, is refused, and goes on reading every 2.5 s.
-  const refused = page.waitForResponse((r) => r.url().includes(`/v1/admin/conversations/${v.id}`) && r.status() === 401, { timeout: 30_000 });
-  expect(await writes(page, v, "C'è qualcuno?")).toBe(201);
-  const text = "Buongiorno, la carta d'identità si rinnova allo sportello anagrafe, ogni mattina dalle nove a mezzogiorno. ";
-  await reply.pressSequentially(text, { delay: 130 });
-  await refused;
+  const gone = () => expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
+  let refused = 0;
+  page.on("response", (r) => r.status() === 401 && r.url().includes(`/v1/admin/conversations/${v.id}`) && refused++);
+  let text = "";
+  const types = async (more) => {
+    text += more;
+    await reply.pressSequentially(more, { delay: 130 });
+  };
+  await types("Buongiorno, ");
+  // The sign-in ends and the visitor writes, while they go on: the page reads the request again and is refused.
+  const [, wrote] = await Promise.all([
+    types("la carta d'identità si rinnova allo sportello anagrafe, ogni mattina dalle nove a mezzogiorno. "),
+    withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`).then(() => writes(page, v, "C'è qualcuno?")),
+  ]);
+  expect(wrote).toBe(201);
+  for (let i = 0; refused < 2 && i < 20; i++) await types("Porti un documento. ");
+  expect(refused).toBeGreaterThan(1);
   await expect(reply).toHaveValue(text);
   await expect(again).toHaveCount(0);
   // A pause: it asks now, and what is typed on goes nowhere, least of all into the key.
-  await expect(again).toBeVisible({ timeout: 15_000 });
+  await expect(again).toBeVisible({ timeout: 20_000 });
   await page.keyboard.type("Porti una foto");
   await expect(again.locator("input").first()).toHaveValue("");
   // Closed, the person goes on writing where they were.
   await page.keyboard.press("Escape");
-  await expect(again).toHaveCount(0);
+  await gone();
   await expect(reply).toBeFocused();
   await page.keyboard.type("Porti una foto.");
   await expect(reply).toHaveValue(`${text}Porti una foto.`);
-  // A question to the help, sent with Enter, asks: that is what they want now.
+  // What the page sends by itself does not ask, nor what it looks up as they type.
+  const sends = (method, path) => page.evaluate(([method, path]) => import("/admin/lib/ui.js").then(({ api }) => api(method, path, {}).then(() => null, (err) => err.status)), [method, path]);
+  await page.waitForTimeout(1600);
+  expect(await sends("POST", "/me/reads")).toBe(401);
+  const lookedUp = page.waitForResponse((r) => r.url().endsWith("/v1/admin/model-connections/models") && r.status() === 401);
+  await page.evaluate(async () => {
+    const { api } = await import("/admin/lib/ui.js");
+    const look = () => setTimeout(() => api("POST", "/model-connections/models", {}).catch(() => {}), 250);
+    document.activeElement.addEventListener("input", look, { once: true });
+  });
+  await page.keyboard.type("!");
+  await lookedUp;
+  await page.waitForTimeout(500);
+  await gone();
+  // A question to the help, sent with Enter, does: that is what they want now. So does a save that comes after a question.
   await page.locator(".side .help-open").click();
   await page.locator("#help-q").pressSequentially("How do I pause the chat?");
-  await expect(again).toHaveCount(0);
+  await gone();
   await page.keyboard.press("Enter");
+  await expect(again).toBeVisible();
+  await page.keyboard.press("Escape");
+  await gone();
+  await page.waitForTimeout(1600);
+  expect(await sends("PATCH", "/settings")).toBe(401);
   await expect(again).toBeVisible();
 });
 
