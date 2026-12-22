@@ -166,16 +166,17 @@ export function sameOwner(next) {
   return true;
 }
 
-/** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data }. */
+/** Moves this tab's sign-in into the cookie: the credential stops working at once. Resolves to { ok, status, data } (status 0: no answer). */
 export async function handOver(credential) {
   const res = await fetch("/auth/console-session/handover", {
     method: "POST",
     headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", [CONSOLE_HEADER]: "1" },
     body: "{}",
-  });
-  const data = await res.json().catch(() => null);
-  if (res.ok) useSession(data.session);
-  return { ok: res.ok, status: res.status, data };
+  }).catch(() => null);
+  const data = await res?.json().catch(() => null);
+  const ok = res?.ok === true && !!data?.session;
+  if (ok) useSession(data.session);
+  return { ok, status: res?.status ?? 0, data };
 }
 
 /** The new console is the one this browser opens. */

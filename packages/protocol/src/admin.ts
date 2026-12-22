@@ -4635,6 +4635,11 @@ export const Me = z.object({
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional(), frame: ConsoleFrameShown.nullable().optional() }),
   /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
+  /**
+   * The provider's console is at `/console/platform` (1.0.56): only for an operator, where the new console is served. The
+   * classic console takes an operator there after the sign-in, and has it in its menu. Left out for everyone else.
+   */
+  providerConsole: z.literal(true).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

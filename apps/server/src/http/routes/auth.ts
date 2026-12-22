@@ -64,7 +64,7 @@ import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
-import { clearSessionCookie } from "../consoleSession.js";
+import { clearSessionCookie, cookieSessionsRefused } from "../consoleSession.js";
 import { hasLiveCookieSession } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
@@ -325,6 +325,8 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         tenantName: t?.name ?? "", tenantNameFromSetup: t ? await hasFirstRunName(sql, { id: a.tenantId, name: t.name }, cfg) : false, widgetScope: a.widgetScope ?? null, publicName: u?.public_name ?? null, visitorName: u ? visitorNameOf(u) : null,
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0 },
+        // Where the new console signs in: the classic one opens the provider's console there for its staff.
+        ...(a.platformRole && newConsoleOn(cfg) && !cookieSessionsRefused(cfg) ? { providerConsole: true as const } : {}),
       });
     });
 

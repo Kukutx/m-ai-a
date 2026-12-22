@@ -2,8 +2,9 @@
 // signed in, signing out in one tab ends the others, and no page can read the session. First with an admin key against
 // the preview (e2e/preview.js); then the provider's console (CONSOLE_PREVIEW=platform: a server of its own started here,
 // with the real platform API): an operator's first sign-in from their invitation, a customer entered with a code in a
-// tab of its own that survives a reload and ends with the operator's session, and a customer's person, who gets no
-// session there and goes on in the classic console.
+// tab of its own that survives a reload and ends with the operator's session, an operator who signs in to the classic
+// console and is at the customers with that one sign-in, and a customer's person, who gets no session there and goes on in
+// the classic console.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -223,6 +224,67 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(banner(next)).toHaveCount(inside ? 1 : 0);
   });
 
+  /** Signs in to the classic console, at `address`, with the password and a code of the app. */
+  const classicSignIn = async (page, op, address = "/admin/") => {
+    await page.goto(address);
+    await page.getByLabel(/e-?mail/i).first().fill(op.email);
+    await page.locator('input[type="password"]').first().fill(PW);
+    await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+    await page.locator('input[name="code"]').fill(await freshCode(op));
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+  };
+  const customers = (p) => p.getByRole("heading", { name: "Customers", level: 1 });
+  const inClassicMenu = (p) => p.locator("nav.nav").getByRole("button", { name: "Customers" });
+
+  test("an operator who signs in to the classic console is at the customers, with that one sign-in", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await classicSignIn(page, op);
+    await expect(customers(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/console/platform");
+    expect(await consoleCookie(context)).toMatchObject({ httpOnly: true, sameSite: "Strict" });
+    expect(await readable(page)).not.toMatch(/ga_c[cs]_|[A-Za-z0-9_-]{32,}/);
+    await page.reload();
+    await expect(customers(page)).toBeVisible();
+    // One session, not two: the classic console's went with the move.
+    expect(await withTestDatabase((sql) => sql`SELECT carrier FROM console_sessions s JOIN console_users u ON u.id = s.user_id WHERE u.email = ${op.email}`, platform.database)).toEqual([{ carrier: "cookie" }]);
+  });
+
+  test("with a page of the classic console in the address the operator stays there, and its menu leads to the customers", async ({ page, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await classicSignIn(page, op, "/admin/#/account");
+    await expect(page.locator("#page-title")).toHaveText("My account");
+    await page.reload();
+    await expect(page.locator("#page-title")).toHaveText("My account");
+    await inClassicMenu(page).click();
+    await expect(customers(page)).toBeVisible();
+  });
+
+  test("an operator whose sign-in cannot move stays signed in to the classic console, with the customers in its menu", async ({ page, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await classicSignIn(page, op, "/admin/#/account");
+    await expect(page.locator("#page-title")).toHaveText("My account");
+    // As if they had come through the identity provider.
+    await withTestDatabase((sql) => sql`UPDATE console_sessions SET method = 'sso' WHERE user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
+    allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+    await page.goto("/admin/#/");
+    await page.reload();
+    await expect(page.locator("#page-title")).toBeVisible();
+    await expect(inClassicMenu(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/admin/");
+    await inClassicMenu(page).click();
+    await expect(signInField(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/console/platform");
+    // Their classic sign-in is still there to go back to.
+    await page.goto("/admin/#/account");
+    await expect(page.locator("#page-title")).toHaveText("My account");
+  });
+
   test("a customer's person gets no session there, and goes on in the classic console with the same password", async ({ page, context, request }) => {
     const { adminKey } = await byToken(request, "POST", "/tenants", { name: "Seaside Town" });
     const admin = async (path, data) => (await request.post(`/v1/admin${path}`, { headers: { authorization: `Bearer ${adminKey}` }, data })).json();
@@ -244,5 +306,10 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.locator('input[type="password"]').first().fill(PW);
     await page.getByRole("button", { name: /^(Sign in|Accedi)$/ }).first().click();
     await expect(page.locator(".login")).toHaveCount(0);
+    // They stay there, and nothing in its menu speaks of the provider's customers.
+    await expect(page.locator("#page-title")).toBeVisible();
+    await expect(inClassicMenu(page)).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe("/admin/");
+    expect(await consoleCookie(context)).toBeUndefined();
   });
 });

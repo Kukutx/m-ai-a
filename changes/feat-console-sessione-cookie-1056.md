@@ -7,6 +7,8 @@
 
 - **Inside a customer's console, a reload stays inside.** Entering a customer's console from the provider's console no longer gives the page a token: the tab names its support session, which counts only beside the operator's own session in that browser. `POST /v1/platform/tenants/{id}/enter` and `POST /v1/platform/support-grants/{id}/enter` answer `session` to every operator, and `token` only to one whose own session is in `Authorization`, as before.
 
+- **An operator who signs in to the classic console is at the customers at once.** Where the new console is served, a sign-in of the provider's staff at `/admin/` moves to the provider's console by itself, without a second one. `/admin/#/account` and the other pages of the classic console they may open still open there, and its menu has **Customers**. With single sign-on, or a passkey as the only second factor, the operator stays in the classic console for now. Nothing changes for customers. `GET /v1/admin/me` has `providerConsole: true` for an operator there.
+
 ### Changed
 
 - **Signing out ends every tab.** Signing out of the new console in one tab signs out the others at once, and closes the customers' consoles the operator had open. Signing in again in one tab brings the others along; if it is someone else, they start afresh.

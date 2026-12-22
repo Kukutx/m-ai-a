@@ -13,21 +13,31 @@ export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm)
 /** Owner-only actions (retention, deleting assistants and widgets, admin keys); admin keys count as owners. */
 export const isOwner = () => me?.role === "owner";
 
+/** The provider's console: the customers. */
+const PROVIDER_CONSOLE = "/console/platform";
+/** The page of this console the address asks for, when it is one this person may open. */
+const askedPage = () => {
+  const page = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
+  return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm) ? page : null;
+};
+
 export async function signedIn() {
   // Whoever was here before: their requests on the way are cancelled and what was kept for them forgotten, first.
   changeIdentity();
   me = null;
   me = await api("GET", "/me");
-  // This browser chose the new console: what the address asked is done (a sign-in), so the sign-in moves there.
-  if (getKey() && prefersNew() && (await newConsoleOffered()) && (await handOver(getKey())).ok) {
+  // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
+  // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
+  // cannot move (single sign-on, a passkey as the only second factor) goes on here.
+  const toProvider = me.providerConsole === true && !askedPage();
+  if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
     sessionStorage.removeItem(KEY);
-    location.assign(`/console/${location.hash}`);
+    location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
     return;
   }
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
-  const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
-  if (!VIEWS[current] || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}`;
+  if (!askedPage()) location.hash = `#/${first ? first[0] : "overview"}`;
   render();
 }
 
@@ -236,6 +246,21 @@ export async function tryNewConsole() {
   }
   preferNew();
   location.assign("/console/");
+}
+
+/**
+ * "Customers", in the menu of the provider's staff: the provider's console, with this tab's sign-in moved there when it
+ * can be. When it cannot, that console asks for a sign-in of its own, and this one stays for whoever comes back.
+ */
+export async function openProviderConsole() {
+  if (!(await mayLeave())) return;
+  const key = getKey();
+  if (key) {
+    // As in tryNewConsole: nothing still on its way carries the credential the hand-over ends.
+    changeIdentity();
+    if ((await handOver(key)).ok) sessionStorage.removeItem(KEY);
+  }
+  location.assign(PROVIDER_CONSOLE);
 }
 
 // ------------------------------------------------------------------ confirming again

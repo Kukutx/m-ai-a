@@ -3,7 +3,8 @@
  * On a real database (TEST_DATABASE_URL; the schema is dropped and recreated): a customer's own owner or admin key is
  * refused there (and the console sends them to the classic one), with nothing of their sign-in used up and no session
  * left; the classic console works as with the preview off; an operator signs in into the browser's cookie, which
- * survives a reload and ends as every other session; and an operator and a support session use the new console.
+ * survives a reload and ends as every other session; an operator who signs in to the classic console is taken into the new
+ * one with that sign-in, and nobody else is; and an operator and a support session use the new console.
  */
 import type { PlatformRole } from "@m-ai-a/protocol";
 import { Secret, TOTP } from "otpauth";
@@ -45,6 +46,10 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
   let n = 0;
   const CONSOLE = { "x-m-ai-a-console": "1" };
 
+  /** What the classic console asks to move its sign-in into the browser's cookie. */
+  const handOver = (credential: string | null, o: { cookie?: string; h?: Record<string, string | null> } = {}) =>
+    c.page(o.cookie ?? null, "POST", "/auth/console-session/handover", { body: {}, h: { ...(credential ? { authorization: `Bearer ${credential}` } : {}), ...o.h } });
+
   /** A call as the new console makes it (its header), or as the classic console does (none). */
   const call = async (token: string, method: string, path: string, headers: Record<string, string> = CONSOLE) => {
     const r = await t.app.request(path, { method, headers: { authorization: `Bearer ${token}`, ...headers } });
@@ -83,19 +88,22 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     await t?.close();
   });
 
-  it("keeps the classic console as with the preview off: nothing offered, no session moved into the browser's cookie", async () => {
+  it("keeps the classic console as with the preview off for a customer: nothing offered, no sign-in of theirs moved into the browser's cookie", async () => {
     const methods = await t.auth("/auth/methods");
     expect(methods.status).toBe(200);
     expect(methods.body.consolePreview).toBeUndefined();
     const owner = await t.user("owner");
-    // A classic session, an operator's included, is never handed over here: the page signs in by itself.
-    for (const bearer of [owner.token, (await operator("operations")).token, t.adminKey]) {
-      const over = await c.page(null, "POST", "/auth/console-session/handover", { body: {}, h: { authorization: `Bearer ${bearer}` } });
-      expect([over.status, over.headers.get("set-cookie")]).toEqual([404, null]);
+    // Their sign-in, a key, a word that is neither and no credential at all: the answer of a route that does not exist.
+    const unknown = await c.page(null, "POST", "/auth/console-session/no-such-route", { body: {} });
+    for (const credential of [owner.token, t.adminKey, "ga_cs_not_a_session_at_all", "ga_ak_not_a_key_at_all", "something else", null]) {
+      const over = await handOver(credential);
+      expect([credential, over.status, over.body.error.message, over.headers.get("set-cookie")]).toEqual([credential, 404, unknown.body.error.message, null]);
     }
+    expect(await t.sql`SELECT 1 FROM audit_log WHERE action LIKE 'auth.console-handover%' AND actor_id = ${owner.id}`).toHaveLength(0);
     const classic = await call(owner.token, "GET", "/v1/admin/me", {});
-    expect([classic.status, classic.body.type]).toEqual([200, "user"]);
+    expect([classic.status, classic.body.type, classic.body.providerConsole]).toEqual([200, "user", undefined]);
     expect((await call(t.adminKey, "GET", "/v1/admin/assistants", {})).status).toBe(200);
+    expect((await call(t.adminKey, "GET", "/v1/admin/me", {})).body.providerConsole).toBeUndefined();
   });
 
   it("refuses the new console to a customer's own owner and admin key, and lets the sign-in made there end", async () => {
@@ -165,6 +173,117 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect((await c.admin(two, "POST", "/logout")).status).toBe(204);
     for (const r of [await c.admin(one, "GET", "/me"), await provider(one, "GET", "/tenants")]) expect([r.status, reasonOf(r)]).toEqual([401, "session_ended"]);
     expect((await c.page(one.cookie, "GET", "/auth/console-session")).body).toEqual({ session: null });
+  });
+
+  // ------------------------------------------------------------------ an operator who signs in to the classic console
+
+  /** An operator signed in to the classic console (/admin/) with their password and a code: that sign-in's token. */
+  const classicSignIn = async (who: Someone): Promise<string> => {
+    const first = await t.auth("/auth/password", { email: who.email, password: PW }, { ip: c.ip() });
+    const last = first.body.next === "second-factor" ? await t.auth("/auth/second-factor", { pending: first.body.pending, code: await c.freshCode(who.id, who.secret!) }, { ip: c.ip() }) : first;
+    if (last.body.next !== "done") throw new Error(JSON.stringify(last.body));
+    return last.body.token;
+  };
+  const cookieSessionsOf = (id: string) => t.sql`SELECT 1 FROM console_sessions WHERE user_id = ${id} AND carrier = 'cookie'`;
+
+  it("moves an operator's classic sign-in into the cookie, once: the provider's console opens without a second sign-in", async () => {
+    const who = await c.operator(platformId, "operations");
+    const bearer = await classicSignIn(who);
+    // The classic console learns that the provider's console is there, for them.
+    expect((await call(bearer, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: true });
+    const [before] = await t.sql`SELECT expires_at FROM console_sessions WHERE user_id = ${who.id}`;
+
+    // Not for another website's page, nor without the console's header: nothing is moved by that.
+    for (const h of [{ "x-m-ai-a-console": null }, { origin: "https://evil.example" }, { origin: null }, { "sec-fetch-site": "cross-site" }] as Record<string, string | null>[]) {
+      const r = await handOver(bearer, { h });
+      expect([h, r.status, r.headers.get("set-cookie")]).toEqual([h, 403, null]);
+    }
+    const r = await handOver(bearer);
+    expect([r.status, r.body.session]).toEqual([200, expect.objectContaining({ method: "password", factor: "totp", tenantId: platformId, confirmWith: ["totp"] })]);
+    expect(new Date(r.body.session.expiresAt).getTime()).toBe(before!.expires_at.getTime());
+    expect(JSON.stringify(r.body)).not.toMatch(/ga_c[sc]_/);
+    const tab: Tab = { cookie: cookieOf(r)!, id: r.body.session.id };
+    expect((await c.admin(tab, "GET", "/me")).body).toMatchObject({ type: "operator", tenantId: platformId });
+    expect((await provider(tab, "GET", "/tenants")).status).toBe(200);
+    // It confirms as every session in the cookie: moved is not confirmed.
+    const customer = await createTenant(t.sql, "Customer of a moved sign-in");
+    expect(reasonOf(await provider(tab, "PUT", `/tenants/${customer}/management`, { management: "managed" }))).toBe("confirm_required");
+
+    // The token of before is dead, and moves nothing a second time: the session it became stays.
+    expect((await call(bearer, "GET", "/v1/admin/me", {})).status).toBe(401);
+    const again = await handOver(bearer);
+    expect([again.status, again.headers.get("set-cookie")]).toEqual([404, null]);
+    expect((await c.admin(tab, "GET", "/me")).status).toBe(200);
+    expect(await t.sql`SELECT changes FROM audit_log WHERE action = 'auth.console-handover' AND actor_id = ${who.id}`).toEqual([{ changes: { method: "password", factor: "totp" } }]);
+  });
+
+  it("moves it once when it is asked twice at the same moment", async () => {
+    const who = await c.operator(platformId, "viewer");
+    const bearer = await classicSignIn(who);
+    const both = await Promise.all([handOver(bearer), handOver(bearer)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
+    expect(await cookieSessionsOf(who.id)).toHaveLength(1);
+  });
+
+  it("leaves an operator in the classic console when their sign-in cannot confirm in the new one: a passkey alone, single sign-on", async () => {
+    const who = await c.operator(platformId, "support");
+    const bearer = await classicSignIn(who);
+    const passkey = (id: string) => t.sql`INSERT INTO console_passkeys (id, user_id, credential_id, public_key, counter, rp_id, name) VALUES (${id}, ${who.id}, ${"cred-" + id}, '\\x00', 0, 'console.example.com', 'Laptop')`;
+    await passkey("psk_op1");
+    const [app] = await t.sql`SELECT totp_secret_enc FROM console_users WHERE id = ${who.id}`;
+    await t.sql`UPDATE console_users SET totp_secret_enc = NULL, totp_confirmed_at = NULL WHERE id = ${who.id}`;
+    const sso = await operator("operations");
+    for (const token of [bearer, sso.token]) {
+      const r = await handOver(token);
+      expect([r.status, reasonOf(r), r.headers.get("set-cookie")]).toEqual([409, "confirm_unavailable", null]);
+      expect((await call(token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: true });
+    }
+    expect(await cookieSessionsOf(who.id)).toHaveLength(0);
+    // With the app beside the passkey, the same sign-in moves.
+    await t.sql`UPDATE console_users SET totp_secret_enc = ${app!.totp_secret_enc}, totp_confirmed_at = now() WHERE id = ${who.id}`;
+    expect((await handOver(bearer)).body.session.confirmWith).toEqual(["totp"]);
+  });
+
+  it("moves nothing of a sign-in that is over: expired, disabled, no longer an operator", async () => {
+    const ways: [string, (id: string) => Promise<unknown>][] = [
+      ["expired", (id) => t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${id}`],
+      ["disabled", (id) => t.sql`UPDATE console_users SET disabled = true WHERE id = ${id}`],
+      ["no longer an operator", (id) => t.sql.begin((tx) => removeOperator(tx, platformId, id))],
+    ];
+    for (const [how, end] of ways) {
+      const who = await c.operator(platformId, "operations");
+      const bearer = await classicSignIn(who);
+      await end(who.id);
+      const r = await handOver(bearer);
+      expect([how, r.status, r.headers.get("set-cookie"), (await cookieSessionsOf(who.id)).length]).toEqual([how, 404, null, 0]);
+    }
+  });
+
+  it("meets nobody who is both an operator and a customer's person: the database keeps the two apart", async () => {
+    const who = await c.operator(platformId, "operations");
+    const owner = await t.user("owner");
+    const refusal = (q: Promise<unknown>) => q.then(() => "allowed", (e: { detail?: string }) => e.detail);
+    expect(await refusal(t.sql`UPDATE console_users SET email = ${who.email} WHERE id = ${owner.id}`)).toBe("address_is_operator");
+    expect(await refusal(t.sql`UPDATE console_users SET platform_role = 'platform_owner' WHERE id = ${owner.id}`)).toBe("platform_role_outside");
+    const r = await handOver(owner.token);
+    expect([r.status, r.headers.get("set-cookie")]).toEqual([404, null]);
+    expect((await call(owner.token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "user", tenantId: t.tenantId });
+  });
+
+  it("ends the session of the cookie the browser had, the support sessions opened from it included", async () => {
+    const { who, tab } = await signedIn();
+    const customer = await createTenant(t.sql, "Customer with a tab open");
+    await t.sql`UPDATE tenants SET management = 'managed' WHERE id = ${customer}`;
+    const entered = await provider(tab, "POST", `/tenants/${customer}/enter`, { scope: "write", reason: "Checking the assistant for the customer" }, { "x-m-ai-a-code": await c.freshCode(who.id, who.secret) });
+    expect(entered.status, JSON.stringify(entered.body)).toBe(201);
+    const inside: Tab = { cookie: tab.cookie, id: entered.body.session };
+    expect((await c.admin(inside, "GET", "/me")).body.type).toBe("support");
+    const r = await handOver(await classicSignIn(who), { cookie: tab.cookie });
+    expect(r.status).toBe(200);
+    expect(await cookieSessionsOf(who.id)).toHaveLength(1);
+    const now = cookieOf(r)!;
+    expect(reasonOf(await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
+    expect(reasonOf(await c.admin({ cookie: now, id: tab.id }, "GET", "/me"))).toBe("session_changed");
   });
 
   it("gives no cookie and no session to a customer's person: refused at the end, with nothing of theirs used up", async () => {
@@ -302,8 +421,29 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
       const r = await open.app.request("/v1/admin/me", { headers: { authorization: `Bearer ${owner.token}`, ...CONSOLE } });
       expect(r.status).toBe(200);
       expect((await open.auth("/auth/methods")).body.consolePreview).toBe(true);
+      // An owner is taken nowhere by themselves; an operator is, there too.
+      expect(r.body.providerConsole).toBeUndefined();
+      const op = await operator("operations");
+      const theirs = await open.app.request("/v1/admin/me", { headers: { authorization: `Bearer ${op.token}` } });
+      expect(await theirs.json()).toMatchObject({ type: "operator", providerConsole: true });
     } finally {
       await open.close();
+    }
+  });
+
+  it("changes nothing where the new console is off, or cannot sign in (production on plain http)", async () => {
+    const op = await operator("operations");
+    for (const [env, status] of [[{ CONSOLE_PREVIEW: "false" }, 404], [{ CONSOLE_PREVIEW: "platform", NODE_ENV: "production", PUBLIC_BASE_URL: "http://console.internal.example" }, 403]] as [Record<string, string>, number][]) {
+      const app = await consoleApp(DB!, env, { keepSchema: true });
+      try {
+        const me = await app.app.request("/v1/admin/me", { headers: { authorization: `Bearer ${op.token}` } }).then((r) => r.json() as Promise<any>);
+        expect([env, me.type, me.providerConsole]).toEqual([env, "operator", undefined]);
+        const origin = env.PUBLIC_BASE_URL ?? "https://console.example.com";
+        const over = await app.app.request("/auth/console-session/handover", { method: "POST", headers: { authorization: `Bearer ${op.token}`, "content-type": "application/json", origin, ...CONSOLE }, body: "{}" });
+        expect([env, over.status, over.headers.get("set-cookie")]).toEqual([env, status, null]);
+      } finally {
+        await app.close();
+      }
     }
   });
 });

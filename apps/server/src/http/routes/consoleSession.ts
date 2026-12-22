@@ -1,10 +1,10 @@
 /**
  * The console's session in the browser (ADR 0008), only where the new console is served (CONSOLE_PREVIEW `true` or
  * `platform`): off, every route here answers 404 and no cookie is set or read anywhere. The probe says who the cookie is;
- * the hand-over moves a classic console's sign-in into the cookie (`true` only: with `platform` the classic console is as
- * with the preview off); the key sign-in turns a typed admin key into a session (the browser keeps nothing); the
- * keep-alive holds a session while a console page is open (CONSOLE_IDLE_MINUTES). A password sign-in from the new console
- * sets the cookie itself (routes/signIn.ts). Sign out is POST /v1/admin/logout.
+ * the hand-over moves a classic console's sign-in into the cookie (with `platform`, of the provider's staff alone: for
+ * anyone else it is as with the preview off); the key sign-in turns a typed admin key into a session (the browser keeps
+ * nothing); the keep-alive holds a session while a console page is open (CONSOLE_IDLE_MINUTES). A password sign-in from
+ * the new console sets the cookie itself (routes/signIn.ts). Sign out is POST /v1/admin/logout.
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -26,6 +26,7 @@ import {
 import { PER_IP } from "../../auth/limits.js";
 import { newConsoleOn } from "../../config.js";
 import { platformOnly } from "../../platform/consoleGate.js";
+import { platformRoleOf } from "../../platform/organization.js";
 import { requestMeta, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
 import { recordAudit } from "../../lib/audit.js";
 import { ApiError, conflictBecause, forbidden } from "../../lib/errors.js";
@@ -42,9 +43,6 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 const TAG = "Console sign-in";
 const PREVIEW = "Only with `CONSOLE_PREVIEW` on (`true` or `platform`); otherwise `404`.";
-/** The hand-over: the classic console's way into the new one, where that is offered to everyone. */
-const HANDOVER_PATH = "/auth/console-session/handover";
-
 /** The same answer as an unknown route: with the preview off these routes do not exist. */
 const routeNotFound = () => new ApiError(ErrorCode.NotFound, "route not found");
 
@@ -52,8 +50,8 @@ const routeNotFound = () => new ApiError(ErrorCode.NotFound, "route not found");
 export const CONSOLE_SESSION_PATHS = ["/auth/console-session/*", "/v1/admin/session/*"];
 
 export function consoleSessionGate(s: Services): MiddlewareHandler<AppEnv> {
-  return async (c, next) => {
-    if (!newConsoleOn(s.cfg) || (c.req.path === HANDOVER_PATH && !s.cfg.CONSOLE_PREVIEW)) throw routeNotFound();
+  return async (_c, next) => {
+    if (!newConsoleOn(s.cfg)) throw routeNotFound();
     await next();
   };
 }
@@ -87,6 +85,12 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       request_id: meta.requestId, trace_id: "trace_id" in ids ? ids.trace_id : null, changes,
     });
   };
+
+  /**
+   * A credential that is not handed over. With `platform` only a live session of the provider's staff is: every other
+   * credential, whatever it is, gets the answer of a route that does not exist, as with the preview off.
+   */
+  const notHandedOver = () => (cfg.CONSOLE_PREVIEW_PLATFORM ? routeNotFound() : credentialInvalid());
 
   /** A key's session (the hand-over of a typed key, or the key sign-in). */
   const keySession = async (c: Context<AppEnv>, key: string, via: "handover" | "key", meta: RequestMeta) => {
@@ -131,7 +135,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   route(app, {
-      method: "post", path: HANDOVER_PATH, tag: TAG, summary: "Move a classic console sign-in into the browser's cookie",
+      method: "post", path: "/auth/console-session/handover", tag: TAG, summary: "Move a classic console sign-in into the browser's cookie",
       description:
         "With the classic console's credential in `Authorization`: a session token (`ga_cs_…`) becomes a session in the cookie for the same " +
         "person, with the same expiry, sign-in method and second factor, and ends in the same transaction (a copy of it is dead); an admin key " +
@@ -139,7 +143,8 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "in `Set-Cookie`. POST, JSON (`415 json_required`), the console header and an `Origin` equal to the server's (`403 origin`). " +
         "`401 credential_invalid` for a credential that cannot be handed over; `409 confirm_unavailable` for a sign-in that cannot confirm " +
         "actions again in this version (single sign-on, or a person whose only second factor is a passkey): it stays as it was. `403 https_required` in " +
-        "production on a plain http address other than localhost: no session is made in the cookie there. Only with `CONSOLE_PREVIEW=true`; otherwise `404`.",
+        "production on a plain http address other than localhost: no session is made in the cookie there. With `CONSOLE_PREVIEW=platform` only a live session " +
+        "of the provider's staff is moved (1.0.56): any other credential gets `404` and stays as it was. " + PREVIEW,
       auth: "none", body: z.object({}), bodyOptional: true, response: { status: 200, schema: ConsoleSessionStarted },
     },
     async (c) => {
@@ -147,18 +152,21 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
       const meta = requestMeta(c);
       await s.limiter.hit(`auth:console-cookie:${meta.ipKey}`, PER_IP.cookieSignIn.limit, PER_IP.cookieSignIn.seconds);
       const credential = bearer(c);
-      if (!credential) throw credentialInvalid();
+      if (!credential) throw notHandedOver();
       if (hasKeyPrefix(credential, ADMIN_KEY_PREFIX)) {
-        const info = await keySession(c, credential, "handover", meta);
-        if (!info) throw credentialInvalid();
+        // An admin key is a customer's: with `platform` none is looked at.
+        const info = cfg.CONSOLE_PREVIEW_PLATFORM ? null : await keySession(c, credential, "handover", meta);
+        if (!info) throw notHandedOver();
         return c.json({ session: info } satisfies ConsoleSessionStarted);
       }
-      if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw credentialInvalid();
+      if (!hasKeyPrefix(credential, CONSOLE_SESSION_PREFIX)) throw notHandedOver();
       // A refusal for a known person is recorded after the transaction, which it rolls back (the classic sign-in stays).
       let refused: { person: AccountRow; method: string } | null = null;
       const out = await sql.begin(async (tx) => {
         const taken = await takeBearerSession(tx, credential);
-        if (!taken) throw credentialInvalid();
+        if (!taken) throw notHandedOver();
+        // The person's row is locked by now, so a role taken away at this moment counts. Rolled back: their session stays.
+        if (cfg.CONSOLE_PREVIEW_PLATFORM && !(await platformRoleOf(tx, taken.userId))) throw notHandedOver();
         const person = (await accounts.account(taken.userId, tx))!;
         // Stage 1: only sessions that can confirm actions again here (a code, or the password without a second factor).
         if (!confirmWith({ method: taken.method }, person).length) {
