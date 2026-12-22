@@ -452,7 +452,8 @@ export async function channels(main) {
                       { class: "row" },
                       // Icons on a small screen, words on a large one (rowAction); Switch on, the row's main action, and
                       // Delete keep their words.
-                      rowAction(write ? "tools" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
+                      // The sliders of Settings: the wrench is MCP servers' «Tools».
+                      rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
                       write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
