@@ -1201,3 +1201,21 @@ test("the readiness check from the widget editor opens the field to fix in the s
     await removed(request, `widgets/${w.id}`);
   }
 });
+
+// The AI notice (theme.aiNotice) goes through the widget editor untouched: off stays off when only the name changes.
+test("a widget with the AI notice off keeps it off when its name is changed and saved", async ({ page, request }) => {
+  const assistantId = (await anyAssistant(request)).id;
+  const w = await made(request, "widgets", { assistantId, name: `Senza avviso e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"], theme: { aiNotice: "off" } });
+  try {
+    await signIn(page);
+    await page.goto(`/admin/#/widgets?open=${w.id}`);
+    const editor = page.getByRole("dialog", { name: "Edit widget" });
+    await editor.getByRole("textbox", { name: "Name", exact: true }).fill(`${w.name} rinominato`);
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).name).toBe(`${w.name} rinominato`);
+    const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
+    expect(after.theme.aiNotice).toBe("off");
+  } finally {
+    await removed(request, `widgets/${w.id}`);
+  }
+});
