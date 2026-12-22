@@ -166,6 +166,11 @@ describe("a list-like table states its total", () => {
     expect(t("<tr><td><strong>Altri servizi</strong></td><td></td></tr>")).toBeNull();
     expect(t(`<tr><td><a href="/servizi/altri">Altri servizi</a></td><td></td></tr>`)).toBeNull();
     expect(t("<tr><td>Altri servizi in arrivo</td><td>-</td></tr>")).toBeNull();
+    // Each rule alone: a row headed by a header cell, a row with no page of its own, a total row, a row of more cells.
+    expect(t(`<tr><th><a href="/servizi/sezione">Altri servizi</a></th><td>Varie</td></tr>`)).toBeNull();
+    expect(t("<tr><td>Altri servizi in arrivo</td><td>Varie</td></tr>")).toBeNull();
+    expect(t(`<tr><td><a href="/servizi/riepilogo">Totale</a></td><td>Riepilogo</td></tr>`)).toBeNull();
+    expect(t(`<tr><td><a href="/servizi/altro">Altro</a></td><td>Varie</td><td>Nota</td></tr>`)).toBeNull();
     expect(t(`<tr><td><a href="/servizi/nuovo">Servizio in arrivo</a></td><td>n.d.</td></tr>`)).toBeNull();
   });
 
@@ -185,6 +190,7 @@ describe("a list-like table states its total", () => {
       "<p>11 of 57 results</p>",
       "<p>57 servizi trovati</p>",
       "<p>Risultati: 57</p>",
+      "<p>Elementi per pagina: 10</p>",
       `<div><span>1</span> <a href="/servizi/2">2</a></div>`,
       `<ul class="pagination"><li class="active">1</li><li data-page="2">2</li></ul>`,
       `<p><a href="/servizi/elenco?page=2">Pagina seguente »</a></p>`,
@@ -196,6 +202,7 @@ describe("a list-like table states its total", () => {
     // The page states the table's own count, or a count of something else's parts that is not one: the total stays.
     expect(page("<p>11 servizi trovati</p>")).toContain("Totale: 11 voci");
     expect(page("<p>Legge 39/2015, de 1 de octubre</p>")).toContain("Totale: 11 voci");
+    expect(page("<p>Real Decreto 203 de 2 de marzo</p>")).toContain("Totale: 11 voci");
     // A row's own page in the table ("/servizi/2") is no pager.
     expect(extractPage(`<html lang="it"><body><main>${table.replace("/servizi/s2", "/servizi/2")}</main></body></html>`, "https://comune.example.it/servizi").text).toContain("Totale: 11 voci");
   });
