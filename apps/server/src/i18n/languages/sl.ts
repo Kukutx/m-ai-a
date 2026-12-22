@@ -68,6 +68,11 @@ export default {
     availableUntil: "Član ekipe je na voljo do {time}.",
     handoffRecorded: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo {when} in vam bo odgovorila tukaj.",
     handoffRecordedSoon: "Vašo zahtevo smo posredovali ekipi. Trenutno ni na voljo nikogar. Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
+    handoffTo: {
+      sent: "Vašo zahtevo smo posredovali: {team}. Odgovorili vam bodo v najkrajšem možnem času.",
+      back: "Vašo zahtevo smo posredovali: {team}. Trenutno ni na voljo nikogar. Spet bodo na voljo {when} in vam bodo odgovorili tukaj.",
+      soon: "Vašo zahtevo smo posredovali: {team}. Trenutno ni na voljo nikogar. Odgovorili vam bodo tukaj, ko bo kdo na voljo.",
+    },
     when: {
       at: { today: "danes ob {time}", tomorrow: "jutri ob {time}", weekday: "{weekday} ob {time}", date: "{weekday}, {date}, ob {time}" },
     },
@@ -119,6 +124,10 @@ export default {
       released: "Znova vam odgovarja pomočnik. Vaša zahteva ostaja v vrsti: operater vam lahko še vedno odgovori tukaj.",
       moved: "Vaša zahteva je bila posredovana: {team}. Odgovorili vam bodo tukaj, takoj ko bo mogoče.",
       movedQueue: "Vaša zahteva je bila posredovana drugi osebi v ekipi. Odgovorili vam bodo tukaj, takoj ko bo mogoče.",
+      movedBack: "Vaša zahteva je bila posredovana: {team}. Trenutno ni na voljo nikogar. Spet bodo na voljo {when} in vam bodo odgovorili tukaj.",
+      movedSoon: "Vaša zahteva je bila posredovana: {team}. Trenutno ni na voljo nikogar. Odgovorili vam bodo tukaj, ko bo kdo na voljo.",
+      movedQueueBack: "Vaša zahteva je bila posredovana ekipi. Trenutno ni na voljo nikogar. Ekipa bo spet na voljo {when} in vam bo odgovorila tukaj.",
+      movedQueueSoon: "Vaša zahteva je bila posredovana ekipi. Trenutno ni na voljo nikogar. Ekipa vam bo odgovorila tukaj, ko bo kdo na voljo.",
       cancelled: "Zahtevo ste preklicali.",
       offerNo: "Odločili ste se, da nadaljujete s pomočnikom.",
       contactPage: "Stran s kontakti",
