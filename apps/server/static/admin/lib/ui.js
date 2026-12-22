@@ -201,6 +201,7 @@ export async function api(method, path, body, again = false) {
   const form = body instanceof FormData;
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const asker = cookieSession()?.actor;
   const sentOn = key ? null : (cookieSession()?.id ?? null);
   const signal = identitySignal();
   const { res, data } = await requestAs(
@@ -214,16 +215,17 @@ export async function api(method, path, body, again = false) {
   );
   // No answer at all: the network or the server is down.
   if (!res) throw unreachable();
-  // The browser's session is someone else's and this page is not loaded again for them (once is enough, or this tab lost
-  // its own meanwhile): a refused request.
-  let notTheirs = false;
+  // The browser's session is someone else's and this page stays that of the one before (they chose so, it was loaded
+  // again already, or this tab lost its own session meanwhile): a refused request.
+  let notTheirs = null;
   if (onCookie && !again) {
     const details = data?.error?.details;
     // Signed in again in another tab: the same person goes on with that session; anyone else gets the page afresh.
     if (res.status === 409 && details?.reason === "session_changed") {
       if (sameOwner(details.session)) return api(method, path, body, true);
-      if (cookieSession() && reloadFor(details.session)) return NEVER;
-      notTheirs = true;
+      if (cookieSession()) await reloadFor(details.session);
+      if (signal.aborted) return NEVER;
+      notTheirs = method !== "GET" && details.session?.actor?.id !== asker?.id ? { reason: "someone_else" } : {};
     }
     if (res.status === 403 && details?.reason === "confirm_required" && !form && confirmAgain) {
       const confirmed = await confirmAgain({ method, path, body, action: details.action, methods: details.methods ?? [] });
@@ -233,7 +235,7 @@ export async function api(method, path, body, again = false) {
     }
   }
   const ended = (res.status === 401 || notTheirs) && sessionEnded(key, sentOn);
-  if (ended || notTheirs) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended" } });
+  if (ended || notTheirs) throw new ApiError(401, { error: { code: "session_ended", message: data?.error?.message ?? "session ended", details: notTheirs } });
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -242,11 +244,12 @@ export async function api(method, path, body, again = false) {
  * A file of the admin API (an export, an attachment) for whoever is signed in: { res, data, sentOn }, data read with
  * `read` when the answer is ok and the error's JSON when not, sentOn as api() passes it on. On the browser's console
  * session a 409 session_changed is met as api() meets it: the same person goes on with the new session, anyone else
- * gets the page afresh (and this never answers), once: then it is a refused request (401).
+ * gets the page afresh (and this never answers), once: for whoever stays it is a refused request (401).
  */
 export async function requestFile(path, read) {
   const key = getKey();
   const onCookie = !key && !!cookieSession();
+  const signal = identitySignal();
   const once = () => {
     const sentOn = key ? null : (cookieSession()?.id ?? null);
     return requestAs(`/v1/admin${path}`, { headers: authHeaders(key) }, (r) => (r.ok ? read(r) : r.json())).then((r) => ({ ...r, sentOn }));
@@ -255,7 +258,8 @@ export async function requestFile(path, read) {
   const details = first.data?.error?.details;
   if (!onCookie || first.res?.status !== 409 || details?.reason !== "session_changed") return first;
   if (sameOwner(details.session)) return once();
-  if (cookieSession() && reloadFor(details.session)) return NEVER;
+  if (cookieSession()) await reloadFor(details.session);
+  if (signal.aborted) return NEVER;
   sessionEnded(key, first.sentOn);
   return { ...first, res: { ok: false, status: 401 } };
 }
@@ -586,6 +590,9 @@ function errorParts(err, form) {
   if (err.code === "file_too_large" && d?.limit) return { text: tx("The file is too large (at most {0}).", fmtBytes(d.limit)), fields: [], technical: null };
   // A key, header or secret saved with another server key (SECRET_KEY): it must be entered again where it is edited.
   if (d?.reason === "secret_unreadable") return { text: tx("A saved key or secret cannot be read: enter it again."), fields: [], technical: raw };
+  // Sent for the one before, with another person's session in the browser's cookie by now (the page was not left).
+  if (err.code === "session_ended" && d?.reason === "someone_else")
+    return { text: tx("Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again."), fields: [], technical: null };
   if (err.code === "session_ended" || err.code === "unreachable") return { text: texts[err.code], fields: [], technical: null };
   if (texts[err.code]) return { text: texts[err.code], fields: [], technical: err.code === "internal_error" ? (err.requestId ? `request id: ${err.requestId}` : null) : raw };
   // A code this console does not know (an older or newer server, a proxy): a plain sentence, the rest folded away.

@@ -808,6 +808,7 @@
 "{0}: this value is not valid.": "{0}：此值无效。",
 "Your session ended or the key was revoked: sign in again.": "会话已结束或密钥已被撤销：请重新登录。",
 "Your session ended or the key was revoked: sign in again, then try again.": "会话已结束或密钥已被撤销：请重新登录后再试。",
+"Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again.": "未保存任何内容：此浏览器现在登录的是另一个人。请重新登录后再试。",
 "This key is wrong or has been revoked. Check it, or ask your administrator for a new one.": "此密钥不正确或已被撤销。请检查，或向管理员索取新的密钥。",
 "Enter the admin key.": "请输入管理密钥。",
 "Sign in again": "重新登录",

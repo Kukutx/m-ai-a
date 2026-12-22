@@ -808,6 +808,7 @@
 "{0}: this value is not valid.": "{0}: questo valore non è valido.",
 "Your session ended or the key was revoked: sign in again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo.",
 "Your session ended or the key was revoked: sign in again, then try again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo, poi riprova.",
+"Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again.": "Non è stato salvato nulla: ora in questo browser ha effettuato l'accesso un'altra persona. Accedi di nuovo, poi riprova.",
 "This key is wrong or has been revoked. Check it, or ask your administrator for a new one.": "Questa chiave è errata o è stata revocata. Controllala, oppure chiedine una nuova al tuo amministratore.",
 "Enter the admin key.": "Inserisci la chiave di amministrazione.",
 "Sign in again": "Accedi di nuovo",

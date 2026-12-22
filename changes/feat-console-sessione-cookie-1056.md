@@ -11,13 +11,13 @@
 
 ### Changed
 
-- **Signing out ends every tab.** Signing out of the new console in one tab signs out the others at once, and closes the customers' consoles the operator had open. Signing in again in one tab brings the others along; if it is someone else, they start afresh. The classic console's own sign-in is separate, the one **My account** of the provider's console opens with included: sign out there too.
+- **Signing out ends every tab.** Signing out of the new console in one tab signs out the others at once, and closes the customers' consoles the operator had open. Signing in again in one tab brings the others along, also with a sign-in that moves over from the classic console; if it is someone else, they start afresh. The classic console's own sign-in is separate, the one **My account** of the provider's console opens with included: sign out there too.
 - **The sign-in steps answer a session instead of a token to the new console.** `POST /auth/password` and the steps after it, called with the console's header (`x-m-ai-a-console: 1`) where the new console is served, set the session's cookie and answer `session` without `token`. Without the header they answer as before.
 
 ### Fixes
 
 - **Operators can change their own sign-in.** In the classic console, **My account** told the provider's staff that they were signed in with an admin key, their menu did not have it, and after a session that ended they were asked for a key. It was so since 1.0.55. They now change their password and second factor, make new recovery codes and end their other sessions there; **My account** of the provider's console opens that page, and says before the click that it may ask to sign in again. An admin key, which has no account, reads the same sentence as before.
-- **A tab of the classic console goes on after the same person signed in again elsewhere.** On the browser's session (`CONSOLE_PREVIEW=true`), a tab whose session ended kept asking to sign in when one of its own requests had found that out before the person came back to it. It now looks again when it is looked at: the same person goes on with what they typed, and for anyone else the page is loaded again, once.
+- **A tab of the classic console goes on after the same person signed in again elsewhere.** On the browser's session (`CONSOLE_PREVIEW=true`), a tab whose session ended kept asking to sign in when one of its own requests had found that out before the person came back to it. It now looks again when it is looked at: the same person goes on with what they typed, and for anyone else the page is loaded again, once. Whoever stays on the page to keep what they typed reads in the form that nothing was saved and why, and saves it after signing in again; its button stayed busy before.
 - **The new console stays signed in.** With `CONSOLE_PREVIEW=platform` or `true`, reloading the page, opening a new tab or following a link in a new one signed the person out. The new console now keeps the session in a cookie its page cannot read (`docs/access.md`, "The console session in the browser").
 
 ## Per i clienti

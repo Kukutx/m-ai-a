@@ -337,11 +337,15 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     const again = await context.newPage();
     await classicSignIn(again, op);
     await expect(customers(again)).toBeVisible();
+    // At once: nobody touches the tab.
     allowConsoleError(tab, /status of 401/);
-    await tab.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Knowledge" }).click();
+    // The operator's own tab hears of it too, and goes on with the new session.
+    allowConsoleError(page, /status of 409 .*\/v1\/admin\/session\/keep-alive/);
     const over = tab.getByRole("dialog", { name: "The support session has ended" });
     await expect(over).toContainText("Someone signed in again in this browser");
     await expect(over).not.toContainText("It ended after a while without use");
+    await page.getByRole("navigation").getByRole("link", { name: "Customers" }).first().click();
+    await expect(customers(page)).toBeVisible();
   });
 
   const ACCOUNT = "/admin/#/account";

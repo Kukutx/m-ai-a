@@ -4,8 +4,8 @@
 // new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
 // is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before (the same
 // person whose sites changed, with something typed, is asked by the browser first), also when a refused read found the
-// end before the tab was looked at; whoever stays saves nothing on the other's session, and no page loads again and
-// again. Signed out on purpose, a tab stays so until someone signs in again; one with a sign-in of its own is left alone.
+// end before the tab was looked at; whoever stays saves nothing on the other's session, is told so in the form and
+// saves once signed in again, and no page loads again and again. Signed out on purpose, a tab stays so until someone signs in again; one with a sign-in of its own is left alone.
 // A late refusal of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
 // ended asks again at the next refused request, and what was typed stays.
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
@@ -450,7 +450,7 @@ test("a background read finds the session ended first, then someone else signs i
   expect(asked.prompts).toEqual(["beforeunload", "beforeunload"]);
 });
 
-test("someone else signs in while a form is open: whoever stays on the page is refused by the server, and asked to sign in", async ({ page, context, request, baseURL }) => {
+test("someone else signs in while a form is open: whoever stays is told that nothing was saved, and saves once signed in again", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
   const email = await editorWithPassword(request, baseURL);
@@ -471,18 +471,45 @@ test("someone else signs in while a form is open: whoever stays on the page is r
     const answer = await answered;
     expect([answer.status(), answer.request().headers()["x-m-ai-a-session"]]).toEqual([409, mine]);
   };
-  let answered = saved();
-  await form.getByRole("button", { name: "Add", exact: true }).click();
+  const answered = saved();
+  const add = form.getByRole("button", { name: "Add", exact: true });
+  await add.click();
   await refused(answered);
   await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
-  // Stay: what the page still sends names the same session, is refused the same way, and the page asks to sign in.
-  answered = saved();
-  const again = await pageApi(page, "POST", "/sources", { name: draft, type: "manual", config: {} }).then(() => "saved", String);
-  await refused(answered);
-  expect(again).not.toBe("saved");
+  // Stay: the page asks to sign in, and the form says why nothing was saved. What was typed is there, and Add is free.
   await expect(signInAgain(page)).toBeVisible();
+  const why = form.locator(".notice.error");
+  await expect(why).toHaveText("Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again.");
+  await expect(form).not.toHaveAttribute("aria-busy");
+  await expect(form.locator('button[type="submit"]')).toBeEnabled();
+  await expect(form.locator('button[type="submit"]')).toHaveText("Add");
+  await expect(form.locator('input[name="name"]')).toHaveValue(draft);
+  await expect(form.locator('input[name="name"]')).toBeEditable();
   expect([await sourcesNamed(draft), await runsOn(page)]).toEqual([0, null]);
+  // What the page still sends is refused too.
+  expect(await pageApi(page, "POST", "/sources", { name: draft, type: "manual", config: {} }).then(() => "saved", String)).not.toBe("saved");
+
+  // The right person signs in again over the page: the form's message goes, and the same Add saves it, as them.
+  await signInAgain(page).locator('input[autocomplete="current-password"]').fill(PW);
+  await signInAgain(page).getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(signInAgain(page)).toHaveCount(0);
+  await expect(why).toHaveCount(0);
+  await expect(form.locator('input[name="name"]')).toHaveValue(draft);
+  await add.click();
+  await expect.poll(() => sourcesNamed(draft)).toBe(1);
+  await expect(named(page)).toHaveText(email);
   expect(asked.prompts).toEqual(["beforeunload"]);
+});
+
+test("an open tab of the new console is signed in too when a sign-in moves over from the classic one, without being looked at", async ({ page, context }) => {
+  const open = await context.newPage();
+  await open.goto("/console/widgets");
+  await expect(open.locator("#signin-key")).toBeAttached();
+  await keySignIn(page);
+  await expect(open.locator("#signin-key")).toBeAttached();
+  await tryNewConsole(page);
+  await expect(open.getByRole("heading", { name: "Widgets", level: 1 })).toBeVisible();
+  await expect(open.locator("#signin-key")).toHaveCount(0);
 });
 
 test("a page that never gets on with the session in the cookie is loaded again once, then asks to sign in", async ({ page, context, request, baseURL }) => {
