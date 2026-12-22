@@ -1297,6 +1297,7 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
     const own = await owned(owner);
     if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return false;
     if ((await owned(to)).length || (await closedTo(tx, to)).length) return false;
+    if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return false;
     await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
     await tx`
       UPDATE visitor_links SET subject_id = CASE WHEN subject_id = ${owner.subjectId} THEN ${next} ELSE subject_id END,

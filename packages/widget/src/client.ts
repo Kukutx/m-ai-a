@@ -543,19 +543,18 @@ export class Client {
     const { gen } = this;
     this.unkeep(id);
     if (!a) return;
-    // A session being started for the id first.
-    await this.sessionPromise?.catch(() => {});
     const next = randomId();
-    this.session = null;
-    await this.ensureSession(
-      this.endIdentity(id, a, next).then((ok) => {
-        if (!ok || gen !== this.gen) return;
-        this.me = null;
-        this.set("session", null);
-        this.set("who", null);
-        this.set("anon", next);
-      }),
-    );
+    const move = async (starting: Promise<unknown> | null) => {
+      await starting?.catch(() => {}); // a session being started for the id
+      if (!(await this.endIdentity(id, a, next)) || gen !== this.gen) return;
+      this.session = this.me = null;
+      this.set("session", null);
+      this.set("who", null);
+      this.set("anon", next);
+    };
+    const moved = move(this.sessionPromise);
+    this.session = this.sessionPromise = null;
+    await this.ensureSession(moved);
     // Noted under the new id: the conversation, and a request for a person followed in it (see set).
     if (gen === this.gen && this.get("conversation") === id) for (const k of ["conversation", "handoff"]) this.set(k, this.get(k));
   }

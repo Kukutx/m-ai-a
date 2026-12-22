@@ -409,6 +409,116 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     await json(req("GET", `/v1/conversations/${b.id}`, { token: w.token }), 200);
   });
 
+  describe("the visitor stops keeping it (1.0.56): the conversation goes on under a new id, and the one it had ends", () => {
+    const fresh = () => `nextidtest${String(++n).padStart(14, "0")}`;
+    const ownerIs = async (id: string) => (await sql<{ subject_id: string }[]>`SELECT subject_id FROM conversations WHERE id = ${id}`)[0]?.subject_id;
+    const links = async (...ids: string[]) =>
+      sql<{ subject_id: string; root_subject_id: string }[]>`
+        SELECT subject_id, root_subject_id FROM visitor_links WHERE subject_id IN ${sql(ids.map((i) => `anon:${i}`))} OR root_subject_id IN ${sql(ids.map((i) => `anon:${i}`))} ORDER BY created_at, subject_id`;
+
+    it("nothing reads it with the id the device kept; the tab reads it, and may keep it again, with the new one", async () => {
+      const v = await visitor();
+      const a = await json(create(v.token), 201);
+      await json(close(v.token, a.id), 200);
+      const copy = (await json(session(v.anonymousId), 201)).token as string;
+      const next = fresh();
+      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: next }), 204);
+      expect(await rowsOf(v.anonymousId)).toEqual([{ conversation_id: a.id, ended: true }]);
+      expect(await ownerIs(a.id)).toBe(`anon:${next}`);
+      expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
+      await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
+
+      const sess = await json(session(next), 201);
+      expect(sess.closedTo).toBeNull();
+      expect((await json(req("GET", "/v1/conversations", { token: sess.token }), 200)).items.map((c: { id: string }) => c.id)).toEqual([a.id]);
+      await json(req("GET", `/v1/conversations/${a.id}/messages`, { token: sess.token }), 200);
+      expect((await json(close(sess.token, a.id), 200)).conversationId).toBe(a.id);
+      // Told twice (the first answer lost): the id has nothing left to end there, and nothing moves back.
+      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: fresh() }), 404);
+      expect(await ownerIs(a.id)).toBe(`anon:${next}`);
+    });
+
+    it("only while the id has that conversation alone, and to an id never used: otherwise 409 and nothing changes", async () => {
+      const v = await visitor();
+      const a = await json(create(v.token), 201);
+      const b = await json(create(v.token), 201);
+      const move = (next: string) => end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: next });
+      expect(await reason(move(fresh()), 409)).toBe("other_conversations");
+      await json(req("DELETE", `/v1/conversations/${b.id}`, { token: v.token }), 204);
+
+      // Another visitor's id (with a conversation, ended, or only linked), and the same one: refused.
+      const w = await visitor();
+      const c = await json(create(w.token), 201);
+      expect(await reason(move(w.anonymousId), 409)).toBe("other_conversations");
+      await json(revoke(w.token, c.id), 204);
+      await sql`DELETE FROM conversations WHERE id = ${c.id}`;
+      expect(await reason(move(w.anonymousId), 409)).toBe("other_conversations");
+      const linked = fresh();
+      await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: linked, previousSession: (await visitor()).token } }), 201);
+      expect(await reason(move(linked), 409)).toBe("other_conversations");
+      expect(await reason(move(v.anonymousId), 409)).toBe("other_conversations");
+      await json(move("short"), 400);
+      expect(await ownerIs(a.id)).toBe(`anon:${v.anonymousId}`);
+      expect(await rowsOf(v.anonymousId)).toEqual([]);
+
+      // An id already ended moves nothing.
+      await json(revoke(v.token, a.id), 204);
+      expect(await reason(move(fresh()), 409)).toBe("other_conversations");
+      expect(await ownerIs(a.id)).toBe(`anon:${v.anonymousId}`);
+    });
+
+    it("at the same time as a new conversation under the id: the one moved is the only one it had, or nothing moves", async () => {
+      for (let i = 0; i < 12; i++) {
+        const v = await visitor();
+        const a = await json(create(v.token), 201);
+        const next = fresh();
+        const [moved, created] = await Promise.all([end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: next }), create(v.token)]);
+        expect([moved.status === 204, created.status === 201].filter(Boolean), `round ${i}`).toHaveLength(1);
+        expect(await ownerIs(a.id), `round ${i}`).toBe(`anon:${moved.status === 204 ? next : v.anonymousId}`);
+      }
+    });
+
+    it("the visitor is still counted once: the links that named the earlier id name the new one", async () => {
+      const first = await visitor();
+      await json(create(first.token), 201);
+      const v = fresh();
+      const token = (await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: v, previousSession: first.token } }), 201)).token as string;
+      const a = await json(create(token), 201);
+      const next = fresh();
+      await json(end({ widgetId, anonymousId: v, conversationId: a.id, nextAnonymousId: next }), 204);
+      expect(await links(v, next)).toEqual([{ subject_id: `anon:${next}`, root_subject_id: `anon:${first.anonymousId}` }]);
+      // Also as the first of a chain.
+      const w = await visitor();
+      const b = await json(create(w.token), 201);
+      const later = fresh();
+      await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: later, previousSession: w.token } }), 201);
+      const root = fresh();
+      await json(end({ widgetId, anonymousId: w.anonymousId, conversationId: b.id, nextAnonymousId: root }), 204);
+      expect(await links(w.anonymousId, root)).toEqual([{ subject_id: `anon:${later}`, root_subject_id: `anon:${root}` }]);
+    });
+
+    it("a request about the visitor's data that names the earlier id still finds the conversation: exported and erased", async () => {
+      const v = await visitor();
+      const a = await json(create(v.token), 201);
+      const other = await visitor();
+      const b = await json(create(other.token), 201);
+      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: fresh() }), 204);
+      // The end stays while the conversation does, past its days too.
+      await purgeExpired(sql, 0);
+      expect(await rowsOf(v.anonymousId)).toHaveLength(1);
+      const subject = encodeURIComponent(`anon:${v.anonymousId}`);
+      const exported = await req("GET", `/v1/admin/conversations/export?subjectId=${subject}`, { token: adminKey });
+      const text = await exported.text();
+      expect(exported.status, text).toBe(200);
+      expect(text).toContain(a.id);
+      expect(text).not.toContain(b.id);
+      await admin("DELETE", `/subjects/${subject}`, undefined, 200);
+      expect(await ownerIs(a.id)).toBeUndefined();
+      expect(await ownerIs(b.id)).toBe(`anon:${other.anonymousId}`);
+      expect(await rowsOf(v.anonymousId)).toEqual([]);
+    });
+  });
+
   it("ending an id waits for the lock that creating a conversation and closing the id take", async () => {
     const v = await visitor();
     const a = await json(create(v.token), 201);
