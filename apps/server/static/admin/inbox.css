@@ -135,7 +135,15 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-listtop{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .ib-bulk{position:absolute;inset:-6px -6px auto;min-height:calc(100% + 12px);z-index:2;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:6px 4px;padding:6px;border-radius:var(--radius-control);background:var(--fill-active)}
 .ib-bulk .btn{padding:4px 6px;font-size:.8125rem;min-height:0;order:2;flex:1 1 auto;min-width:0;white-space:normal;text-align:center;justify-content:center}
-@media (min-width:901px){.ib-listtop:has(>.ib-bulk:not([hidden]))>:not(.ib-bulk),.ib-listtop:has(>.ib-bulk:not([hidden]))>.ib-listtitle>*{visibility:hidden}}
+@media (min-width:901px){
+  .ib-listtop:has(>.ib-bulk:not([hidden]))>:not(.ib-bulk),.ib-listtop:has(>.ib-bulk:not([hidden]))>.ib-listtitle>*{visibility:hidden}
+  /* The actions on one row also in the narrowest list, so the bar is never taller than what it covers. */
+  .ib-bulk:not([hidden]){display:grid;grid-template-columns:auto auto;padding-inline:4px}
+  .ib-bulk .btn{padding-inline:5px}
+  .ib-bulk>:is(.ib-bulk-n,.ib-bulk-x){grid-area:1/1/auto/-1}
+  .ib-bulk>.ib-bulk-n{padding-inline:6px 44px}
+  .ib-bulk>.ib-bulk-x{justify-self:end}
+}
 @media (max-width:900px){
   .ib-bulk{position:fixed;inset:auto 8px 8px;min-height:0;z-index:4;border:1px solid var(--border-strong);background:var(--panel);box-shadow:var(--shadow-lg)}
   .ib-listpane:has(.ib-bulk:not([hidden])){padding-bottom:120px}
@@ -199,6 +207,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-line3>*{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ib-from{display:flex;align-items:center;gap:6px;flex:1 0 100%}
 .ib-from>.ib-from-site,.ib-from>.ib-team{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ib-from>.ib-team{flex-shrink:.5}
 .ib-line3 .badge{font-size:.75rem;padding:0 7px}
 .ib-waited{flex:0 1 auto}
 .ib-empty{margin:auto;padding:40px 20px;max-width:30ch;text-align:center;color:var(--muted)}

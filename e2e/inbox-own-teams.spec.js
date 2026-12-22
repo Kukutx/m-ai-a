@@ -145,7 +145,7 @@ test("rows are of one height with or without an office, whose name is beside the
     ]) {
       const what = `${width} × ${height}`;
       await page.setViewportSize({ width, height });
-      const shown = await inbox(page, `#/inbox?tab=waiting&q=${encodeURIComponent("scrivo per")}`);
+      const shown = await inbox(page, `#/inbox?tab=waiting&assistant=${made.assistant.id}`);
       await expect.poll(() => titles(shown)).toEqual(expect.arrayContaining(["Passo carrabile", "Rata della TARI"]));
       await page.evaluate(() => document.fonts.ready);
       const rows = await shown.locator(".ib-item").evaluateAll((els) =>

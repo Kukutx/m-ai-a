@@ -95,15 +95,19 @@ const torn = (shown) =>
         const [row, end] = [el.getBoundingClientRect(), el.querySelector("input")?.getBoundingClientRect().left ?? Infinity];
         const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         const bad = [];
-        for (let t = texts.nextNode(); t; t = texts.nextNode())
+        for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+          // A line of text, not its letters' box, which is taller.
+          const half = parseFloat(getComputedStyle(t.parentElement).lineHeight) / 2;
           for (const m of t.data.matchAll(/\S+/g)) {
             const word = document.createRange();
             word.setStart(t, m.index);
             word.setEnd(t, m.index + m[0].length);
             const r = word.getBoundingClientRect();
+            const [top, bottom] = [(r.top + r.bottom) / 2 - half, (r.top + r.bottom) / 2 + half];
             const lines = new Set([...word.getClientRects()].map((x) => Math.round(x.top))).size;
-            if (lines > 1 || r.top < row.top - 1 || r.bottom > row.bottom + 1 || r.right > Math.min(row.right, end)) bad.push(`${m[0]}: ${lines} lines, ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(row.left)}-${Math.round(Math.min(row.right, end))}, ${Math.round(r.top - row.top)} from the top, ${Math.round(row.bottom - r.bottom)} from the bottom`);
+            if (lines > 1 || top < row.top - 1 || bottom > row.bottom + 1 || r.right > Math.min(row.right, end)) bad.push(`${m[0]}: ${lines} lines, ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(row.left)}-${Math.round(Math.min(row.right, end))}, ${(top - row.top).toFixed(1)} from the top, ${(row.bottom - bottom).toFixed(1)} from the bottom`);
           }
+        }
         return bad;
       }),
   );

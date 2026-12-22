@@ -471,7 +471,7 @@ export async function inbox(main) {
   const { widgets, assistants, siteName } = src;
   const fetchPage = (after) => api("GET", `/conversations?limit=${PAGE}&${withFilters(view.query)}${after ? `&cursor=${encodeURIComponent(after)}` : ""}`);
   // The request open, read with the list: its page is drawn once, whole.
-  const [first, opened] = await Promise.all([
+  const [first, conv] = await Promise.all([
     fetchPage(),
     openId
       ? api("GET", `/conversations/${encodeURIComponent(openId)}`).catch((err) => {
@@ -480,7 +480,6 @@ export async function inbox(main) {
         })
       : null,
   ]);
-  let conv = opened;
   // The request open keeps its row where it was (openRow), with what it is now; the others as the server gives them.
   const listKey = JSON.stringify([view.id, site, assistant, q, team]);
   const keepOpen = (fresh) => {
