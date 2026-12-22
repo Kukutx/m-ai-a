@@ -290,10 +290,25 @@ function storable(text: string): string {
   return text.replace(LONE_SURROGATE, "\ufffd").replaceAll("\u0000", "\ufffd");
 }
 
-/** Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened. */
+/** A `data:` URL (an uploaded picture or file): its type and size are kept, never its content. */
+const DATA_URL = /^data:([^,]{0,200}),/i;
+function withoutPayload(value: string): string | null {
+  const m = DATA_URL.exec(value);
+  if (!m) return null;
+  const payload = value.slice(m[0].length);
+  const bytes = /;base64$/i.test(m[1]!) ? Buffer.byteLength(payload, "base64") : payload.length;
+  return storable(`data:${m[1]},… (${bytes} bytes)`);
+}
+
+/**
+ * Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened; a `data:`
+ * URL keeps its type and size only (its bytes as uploaded could carry what the picture's metadata says, 1.0.55).
+ */
 export function redactForAudit(value: unknown, depth = 0, parentKey = ""): unknown {
   if (value === null || value === undefined) return value ?? null;
   if (typeof value === "string") {
+    const data = withoutPayload(value);
+    if (data !== null) return data;
     if (value.length <= MAX_STRING) return storable(redactAddresses(value));
     return storable(`${redactAddresses(cutBeforeRedacting(value))}… (${value.length} chars)`);
   }

@@ -4,7 +4,7 @@ import { tx } from "./i18n.js";
 // Readable names of the audited actions. The server names them `resource.verb` after the admin route.
 export const RESOURCES = {
   actions: tx("Action"), answers: tx("Verified answer"), assistants: tx("Assistant"), channels: tx("Channel"), conversations: tx("Conversation"),
-  "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
+  "console-frame": tx("Console frame"), "console-theme": tx("Console look"), documents: tx("Document"), evals: tx("Test set"), "eval-cases": tx("Test question"), "eval-runs": tx("Test run"),
   help: tx("Help"), insights: tx("Insights"), keys: tx("API key"), "mcp-servers": tx("MCP server"), memories: tx("Visitor memory"),
   "model-connections": tx("AI model"), "model-orders": tx("Model order"), "operator-hours": tx("Operator hours"), outgoing: tx("Message to send"),
   "handoff-mail": tx("Office e-mail"), teams: tx("Group"), "team-order": tx("Group order"),

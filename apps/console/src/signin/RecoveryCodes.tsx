@@ -5,7 +5,7 @@ import { Checkbox } from "@m-ai-a/ui/components/checkbox";
 import { Label } from "@m-ai-a/ui/components/label";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, Copy, Download, Printer, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, Printer } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { useCopy } from "./TotpEnrolment";
 
@@ -29,9 +29,6 @@ export function RecoveryCodesView({ codes, onDone }: { codes: string[]; onDone: 
     <AuthLayout
       title={t("Save your recovery codes")}
       description={t("If you lose your phone, each code lets you sign in once. They are shown only now: keep them somewhere safe, away from this computer.")}
-      icon={<ShieldCheck />}
-      tone="success"
-      bubble={t("Almost done")}
       wide
     >
       <div className="flex flex-col gap-5">
