@@ -26,8 +26,9 @@
   their maker; «Files to the team», the leave-a-contact form and the acknowledgement's «Also ask before» say what the
   visitor can do or what waits, instead of sending the administrator to the data protection officer. Keeping a
   conversation on the device advises, for shared computers, the question at the close (each person decides) instead
-  of leaving keeping off; the question's details say what No does there and that it is asked with a request left for
-  the team, when No deletes nothing. No default changes.
+  of leaving keeping off, and on a kiosk to leave it off; the question's details say what No does there, that it is
+  asked with a request left for the team, when No deletes nothing, and that History shows the tab's last 6
+  conversations and the one kept (with the keeping change of 1.0.56). No default changes.
 - **Widget and assistant editors: clearer words.** The hints of «Who can use the assistant» and «Font» describe the
   option chosen; «When the chat is opened again» says under it whether the choice follows the default if that changes
   («New conversation») or stays («New conversation, always»); the assistant's time zone is picked from a list; a

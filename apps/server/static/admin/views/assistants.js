@@ -1068,8 +1068,10 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
     none,
   );
   all.dataset.label = words.title;
+  // Shown also without the confirmation once the server refused the list (its ticks are then what is to fix).
+  let refusedHidden = false;
   const sync = () => {
-    el.hidden = !(known && groups.length && confirm.checked);
+    el.hidden = !(known && groups.length && (confirm.checked || refusedHidden));
     picks.hidden = !only.checked;
     none.hidden = !only.checked || boxes.some((b) => b.checked);
   };
@@ -1077,7 +1079,8 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
   sync();
   // A group ticked here that someone deleted meanwhile (unknown_team, its id in details[].missing): named as when the form
   // opened, and the person unticks it here and saves again, as the other lists say (ui.js GONE); nothing to reload.
-  const lost = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds.")) && x.reason === "unknown_team";
+  const onList = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds."));
+  const lost = (x) => onList(x) && x.reason === "unknown_team";
   const goneSaid = (err) => {
     if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return null;
     const ids = [...new Set(err.details.filter(lost).flatMap((x) => (Array.isArray(x.missing) ? x.missing : [])))];
@@ -1090,7 +1093,9 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
     /** The part of the handoff body: the choice made, the saved one while hidden, nothing for an older server. */
     value: () => {
       if (!known) return {};
-      if (el.hidden) return saved === undefined ? {} : { teamIds: saved };
+      // Hidden, nothing can be unticked: a group deleted since (not among those read) is left out, as the server leaves
+      // it out of a saved list; with the groups not read, the list goes back as it is.
+      if (el.hidden) return saved === undefined ? {} : { teamIds: saved && teams?.teams ? saved.filter((id) => groups.some((t) => t.id === id)) : saved };
       return { teamIds: all.checked ? null : boxes.filter((b) => b.checked).map((b) => b.value) };
     },
     /**
@@ -1098,6 +1103,11 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
      * this field's own words, marked under its ticks, with the other faults the server found.
      */
     notice: (err, form) => {
+      // A list refused while hidden (a group deleted after the form opened, or any other reason): shown, so it can be fixed.
+      if (el.hidden && known && groups.length && err instanceof ApiError && Array.isArray(err.details) && err.details.some(onList)) {
+        refusedHidden = true;
+        sync();
+      }
       const said = goneSaid(err);
       if (!said) return errorNotice(err, form);
       const rest = err.details.filter((x) => !lost(x));

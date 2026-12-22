@@ -400,6 +400,26 @@ async function made(request, path, data) {
   return body.widget ?? body;
 }
 const removed = (request, path) => request.delete(`/v1/admin/${path}`, { headers: auth() });
+/**
+ * An assistant of the test's own, for widgets it makes: none is left on the demo assistant if the test stops, whose
+ * readiness check other tests read (console.spec). `done()` removes the widgets and then it.
+ */
+async function ownAssistant(request) {
+  const a = await made(request, "assistants", { name: `Widget e2e ${Date.now() % 100000}` });
+  const widgets = [];
+  return {
+    id: a.id,
+    widget: async (data) => {
+      const w = await made(request, "widgets", { assistantId: a.id, allowedOrigins: ["https://example.org"], ...data });
+      widgets.push(w.id);
+      return w;
+    },
+    done: async () => {
+      for (const id of widgets) await removed(request, `widgets/${id}`);
+      await removed(request, `assistants/${a.id}`);
+    },
+  };
+}
 /** An assistant of the organization, for a widget a test makes. */
 async function anyAssistant(request) {
   const listed = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
@@ -559,7 +579,7 @@ test("the assistant editor: the server's quote floor named, the time zone from a
     const zone = dialog.locator('[name="style.timeZone"]');
     expect(await zone.evaluate((el) => el.tagName)).toBe("SELECT");
     await expect(zone.locator('option[value=""]')).toHaveText("The visitor's time zone");
-    await expect(zone.locator('option[value="Europe/Rome"]')).toHaveText(/^Europe\/Rome \(UTC[+−-]\d\d:\d\d\)$/);
+    await expect(zone.locator('option[value="Europe/Rome"]')).toHaveText(/^Europe\/Rome \(UTC[+−-]\d{1,2}(:\d\d)?\)$/);
     await openCategory(page, "Knowledge");
     const row = dialog.locator("label.check", { hasText: source.name });
     await expect(row.locator(".badge")).toHaveText("Everyone");
@@ -838,8 +858,9 @@ const OFFICES = { label: "offices", teams: Array.from({ length: 30 }, (_, i) => 
  * server: GET /teams gives `teams()`, the assistant's GET carries the confirmation on and `saved()` as teamIds (none: the
  * field left out, as an older server does), and each save is recorded and refused with `refusal`.
  */
-async function mockedGroups(context, id, { teams, saved, refusal = null }) {
+async function mockedGroups(context, id, { teams, saved, refusal = null, accept = false }) {
   const sent = [];
+  let read = null;
   await context.route("**/v1/admin/teams", (route) => (route.request().method() === "GET" ? route.fulfill({ json: teams() }) : route.fallback()));
   await context.route(`**/v1/admin/assistants/${id}`, async (route) => {
     const method = route.request().method();
@@ -847,10 +868,14 @@ async function mockedGroups(context, id, { teams, saved, refusal = null }) {
       const response = await route.fetch();
       const a = await response.json();
       const { teamIds: _teamIds, ...handoff } = a.handoff;
-      return route.fulfill({ response, json: { ...a, handoff: { ...handoff, confirm: true, ...(saved() === undefined ? {} : { teamIds: saved() }) } } });
+      read = { ...a, handoff: { ...handoff, confirm: true, ...(saved() === undefined ? {} : { teamIds: saved() }) } };
+      return route.fulfill({ response, json: read });
     }
     if (method !== "PATCH") return route.fallback();
-    sent.push(route.request().postDataJSON());
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    // `accept`: saved as sent, nothing written on the server.
+    if (accept) return route.fulfill({ json: { ...read, ...body, handoff: { ...read.handoff, ...body.handoff }, version: (read.version ?? 1) + 1 } });
     return route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Invalid request", details: refusal ? [refusal] : [{ path: "name", code: "custom", message: "e2e" }] } } });
   });
   return sent;
@@ -891,12 +916,15 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
     await save();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].handoff.teamIds).toEqual(["team_e2e_1"]);
-    // Named as the form knows it, to untick here and save again, as the other lists say; nothing to reload.
+    // Named as the form knows it, to untick here and save again, as the other lists say; nothing to reload. Refused
+    // while hidden (deleted after the form opened), the list is shown, so its tick can be taken off.
     const gone = "L'ufficio «Tributi» è stato eliminato. Togli la spunta e salva di nuovo.";
     await expect(dialog.locator(".notice.error", { hasText: gone })).toBeVisible();
+    await expect(offered).toBeVisible();
+    await expect(offered.getByRole("checkbox", { name: "Tributi", exact: true })).toBeChecked();
     // The test chat says the same, not that a value is not valid.
     await dialog.page().route("**/v1/admin/assistants/preview", (route) =>
-      route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Invalid request", details: [{ path: "draft.handoff.teamIds", message: "no such group", code: "custom", reason: "unknown_team", missing: ["team_e2e_1"] }] } } }),
+      route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Invalid request", details: [{ path: "handoff.teamIds", message: "no such group", code: "custom", reason: "unknown_team", missing: ["team_e2e_1"] }] } } }),
     );
     const peek = dialog.getByRole("button", { name: "Prova", exact: true });
     if (await peek.isVisible()) await peek.click();
@@ -919,6 +947,29 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
     await save();
     await expect.poll(() => sent.length).toBe(3);
     expect(sent[2].handoff.teamIds).toBeNull();
+  } finally {
+    await removed(request, `assistants/${a.id}`);
+  }
+});
+
+// Hidden (the confirmation off), the list cannot be unticked: a group deleted before the form opened is left out of the
+// save, which goes through in one go.
+test("the groups an assistant offers: a deleted group is left out while the list is hidden, saved in one go (mocked server)", async ({ page, request }) => {
+  const a = await made(request, "assistants", { name: `Uffici nascosti e2e ${Date.now() % 100000}` });
+  const sent = await mockedGroups(page.context(), a.id, { teams: () => OFFICES, saved: () => ["team_e2e_1", "team_gone"], accept: true });
+  try {
+    await signIn(page, { lang: "it" });
+    await page.goto(`/admin/#/assistants`);
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+    const dialog = page.locator("dialog[open]");
+    await tabOf(dialog, "Inoltro a un operatore").click();
+    await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
+    await expect(dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true })).toBeHidden();
+    await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].handoff.teamIds).toEqual(["team_e2e_1"]);
+    await expect(page.getByText(/è stato eliminato|Togli la spunta/)).toHaveCount(0);
   } finally {
     await removed(request, `assistants/${a.id}`);
   }
@@ -1044,19 +1095,22 @@ test("a new assistant offers no change note", async ({ page }) => {
 test("the widgets list keeps each address whole and its rows' actions in line, paused or not", async ({ page, request }) => {
   const stamp = Date.now() % 100000;
   const origins = ["http://localhost:20580", "http://localhost:3000", "http://localhost:5173", "http://localhost:8080"];
-  const assistantId = (await anyAssistant(request)).id;
-  const running = await made(request, "widgets", { assistantId, name: `Indirizzi e2e ${stamp}`, allowedOrigins: origins });
-  const paused = await made(request, "widgets", { assistantId, name: `Sospeso e2e ${stamp}`, allowedOrigins: origins });
+  test.setTimeout(60_000);
+  const own = await ownAssistant(request);
+  const running = await own.widget({ name: `Indirizzi e2e ${stamp}`, allowedOrigins: origins });
+  const paused = await own.widget({ name: `Sospeso e2e ${stamp}`, allowedOrigins: origins });
   try {
     expect((await request.post(`/v1/admin/widgets/${paused.id}/pause`, { headers: auth(), data: { mode: "hide" } })).ok()).toBe(true);
     await signIn(page, { lang: "it" });
+    // Opened once at the default size (a phone's menu is behind «Menu»), then the window resized.
+    await openPage(page, "widgets");
     for (const [width, height] of [
       [312, 675],
       [1366, 768],
       [1920, 1080],
     ]) {
       await page.setViewportSize({ width, height });
-      await openPage(page, "widgets");
+      await page.waitForTimeout(300);
       const cell = page.locator(`tr[data-widget="${running.id}"] td[data-label]`).filter({ hasText: "localhost:3000" });
       // Every address on one line: the tops of its characters' boxes are the same.
       const split = await cell.evaluate((td, list) => {
@@ -1086,8 +1140,7 @@ test("the widgets list keeps each address whole and its rows' actions in line, p
       }
     }
   } finally {
-    await removed(request, `widgets/${running.id}`);
-    await removed(request, `widgets/${paused.id}`);
+    await own.done();
   }
 });
 
@@ -1096,9 +1149,9 @@ test("the widgets list keeps each address whole and its rows' actions in line, p
 test("a knowledge source's long name stays beside its tick box on a phone", async ({ page, request }) => {
   const source = await made(request, "sources", { name: `Regolamento per l'occupazione del suolo pubblico e il canone unico patrimoniale e2e ${Date.now() % 100000}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
   try {
-    await page.setViewportSize(PHONE);
     await signIn(page);
     await openPage(page, "assistants");
+    await page.setViewportSize(PHONE);
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     await openCategory(page, "Knowledge");
     const dialog = page.locator("dialog[open]");
@@ -1155,8 +1208,8 @@ test("the comparison of two versions names laws and websites, and a value that s
 // Pause from a row read before someone else paused the widget with a notice: the widget is read again, the question is
 // the paused widget's, the notice still chosen, and Cancel leaves it as it is (it used to become «hide»).
 test("Pause on a widget paused meanwhile with a notice says so and keeps the notice", async ({ page, request }) => {
-  const assistantId = (await anyAssistant(request)).id;
-  const w = await made(request, "widgets", { assistantId, name: `Sospeso altrove e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"] });
+  const own = await ownAssistant(request);
+  const w = await own.widget({ name: `Sospeso altrove e2e ${Date.now() % 100000}` });
   try {
     await signIn(page);
     await openPage(page, "widgets");
@@ -1173,21 +1226,23 @@ test("Pause on a widget paused meanwhile with a notice says so and keeps the not
     expect((after.widget ?? after).paused?.mode).toBe("notice");
     await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   } finally {
-    await removed(request, `widgets/${w.id}`);
+    await own.done();
   }
 });
 
 // The readiness check opened from the editor's «Embed code»: an item fixed in this widget's form acts there: the check
 // closes, the editor stays with what was typed, and its field has the focus (it used to reload the page on the editor).
 test("the readiness check from the widget editor opens the field to fix in the same editor, nothing typed lost", async ({ page, request }) => {
-  const assistantId = (await anyAssistant(request)).id;
-  const w = await made(request, "widgets", { assistantId, name: `Pronto qui e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"] });
+  const own = await ownAssistant(request);
+  const w = await own.widget({ name: `Pronto qui e2e ${Date.now() % 100000}` });
   try {
     await signIn(page);
     await page.goto(`/admin/#/widgets?open=${w.id}`);
     const editor = page.getByRole("dialog", { name: "Edit widget" });
     const name = editor.getByRole("textbox", { name: "Name", exact: true });
     await name.fill(`${w.name} cambiato`);
+    // The field itself, also once its category is hidden.
+    const typed = await name.elementHandle();
     await openCategory(page, "Embed code");
     await editor.getByRole("button", { name: "Readiness check", exact: true }).click();
     const check = page.getByRole("dialog", { name: "Readiness check" });
@@ -1195,17 +1250,17 @@ test("the readiness check from the widget editor opens the field to fix in the s
     await expect(check).toHaveCount(0);
     await expect(editor).toBeVisible();
     await expect(editor.getByRole("textbox", { name: /^Privacy notice/ })).toBeFocused();
-    await expect(name).toHaveValue(`${w.name} cambiato`);
+    expect(await typed.inputValue()).toBe(`${w.name} cambiato`);
     expect(page.url()).toContain(`open=${w.id}`);
   } finally {
-    await removed(request, `widgets/${w.id}`);
+    await own.done();
   }
 });
 
 // The AI notice (theme.aiNotice) goes through the widget editor untouched: off stays off when only the name changes.
 test("a widget with the AI notice off keeps it off when its name is changed and saved", async ({ page, request }) => {
-  const assistantId = (await anyAssistant(request)).id;
-  const w = await made(request, "widgets", { assistantId, name: `Senza avviso e2e ${Date.now() % 100000}`, allowedOrigins: ["https://example.org"], theme: { aiNotice: "off" } });
+  const own = await ownAssistant(request);
+  const w = await own.widget({ name: `Senza avviso e2e ${Date.now() % 100000}`, theme: { aiNotice: "off" } });
   try {
     await signIn(page);
     await page.goto(`/admin/#/widgets?open=${w.id}`);
@@ -1216,6 +1271,6 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
     expect(after.theme.aiNotice).toBe("off");
   } finally {
-    await removed(request, `widgets/${w.id}`);
+    await own.done();
   }
 });

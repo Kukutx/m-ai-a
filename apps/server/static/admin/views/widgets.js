@@ -176,17 +176,28 @@ function pauseButton(w, done, addTexts = null, inForm = false) {
   return button("pause", tx("Pause"), {
     "data-focus-key": "pause",
     onclick: safely(async () => {
-      // Read again first: paused meanwhile (by someone else, in another tab), with a notice, a Pause from this page would
-      // turn it into hiding. Then the question is the one of a paused widget, its choice as it is, and says so.
-      const fresh = await api("GET", `/widgets/${w.id}`).then((r) => r?.widget ?? r, () => w);
-      const meanwhile = Boolean(fresh?.paused);
-      const mode = await pauseDialog(meanwhile ? fresh : w, Boolean(addTexts), meanwhile);
+      // Read again first, as the widget is now: its notice and links (changed meanwhile, what visitors would read), and
+      // whether someone paused it meanwhile, with a notice a Pause from this page would turn into hiding: then the question
+      // is the one of a paused widget, its choice as it is, and says so. Deleted meanwhile: said at once (readItem).
+      const fresh = await readItem(`/widgets/${w.id}`, ...gone(w));
+      const meanwhile = Boolean(fresh.paused);
+      const mode = await pauseDialog(fresh, Boolean(addTexts), meanwhile);
       if (!mode) {
         if (meanwhile) await done(fresh);
         return;
       }
-      // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved.
-      const paused = await api("POST", `/widgets/${w.id}/pause`, { mode: mode === ADD_TEXTS ? "notice" : mode });
+      // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved. Paused
+      // meanwhile, only what visitors see changes (whilePaused): resumed again while the question was open, nothing is
+      // paused again, and the list says how it is.
+      let paused;
+      try {
+        paused = await api("POST", `/widgets/${w.id}/pause`, { mode: mode === ADD_TEXTS ? "notice" : mode, ...(meanwhile ? { whilePaused: true } : {}) });
+      } catch (err) {
+        if (!meanwhile || err.status !== 409 || err.details?.reason !== "not_paused") throw err;
+        await done(await readItem(`/widgets/${w.id}`, ...gone(w)));
+        showError(tx("Someone resumed this widget meanwhile, so it is not paused any more: nothing was changed."));
+        return;
+      }
       await done(paused);
       if (mode === ADD_TEXTS) addTexts();
     }),
@@ -1605,7 +1616,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keep,
       tx("Visitors can keep a conversation on their device"),
       tx("Visitors can keep a conversation after closing the browser. Where computers are shared, turn on \"Ask when the chat is closed\" too: each person decides."),
-      tx("Meanwhile anyone using the same browser can open it. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
+      tx("Meanwhile anyone using the same browser can open it. On a kiosk, where every visitor uses the same browser, leave it off. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
     ),
     narrow(keepDaysField),
   );
@@ -1620,7 +1631,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("On a shared computer, No deletes the conversation from this device, as Delete conversation does; Yes keeps it for the days above. The server keeps it for the retention period in Settings either way. Not asked while a person is waited for or answers, nor to signed-in visitors. With a request left for the team it is asked also before an answer, and No then deletes nothing: the reply comes into the conversation. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+      tx("On a shared computer, No deletes the conversation from this device, as Delete conversation does; Yes keeps it for the days above. The server keeps it for the retention period in Settings either way. Not asked while a person is waited for or answers, nor to signed-in visitors. With a request left for the team it is asked also before an answer, and No then deletes nothing: the reply comes into the conversation. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the tab's last 6 conversations and the one kept, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
     askTexts,
