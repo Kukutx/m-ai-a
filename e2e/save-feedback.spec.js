@@ -3,7 +3,7 @@
 // on a long page form and in a dialog; leaving a changed form offers Save. A knowledge gap answered moves to «Answered»
 // and a corrected reply says so in Conversations, also once the page is read again, its toast usable in the open dialog.
 // An Inbox view is said saved only once stored. A Team row shows one action and «⋯».
-import { allowConsoleError, expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { allowConsoleError, expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -167,6 +167,7 @@ test("the type of organization is saved as the other forms of Settings are, with
 });
 
 test("a message goes with its page, not with the page's filters; one with a button stays", async ({ page }) => {
+  await fromSources(page);
   await signIn(page);
   await openPage(page, "insights");
   /** What the message says right after the address changes to `hash`. */
@@ -510,6 +511,7 @@ for (const [width, height, text, frame] of [
 ])
   test(`the message of a save covers no bar, stays where it is when the bar comes and goes, and goes at the next change: ${width} px`, async ({ page }) => {
     test.setTimeout(120_000);
+    await fromSources(page);
     const settings = await adminApi(page, "GET", "/settings");
     const hours = await adminApi(page, "GET", "/operator-hours");
     await page.setViewportSize({ width, height });
