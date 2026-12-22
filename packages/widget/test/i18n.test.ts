@@ -186,7 +186,6 @@ describe("forms of address (1.0.47)", () => {
   // Words of the familiar and the polite "you" in the languages that have texts in both. Sentences that speak to the
   // visitor; the visitor's own label (`you`) is left out.
   const FAMILIAR: Partial<Record<Locale, RegExp>> = {
-    it: /(^|[^\p{L}'])(ti|tu|tuo|tua|tuoi|tue|hai|puoi|vuoi|risponderti|scrivile)(?=[^\p{L}]|$)/iu,
     de: /(^|[^\p{L}])(du|dich|dir|dein|deine|deinen|deinem|deiner|brauchst|kannst|hast|bist)(?=[^\p{L}]|$)/iu,
     zh: /你/u,
   };
@@ -198,15 +197,18 @@ describe("forms of address (1.0.47)", () => {
   const OWN_LABEL = new Set(["you"]);
   const texts = (lang: Locale) => Object.entries(STRINGS[lang] as unknown as Record<string, string>).filter(([k]) => !OWN_LABEL.has(k));
 
-  it("Italian speaks to the visitor with «tu», German with «Sie», as their usual form", () => {
+  it("Italian never says «Lei» to the visitor, German always says «Sie»", () => {
     for (const [k, v] of texts("it")) expect(POLITE.it!.test(v), `it.${k}: ${v}`).toBe(false);
     for (const [k, v] of texts("de")) expect(FAMILIAR.de!.test(v), `de.${k}: ${v}`).toBe(false);
   });
 
-  it("every Italian text that says «tu» has its «Lei» version, which says «Lei»; every Chinese 你 its 您", () => {
-    const it = VARIANTS.it!.formal as Record<string, string>;
-    for (const [k, v] of texts("it")) if (FAMILIAR.it!.test(v)) expect(it[k], `it.${k} has no «Lei» version: ${v}`).toBeDefined();
-    for (const [k, v] of Object.entries(it)) expect(FAMILIAR.it!.test(v), `it.formal.${k}: ${v}`).toBe(false);
+  it("Italian has no polite version: its texts for visitors address nobody, so an assistant in either form reads them", () => {
+    expect(VARIANTS.it).toBeUndefined();
+    expect(textsIn("it", "formal")).toEqual(STRINGS.it);
+    expect(textsIn("it", "informal")).toEqual(STRINGS.it);
+  });
+
+  it("every Chinese text that says 你 has its 您 version, which says 您", () => {
     const zh = VARIANTS.zh!.formal as Record<string, string>;
     for (const [k, v] of texts("zh")) if (FAMILIAR.zh!.test(v)) expect(zh[k], `zh.${k} has no 您 version: ${v}`).toBeDefined();
     for (const [k, v] of Object.entries(zh)) expect([FAMILIAR.zh!.test(v), POLITE.zh!.test(v)], `zh.formal.${k}: ${v}`).toEqual([false, true]);
@@ -238,9 +240,9 @@ describe("forms of address (1.0.47)", () => {
   it("each language but English has a file in each form: its version over its usual texts, else its usual texts", () => {
     for (const lang of LOCALES.filter((l) => l !== "en"))
       for (const form of ADDRESS_FORMS) expect(textsIn(lang, form), `${lang}.${form}`).toEqual({ ...STRINGS[lang], ...VARIANTS[lang]?.[form] });
-    expect(textsIn("it", "formal").placeholder).toBe("Scriva la sua domanda…");
-    expect(textsIn("it", "formal").retry).toBe(STRINGS.it.retry);
-    expect(textsIn("it", "informal")).toEqual(STRINGS.it);
+    expect(textsIn("zh", "formal").placeholder).toBe("输入您的问题…");
+    expect(textsIn("zh", "formal").retry).toBe(STRINGS.zh.retry);
+    expect(textsIn("zh", "informal")).toEqual(STRINGS.zh);
     expect(textsIn("de", "informal")).toEqual(STRINGS.de);
     // The build writes them from this table (build.mjs).
     const build = readFileSync(fileURLToPath(new URL("../build.mjs", import.meta.url)), "utf8");

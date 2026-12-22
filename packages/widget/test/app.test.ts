@@ -544,6 +544,13 @@ describe("focus", () => {
     ]);
   });
 
+  it("shows an empty list as a dash too, as an empty text: a list to be emptied shows", async () => {
+    expect(await cardRows({ id: 12, tags: [] }, undefined)).toEqual([
+      ["id", "12"],
+      ["tags", "\u2014"],
+    ]);
+  });
+
   it("says yes and no as values, not as the answers to the feedback question (Chinese: shi and fou, not you and meiyou)", async () => {
     expect(await cardRows({ urgent: true, reminder: false }, undefined, { locale: "zh" })).toEqual([
       ["urgent", "\u662f"],
@@ -1155,33 +1162,47 @@ describe("texts in more than one language (1.0.43)", () => {
     expect(languageFiles(w)).toEqual([]);
   });
 
+  /** Versions in Chinese and English, for an assistant in the polite form: Chinese has its 您 texts (zh.formal.json). */
+  const politeZh = () =>
+    versions({ mainLocale: "zh", languages: { zh: { name: "中文" }, en: { name: "English" } }, assistant: { ...(config().assistant as Json), address: "formal" } });
+  const ZH_POLITE = "输入您的问题…";
+
   it("an assistant in the polite form (1.0.47): the interface in that form, from its own file; the page's wording still wins", async () => {
-    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
-    const w = mount(undefined, {}, formal, { locale: "it" });
+    const w = mount(undefined, {}, politeZh(), { locale: "zh" });
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
-    expect(placeholder(w)).toBe("Scriva la sua domanda…");
-    expect(placeholder(w)).not.toBe(IT.placeholder);
-    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    expect(placeholder(w)).toBe(ZH_POLITE);
+    expect(placeholder(w)).not.toBe(STRINGS.zh.placeholder);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
     // English has one form: its texts are in the chat UI.
     menu(w).click();
     radios(w)[1]!.click();
     await until(() => placeholder(w) === STRINGS.en.placeholder);
-    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
     w.handle.destroy();
-    const own = mount(undefined, {}, formal, { locale: "it", strings: { placeholder: "La sua domanda" } });
+    const own = mount(undefined, {}, politeZh(), { locale: "zh", strings: { placeholder: "您的问题" } });
     own.handle.open();
     await until(() => own.$(".ga-suggestion"));
-    expect(placeholder(own)).toBe("La sua domanda");
+    expect(placeholder(own)).toBe("您的问题");
+  });
+
+  it("Italian in the polite form (1.0.55): the usual Italian texts, which address nobody, never «Lei»", async () => {
+    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
+    const w = mount(undefined, {}, formal, { locale: "it" });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    await until(() => languageFiles(w).length > 0);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    expect(placeholder(w)).toBe(IT.placeholder);
+    expect(placeholder(w)).not.toBe("Scriva la sua domanda…");
   });
 
   it("texts the loader fetched before it knew the form: the assistant's form shows once the settings say it, on screen at once", async () => {
-    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
-    const w = mount(undefined, {}, formal, { locale: "it", prefetched: ["it", STRINGS.it] });
+    const w = mount(undefined, {}, politeZh(), { locale: "zh", prefetched: ["zh", STRINGS.zh] });
     w.handle.open();
-    expect(placeholder(w)).toBe(IT.placeholder);
-    await until(() => placeholder(w) === "Scriva la sua domanda…");
-    expect(languageFiles(w)).toEqual(["/widget/i18n/it.formal.json"]);
+    expect(placeholder(w)).toBe(STRINGS.zh.placeholder);
+    await until(() => placeholder(w) === ZH_POLITE);
+    expect(languageFiles(w)).toEqual(["/widget/i18n/zh.formal.json"]);
     w.handle.destroy();
     // A language without texts of its own in that form: its usual texts, from a file that is there.
     const de = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config(), defaultLocale: "de", assistant: { ...(config().assistant as Json), address: "formal" } }) : undefined), { locale: "de" });
@@ -1192,23 +1213,23 @@ describe("texts in more than one language (1.0.43)", () => {
   });
 
   it("the polite form's file cannot be read: the language's usual texts, not English", async () => {
-    const formal = versions({ assistant: { ...(config().assistant as Json), address: "formal" } });
-    const blocked = (path: string) => (path === "/widget/i18n/it.formal.json" ? json({ error: { code: "not_found", message: "no" } }, 404) : formal(path));
+    const polite = politeZh();
+    const blocked = (path: string) => (path === "/widget/i18n/zh.formal.json" ? json({ error: { code: "not_found", message: "no" } }, 404) : polite(path));
     // The loader fetched the usual texts already.
-    const w = mount(undefined, {}, blocked, { locale: "it", prefetched: ["it", STRINGS.it] });
+    const w = mount(undefined, {}, blocked, { locale: "zh", prefetched: ["zh", STRINGS.zh] });
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     await until(() => languageFiles(w).length > 0);
-    expect(placeholder(w)).toBe(IT.placeholder);
-    expect(w.$(".ga-panel")!.lang).toBe("it");
+    expect(placeholder(w)).toBe(STRINGS.zh.placeholder);
+    expect(w.$(".ga-panel")!.lang).toBe("zh");
     w.handle.destroy();
     // Nothing fetched before: the usual file is read instead.
-    const fresh = mount(undefined, {}, blocked, { locale: "it" });
+    const fresh = mount(undefined, {}, blocked, { locale: "zh" });
     fresh.handle.open();
     await until(() => fresh.$(".ga-suggestion"));
     await until(() => languageFiles(fresh).length > 1);
-    expect(languageFiles(fresh)).toEqual(["/widget/i18n/it.formal.json", "/widget/i18n/it.json"]);
-    expect(placeholder(fresh)).toBe(IT.placeholder);
+    expect(languageFiles(fresh)).toEqual(["/widget/i18n/zh.formal.json", "/widget/i18n/zh.json"]);
+    expect(placeholder(fresh)).toBe(STRINGS.zh.placeholder);
   });
 
   it("answer languages set (1.0.47): the interface stays in them, also when data-locale or the page names another", async () => {

@@ -9,7 +9,7 @@ import de from "./de.js";
 import en from "./en.js";
 import es from "./es.js";
 import fr from "./fr.js";
-import it, { formal as itFormal } from "./it.js";
+import it from "./it.js";
 import ja from "./ja.js";
 import pt from "./pt.js";
 import ro from "./ro.js";
@@ -38,7 +38,7 @@ export const ADDRESS_FORMS: readonly AddressForm[] = ["formal", "informal"];
  * and `.informal.json`), with the usual texts where a language has none here, so a form never asks for a missing file.
  */
 export const VARIANTS: { readonly [L in Locale]?: { readonly [F in AddressForm]?: Partial<Strings> } } = {
-  it: { formal: itFormal },
+  // Italian has none: its texts for visitors address nobody (no «tu», no «Lei»), so they fit either form.
   zh: { formal: zhFormal },
 };
 

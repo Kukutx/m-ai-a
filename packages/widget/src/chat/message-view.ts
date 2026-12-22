@@ -592,10 +592,10 @@ function confirmCard(d: MessageDeps, vm: ViewMessage): HTMLElement {
   const c = vm.confirm!;
   const t = d.env.t;
   const dl = h("dl");
-  // Yes and No in the visitor's language; an empty value as «—», so a field to be emptied shows; a list of plain values
-  // as one line, its items apart by «·» (a comma may be inside one); anything else as the model wrote it.
+  // Yes and No in the visitor's language; an empty value (an empty list too) as «—», so a field to be emptied shows; a
+  // list of plain values as one line, its items apart by «·» (a comma may be inside one); anything else as written.
   const shown = (v: unknown): string =>
-    v == null || v === ""
+    v == null || v === "" || (Array.isArray(v) && !v.length)
       ? "—"
       : typeof v === "boolean"
         ? v ? t.valueYes : t.valueNo
