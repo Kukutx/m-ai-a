@@ -381,20 +381,27 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     await sql?.end({ timeout: 5 });
   });
 
-  /** The next call for the answer's first text does `meanwhile`, then says it was not taken, for good. */
+  /**
+   * The next call for the answer's first text does `meanwhile`, then says it was not taken, for good. Returns how it went:
+   * "refused" once done (an error of `meanwhile` would count as a failure to try again, and send the text after all).
+   */
   const failFirst = (address: string, meanwhile: () => Promise<unknown>) => {
-    let done = false;
+    let went: unknown = null;
     simulator.send = async (conn, msg, signal): Promise<SendResult> => {
-      if (done || msg.address !== address || !msg.text.includes("First part")) return really.call(simulator, conn, msg, signal);
-      done = true;
-      await meanwhile();
+      if (went || msg.address !== address || !msg.text.includes("First part")) return really.call(simulator, conn, msg, signal);
+      went = "asked";
+      await meanwhile().then(
+        () => (went = "refused"),
+        (err: unknown) => (went = err),
+      );
       return { ok: false, retry: false, error: "HTTP 400: Bad Request" };
     };
+    return () => went;
   };
 
   it("goes on with the texts after it in the same pass, and «Try again» cannot send it twice", async () => {
     const P = "+390000001";
-    failFirst(P, async () => {
+    const went = failFirst(P, async () => {
       const [first] = await texts(P);
       await sql`UPDATE channel_outbound SET state = 'sent', sent_at = now(), provider_message_id = 'other', attempts = attempts + 1 WHERE id = ${first!.id}`;
     });
@@ -402,6 +409,7 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     // Well under the 5 s a pass that ended with an error waits before its thread is looked at again.
     await until(async () => sentTo(P).length >= 2, 4000, "the other two texts");
     await one.channels!.idle();
+    expect(went()).toBe("refused");
     const all = await texts(P);
     expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
     expect(sentTo(P)).toEqual(["Second", "Third"]);
@@ -415,7 +423,7 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
   it("with two servers: the one that took the chat over sends each text once, and the late failure of the first changes nothing", async () => {
     const P = "+390000002";
     two = await open(60_000);
-    failFirst(P, async () => {
+    const went = failFirst(P, async () => {
       // The first server's hold on the chat runs out while its call hangs; the second sends all the answer.
       const t = await thread(P);
       await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 5000, "the hold to run out");
@@ -427,6 +435,7 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     await until(async () => sentTo(P).length >= 3, 10_000, "the answer");
     await one.channels!.idle();
     await sleep(300);
+    expect(went()).toBe("refused");
     const all = await texts(P);
     expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
     expect(sentTo(P)).toEqual(["First", "Second", "Third"]);
