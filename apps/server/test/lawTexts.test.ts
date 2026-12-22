@@ -386,9 +386,6 @@ const OWN_OFFICE = own(1, "L'Ufficio Protocollo è aperto dalle 9 alle 12, telef
 const SOURCES = [OWN_OFFICE, READ_10BIS];
 const check = (text: string, sources = SOURCES) => lawChecked(text, { sources, provider: site, language: "it" });
 
-/** Lines of their own that start in lower case, each with numbers no law passage states. */
-const LOWER_LINES = ["tel. 000 1234567", "e-mail: protocollo@comune.example", "protocollo15@comune.example", "https://comune.example/moduli/15", "www.comune.example/15", "orari: dalle 9 alle 12", "orari ufficio: dalle 9 alle 12", "a) sportello 15"];
-
 describe("the check of an answer that relies on law texts", () => {
   it("takes out, whole, a sentence that names an article the run did not read, and says so", () => {
     const r = check("Puoi rispondere entro 10 giorni [2]. Secondo l'art. 22 della legge 241/1990 puoi chiedere gli atti entro 30 giorni.");
@@ -450,69 +447,75 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.text).not.toMatch(/^\d\./m);
   });
 
-  it("takes the sentence on the next line out with the one that introduces it, and each item of a list whole", () => {
-    const rest = "Per il resto rivolgiti all'Ufficio Protocollo [1].";
-    for (const lead of ["Secondo l'art. 25 della legge 241/1990:", "**Secondo l'art. 25 della legge 241/1990:**", "Secondo l'art. 25 della legge 241/1990 —"]) {
-      for (const gap of ["\n", "\n\n"]) expect(check(`${lead}${gap}Puoi fare ricorso al TAR.\n${rest}`).dropped, lead).toEqual([lead, "Puoi fare ricorso al TAR."]);
-      const list = check(`${lead}\n- Puoi fare ricorso al TAR. Serve un avvocato.\n- Puoi chiedere il riesame.\n\n${rest}`);
-      expect(list.dropped, lead).toHaveLength(4);
-      expect(list.text.startsWith(rest)).toBe(true);
-    }
+  it("takes a lettered list out with the sentence that introduces it, and each item of a list whole", () => {
     expect(check("Secondo l'art. 25 della legge 241/1990 puoi:\na) chiedere il riesame;\nb) fare ricorso al TAR.").dropped).toHaveLength(3);
+    const r = check("Secondo l'art. 25 della legge 241/1990:\n- Puoi fare ricorso al TAR. Serve un avvocato.\n- Puoi chiedere il riesame.\nPer il resto rivolgiti all'Ufficio Protocollo [1].");
+    expect(r.dropped).toHaveLength(4);
+    expect(r.text).toMatch(/^Per il resto rivolgiti all'Ufficio Protocollo \[1\]\./);
   });
 
-  describe("a sentence cut by a line break is one sentence", () => {
-    const art25 = law(7, "legge:241:1990", "25", ["1", "2", "3"], "1. L'esame dei documenti è gratuito.\n3. Il rifiuto, il differimento e la limitazione dell'accesso sono ammessi nei casi e nei limiti stabiliti dall'articolo 24 e debbono essere motivati.");
-    const calls = law(9, "legge:241:1990", "25", ["1"], "1. Nei casi previsti dall'articolo 24 l'ufficio può convocare il richiedente.");
-    const lead = "Nei casi previsti dall'art. 24 della legge 241/1990";
-    const cut: [string, SourcePassage][] = [
-      [`${lead}\nil Comune può limitare il ricorso [7].`, art25],
-      [`${lead} il dirigente, lo\npuò convocare il richiedente [9].`, calls],
-      [`${lead}\nil Comune\npuò limitare il ricorso [7].`, art25],
-      ["L'esame dei documenti è gratuito\nsolo nei casi previsti dall'art. 24 della legge 241/1990 [7].", art25],
-      ["Secondo l'art. 10-bis della legge 241/1990 [2]\nhai 15 giorni per rispondere.", READ_10BIS],
+  describe("the line under a sentence that is taken out", () => {
+    const LEAD = "Secondo l'art. 22 della legge 241/1990:";
+    const claim = "Hai 45 giorni per fare ricorso.";
+    const rest = "\nPer il resto rivolgiti all'Ufficio Protocollo [1].";
+    const inForce: SourcePassage = { ...READ_10BIS, modified: "2016-04-15" };
+
+    it("goes with a sentence that ends with a colon or a dash, when it states a number that no passage read has", () => {
+      for (const lead of [LEAD, `**${LEAD}**`, "Secondo l'art. 22 della legge 241/1990 —", "Secondo l'art. 22 della legge 241/1990 –"])
+        for (const line of [claim, "Hai quarantacinque giorni per fare ricorso!"]) {
+          const r = check(`${lead}\n${line}${rest}`);
+          expect(r.dropped, lead).toEqual([lead, line]);
+          expect(r.text).toMatch(/^Per il resto/);
+        }
+      expect(check(`${LEAD}\n${claim}`).dropped).toEqual([LEAD, claim]);
+    });
+
+    const stays: [string, string][] = [
+      ["after an empty line", `\n${claim}`],
+      ["no number", "Puoi fare ricorso al TAR."],
+      ["a number of a passage read", "L'ufficio è aperto dalle 9 alle 12."],
+      ["the date a law read is in force since", "Il testo è in vigore dal 15 aprile 2016."],
+      ["a law that was read", "Vale l'art. 10-bis della legge 7 agosto 1990, n. 241."],
+      ["two sentences", `${claim} Porta un documento.`],
+      ["no full stop", "Hai 45 giorni per fare ricorso"],
+      ["a question", "Sono passati 45 giorni?"],
+      ["a heading", `### ${claim}`],
+      ["a line that starts with a number", "45 giorni per fare ricorso."],
+      ["a telephone number", "Chiama il numero 06 45 45 45."],
+      ["a web address", "Vai su www.comune.example/45."],
+      ...[...":|@<>«»“”\"*_`[]"].map((c): [string, string] => [`a line with ${c}`, `Hai ${c}45 giorni.`]),
     ];
-    for (const [text, art] of cut)
-      it(`takes it out whole: «${text.replace(/\n/g, " / ")}»`, () => {
-        const rest = "Per il resto rivolgiti all'Ufficio Protocollo [1].";
-        const r = check(`${text} ${rest}`, [OWN_OFFICE, art]);
-        expect(r.dropped).toEqual([text]);
-        expect(r.text.startsWith(rest)).toBe(true);
-        // The same verdict as on one line.
-        expect(check(text.replace(/\n/g, " "), [OWN_OFFICE, art]).dropped).toHaveLength(1);
-      });
+    for (const [name, line] of stays) it(`stays: ${name}`, () => expect(check(`${LEAD}\n${line}${rest}`, [OWN_OFFICE, inForce]).dropped).toEqual([LEAD]));
 
-    it("joins no line that ends a sentence with the next, nor a heading, a table's row, an item or a new line", () => {
-      const failing = "Secondo l'art. 22 della legge 241/1990 hai 30 giorni.";
-      expect(check(`${failing}\nil ricorso è sempre possibile.`).text).toMatch(/^il ricorso è sempre possibile\./);
-      expect(check("L'esame dei documenti è gratuito [7].\nil ricorso è sempre possibile.", [OWN_OFFICE, art25]).dropped).toEqual([]);
-      for (const [first, next] of [
-        ["### Art. 22 della legge 241/1990", "l'ufficio è aperto dalle 9 alle 12 [1]."],
-        ["| Art. 22 della legge 241/1990 |", "| Ufficio Protocollo |"],
-        ["- Art. 22 della legge 241/1990", "- Ufficio Protocollo, tel. 000 1234567"],
-        ["Fonte: art. 22 della legge 241/1990", "Ufficio Protocollo, tel. 000 1234567"],
-      ] as const)
-        expect(check(`${first}\n${next}`).dropped, first).toEqual([first]);
+    it("stays under a sentence that ends otherwise, and as an item under a dash", () => {
+      const failing = "Secondo l'art. 22 della legge 241/1990 puoi chiedere gli atti.";
+      expect(check(`${failing}\n${claim}`).dropped).toEqual([failing]);
+      const dash = "Secondo l'art. 22 della legge 241/1990 —";
+      expect(check(`${dash}\na) ${claim}`).dropped).toEqual([dash]);
     });
 
-    it("leaves a contact, an address or a label on the next line as a line of its own", () => {
+    it("is never taken out when it tells about the office: its address, hours, telephone, costs, a table, another list", () => {
+      const leads = ["Per l'accesso agli atti (art. 22 della legge 241/1990) procedi così:", "**Accesso agli atti (art. 22 della legge 241/1990):**", "### Accesso agli atti, art. 22 della legge 241/1990:", "Secondo l'art. 22 della legge 241/1990 —", "Ai sensi dell'art. 10-bis della legge 241/1990 hai 15 giorni:"];
+      const blocks = [
+        "Presenta la richiesta all'Ufficio Protocollo, via Roma 12 [1]. È aperto dalle 9 alle 12 [1].",
+        "| Voce | Costo |\n|---|---|\n| Copie | 0,10 euro |",
+        "**Orari:** dalle 9 alle 12 [1]\n**Telefono:** 000 1234567 [1]",
+        "Tel. 000 1234567 [1]",
+        "### Orari\nDalle 9 alle 12 [1].",
+        "Servono:\n- documento d'identità\n- marca da bollo da 16 euro [1]",
+        "Hai dieci giorni per le osservazioni [2].",
+        "[Modulo di richiesta](https://comune.example/moduli) [1]",
+        "> Dalle 9 alle 12\n> in via Roma 12 [1]",
+      ];
+      for (const lead of leads) for (const gap of ["\n", "\n\n"]) for (const block of blocks) expect(check(`${lead}${gap}${block}`).dropped, `${lead}${gap}${block}`).toEqual([lead]);
+      const bold = "**Accesso agli atti (art. 22 della legge 241/1990):**";
+      expect(check(`${bold}\n- Vai in via Roma 12 [1]. Porta un documento.\n- Paga 16,79 euro [1].`).dropped).toEqual([bold]);
+    });
+
+    it("never takes a right sentence of law out with it", () => {
       const right = "Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2]";
-      const failing = "Secondo l'art. 22 della legge 241/1990 hai trenta giorni";
-      for (const line of LOWER_LINES) {
-        expect(check(`${right}\n${line}`), line).toEqual({ text: `${right}\n${line}`, dropped: [] });
-        expect(check(`${failing}\n${line}`).dropped, line).toEqual([failing]);
-      }
-      expect(check("**Art. 22 della legge 241/1990**\nl'ufficio è aperto dalle 9 alle 12 [1].").dropped).toEqual(["**Art. 22 della legge 241/1990**"]);
-    });
-
-    it("keeps a sentence cut by a line break, and the items of a lead line, that the article read backs", () => {
-      for (const text of [
-        "Secondo l'art. 10-bis della legge 241/1990 [2]\nhai dieci giorni per rispondere.",
-        "Secondo l'art. 10-bis della legge 241/1990:\n- hai dieci giorni per rispondere [2].",
-        "Secondo l'art. 10-bis della legge 241/1990:\nhai dieci giorni per rispondere [2].",
-        "Ufficio Protocollo\ntel. 000 1234567\ndalle 9 alle 12",
-      ])
-        expect(check(text), text).toEqual({ text, dropped: [] });
+      const lines = ["via Roma 12, primo piano", "telefono 000 1234567", "cellulare 333 1234567", "numero verde 800 123456", "dal lunedì al venerdì dalle 9 alle 12", "aperto dalle 9 alle 12", "orario di apertura: dalle 9 alle 12", "marca da bollo: 16 euro", "horaires : 9 h - 12 h", "tél. 000 1234567", "a. sportello 15"];
+      for (const end of ["", "  ", ":"]) for (const line of lines) expect(check(`${right}${end}\n${line}`), line).toEqual({ text: `${right}${end}\n${line}`, dropped: [] });
     });
   });
 
@@ -609,6 +612,22 @@ describe("what the visitor sees while the answer is written", () => {
     expect(check(text).text.startsWith(shown)).toBe(true);
   });
 
+  it("never shows what the check takes out, nor waits for a line break, however the answer is cut into pieces", () => {
+    for (const size of [1, 2, 3, 7, 400]) {
+      const cut = (t: string) => t.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!;
+      const before = "Puoi rispondere entro 10 giorni [2].\n";
+      for (const bad of ["Secondo l'art. 22 della legge 241/1990:\nHai 45 giorni per fare ricorso.", "Secondo l'art. 22 della legge 241/1990:\na) Hai 45 giorni. Serve un avvocato.\nb) Fai ricorso."]) {
+        const text = `${before}${bad}\nL'ufficio è aperto dalle 9 alle 12 [1].`;
+        expect(stream(cut(text)), `${size}: ${bad}`).toEqual({ shown: before, held: true });
+        expect(check(text).text.startsWith(before)).toBe(true);
+      }
+      const office = "L'ufficio riceve il martedì dalle 15 alle 17. [1]\n";
+      expect(stream(cut(`${office}secondo l'art. 10-bis della legge 241/1990 hai 15 giorni per rispondere.`)), String(size)).toEqual({ shown: office, held: true });
+      const right = "Hai dieci giorni per rispondere. [2]\nper informazioni chiama lo 000 1234567.\n\nPorta un documento.";
+      expect(stream(cut(right)), String(size)).toEqual({ shown: right, held: false });
+    }
+  });
+
   it("holds the «taken from normattiva.it» line, which the check takes out when no law is left", () => {
     const text = "Il Comune non lo indica. Questa informazione non è presente nel sito: l'ho presa dal sito normattiva.it. Secondo l'art. 22 della legge 241/1990 puoi chiedere gli atti.";
     const { shown } = stream(pieces(text), [OWN_OFFICE]);
@@ -630,28 +649,6 @@ describe("what the visitor sees while the answer is written", () => {
     expect(shown).toBe("Il Comune non lo indica.\n");
     expect(held).toBe(true);
     expect(check(text, [OWN_OFFICE]).text.startsWith(shown.trim())).toBe(true);
-  });
-
-  it("holds a sentence cut by a line break until it ends, and shows nothing of it when it is taken out", () => {
-    // However the answer is cut into pieces.
-    for (const size of [1, 2, 3, 7, 400]) {
-      const cutUp = (t: string) => t.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!;
-      const before = "Puoi rispondere entro 10 giorni [2].\n";
-      for (const bad of ["L'esame è gratuito\nentro i termini dell'art. 22 della legge 241/1990.", "Secondo l'art. 10-bis della legge 241/1990 [2]\nhai 15 giorni per rispondere.", "Secondo l'art. 22 della legge 241/1990:\nL'esame è gratuito."]) {
-        const text = `${before}${bad} L'ufficio è aperto dalle 9 alle 12 [1].`;
-        const { shown, held } = stream(cutUp(text));
-        expect(shown, `${size}: ${bad}`).toBe(before);
-        expect(held).toBe(true);
-        expect(check(text).text.startsWith(before)).toBe(true);
-      }
-      const good = "Secondo l'art. 10-bis della legge 241/1990 [2]\nhai dieci giorni per rispondere:\na) per posta;\nb) allo sportello\n\nUfficio Protocollo\ntel. 000 1234567\n";
-      expect(stream(cutUp(good)), String(size)).toEqual({ shown: good, held: false });
-      for (const line of LOWER_LINES) {
-        const own = `Secondo l'art. 10-bis della legge 241/1990 hai dieci giorni [2]\n${line}\n`;
-        expect(stream(cutUp(own)), `${size}: ${line}`).toEqual({ shown: own, held: false });
-      }
-      expect(check(good).dropped).toEqual([]);
-    }
   });
 
   it("holds nothing of an answer that links an official page whose name has a law in it", () => {

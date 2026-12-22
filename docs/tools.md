@@ -203,11 +203,12 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
   as «dieci»; number words of other languages are not read) and each month it names must be in the passages of the
   articles it names or cites, or in an own page that names that law. A sentence that names and cites no law is left as
-  it is, its numbers included. A sentence cut by a line break is checked as one sentence. A sentence that fails goes
-  whole, with the list (bulleted, numbered or lettered) or the sentence on the next line that it introduces;
-  the «taken from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language,
-  that the text of the law it relied on was not found, with the link of the article it named when that was read. The
-  same check runs however the run ends: a normal answer, a refusal, a failure half-way or a stop.
+  it is, its numbers included. A sentence that fails goes whole, with the list (bulleted, numbered or lettered) it
+  introduces; when it ends with a colon or a dash, the line right under it goes too if it is one plain sentence with a
+  number that no passage read has (not a label, a contact, a table, a quote or a line with its own source); the «taken
+  from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language, that the text
+  of the law it relied on was not found, with the link of the article it named when that was read. The same check runs
+  however the run ends: a normal answer, a refusal, a failure half-way or a stop.
 - **What the check proves.** Only that each act, article, number and month a sentence gives appears in what was read.
   It does not prove that the article is the right one for the question, and it does not catch a claim that gives no
   reference and no number (a «yes» or «no» about the law, such as «il silenzio non vale come accoglimento»): the chosen
