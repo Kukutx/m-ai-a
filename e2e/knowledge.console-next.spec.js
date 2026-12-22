@@ -80,7 +80,7 @@ test.describe("Knowledge, computer", () => {
     await expect(page).toHaveURL(/\/console\/knowledge$/);
     await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
     const figures = page.getByRole("list", { name: "Summary" });
-    await expect(figures.getByText("automatic update")).toBeVisible();
+    await expect(figures.getByText("update", { exact: true })).toBeVisible();
     await expect(figures.getByText("last update")).toBeVisible();
     const table = page.getByRole("table", { name: "Knowledge sources" });
     await expect(table.getByRole("columnheader", { name: "Frequency" })).toBeVisible();
@@ -96,13 +96,16 @@ test.describe("Knowledge, computer", () => {
     await openKnowledge(page);
     await page.getByRole("button", { name: "Add knowledge" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Add knowledge" });
-    await expect(dialog.getByLabel("URL")).toBeFocused();
-    await dialog.getByLabel("URL").fill("https://www.example.invalid/e2e-add/");
+    await expect(dialog.getByLabel("URL", { exact: true })).toBeFocused();
+    await dialog.getByLabel("URL", { exact: true }).fill("https://www.example.invalid/e2e-add/");
     await expect(dialog.getByLabel("Name")).toHaveValue("example.invalid/e2e-add");
+    // Read daily by default, under «Advanced settings».
+    await expect(dialog.getByLabel("Keep in sync")).toBeHidden();
+    await dialog.getByText("Advanced settings", { exact: true }).click();
     await expect(dialog.getByLabel("Keep in sync")).toHaveValue("24");
     await expect(dialog.getByLabel("Keep in sync").locator("option:checked")).toHaveText("Daily");
     await dialog.getByLabel("Name").fill("E2E add website");
-    await dialog.getByRole("radio", { name: "Only some access groups" }).check();
+    await dialog.getByRole("radio", { name: "Only these groups" }).check();
     await dialog.getByLabel("Access groups", { exact: true }).fill("staff, hr");
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
@@ -113,15 +116,16 @@ test.describe("Knowledge, computer", () => {
     const made = (await admin(request, "GET", "/sources")).find((s) => s.name === "E2E add website");
     expect(made).toMatchObject({ type: "website", url: "https://www.example.invalid/e2e-add/", access: ["staff", "hr"], syncIntervalHours: 24 });
 
-    // Edit: the name stays as written; signed-in visitors only; weekly.
+    // Edit: the name stays as written; anyone signed in; weekly.
     await row.getByRole("button", { name: "More actions for E2E add website" }).click();
     await page.getByRole("menuitem", { name: "Edit" }).click();
     const edit = page.getByRole("dialog", { name: "Edit E2E add website" });
-    await edit.getByRole("radio", { name: "Signed-in visitors only" }).check();
+    await edit.getByRole("radio", { name: "Anyone signed in" }).check();
+    await edit.getByText("Advanced settings", { exact: true }).click();
     await edit.getByLabel("Keep in sync").selectOption({ label: "Weekly" });
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(edit).toBeHidden();
-    await expect(sourceRow(page, "E2E add website").getByText("Signed-in visitors only")).toBeVisible();
+    await expect(sourceRow(page, "E2E add website").getByText("Anyone signed in")).toBeVisible();
     // The focus is back on the menu button the dialog was opened from.
     await expect(sourceRow(page, "E2E add website").getByRole("button", { name: "More actions for E2E add website" })).toBeFocused();
     expect((await admin(request, "GET", `/sources/${made.id}`)).syncIntervalHours).toBe(168);
@@ -216,34 +220,42 @@ test.describe("Knowledge, computer", () => {
     }
   });
 
-  test("documents: write one into a source filled by hand, filter, delete it; the focus stays in the dialog", async ({ page }) => {
+  test("documents: write one into a source filled by hand, search, delete it; the focus stays in the dialog", async ({ page }) => {
     await openKnowledge(page);
     const row = sourceRow(page, "Getting started (demo)");
     await row.getByRole("button", { name: "Documents" }).click();
-    const dialog = page.getByRole("dialog", { name: "Getting started (demo) · documents" });
+    const dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
     await expect(dialog.getByRole("list", { name: "Documents" })).toBeVisible();
+    // One place for the actions of each view: the list's Close, the form's Cancel and Save, in the footer.
+    await dialog.getByRole("button", { name: "Add a document" }).click();
+    await expect(dialog.getByLabel("Title", { exact: true })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(1); // the ×
     await dialog.getByLabel("Title", { exact: true }).fill("E2E pushed document");
     await dialog.getByLabel("Content").fill("Opening hours of the e2e office: always.");
-    await dialog.getByRole("button", { name: "Save document" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog.getByText("Saved.")).toBeVisible();
-    await dialog.getByLabel("Filter by title").fill("e2e pushed");
-    await expect(dialog.getByText(/^1 of \d+ documents match\.$/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add a document" })).toBeFocused();
+    await dialog.getByRole("searchbox", { name: "Search by title" }).fill("e2e pushed");
+    // The count, then «Saved.» while the save is the last thing done.
+    await expect(dialog.getByText(/^1 of \d+ documents match\./)).toBeVisible();
     await expectScreenOk(page);
     await dialog.getByRole("button", { name: "Delete E2E pushed document" }).click();
     const confirm = page.getByRole("dialog", { name: "Please confirm" });
     await expect(confirm).toContainText("The uploaded file cannot be recovered");
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(dialog.getByRole("button", { name: "Delete E2E pushed document" })).toHaveCount(0);
-    await expect(dialog.getByRole("heading", { name: "Getting started (demo) · documents" })).toBeFocused();
-    // Text typed and not saved asks before the dialog closes.
+    await expect(dialog.getByRole("heading", { name: "Getting started (demo)", exact: true })).toBeFocused();
+    // Text typed and not saved asks before the form goes back to the list, and before the dialog closes.
+    await dialog.getByRole("button", { name: "Add a document" }).click();
     await dialog.getByLabel("Title", { exact: true }).fill("Not saved");
-    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     const ask = page.getByRole("dialog", { name: "Please confirm" });
     await expect(ask).toContainText("Leave without saving them?");
     await ask.getByRole("button", { name: "Keep editing" }).click();
     await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Not saved");
-    await dialog.getByRole("button", { name: "Close" }).last().click();
-    await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+    await page.keyboard.press("Escape");
+    await expect(ask).toContainText("Leave without saving them?");
+    await ask.getByRole("button", { name: "Leave without saving" }).click();
     await expect(dialog).toBeHidden();
     await expect(row.getByRole("button", { name: "Documents" })).toBeFocused();
   });
@@ -254,7 +266,7 @@ test.describe("Knowledge, computer", () => {
     await row.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
     await page.getByRole("menuitem", { name: "Upload files" }).click();
     const dialog = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
-    await dialog.getByLabel("Files").setInputFiles([
+    await dialog.getByLabel("Files", { exact: true }).setInputFiles([
       // Its own text each run, so the file is saved again (the same text would be "unchanged").
       { name: "e2e-faq.md", mimeType: "text/markdown", buffer: Buffer.from(`# E2E FAQ\n\nThe e2e office opens at nine and closes at five, every working day of the week (run ${Date.now()}).\n`) },
       { name: "e2e-empty.txt", mimeType: "text/plain", buffer: Buffer.from("") },
@@ -275,27 +287,27 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E answers");
       await row.getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E answers · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E answers", exact: true });
       await expect(dialog.getByText("A visitor's words", { exact: true })).toBeVisible();
 
       // Add one.
       await dialog.getByRole("button", { name: "Add an answer" }).click();
-      await expect(dialog.getByLabel("Question")).toBeFocused();
-      await dialog.getByLabel("Question").fill("When is the e2e office open?\nE2E opening hours");
+      await expect(dialog.getByLabel("Question", { exact: true })).toBeFocused();
+      await dialog.getByLabel("Question", { exact: true }).fill("When is the e2e office open?\nE2E opening hours");
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to five.");
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Edit the answer to When is the e2e office open?" })).toBeFocused();
       await expect(dialog.getByText("Also asked as: E2E opening hours")).toBeVisible();
 
       // The visitor's words stay marked until the first line is rewritten.
       await dialog.getByRole("button", { name: "Edit the answer to my tax code is wrong help" }).click();
-      const mark = "A visitor's words: rewrite them as the team would ask.";
+      const mark = "These are a visitor's words: rewrite them as your team would say them.";
       await expect(dialog.getByText(mark, { exact: false })).toBeVisible();
-      await dialog.getByLabel("Question").fill("How do I correct my tax code?");
+      await dialog.getByLabel("Question", { exact: true }).fill("How do I correct my tax code?");
       await expect(dialog.getByText(mark, { exact: false })).toHaveCount(0);
       await expectScreenOk(page);
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("A visitor's words", { exact: true })).toHaveCount(0);
 
       // Delete one: asked first.
@@ -332,21 +344,21 @@ test.describe("Knowledge, computer", () => {
     try {
       await openKnowledge(page);
       await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E answer overtaken · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E answer overtaken", exact: true });
       await dialog.getByRole("button", { name: "Edit the answer to When is the e2e desk open?" }).click();
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to one, Monday to Friday.");
       // Someone else adds a wording through the API meanwhile; the editor still holds the revision it read.
       const other = await admin(request, "PUT", `/sources/${s.id}/answers`, { id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "Mornings." });
       expect(other.revision).toBe(saved.revision + 1);
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Someone else saved a change meanwhile, so this was not saved.", { exact: false })).toBeVisible();
       await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
       // Reloading takes the other's wording and keeps this person's answer; then the save goes through.
       await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
       await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept.", { exact: false })).toBeVisible();
-      await expect(dialog.getByLabel("Question")).toHaveValue("When is the e2e desk open?\nE2E desk hours");
+      await expect(dialog.getByLabel("Question", { exact: true })).toHaveValue("When is the e2e desk open?\nE2E desk hours");
       await expect(dialog.getByLabel("Answer", { exact: true })).toHaveValue("From nine to one, Monday to Friday.");
-      await dialog.getByRole("button", { name: "Save answer" }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
       await expect(dialog.getByText("Saved.")).toBeVisible();
       expect(await admin(request, "GET", `/sources/${s.id}/answers`)).toEqual([
         expect.objectContaining({ id: saved.id, question: "When is the e2e desk open?\nE2E desk hours", answer: "From nine to one, Monday to Friday.", revision: other.revision + 1 }),
@@ -375,7 +387,7 @@ test.describe("Knowledge, computer", () => {
       );
       await openKnowledge(page);
       await sourceRow(page, "E2E stops midway").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E stops midway · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E stops midway", exact: true });
       await dialog.locator('input[type="file"]').setInputFiles(file);
       // 1002 rows take some seconds.
       await expect(dialog.getByText("1,000 rows saved, then the import stopped. Import the same file again to finish", { exact: false })).toBeVisible({ timeout: 60_000 });
@@ -487,7 +499,7 @@ test.describe("Knowledge, computer", () => {
       await expect(page.getByRole("button", { name: "Add knowledge" })).toHaveCount(0);
       await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "Sync" })).toHaveCount(0);
       await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "E2E read only · verified answers" });
+      const dialog = page.getByRole("dialog", { name: "E2E read only", exact: true });
       await expect(dialog.getByText("Read-only question?")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeEnabled();
       await expect(dialog.getByRole("button", { name: "Add an answer" })).toHaveCount(0);
@@ -522,4 +534,114 @@ test.describe("Knowledge, phone", () => {
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
   });
+
+  // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
+  // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
+  for (const height of [844, 500])
+    test(`390 x ${height}, text at 125 %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: 390, height });
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      allowConsoleError(page, /status of 503/);
+      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+      await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
+      const down = (method) => (route) =>
+        route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
+      // A shorter list waiting on the demo source, so its window can be refused too.
+      const list = { id: "list_e2e", items: 3, before: 40, toRemove: 37, titles: ["Old page one", "Old page two"], listedBy: "api", at: new Date().toISOString() };
+      await page.route("**/v1/admin/sources", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const all = (await response.json()).map((x) => (x.name === "Getting started (demo)" ? { ...x, status: "succeeded", shorterList: list } : x));
+        await route.fulfill({ response, json: all });
+      });
+      await page.route("**/v1/admin/sources/*", down("PATCH"));
+      await page.route("**/v1/admin/sources/*/documents", down("PUT"));
+      await page.route("**/v1/admin/sources/*/documents/*", down("DELETE"));
+      await page.route("**/v1/admin/sources/*/answers", down("PUT"));
+      await page.route("**/v1/admin/sources/*/answers/import-file", down("POST"));
+      await page.route("**/v1/admin/sources/*/sync", down("POST"));
+      /** `what` lies between the window's top (below its header when that is pinned) and its footer, on the screen. */
+      const inSight = async (what, name) => {
+        await expect(what).toBeVisible();
+        const room = () =>
+          what.evaluate((el) => {
+            const d = el.closest("[role=dialog]");
+            const [box, r] = [d.getBoundingClientRect(), el.getBoundingClientRect()];
+            const head = d.querySelector("[data-slot=dialog-header]");
+            const foot = d.querySelector("[data-slot=dialog-footer]");
+            const top = Math.max(box.top, 0, head && getComputedStyle(head).position === "sticky" ? head.getBoundingClientRect().bottom : 0);
+            const bottom = Math.min(box.bottom, visualViewport.height, foot ? foot.getBoundingClientRect().top : Infinity);
+            return { above: Math.round(r.top - top), below: Math.round(bottom - r.bottom) };
+          });
+        await expect.poll(async () => { const x = await room(); return x.above >= 0 && x.below >= 0 ? "in sight" : `${name}: ${JSON.stringify(x)}`; }, { timeout: 5000 }).toBe("in sight");
+      };
+
+      try {
+        await openKnowledge(page);
+        const demo = sourceRow(page, "Getting started (demo)");
+        const more = () => demo.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+
+        // The source form, its save refused.
+        await more();
+        await page.getByRole("menuitem", { name: "Edit" }).click();
+        let dialog = page.getByRole("dialog", { name: "Edit Getting started (demo)" });
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await inSight(dialog.getByRole("alert").last(), "source form");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+
+        // Upload: a file refused.
+        await more();
+        await page.getByRole("menuitem", { name: "Upload files" }).click();
+        dialog = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
+        await dialog.getByLabel("Files", { exact: true }).setInputFiles([{ name: "e2e-empty.txt", mimeType: "text/plain", buffer: Buffer.from("") }]);
+        await dialog.getByRole("button", { name: "Upload" }).click();
+        await inSight(dialog.getByRole("list", { name: "Result" }).locator("li").filter({ hasText: "The file is empty." }), "upload");
+        await dialog.getByRole("button", { name: "Close" }).last().click();
+        await expect(dialog).toBeHidden();
+
+        // Documents: a delete refused, then a document's save.
+        await demo.getByRole("button", { name: "Documents" }).click();
+        dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+        await dialog.getByRole("button", { name: /^Delete / }).first().click();
+        const confirm = page.getByRole("dialog", { name: "Please confirm" });
+        await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+        await inSight(confirm.getByRole("alert").last(), "document's delete");
+        await confirm.getByRole("button", { name: "Cancel" }).click();
+        await dialog.getByRole("button", { name: "Add a document" }).click();
+        await dialog.getByLabel("Title", { exact: true }).fill("E2E refused document");
+        await dialog.getByLabel("Content").fill("Opening hours of the e2e office: always.");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await inSight(dialog.getByRole("alert").last(), "document's save");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+        await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+        await expect(dialog).toBeHidden();
+
+        // Answers: an import refused, then an answer's save.
+        await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+        dialog = page.getByRole("dialog", { name: s.name, exact: true });
+        await dialog.locator("input[type=file]").setInputFiles([{ name: "e2e-answers.csv", mimeType: "text/csv", buffer: Buffer.from("question,answer\nWhere is the office?,In the square.\n") }]);
+        await inSight(dialog.getByRole("alert").last(), "answers' import");
+        await dialog.getByRole("button", { name: "Add an answer" }).click();
+        await dialog.getByLabel("Question", { exact: true }).fill("Where is the e2e office?");
+        await dialog.getByLabel("Answer", { exact: true }).fill("In the square.");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await inSight(dialog.getByRole("alert").last(), "answer's save");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+        await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+        await expect(dialog).toBeHidden();
+
+        // The shorter list, its acceptance refused.
+        await demo.getByRole("button", { name: "Accept the shorter list" }).click();
+        dialog = page.getByRole("dialog");
+        await dialog.getByRole("button", { name: "Accept and sync" }).click();
+        await inSight(dialog.getByRole("alert").last(), "shorter list");
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await admin(request, "DELETE", `/sources/${s.id}`);
+      }
+    });
 });

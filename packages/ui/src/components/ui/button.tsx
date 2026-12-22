@@ -19,8 +19,10 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive-hover focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
         // m-ai-a: the secondary button: outlined in the primary colour on the card (the theme's control border width).
+        // What it opened is open (aria-expanded, a filter panel or a menu): on the accent tone, flat, as a selected
+        // icon button in Material 3, quieter than the filled main action.
         outline:
-          "border-(length:--control-border) border-primary bg-card text-primary hover:bg-accent",
+          "border-(length:--control-border) border-primary bg-card text-primary hover:bg-accent aria-expanded:bg-accent",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
