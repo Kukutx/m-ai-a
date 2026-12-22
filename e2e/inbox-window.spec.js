@@ -230,6 +230,7 @@ test("with the browser's text at 125 % no word of the views is broken, and where
     [1526, 790, 20, true],
     [1920, 1080, 24, true],
     [2576, 1290, 32, true],
+    [3840, 2160, 40, true],
     [1440, 900, 16, true],
     [1280, 720, 16, true],
   ]) {

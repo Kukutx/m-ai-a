@@ -34,7 +34,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 /* 1.0.54: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
    conversation takes the rest, its messages and reply box in a column of readable width (see .ib-pane).
    The column of views is never narrower than its longest word beside its icon and switch, at any text size (--rail-word). */
-.ib{--rail-word:calc(64px + 7rem);display:grid;grid-template-columns:max(var(--rail-word),clamp(208px,12vw,248px)) clamp(340px,calc(20vw + 40px),440px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:0;
+.ib{--rail-word:calc(104px + 4.75rem);display:grid;grid-template-columns:max(var(--rail-word),clamp(208px,12vw,248px)) clamp(340px,calc(20vw + 40px),440px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:0;
   border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
 /* Thin scroll bars in the space the list, the messages and the views keep at their edge anyway: they take no room from
    the text, and a list that grows past its column moves nothing sideways. */
