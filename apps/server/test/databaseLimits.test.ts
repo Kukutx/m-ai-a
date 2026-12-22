@@ -1,28 +1,34 @@
 /**
  * Time limits on the database: a statement past DATABASE_STATEMENT_TIMEOUT_MS is stopped and a request gets the busy
- * answer; a request that finds no free connection within DATABASE_POOL_WAIT_MS gets it too; /readyz asks the database
- * on a connection of its own, within READYZ_TIMEOUT_MS. Migrations, vector index builds, maintenance tasks and the
- * streamed export run without the statement limit, and listening for events is not affected by it.
+ * answer; a request that finds no free connection within DATABASE_POOL_WAIT_MS gets it too, before it did anything,
+ * while work already started waits (no alert or e-mail lost or sent twice); /readyz asks the database on a connection of
+ * its own, within READYZ_TIMEOUT_MS. Migrations, vector index builds, maintenance tasks, the streamed export and the
+ * large deletions run without the statement limit, and listening for events is not affected by it.
  */
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ApiSourceConfig } from "@m-ai-a/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
-import { createSql, databaseProbe, databaseTimeout, type Sql } from "../src/db/pool.js";
+import { connectionFree, createSql, databaseProbe, statementStopped, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { databaseProblem, targetOf } from "../src/db/startup.js";
-import { createConversation, createSource, createTenant, deleteSource, insertAdminKey, insertMessage } from "../src/db/store.js";
+import { createConversation, createSource, createTenant, deleteAssistant, deleteSource, deleteWidget, insertAdminKey, insertMessage, updateSource } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { ensureVectorIndex } from "../src/knowledge/ingest.js";
+import { ensureVectorIndex, ingestSource } from "../src/knowledge/ingest.js";
+import { enqueueJob, JobWorker } from "../src/knowledge/jobs.js";
+import type { Mailer } from "../src/lib/mail.js";
 import { createLogger } from "../src/lib/log.js";
 import { withMaintenanceLock } from "../src/lib/maintenance.js";
 import { deleteTenant } from "../src/platform/tenants.js";
 import { metrics } from "../src/lib/metrics.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { mailWaiting } from "../src/runs/handoffMail.js";
 import { closeDatabase, createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -48,20 +54,29 @@ describe("database limits: settings and errors", () => {
     expect(() => loadConfig({ ...base, READYZ_TIMEOUT_MS: "50" })).toThrow(/READYZ_TIMEOUT_MS/);
   });
 
-  it("tells a pool wait and a stopped statement apart from other errors", () => {
-    expect(databaseTimeout({ code: "QUEUE_TIMEOUT" })).toBe("wait");
-    expect(databaseTimeout({ code: "57014" })).toBe("statement");
-    for (const other of [{ code: "40P01" }, { code: "CONNECTION_CLOSED" }, new Error("x"), null, undefined]) expect(databaseTimeout(other)).toBeNull();
+  it("tells a stopped statement apart from other errors", () => {
+    expect(statementStopped({ code: "57014" })).toBe(true);
+    for (const other of [{ code: "40P01" }, { code: "CONNECTION_CLOSED" }, new Error("x"), null, undefined]) expect(statementStopped(other)).toBe(false);
+  });
+
+  it("leaves a database that cannot be reached to the request's own query", async () => {
+    // Port 1: a connection is refused. A query waits for the connection, so the pool has no room to give at once.
+    const sql = createSql("postgres://nobody:secret@127.0.0.1:1/none", 1);
+    try {
+      const query = errorOf(sql`SELECT 1`);
+      expect(await connectionFree(sql, 5000)).toBe(true);
+      expect((await query)?.code).toBeTruthy();
+    } finally {
+      await sql.end({ timeout: 0 });
+    }
   });
 
   it("sends the statement limit when the connection opens, and nothing when it is 0", async () => {
-    const limited = createSql("postgres://nobody@127.0.0.1:1/none", 1, { statementTimeoutMs: 1500, poolWaitMs: 250 });
-    const plain = createSql("postgres://nobody@127.0.0.1:1/none", 1, { statementTimeoutMs: 0, poolWaitMs: 0 });
+    const limited = createSql("postgres://nobody@127.0.0.1:1/none", 1, { statementTimeoutMs: 1500 });
+    const plain = createSql("postgres://nobody@127.0.0.1:1/none", 1, { statementTimeoutMs: 0 });
     try {
       expect(limited.options.connection).toMatchObject({ statement_timeout: 1500 });
-      expect(limited.options.queue_timeout).toBe(0.25);
       expect(plain.options.connection).not.toHaveProperty("statement_timeout");
-      expect(plain.options.queue_timeout).toBe(0);
     } finally {
       await limited.end();
       await plain.end();
@@ -204,15 +219,21 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     return JSON.parse(text);
   };
 
+  /** An assistant with a widget and one visitor's conversation. */
+  const visitorAt = async (name: string) => {
+    const assistant = await json(admin("POST", "/assistants", { name }), 201);
+    const { widget } = await json(admin("POST", "/widgets", { assistantId: assistant.id, name, allowedOrigins: ["https://www.example.com"] }), 201);
+    const subjectId = `anon:${name.toLowerCase()}`;
+    const conversation = await createConversation(sql, { tenantId, widgetId: widget.id, assistantId: assistant.id, subjectId, subjectKind: "anonymous" }, "Question");
+    return { assistantId: assistant.id as string, widgetId: widget.id as string, subjectId, conversationId: conversation.id };
+  };
+
   beforeAll(async () => {
     sql = createSql(DB!, 6);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    limited = createSql(DB!, 2, { statementTimeoutMs: LIMIT_MS, poolWaitMs: WAIT_MS });
-    // Both connections open before the tests: opening one counts towards the pool wait.
-    const warm = [await limited.reserve(), await limited.reserve()];
-    for (const c of warm) c.release();
-    const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", READYZ_TIMEOUT_MS: "1500" });
+    limited = createSql(DB!, 2, { statementTimeoutMs: LIMIT_MS });
+    const cfg = loadConfig({ SECRET_KEY: SECRET, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", READYZ_TIMEOUT_MS: "1500", DATABASE_POOL_WAIT_MS: String(WAIT_MS) });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } });
     s = createServices(cfg, { sql: limited, log: createLogger("silent"), models });
     app = createApp(s);
@@ -258,27 +279,70 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect((await admin("GET", "/widgets")).status).toBe(200);
   });
 
-  it("with every connection of the pool held, refuses a request as busy at once, and /readyz still answers", async () => {
-    const before = rejected("database_wait");
+  /** Takes both connections of the pool; the function returned gives them back. */
+  const fillPool = async () => {
     const held = [await limited.reserve(), await limited.reserve()];
+    return () => {
+      for (const c of held) c.release();
+    };
+  };
+
+  it("with every connection of the pool held, refuses a request as busy before it does anything, and /readyz still answers", async () => {
+    const before = rejected("database_wait");
+    const release = await fillPool();
     try {
       const started = performance.now();
-      const res = await within(admin("GET", "/widgets"), 5000);
-      expect(res).not.toBe("timed out");
-      expect((res as Response).status).toBe(503);
-      expect((await (res as Response).json()).error.code).toBe("busy");
+      const create = within(admin("POST", "/assistants", { name: "Refused" }), 5000);
+      // The widget's own calls get the answer too, readable from the page they come from.
+      const session = within(app.request("/v1/sessions", { method: "POST", headers: { origin: "https://www.example.com", "content-type": "application/json" }, body: "{}" }), 5000);
+      for (const res of await Promise.all([create, session])) {
+        expect(res).not.toBe("timed out");
+        expect((res as Response).status).toBe(503);
+        expect((res as Response).headers.get("retry-after")).toBe("5");
+        expect((await (res as Response).json()).error).toMatchObject({ code: "busy", message: "the server is busy: try again in a moment" });
+      }
+      expect(((await session) as Response).headers.get("access-control-allow-origin")).toBeTruthy();
+      expect(performance.now() - started).toBeGreaterThan(WAIT_MS - 50);
       expect(performance.now() - started).toBeLessThan(WAIT_MS + 1500);
-      expect(rejected("database_wait")).toBe(before + 1);
-      // A transaction waits the same way, and is never started.
-      expect((await errorOf(limited.begin((tx) => tx`SELECT 1`)))?.code).toBe("QUEUE_TIMEOUT");
+      expect(rejected("database_wait")).toBe(before + 2);
+      expect(limited.stats.waiting).toBe(0);
       // Readiness asks on its own connection: the database itself answers.
       const ready = await within(app.request("/readyz"), 3000);
       expect(ready).not.toBe("timed out");
       expect((ready as Response).status).toBe(200);
     } finally {
-      for (const c of held) c.release();
+      release();
     }
+    expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
     expect((await admin("GET", "/widgets")).status).toBe(200);
+  });
+
+  it("starts a waiting request as soon as a connection is free", async () => {
+    const before = rejected("database_wait");
+    const release = await fillPool();
+    const waiting = Array.from({ length: 8 }, () => admin("GET", "/widgets"));
+    await sleep(WAIT_MS / 4);
+    release();
+    for (const res of await Promise.all(waiting)) expect(res.status).toBe(200);
+    expect(rejected("database_wait")).toBe(before);
+  });
+
+  it("a job that ends while the pool is full past the wait is recorded, and never runs again", async () => {
+    const id = await enqueueJob(sql, tenantId, "check_suggestions", {});
+    let runs = 0;
+    const worker = new JobWorker(limited, createLogger("silent"), {
+      check_suggestions: async () => {
+        runs++;
+        const release = await fillPool();
+        setTimeout(release, WAIT_MS + 500);
+      },
+    });
+    const started = performance.now();
+    expect(await worker.tick()).toBe(true);
+    expect(performance.now() - started).toBeGreaterThan(WAIT_MS + 400);
+    expect(await sql`SELECT status, attempts, last_error FROM jobs WHERE id = ${id}`).toEqual([{ status: "succeeded", attempts: 1, last_error: null }]);
+    expect(await worker.tick()).toBe(false);
+    expect(runs).toBe(1);
   });
 
   it("applies a migration that runs longer than the limit, also after waiting for another instance's run", async () => {
@@ -401,6 +465,75 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     expect(await deleteTenant(limited, gone)).toBe("deleted");
     await held.done;
     expect(performance.now() - started).toBeGreaterThan(LIMIT_MS + 200);
+  });
+
+  it("changes a source's access, removes what a sync no longer lists, erases a person and deletes a widget and an assistant, past the limit", async () => {
+    /** Does it while another transaction holds the row it needs past the limit. */
+    const past = async <T>(row: string, run: () => Promise<T>): Promise<T> => {
+      const held = await holding(`SELECT 1 FROM ${row} FOR UPDATE`, HOLD_MS + 800);
+      const started = performance.now();
+      const result = await run();
+      expect(performance.now() - started, row).toBeGreaterThan(LIMIT_MS + 200);
+      await held.done;
+      return result;
+    };
+    const site = createHttpServer((_, res) => res.setHeader("content-type", "application/json").end(JSON.stringify(items)));
+    let items = [1, 2, 3, 4, 5].map((n) => ({ id: `item-${n}`, title: `Item ${n}`, body: `What item ${n} says, long enough to be read.` }));
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    try {
+      const config = ApiSourceConfig.parse({ itemsPath: "", fields: { id: "id", title: "title", body: ["body"] } });
+      const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/items`;
+      const source = (await createSource(sql, tenantId, { name: "Items", type: "api", url, access: ["public"], maxPages: 10, config: { ...config, headerNames: [] } })).id;
+      const sync = () => ingestSource({ ...s.ingest, allowPrivate: true, apiPageDelayMs: 0 }, tenantId, source);
+      const listed = async () => (await sql<{ title: string }[]>`SELECT title FROM documents WHERE source_id = ${source} ORDER BY title`).map((d) => d.title);
+      await sync();
+      expect(await listed()).toHaveLength(5);
+      items = items.slice(0, 4);
+      await past(`documents WHERE source_id = '${source}' AND title = 'Item 5'`, sync);
+      expect(await listed()).toEqual(["Item 1", "Item 2", "Item 3", "Item 4"]);
+      await past(`chunks WHERE source_id = '${source}'`, () => updateSource(limited, tenantId, source, { access: ["staff"] }));
+      expect(await sql`SELECT DISTINCT access FROM chunks WHERE source_id = ${source}`).toEqual([{ access: ["staff"] }]);
+    } finally {
+      await new Promise((r) => site.close(r));
+    }
+
+    const one = await visitorAt("Erased");
+    const erased = await past(`conversations WHERE id = '${one.conversationId}'`, () => admin("DELETE", `/subjects/${one.subjectId}`));
+    expect(erased.status).toBe(200);
+    expect(await erased.json()).toMatchObject({ deletedConversations: 1 });
+    for (const [what, remove] of [["Widget", (x: Awaited<ReturnType<typeof visitorAt>>) => deleteWidget(limited, tenantId, x.widgetId)], ["Assistant", (x) => deleteAssistant(limited, tenantId, x.assistantId)]] as [string, (x: Awaited<ReturnType<typeof visitorAt>>) => Promise<boolean>][]) {
+      const x = await visitorAt(what);
+      expect(await past(`conversations WHERE id = '${x.conversationId}'`, () => remove(x))).toBe(true);
+      expect(await sql`SELECT 1 FROM conversations WHERE id = ${x.conversationId}`).toHaveLength(0);
+    }
+    // Lifted for those transactions only.
+    expect((await limited<{ statement_timeout: string }[]>`SHOW statement_timeout`)[0]!.statement_timeout).toBe(`${LIMIT_MS}ms`);
+  });
+
+  it("an office e-mail no address took while the pool is full past the wait is sent at the next round, once", async () => {
+    const { conversationId } = await visitorAt("Office");
+    await sql`UPDATE conversations SET handoff_at = now() - interval '2 minutes', handoff_asked_at = now() - interval '2 minutes' WHERE id = ${conversationId}`;
+    await sql`INSERT INTO handoff_mail_settings (tenant_id, addresses, since) VALUES (${tenantId}, ARRAY['office@example.org'], now() - interval '1 hour')`;
+    const taken: string[] = [];
+    let refuse = true;
+    const mailer = {
+      configured: true,
+      send: async (mail: { to: string }) => {
+        if (!refuse) return void taken.push(mail.to);
+        // The mail server refuses, and meanwhile requests take every connection.
+        setTimeout(await fillPool(), WAIT_MS + 500);
+        throw new Error("refused by the mail server");
+      },
+    } as unknown as Mailer;
+    const deps = { sql: limited, mailer, log: createLogger("silent"), publicBaseUrl: "https://assistant.example.org" };
+    expect(await mailWaiting(deps)).toBe(0);
+    refuse = false;
+    // The next round, once the gap between two e-mails has passed.
+    for (const sent of [1, 0]) {
+      await sql`UPDATE handoff_mail_settings SET last_sent_at = last_sent_at - interval '1 day' WHERE tenant_id = ${tenantId}`;
+      expect(await mailWaiting(deps)).toBe(sent);
+    }
+    expect(taken).toEqual(["office@example.org"]);
   });
 
   it("keeps hearing events on a connection that listened for longer than the limit", async () => {

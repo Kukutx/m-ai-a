@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
-import type { Sql } from "../db/pool.js";
+import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
 import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
@@ -1250,6 +1250,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let removed = 0;
     // Pruning and the final status are written under the lease, in one transaction.
     await lease.write(async (tx) => {
+      // What is gone from the source goes with all its passages, however many.
+      await liftStatementLimit(tx);
       const keep = [...seen, ...kept];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.

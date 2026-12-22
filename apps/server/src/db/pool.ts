@@ -6,8 +6,6 @@ export type Sql = postgres.Sql<{}>;
 export interface PoolLimits {
   /** How long one statement may run on the server (PostgreSQL's statement_timeout), in ms. */
   statementTimeoutMs?: number;
-  /** How long a query, transaction or reserve waits for a free connection of the pool, in ms; then it fails with QUEUE_TIMEOUT, never sent. */
-  poolWaitMs?: number;
 }
 
 export function createSql(url: string, max: number, limits: PoolLimits = {}): Sql {
@@ -18,8 +16,7 @@ export function createSql(url: string, max: number, limits: PoolLimits = {}): Sq
     max,
     idle_timeout: 30,
     connect_timeout: 10,
-    // The driver counts in seconds.
-    queue_timeout: (limits.poolWaitMs ?? 0) / 1000,
+    // No queue_timeout: a query refused in the middle of a piece of work would leave it half done (see connectionFree).
     onnotice: () => {},
     // Keep timestamps as Date objects; JSON columns parsed automatically.
     transform: { undefined: null },
@@ -40,11 +37,34 @@ export function withoutStatementLimit(sql: Sql): Sql["options"]["connection"] {
   return rest;
 }
 
-/** Why the database did not answer in time: no free connection (`wait`), or a statement stopped at its limit (`statement`). */
-export function databaseTimeout(err: unknown): "wait" | "statement" | null {
-  const code = (err as { code?: unknown } | null | undefined)?.code;
+/** Lifts the pool's statement limit until this transaction ends, for work that takes longer the more there is (a large deletion). */
+export async function liftStatementLimit(tx: Sql | postgres.TransactionSql<{}>): Promise<void> {
+  await tx`SET LOCAL statement_timeout = 0`;
+}
+
+/** Whether PostgreSQL stopped a statement at its time limit. */
+export function statementStopped(err: unknown): boolean {
   // 57014 is also a cancel asked for by hand; this server asks for none on its pool.
-  return code === "QUEUE_TIMEOUT" ? "wait" : code === "57014" ? "statement" : null;
+  return (err as { code?: unknown } | null | undefined)?.code === "57014";
+}
+
+/**
+ * Whether the pool has room for one more request, waited for at most `ms` (0: as long as it takes): at once while it can
+ * take a query or open a connection, otherwise when a connection is free. Only this wait, before a request does
+ * anything, has a limit. Work under way (a request past this point, a job, an alert, an e-mail and what is written once
+ * it left) waits for its connection as long as it takes: refused halfway, it would be lost or done twice.
+ */
+export async function connectionFree(sql: Sql, ms: number): Promise<boolean> {
+  const { leased, waiting } = sql.stats;
+  if (ms <= 0 || (waiting === 0 && leased < sql.options.max)) return true;
+  const limit = AbortSignal.timeout(ms);
+  try {
+    (await sql.reserve().signal(limit)).release();
+    return true;
+  } catch {
+    // A database that cannot be reached: the request's own query says so.
+    return !limit.aborted;
+  }
 }
 
 /** A connection of its own that tells whether the database answers in time, for /readyz. */

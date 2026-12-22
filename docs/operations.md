@@ -186,10 +186,14 @@ a certificate from your organization's own authority: run the check with
   which leaves statements without the limit, or set the limit to `0`.
   A statement of a request or a job that runs past the limit is stopped and
   the request gets 503 `busy`; when all of the pool's connections are in use,
-  a request waits at most `DATABASE_POOL_WAIT_MS` for one, then gets the same
-  answer instead of waiting in line. Migrations, vector index builds,
-  maintenance tasks, the conversations export and deleting a knowledge source
-  or an organization run without the limit. Each open chat stream holds no
+  a request waits at most `DATABASE_POOL_WAIT_MS` for one before it starts,
+  then gets the same answer with nothing of it done. Work already started (a
+  request past that point, a job, an alert, an e-mail) waits for its
+  connection, so a full pool delays it and never loses or repeats it.
+  Migrations, vector index builds, maintenance tasks, the conversations export
+  and what takes longer the more there is (deleting a knowledge source, an
+  assistant, a channel or an organization, erasing a person) run without the
+  statement limit. Each open chat stream holds no
   connection; it waits on a shared notification channel. Each event of an
   answer is stored and announced with its content in the notification (up to
   7.5 KB). Postgres commits transactions that notify one at a time across the
@@ -978,7 +982,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
-| Requests refused because the database did not answer in time (503 `busy`): no free connection within `DATABASE_POOL_WAIT_MS` (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): no free connection within `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |

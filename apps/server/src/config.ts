@@ -67,8 +67,9 @@ const EnvSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
   /**
    * How long one statement of the server's pool may run in the database (ms), then PostgreSQL stops it; 0 = no limit.
-   * Migrations, vector index builds, maintenance tasks, the conversations export and deleting a source or an
-   * organization run without it. 60 s: a reverse proxy commonly gives up on a request after that long.
+   * Migrations, vector index builds, maintenance tasks, the conversations export and what takes longer the more there
+   * is (deleting a source, an assistant, a channel or an organization, erasing a person) run without it. 60 s: a
+   * reverse proxy commonly gives up on a request after that long.
    */
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce
     .number()
@@ -78,9 +79,9 @@ const EnvSchema = z.object({
     .refine((v) => v === 0 || v >= 1_000, "0 for no limit, or at least 1000 (one second)")
     .default(60_000),
   /**
-   * How long a query, transaction or reserved connection waits for a free connection of the pool (ms); then the request
-   * is refused as busy (503 `busy`) instead of waiting in line; 0 = no limit. Queries the driver pipelines on a busy
-   * connection wait for the statements ahead of them instead, each within DATABASE_STATEMENT_TIMEOUT_MS.
+   * How long a request waits, before it starts, for a free connection when all of the pool's are in use (ms); then it is
+   * refused as busy (503 `busy`) with nothing of it done; 0 = no limit. Work already started never fails for it: a
+   * request past that point, a job, an alert or an e-mail waits for its connection.
    */
   DATABASE_POOL_WAIT_MS: z.coerce
     .number()

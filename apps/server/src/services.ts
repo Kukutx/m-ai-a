@@ -58,7 +58,7 @@ export function createServices(
   overrides: { sql?: Sql; log?: Logger; models?: ModelRegistry; mailer?: Mailer; passwords?: PasswordHasher; announcer?: () => Sql; officialReader?: OfficialPageReader; inputTimeoutMs?: number } = {},
 ): Services {
   const log = overrides.log ?? createLogger(cfg.LOG_LEVEL);
-  const limits = { statementTimeoutMs: cfg.DATABASE_STATEMENT_TIMEOUT_MS, poolWaitMs: cfg.DATABASE_POOL_WAIT_MS };
+  const limits = { statementTimeoutMs: cfg.DATABASE_STATEMENT_TIMEOUT_MS };
   const sql = overrides.sql ?? createSql(cfg.DATABASE_URL, cfg.DATABASE_POOL_MAX, limits);
   for (const w of configWarnings(cfg)) log.warn(w);
   // The installation's language: the last fallback of every text (one per process).
