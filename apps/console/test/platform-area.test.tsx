@@ -32,7 +32,7 @@ beforeAll(async () => {
   await Promise.all([import("../src/platform/PlatformLayout"), import("../src/platform/CustomersPage"), import("../src/platform/OperatorsPage")]);
 }, 60_000);
 
-const refusal = (status: number, reason?: string) => new ApiError(status, "refused", reason, reason ? { reason } : undefined, "no");
+const refusal = (status: number, reason?: string, details = {}) => new ApiError(status, "refused", reason, reason ? { reason, ...details } : undefined, "no");
 const platformMe = (role: PlatformRole) => ({ kind: "operator", id: "usr_op", name: "operator@example.org", email: "operator@example.org", role, permissions: PLATFORM_ROLE_PERMISSIONS[role], organization: { id: "ten_platform", name: "Example Provider" } });
 const SECURITY = { password: true, localPasswords: true, sso: false, totp: null, secondFactors: [], passkeys: [], recoveryCodesLeft: 0, sessions: [] };
 const SETUP = { secret: "ABCD EFGH", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml,%3Csvg/%3E" };
@@ -184,6 +184,32 @@ describe("an operator without an authenticator app", () => {
     await heading("Customers");
     expect(at()).toBe("/console/platform");
     expect(sent.map((s) => s.call)).toEqual(["POST /v1/admin/me/totp", "POST /v1/admin/me/totp", "POST /v1/admin/me/totp/confirm", "POST /v1/admin/me/totp/confirm"]);
+  });
+
+  it("warns before the last code the account may try, then says that the account has to wait", async () => {
+    let answer = refusal(401, "code_wrong", { checksLeft: 2 });
+    server["POST /v1/admin/me/totp/confirm"] = () => answer;
+    await open("/console/");
+    await confirmPassword("right");
+    await heading("Authenticator app");
+    const tryCode = async (code: string) => {
+      fireEvent.change(screen.getByLabelText("Enter the 6-digit code it shows"), { target: { value: code } });
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    };
+    const said = (text: string) => waitFor(() => expect(screen.getByRole("alert").textContent).toBe(text));
+    const wrong = "The code is wrong. Check that your phone's time is correct.";
+    const wait = "Too many tries with your account in a short time. Wait a few minutes and try again.";
+    await tryCode("000001");
+    await said(wrong);
+    answer = refusal(401, "code_wrong", { checksLeft: 1 });
+    await tryCode("000002");
+    await said(`Last try: if the next code is wrong too, you will have to wait a few minutes.${wrong}`);
+    answer = refusal(401, "code_wrong", { checksLeft: 0 });
+    await tryCode("000003");
+    await said(`${wait}${wrong}`);
+    answer = refusal(429, "code_limit");
+    await tryCode("000004");
+    await said(wait);
   });
 
   it("can go back to the sign-in, which signs out", async () => {

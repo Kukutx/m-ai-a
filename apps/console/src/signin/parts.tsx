@@ -6,11 +6,63 @@ import * as React from "react";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Button } from "@m-ai-a/ui/components/button";
+import { FieldError } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
-import { lastTry, signInMessage } from "./errors";
+import { TechnicalDetails } from "../shell/ErrorNotice";
+import { lastTry, signInWords } from "./errors";
+
+/** What is missing or malformed in a form's fields, by the field's id: said under each (Checked). */
+const Marks = React.createContext<Readonly<Record<string, string>>>({});
+
+/**
+ * A sign-in form. A field left empty, or an address that is not one, is marked as the classic console marks it: in the
+ * page's language under its field, the first one with the focus; never with the browser's bubble, which speaks the
+ * browser's language. `onSubmit` runs once every field is right; a mark goes as its field is typed in.
+ */
+export function SignInForm({ onSubmit, children }: { onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; children: React.ReactNode }) {
+  const { t } = useI18n();
+  const [marks, setMarks] = React.useState<Readonly<Record<string, string>>>({});
+  const unmark = (e: React.FormEvent<HTMLFormElement>) => {
+    const { id } = e.target as HTMLElement;
+    if (marks[id]) setMarks((all) => Object.fromEntries(Object.entries(all).filter(([field]) => field !== id)));
+  };
+  return (
+    <Marks.Provider value={marks}>
+      <form
+        noValidate
+        onInput={unmark}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const refused = [...e.currentTarget.querySelectorAll("input")].filter((i) => i.id && !i.checkValidity());
+          setMarks(Object.fromEntries(refused.map((i) => [i.id, i.validity.valueMissing ? t("Fill in this field.") : t("Enter an e-mail address, such as name@example.com.")])));
+          if (refused.length) refused[0]!.focus();
+          else onSubmit(e);
+        }}
+      >
+        {children}
+      </form>
+    </Marks.Provider>
+  );
+}
+
+/** A field with what the form found wrong in it, read with it. */
+export function Checked({ id, "aria-describedby": describedBy, "aria-invalid": invalid, ...props }: React.ComponentProps<typeof Input>) {
+  const mark = React.useContext(Marks)[id ?? ""];
+  return <Input id={id} {...props} aria-invalid={mark ? true : invalid} aria-describedby={[describedBy, mark && `${id}-mark`].filter(Boolean).join(" ") || undefined} />;
+}
+
+/** Under the field: read with it as it takes the focus, so not an alert of its own. */
+export function FieldMark({ id = "" }: { id?: string }) {
+  const mark = React.useContext(Marks)[id];
+  return mark ? (
+    <FieldError id={`${id}-mark`} role={undefined}>
+      {mark}
+    </FieldError>
+  ) : null;
+}
 
 /** A refused try, said above the fields where the eye starts again. */
 export function FormError({ message }: { message: React.ReactNode }) {
@@ -23,13 +75,16 @@ export function FormError({ message }: { message: React.ReactNode }) {
   );
 }
 
-/** A refused step's message (`text` in place of the usual one). With one try left it says that first, on a line of its own. */
-export function refusal(err: unknown, t: (text: string, ...args: unknown[]) => string, text = signInMessage(err, t)): React.ReactNode {
-  if (!lastTry(err)) return text;
+/** A refused step's message (`own` in place of the usual one). With one try left, or none, it says that first, on a line of its own. */
+export function refusal(err: unknown, t: (text: string, ...args: unknown[]) => string, own?: string): React.ReactNode {
+  const first = lastTry(err);
+  const { text, technical } = own ? { text: own, technical: null } : signInWords(err, t);
+  if (!first && !technical) return text;
   return (
     <>
-      <strong className="font-semibold">{t("Last try: if the next code is wrong too, you will have to start the sign-in again.")}</strong>
+      {first ? <strong className="font-semibold">{t(first)}</strong> : null}
       <span>{text}</span>
+      <TechnicalDetails text={technical} />
     </>
   );
 }
@@ -47,40 +102,48 @@ export function StartAgain({ onClick }: { onClick: () => void }) {
 /** The e-mail field, an envelope before it. */
 export function EmailInput(props: React.ComponentProps<typeof Input>) {
   return (
-    <InputGroup icon={<Mail />}>
-      <Input type="email" inputMode="email" autoComplete="username" spellCheck={false} inputSize="lg" {...props} />
-    </InputGroup>
+    <>
+      <InputGroup icon={<Mail />}>
+        <Checked type="email" inputMode="email" autoComplete="username" spellCheck={false} inputSize="lg" {...props} />
+      </InputGroup>
+      <FieldMark id={props.id} />
+    </>
   );
 }
 
-/** The organization to sign in to, written where the server gives no list to choose from. */
+/** The id of the organization to sign in to, written where the server gives no list to choose from. */
 export function OrganizationInput(props: React.ComponentProps<typeof Input>) {
   return (
-    <InputGroup icon={<Building2 />}>
-      <Input autoComplete="organization" spellCheck={false} inputSize="lg" {...props} />
-    </InputGroup>
+    <>
+      <InputGroup icon={<Building2 />}>
+        <Checked placeholder="ten_…" autoComplete="off" autoCapitalize="none" spellCheck={false} inputSize="lg" {...props} />
+      </InputGroup>
+      <FieldMark id={props.id} />
+    </>
   );
 }
 
 /**
- * A password field with a lock (or a key) before it and "Show" in it (pressed while the password shows). `showName`
- * names the button after its field where a page has two ("Show password", "Show the key"); it starts with the
- * visible "Show" (WCAG 2.5.3).
+ * A password field with a lock before it and "Show" in it (pressed while the password shows). `showName` names the button
+ * after its field where a page has two ("Show the repeated password"); it starts with the visible "Show" (WCAG 2.5.3).
  */
-export function PasswordInput({ icon = <Lock />, showName, ...props }: Omit<React.ComponentProps<typeof Input>, "type"> & { icon?: React.ReactNode; showName: string }) {
+export function PasswordInput({ showName, ...props }: Omit<React.ComponentProps<typeof Input>, "type"> & { showName: string }) {
   const { t } = useI18n();
   const [shown, setShown] = React.useState(false);
   return (
-    <InputGroup
-      icon={icon}
-      action={
-        <InputGroupButton aria-pressed={shown} aria-controls={props.id} aria-label={showName} onClick={() => setShown((v) => !v)}>
-          {t("Show")}
-        </InputGroupButton>
-      }
-    >
-      <Input type={shown ? "text" : "password"} spellCheck={false} inputSize="lg" {...props} />
-    </InputGroup>
+    <>
+      <InputGroup
+        icon={<Lock />}
+        action={
+          <InputGroupButton aria-pressed={shown} aria-controls={props.id} aria-label={showName} onClick={() => setShown((v) => !v)}>
+            {t("Show")}
+          </InputGroupButton>
+        }
+      >
+        <Checked type={shown ? "text" : "password"} spellCheck={false} inputSize="lg" {...props} />
+      </InputGroup>
+      <FieldMark id={props.id} />
+    </>
   );
 }
 

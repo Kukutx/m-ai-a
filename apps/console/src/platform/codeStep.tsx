@@ -39,7 +39,9 @@ export function CodeInput({ id, value, onChange, refused }: { id: string } & Cod
   }, [refused]);
   return (
     <Field ref={field} data-invalid={refused ? true : undefined}>
-      <Label htmlFor={id}>{t("Code from your authenticator app")}</Label>
+      <Label htmlFor={id} className="leading-snug">
+        {t("Code from your authenticator app")}
+      </Label>
       {/* Above the field, as at the sign-in: below it a phone's keyboard would cover it. */}
       {refused ? <FieldError id={`${id}-error`}>{t(CODE_WORDS[refused.why])}</FieldError> : null}
       <Input

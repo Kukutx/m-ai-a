@@ -81,6 +81,33 @@
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+/* Without the installation's mark: the organisation's logo and name, or the product's; the mark by the name's first line. */
+.signin-product {
+  --mark: 2.5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  & > :is(img, span) {
+    width: var(--mark);
+    height: var(--mark);
+    margin-top: calc((2.775rem - var(--mark)) / 2);
+    border-radius: var(--radius);
+  }
+  & svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  & > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 1.25rem;
+    line-height: 1.5;
+    & > :last-child {
+      font-size: 0.75rem;
+      line-height: 0.9rem;
+    }
+  }
+}
 .signin-text {
   max-width: 25rem;
   margin-block: auto;
@@ -203,7 +230,7 @@
     font-size: 0.875rem;
     line-height: 1.5;
   }
-  & [data-slot="field-description"] {
+  & :is([data-slot="field-description"], [data-slot="field-error"]) {
     font-size: 0.78125rem;
     line-height: 1.45;
   }
@@ -424,6 +451,14 @@
   justify-content: flex-end;
   margin-block: -0.5rem 0.25rem;
 }
+/* Between the ways to sign in: a word on a line across the card, nothing behind it. */
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 1rem 0.5rem;
+  font-size: 0.8125rem;
+}
 .signin-other {
   margin-top: 1.25rem;
   & > summary {
@@ -539,6 +574,9 @@
   }
   .signin-mark img {
     height: 2rem;
+  }
+  .signin-product {
+    --mark: 2rem;
   }
   .signin-mark-name {
     font-size: var(--text-xl);

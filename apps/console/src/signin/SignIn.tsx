@@ -345,7 +345,7 @@ function FirstStep({
         () => onKey(value),
         (err) => {
           if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return false;
-          key.setError(t("This key is not valid, or it was revoked."));
+          key.setError(t("This key is wrong or has been revoked. Check it, or ask your administrator for a new one."));
           return true;
         },
       )

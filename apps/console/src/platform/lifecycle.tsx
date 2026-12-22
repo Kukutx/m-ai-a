@@ -379,7 +379,9 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       onSubmit={() => save.submit()}
     >
       <Field>
-        <Label htmlFor="delete-name">{t("Type the customer's name to confirm")}</Label>
+        <Label htmlFor="delete-name" className="leading-snug">
+          {t("Type the customer's name to confirm")}
+        </Label>
         <Input id="delete-name" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} aria-describedby="delete-name-hint" />
         <FieldDescription id="delete-name-hint">{t("The customer's name: {0}", c.name)}</FieldDescription>
       </Field>
@@ -619,7 +621,9 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       </Field>
       <div className="flex items-start gap-3">
         <Checkbox id="recovery-new" checked={fresh} onCheckedChange={(v) => setFresh(v === true)} className="mt-0.5" />
-        <Label htmlFor="recovery-new">{t("A new address, asked for in writing by the organisation")}</Label>
+        <Label htmlFor="recovery-new" className="leading-snug">
+          {t("A new address, asked for in writing by the organisation")}
+        </Label>
       </div>
       {fresh ? (
         <Field>

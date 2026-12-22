@@ -3,7 +3,9 @@
 // and corners. Sign-in, code and recovery code step; from a 1366x768 window to a 2576x1300 one and a 390 px phone; light
 // and dark; with the installation's mark, picture and background, and with none. Then every other step in a few of these
 // windows: a wrong password, a wrong code, the last try, too many wrong codes, the first set-up of the authenticator app
-// with its recovery codes, a forgotten password. No picture is compared: a part is read by its box and its computed
+// with its recovery codes, a forgotten password; fields left empty, an address that is not one, a server that is busy or
+// away, the choice of the organization, single sign-on, the admin key. Every field is read with its name, its icon, the
+// line under it and what is said when it is wrong. No picture is compared: a part is read by its box and its computed
 // style. The panel beside the form: one even tint, as tall as the form's card, the picture
 // centred in it and large; a background shows only without a picture. And once settled, nothing moves by itself.
 // SIGN_IN_SHOTS=<folder>: also saves both pages of each case, to look at side by side.
@@ -38,9 +40,14 @@ const SET_UP = ["set-up", "app", "app-wrong-code", "recovery-codes"];
 /**
  * A part's place in each console. `text` false: its words are compared in its parts, or are written differently on
  * purpose (the language menu). `ink`: a link is compared by its words' box, since the new console gives it a taller
- * area to press around the same words.
+ * area to press around the same words. `first`: only its first words, in their own style. `box`: only where it stands
+ * and how large it is (a control each console draws its own way). `begins`: its line begins with the same sentence, and
+ * goes on with what is true in each.
  */
 const COMMON = {
+  product: [".login-intro > .brand:not(.login-logo) > .mark", ".signin-product > :first-child", { text: false }],
+  productName: [".login-intro > .brand:not(.login-logo) > .brand-text", ".signin-product > div", { ink: true, first: true }],
+  productSubtitle: [".login-intro > .brand:not(.login-logo) small", ".signin-product > div > :last-child", { ink: true }],
   mark: [".login-logo img", ".signin-mark img"],
   name: [".login-logo-name", ".signin-mark-name"],
   eyebrow: [".login-eyebrow", ".signin-eyebrow"],
@@ -119,7 +126,42 @@ const MORE = {
   forgot: { ...COMMON, back: STEPS.code.back, email: ['.login-card input[name="email"]', "#forgot-email"], submit: STEPS.code.submit },
   "link-sent": { ...COMMON, ...MESSAGE, back: STEPS.code.back, again: [".login-card > .btn.block", '.signin-body > [data-slot="button"]'] },
 };
+/** The admin key's own field; the classic console keeps the key in the tab, the new one does not: each says which. */
+const KEY = { key: ['.login-card input[name="adminKey"]', "#signin-key", { begins: true }], keySubmit: ['.login-card form:has(input[name="adminKey"]) button[type="submit"]', 'form:has(#signin-key) button[type="submit"]'] };
+const KEY_MESSAGE = { message: ['form:has(input[name="adminKey"]) .notice', 'form:has(#signin-key) [data-slot="alert"]'] };
+const { submit: _submit, email: _email, password: _password, show: _show, forgot: _forgot, sub: _sub, ...KEY_PAGE } = STEPS["sign-in"];
+/** What a person meets in the first step besides the everyday way in. */
+const FIRST = {
+  "empty-fields": STEPS["sign-in"],
+  "not-an-address": STEPS["sign-in"],
+  busy: { ...STEPS["sign-in"], ...MESSAGE },
+  away: { ...STEPS["sign-in"], ...MESSAGE },
+  "choose-organization": {
+    ...STEPS["sign-in"],
+    ...MESSAGE,
+    organization: [".org-choice > legend", "#signin-tenant-name", { ink: true }],
+    one: [".org-choice > label:nth-of-type(1)", '.signin-body [role="radiogroup"] > :nth-child(1)', { text: false }],
+    oneName: [".org-choice > label:nth-of-type(1) span", '.signin-body [role="radiogroup"] > :nth-child(1) label', { ink: true }],
+    oneDot: [".org-choice > label:nth-of-type(1) input", '.signin-body [role="radiogroup"] > :nth-child(1) [role="radio"]', { box: true }],
+    two: [".org-choice > label:nth-of-type(2)", '.signin-body [role="radiogroup"] > :nth-child(2)', { text: false }],
+  },
+  "write-organization": { ...STEPS["sign-in"], ...MESSAGE, tenant: ['.login-card form.signin-form input[name="tenant"]', "#signin-tenant"] },
+  sso: {
+    ...STEPS["sign-in"],
+    or: [".login .or", ".signin-or"],
+    tenant: ['.login-card form:not(.signin-form) input[name="tenant"]', "#signin-sso-tenant"],
+    ssoSubmit: ['.login-card form:not(.signin-form) button[type="submit"]', 'form:has(#signin-sso-tenant) button[type="submit"]'],
+  },
+  key: { ...STEPS["sign-in"], ...KEY },
+  "no-key": { ...STEPS["sign-in"], ...KEY, ...KEY_MESSAGE },
+  "wrong-key": { ...STEPS["sign-in"], ...KEY, ...KEY_MESSAGE },
+  "key-first": { ...KEY_PAGE, ...KEY, ...MESSAGE },
+};
 STEPS.recovery = { ...STEPS.code, code: ['.login-card input[name="recovery"]', '.signin-body input[name="recovery-code"]'] };
+
+/** What a page with the installation's own mark does not show, and one without any image of the installation. */
+const PRODUCT = ["product", "productName", "productSubtitle"];
+const INSTALLATION = ["mark", "name", "eyebrow", "service", "powered", "panel", "picture"];
 
 /** The column beside the form is a panel from this window width; below it the picture stands under the texts. */
 const PANEL_FROM = 1181;
@@ -162,13 +204,21 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   });
   await page.route("**/auth/methods", async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: true }, keyFirst: false } });
+    const sso = step === "sso";
+    await route.fulfill({ response: res, json: { ...(await res.json()), sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first" } });
   });
   // The server's answers, written here: no step needs an account.
   const refuse = (route, status, reason, details = {}) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason, ...details } } } });
+  const REFUSED = {
+    "wrong-password": (route) => refuse(route, 401, "sign_in_failed"),
+    busy: (route) => route.fulfill({ status: 503, json: { error: { code: "busy", message: "the server is busy checking passwords; try again in a moment", details: { reason: "password_queue" } } } }),
+    away: (route) => route.abort("connectionrefused"),
+    "choose-organization": (route) => refuse(route, 409, "tenant_required", { organizations: [{ id: "ten_1", name: "Ente di esempio" }, { id: "ten_2", name: "Azienda di prova" }] }),
+    "write-organization": (route) => refuse(route, 409, "tenant_required"),
+  };
   await page.route("**/auth/password", (route) =>
-    step === "wrong-password"
-      ? refuse(route, 401, "sign_in_failed")
+    REFUSED[step]
+      ? REFUSED[step](route)
       : route.fulfill({ json: SET_UP.includes(step) ? { next: "setup", pending: "parity", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true } : { next: "second-factor", pending: "parity", methods: ["totp", "recovery"], expiresIn: 300 } }),
   );
   await page.route("**/auth/second-factor", (route) => (step === "too-many-codes" ? refuse(route, 410, "too_many_codes") : refuse(route, 401, "code_wrong", { left: step === "last-try" ? 1 : 3 })));
@@ -179,7 +229,8 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   await page.route("**/auth/forgot-password", (route) => route.fulfill({ status: 202, body: "" }));
   await page.goto(consolePath);
   const [email, password] = consolePath === "/admin/" ? [page.locator('.login-card input[name="email"]'), page.locator('.login-card input[name="password"]')] : [page.locator("#signin-email"), page.locator("#signin-password")];
-  await expect(email).toBeVisible();
+  const key = page.locator('input[name="adminKey"], #signin-key');
+  await expect(step === "key-first" ? key : email).toBeVisible();
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   const code = page.locator('input[name="code"]');
   const typeCode = async () => {
@@ -194,7 +245,27 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
       await press("Invia il link");
       await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
     }
-  } else if (step !== "sign-in") {
+  } else if (step === "empty-fields" || step === "not-an-address") {
+    if (step === "not-an-address") {
+      await email.fill("anna.rossi");
+      await password.fill("a quiet bookshelf in the corner");
+    }
+    await press("Accedi");
+    await toCorrect(email);
+  } else if (["key", "no-key", "wrong-key"].includes(step)) {
+    await page.locator(".other-ways > summary, .signin-other > summary").click();
+    if (step === "wrong-key") await key.fill("ga_admin_not-a-key-of-this-server");
+    if (step !== "key") {
+      await press("Accedi con la chiave");
+      await expect(page.getByRole("alert")).toBeVisible();
+      await toCorrect(key);
+    }
+  } else if (["busy", "away", "choose-organization", "write-organization"].includes(step)) {
+    await email.fill(who);
+    await password.fill("a quiet bookshelf in the corner");
+    await press("Accedi");
+    await expect(page.locator('.login-card .notice, .signin-card [data-slot="alert"]')).toBeVisible();
+  } else if (!["sign-in", "sso", "key-first"].includes(step)) {
     await email.fill(who);
     await password.fill("a quiet bookshelf in the corner");
     await password.press("Enter");
@@ -239,7 +310,9 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
 
 /**
  * Each part's box, text and look, null where the page does not show it. The words are those on the screen (a hidden
- * button's are not); a field is named by its label. Colours are read as drawn, whatever way they are written.
+ * button's are not); a field is named by its label. Colours are read as drawn, whatever way they are written. A field
+ * brings its own parts, each compared like the others: "… label", "… icon", "… hint" (the line under it) and "… mark"
+ * (what is said under it when it is wrong).
  */
 const read = (page, parts, which) =>
   page.evaluate(
@@ -251,43 +324,86 @@ const read = (page, parts, which) =>
         ink.fillRect(0, 0, 1, 1);
         return [...ink.getImageData(0, 0, 1, 1).data];
       };
-      return Object.fromEntries(
-        Object.entries(parts).map(([part, places]) => {
-          const el = document.querySelector(places[which]);
-          // The words' own box: from the first letter to the last, whatever holds them.
-          const words = [];
-          if (el) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
-          const range = document.createRange();
-          if (words.length) {
-            range.setStart(words[0], 0);
-            range.setEnd(words.at(-1), words.at(-1).length);
-          }
-          const box = words.length && places[2]?.ink ? range.getBoundingClientRect() : el?.getBoundingClientRect();
-          if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return [part, null];
-          const s = getComputedStyle(el);
-          const field = el.matches("input");
-          const text = places[2]?.text === false ? null : field ? (el.labels[0]?.firstChild.textContent ?? "") : (el.innerText ?? "").replace(/\s+/g, " ").trim();
-          const surface = drawn(s.backgroundColor);
-          const seen = surface[3] > 0 || (parseFloat(s.borderTopWidth) > 0 && drawn(s.borderTopColor)[3] > 0);
-          return [
-            part,
-            {
-              box: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
-              text,
-              look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
-              // How tall its words are together: a label on two lines in one console and on one in the other shows here.
-              words: words.length && text ? range.getBoundingClientRect().height : 0,
-              colors: {
-                text: text ? drawn(s.color) : null,
-                surface: places[2]?.ink ? null : surface,
-                edge: parseFloat(s.borderTopWidth) > 0 ? drawn(s.borderTopColor) : null,
-                opacity: [Number(s.opacity) * 255],
-              },
-              corner: seen && !places[2]?.ink ? parseFloat(s.borderTopLeftRadius) : 0,
-            },
-          ];
-        }),
-      );
+      const seen = (el, how = {}) => {
+        // The words' own box: from the first letter to the last, whatever holds them.
+        const words = [];
+        if (el) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
+        if (how.first) words.splice(1);
+        const range = document.createRange();
+        if (words.length) {
+          range.setStart(words[0], 0);
+          range.setEnd(words.at(-1), words.at(-1).length);
+        }
+        const box = words.length && how.ink ? range.getBoundingClientRect() : el?.getBoundingClientRect();
+        if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return null;
+        const place = { x: box.x, y: box.y + scrollY, width: box.width, height: box.height };
+        if (how.box) return { box: place, text: null, look: null, words: 0, colors: {}, corner: 0 };
+        const s = getComputedStyle(how.first ? words[0].parentElement : el);
+        const field = el.matches("input");
+        const said = field ? (el.labels[0]?.firstChild.textContent ?? "") : how.first ? words[0].data : (el.innerText ?? "");
+        const text = how.text === false ? null : said.replace(/\s+/g, " ").trim();
+        const surface = drawn(s.backgroundColor);
+        const visible = surface[3] > 0 || (parseFloat(s.borderTopWidth) > 0 && drawn(s.borderTopColor)[3] > 0);
+        return {
+          box: place,
+          text: how.begins && text ? text.split(". ")[0] : text,
+          placeholder: field ? el.placeholder : "",
+          look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
+          // How tall its words are together: a label on two lines in one console and on one in the other shows here.
+          words: words.length && text ? range.getBoundingClientRect().height : 0,
+          colors: {
+            text: text ? drawn(s.color) : null,
+            surface: how.ink ? null : surface,
+            edge: parseFloat(s.borderTopWidth) > 0 ? drawn(s.borderTopColor) : null,
+            opacity: [Number(s.opacity) * 255],
+          },
+          corner: visible && !how.ink ? parseFloat(s.borderTopLeftRadius) : 0,
+        };
+      };
+      // The icon before a field, by what it stands for: /admin/ draws it over the label, in the field's own cell of its
+      // grid, so its place is worked out from the field's; /console/ has an svg beside the field.
+      const ICONS = [["m4 7 8 6 8-6", "lucide-mail", "an envelope"], ["M8 10.5V8", "lucide-lock", "a lock"], ["M4 21V5.5", "lucide-building", "a building"], ["cx='8' cy='15'", "lucide-key", "a key"]];
+      const icon = (field) => {
+        const label = field.labels[0];
+        if (which) {
+          const svg = field.closest('[data-slot="input-group"]')?.querySelector("svg");
+          if (!svg) return null;
+          const b = svg.getBoundingClientRect();
+          // Its own drawing has a margin inside the box the classic console's fills.
+          const m = parseFloat(getComputedStyle(svg).marginLeft);
+          return { box: { x: b.x - m, y: b.y + scrollY - m, width: b.width + 2 * m, height: b.height + 2 * m }, text: ICONS.find((i) => svg.classList.value.includes(i[1]))?.[2] ?? svg.classList.value, look: null, words: 0, colors: { text: drawn(getComputedStyle(svg).color) }, corner: 0 };
+        }
+        const s = getComputedStyle(label, "::after");
+        if (s.content === "none" || s.maskImage === "none") return null;
+        const f = field.getBoundingClientRect();
+        const [width, height, left, top, bottom] = [s.width, s.height, s.marginLeft, s.marginTop, s.marginBottom].map(parseFloat);
+        const moved = new DOMMatrix(s.transform === "none" ? "" : s.transform);
+        return {
+          box: { x: f.x + left + moved.e, y: f.y + scrollY + top + (f.height - height - top - bottom) / 2 + moved.f, width, height },
+          text: [s.alignSelf, s.justifySelf].join() === "center,start" ? (ICONS.find((i) => decodeURIComponent(s.maskImage).includes(i[0]))?.[2] ?? s.maskImage) : `${s.alignSelf}, ${s.justifySelf}`,
+          look: null,
+          words: 0,
+          colors: { text: drawn(s.backgroundColor) },
+          corner: 0,
+        };
+      };
+      const lines = (field) => {
+        const label = field.labels[0];
+        if (!which) return [label.querySelector(".hint:not(.bad)"), label.querySelector(".hint.bad")];
+        const read = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)).filter(Boolean);
+        return [read.find((e) => !e.id.endsWith("-mark")) ?? null, read.find((e) => e.id.endsWith("-mark")) ?? null];
+      };
+      const out = {};
+      for (const [part, places] of Object.entries(parts)) {
+        const { begins, ...how } = places[2] ?? {};
+        const el = document.querySelector(places[which]);
+        out[part] = seen(el, how);
+        if (!out[part] || !el.matches("input") || !el.labels[0]) continue;
+        const [hint, mark] = lines(el);
+        const own = { label: seen(el.labels[0], { first: true, ink: true }), icon: icon(el), hint: hint && seen(hint, { begins }), mark: mark && seen(mark) };
+        for (const [name, what] of Object.entries(own)) if (what) out[`${part} ${name}`] = what;
+      }
+      return out;
     },
     [parts, which],
   );
@@ -319,8 +435,8 @@ const surfaces = (page, submit, panel) =>
 /** What differs between the two pages, in words: empty when they are one design. */
 function differences(classic, next) {
   const out = [];
-  for (const [part, a] of Object.entries(classic)) {
-    const b = next[part];
+  for (const part of new Set([...Object.keys(classic), ...Object.keys(next)])) {
+    const [a, b] = [classic[part], next[part]];
     if (!a || !b) {
       if (a || b) out.push(`${part}: only in ${a ? "/admin/" : "/console/"}`);
       continue;
@@ -330,6 +446,7 @@ function differences(classic, next) {
       if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
     if (Math.abs(a.words - b.words) > NEAR) out.push(`${part}: words ${a.words.toFixed(1)} px tall in /admin/, ${b.words.toFixed(1)} in /console/`);
+    if ((a.placeholder ?? "") !== (b.placeholder ?? "")) out.push(`${part}: the empty field shows "${a.placeholder}" in /admin/, "${b.placeholder}" in /console/`);
     if (a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
     if (JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
     if (Math.abs(a.corner - b.corner) > 0.5) out.push(`${part}: corners of ${a.corner} px in /admin/, ${b.corner} px in /console/`);
@@ -346,7 +463,7 @@ for (const theme of ["m-ai-a", "institutional"])
   for (const size of [1366, 1920, 390])
     for (const scheme of ["light", "dark"]) CASES.push({ name: `${theme}, ${size} px, ${scheme}`, theme, size, scheme, look: PAGE });
 for (const size of [1526, 2576]) CASES.push({ name: `m-ai-a, ${size} px, light`, theme: "m-ai-a", size, scheme: "light", look: PAGE });
-CASES.push({ name: "without the installation's images, 1366 px, light", theme: "m-ai-a", size: 1366, scheme: "light", look: NONE });
+for (const [size, scheme] of [[1366, "light"], [1366, "dark"], [390, "light"]]) CASES.push({ name: `without the installation's images, ${size} px, ${scheme}`, theme: "m-ai-a", size, scheme, look: NONE });
 for (const scheme of ["light", "dark"]) CASES.push({ name: `with a background and no picture, 1366 px, ${scheme}`, theme: "m-ai-a", size: 1366, scheme, look: { ...PAGE, mascot: null } });
 
 for (const { name, ...shown } of CASES) {
@@ -367,7 +484,7 @@ for (const { name, ...shown } of CASES) {
       const [classic, next] = both;
       // Enough of the page was found to compare: a renamed class does not make this pass.
       const missing = Object.entries(classic.parts).filter(([, v]) => !v).map(([k]) => k);
-      const mayBeMissing = new Set([...(shown.look === PAGE ? [] : ["mark", "name", "eyebrow", "service", "powered", "panel", "picture"]), ...(shown.size === 390 ? ["lead", "service"] : [])]);
+      const mayBeMissing = new Set([...(shown.look === NONE ? INSTALLATION : [...PRODUCT, ...(shown.look === PAGE ? [] : INSTALLATION)]), ...(shown.size === 390 ? ["lead", "service"] : [])]);
       expect(missing.filter((p) => !mayBeMissing.has(p)), `${step}: parts of /admin/ not found`).toEqual([]);
       expect.soft(differences(classic.parts, next.parts), step).toEqual([]);
       for (const { surfaces: s } of both) {
@@ -394,10 +511,15 @@ for (const { name, ...shown } of CASES) {
   });
 }
 
-for (const [size, scheme, text = 1] of [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"], [390, "light", 1.25]]) {
-  test(`every other step of the two sign-ins is one design: ${size} px, ${scheme}${text === 1 ? "" : `, text at ${text * 100} %`}`, async ({ browser, baseURL }) => {
+const SHOWN = [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"], [390, "light", 1.25]];
+const STEPS_IN = [
+  ...SHOWN.map((shown) => ["every other step of the two sign-ins", MORE, ...shown]),
+  ...[SHOWN[0], SHOWN[1], SHOWN[4]].map((shown) => ["whatever is met in the first step of the two sign-ins", FIRST, ...shown]),
+];
+for (const [what, steps, size, scheme, text = 1] of STEPS_IN) {
+  test(`${what} is one design: ${size} px, ${scheme}${text === 1 ? "" : `, text at ${text * 100} %`}`, async ({ browser, baseURL }) => {
     test.setTimeout(180_000);
-    for (const [step, parts] of Object.entries(MORE)) {
+    for (const [step, parts] of Object.entries(steps)) {
       const both = [];
       for (const [which, path] of ["/admin/", "/console/"].entries()) {
         const { page, context } = await open(browser, path, { size, scheme, theme: "m-ai-a", look: PAGE, step, baseURL, text });
@@ -409,7 +531,7 @@ for (const [size, scheme, text = 1] of [[1366, "light"], [1366, "dark"], [1920, 
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${step}, ${path}: sideways`).toBe(0);
         await context.close();
       }
-      const missing = Object.entries(both[0]).filter(([part, v]) => !v && !(size === 390 && ["lead", "service"].includes(part))).map(([part]) => part);
+      const missing = Object.entries(both[0]).filter(([part, v]) => !v && !PRODUCT.includes(part) && !(size === 390 && ["lead", "service"].includes(part))).map(([part]) => part);
       expect.soft(missing, `${step}: parts of /admin/ not found`).toEqual([]);
       expect.soft(differences(both[0], both[1]), step).toEqual([]);
     }
@@ -444,6 +566,28 @@ for (const [size, text] of [[1366, 1], [1366, 1.25], [390, 1.25]]) {
 }
 
 for (const path of ["/admin/", "/console/"]) {
+  test(`Back from «Password dimenticata?» on ${path} returns to the sign-in, the address in it`, async ({ browser, baseURL }) => {
+    const { page, context } = await open(browser, path, { size: 1366, scheme: "light", theme: "m-ai-a", look: PAGE, step: "forgot", baseURL });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const signIn = async () => {
+      await expect(page.getByRole("heading", { level: 1, name: "Accedi" })).toBeVisible();
+      await expect(page.getByLabel("E-mail")).toHaveValue(EMAIL);
+      expect(new URL(page.url()).pathname).toBe(path);
+    };
+    // The browser's own Back, from the first page and from the one after the link is sent; then the page's own way back.
+    await page.goBack();
+    await signIn();
+    await button("Password dimenticata?").click();
+    await button("Invia il link").click();
+    await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+    await page.goBack();
+    await signIn();
+    await button("Password dimenticata?").click();
+    await page.locator(STEPS.code.back[path === "/admin/" ? 0 : 1]).click();
+    await signIn();
+    await context.close();
+  });
+
   test(`once settled, nothing on ${path} moves by itself, also while the window changes its width`, async ({ browser, baseURL }) => {
     test.setTimeout(90_000);
     const { page, context } = await open(browser, path, { size: 1920, scheme: "light", theme: "m-ai-a", look: PAGE, step: "sign-in", baseURL });

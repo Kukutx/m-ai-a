@@ -40,9 +40,9 @@ export const MANAGEMENT_HINT: Record<TenantManagement, string> = {
 /** The order customers are grouped in: those we manage first. */
 export const MANAGEMENT_ORDER: readonly TenantManagement[] = ["managed", "status_only"];
 
-/** The board's columns: one per management in MANAGEMENT_ORDER (only `only`'s when given), each its customers in order. */
-export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[], only?: TenantManagement): { management: TenantManagement; items: T[] }[] {
-  return MANAGEMENT_ORDER.filter((m) => !only || m === only).map((management) => ({ management, items: rows.filter((c) => c.management === management) }));
+/** The board's columns: one per management in MANAGEMENT_ORDER that has customers here, each its customers in order. */
+export function boardColumns<T extends { management: TenantManagement }>(rows: readonly T[]): { management: TenantManagement; items: T[] }[] {
+  return MANAGEMENT_ORDER.map((management) => ({ management, items: rows.filter((c) => c.management === management) })).filter((c) => c.items.length > 0);
 }
 
 /** The page that receives a support session's token (router: /assistenza). */

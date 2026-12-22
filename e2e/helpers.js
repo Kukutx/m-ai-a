@@ -377,7 +377,7 @@ export async function openCategory(page, name) {
  */
 export const consolePages = () => {
   const src = join(import.meta.dirname, "..", "apps", "console", "src");
-  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: \w+, perm: /g)].map(([, id]) => ({
+  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
     id,
     built: existsSync(join(src, "pages", id, "page.ts")),
   }));

@@ -18,6 +18,7 @@ import { ChevronLeft } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
 import { useThemeChoice } from "../prefs";
 import { api } from "../session/api";
+import { MenuMark } from "../shell/MenuMark";
 import { PrefsMenu } from "../shell/PrefsMenu";
 import { SupportLine } from "../shell/SupportLine";
 
@@ -37,8 +38,7 @@ export function useSignInBrand() {
 
 /**
  * The logo beside the name, drawn as it comes (a mark with its own shape): the first of `sources` that loads (the
- * organisation's, then the installation's mark, brandLogos). Without one, nothing: the name stands alone and the
- * layout closes up (no letter in a box).
+ * organisation's, then the installation's mark, brandLogos). Without one, nothing here (MenuMark: the product's own).
  */
 export function BrandMark({ sources, className = "size-10", alt = "", onMissing }: { sources: readonly string[]; className?: string; alt?: string; onMissing?: () => void }) {
   const [failed, setFailed] = React.useState(0);
@@ -146,11 +146,11 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
       {page.logoName ? <span className="signin-mark-name font-heading font-bold text-heading">{page.logoName}</span> : null}
     </div>
   ) : (
-    <div className="flex items-center gap-3">
-      <BrandMark sources={brandLogos({ logoUrl: brand?.logoUrl })} alt={orgLogoAlt} />
-      <div className="min-w-0 leading-tight">
-        <div className="font-heading text-xl font-bold break-words text-heading">{name}</div>
-        <div className="text-xs font-medium text-muted-foreground">{subtitle}</div>
+    <div className="signin-product">
+      {orgLogo ? <BrandMark sources={[orgLogo]} className="" alt={orgLogoAlt} onMissing={() => setOrgLogoMissing(true)} /> : <MenuMark sources={[]} className="" />}
+      <div>
+        <div className="font-heading font-bold text-heading">{name}</div>
+        <div className="font-medium text-muted-foreground">{subtitle}</div>
       </div>
     </div>
   );

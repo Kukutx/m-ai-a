@@ -43,9 +43,9 @@ function server(answers: Record<string, Answer>) {
   return calls;
 }
 
-const signIn = () =>
+const signIn = (lang: "en" | "it" = "en") =>
   render(
-    <I18nProvider initial="en" catalogs={CATALOGS}>
+    <I18nProvider initial={lang} catalogs={CATALOGS}>
       <ThemeProvider>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <SessionProvider>
@@ -55,6 +55,9 @@ const signIn = () =>
       </ThemeProvider>
     </I18nProvider>,
   );
+
+/** The lines read with a field, in their order. */
+const described = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent);
 
 const passwordSignIn = async (email = "sam@example.com") => {
   fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: email } });
@@ -83,10 +86,45 @@ describe("a refused password", () => {
     expect(password.getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(password, { target: { value: "another quiet bookshelf" } });
     expect(password.getAttribute("aria-invalid")).toBeNull();
-    answer = () => json({}, 503);
+    // In the classic console's words.
+    answer = () => json({ error: { code: "busy", message: "x", details: { reason: "password_queue" } } }, 503);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("busy"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/^The server is busy\. Try again in a moment\./));
     expect(password.getAttribute("aria-invalid")).toBeNull();
+    answer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The server cannot be reached. Check the connection and try again."));
+  });
+});
+
+describe("a field left empty", () => {
+  it.each([
+    ["en", "Fill in this field.", "Enter an e-mail address, such as name@example.com.", "Password", "Sign in"],
+    ["it", "Compila questo campo.", "Inserisci un indirizzo e-mail, ad esempio nome@example.com.", "Password", "Accedi"],
+  ] as const)("is said under it in the page's language (%s), the first one with the focus, and nothing is sent", async (lang, empty, address, passwordName, submit) => {
+    const calls = server({ "/auth/password": () => refused(401, "sign_in_failed") });
+    signIn(lang);
+    const email = await screen.findByLabelText("E-mail");
+    const password = screen.getByLabelText(passwordName);
+    password.focus();
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect([described(email), described(password)]).toEqual([[empty], [empty]]);
+    expect([email, password].map((f) => f.getAttribute("aria-invalid"))).toEqual(["true", "true"]);
+    expect(document.activeElement).toBe(email);
+    // Typed in: its mark goes, the other one's stays.
+    fireEvent.input(email, { target: { value: "sam" } });
+    expect([described(email), described(password)]).toEqual([[], [empty]]);
+    expect(email.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.input(password, { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect([described(email), described(password)]).toEqual([[address], []]);
+    expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
+    fireEvent.input(email, { target: { value: "sam@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    await screen.findByRole("alert");
+    expect(calls.filter((c) => c.path === "/auth/password")).toHaveLength(1);
   });
 });
 
@@ -247,20 +285,26 @@ describe("focus", () => {
 });
 
 describe("the first step", () => {
-  const described = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)?.textContent);
-
   it("has the admin key folded under the other ways, its line read with its field, and says there when it is refused", async () => {
     const calls = server({ "/v1/admin/me": () => refused(401, "unauthorized") });
     signIn();
     const key = await screen.findByLabelText("Admin key");
     const fold = key.closest("details")!;
     expect(fold.open).toBe(false);
-    expect(described(key)).toEqual(["The key is sent to the server once and is not kept in this browser."]);
+    expect(described(key)).toEqual(["Your administrator gives you the key. It is not kept in this browser."]);
     fold.open = true;
+    const calledBefore = calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
+    expect((await screen.findByText("Enter the admin key.")).closest("details")).toBe(fold);
+    expect(document.activeElement).toBe(key);
+    expect(calls).toHaveLength(calledBefore);
     fireEvent.change(key, { target: { value: "ga_admin_wrong" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in with key" }));
-    const alert = await screen.findByText("This key is not valid, or it was revoked.");
+    const alert = await screen.findByText("This key is wrong or has been revoked. Check it, or ask your administrator for a new one.");
     expect(fold.contains(alert)).toBe(true);
+    // Between the field and the button, as in the classic console.
+    expect(alert.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(alert.compareDocumentPosition(screen.getByRole("button", { name: "Sign in with key" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fold.open).toBe(true);
     await waitFor(() => expect(document.activeElement).toBe(key));
     expect(calls.filter((c) => c.path === "/auth/password")).toEqual([]);
@@ -290,8 +334,9 @@ describe("the first step", () => {
     server({ "/auth/password": () => refused(400, "tenant_required") });
     signIn();
     await passwordSignIn();
-    const org = await screen.findByLabelText("Organization");
-    expect(described(org)).toEqual(["Your account is in more than one organization: write the one to sign in to."]);
+    const org = await screen.findByLabelText("Organization id");
+    expect(described(org)).toEqual(["Ask your administrator."]);
+    expect(screen.getByText("This e-mail and password work in more than one organization: enter the organization id.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(org));
   });

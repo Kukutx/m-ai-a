@@ -871,14 +871,29 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   return form;
 }
 
+/**
+ * "Forgot password?" has an entry of its own in the browser's history, so Back (also Android's) returns to the sign-in
+ * with the address in it, as in the new console, instead of leaving the page. Null while it is not open; else gives the
+ * address typed so far.
+ */
+let forgotAddress = null;
+function forgotOpen(address) {
+  if (!forgotAddress) history.pushState(history.state, "");
+  forgotAddress = address;
+}
+window.addEventListener("popstate", () => {
+  if (!forgotAddress) return;
+  prefillEmail = forgotAddress();
+  forgotAddress = null;
+  render();
+});
+
 /** Forgot password: the address, then always the same answer, whether it has an account or not. */
 function forgotView(prefill) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: prefill });
   const msg = h("div");
-  const back = backLink(() => {
-    prefillEmail = email.value.trim();
-    render();
-  });
+  forgotOpen(() => email.value.trim());
+  const back = backLink(() => history.back());
   const form = h(
     "form",
     {
@@ -904,10 +919,8 @@ function forgotView(prefill) {
 
 /** The link is on its way, if the address has an account with a password: the page does not say whether it has. */
 function sentView(address) {
-  const back = backLink(() => {
-    prefillEmail = address;
-    render();
-  });
+  forgotOpen(() => address);
+  const back = backLink(() => history.back());
   showStep(
     {
       title: tx("Check your e-mail"),

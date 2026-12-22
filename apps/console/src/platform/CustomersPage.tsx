@@ -80,19 +80,22 @@ export function CustomersPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           {/* On a phone the search and one button; the choices unfold under them, so the first customer is near the top. */}
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <SearchBox value={search.q ?? ""} onSearch={(q) => go({ q: q || undefined })} />
-            <Button
-              variant="outline"
-              className="sm:hidden"
-              aria-expanded={filtersOpen}
-              aria-controls="customers-filters"
-              aria-label={choices ? t("Filters ({0})", choices) : t("Filters")}
-              onClick={() => setFiltersOpen((v) => !v)}
-            >
-              <SlidersHorizontal aria-hidden="true" />
-              {choices || null}
-            </Button>
+          <div className="@container/find w-full sm:contents">
+            {/* Side by side, or with large text the button under the search: by the room there is, not by the number in the button. */}
+            <div className="flex flex-col gap-2 @3xs/find:flex-row @3xs/find:items-center">
+              <SearchBox value={search.q ?? ""} busy={list.isPlaceholderData} onSearch={(q) => go({ q: q || undefined })} />
+              <Button
+                variant="outline"
+                className="self-start sm:hidden @3xs/find:self-auto"
+                aria-expanded={filtersOpen}
+                aria-controls="customers-filters"
+                aria-label={choices ? t("Filters ({0})", choices) : t("Filters")}
+                onClick={() => setFiltersOpen((v) => !v)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                {choices || null}
+              </Button>
+            </div>
           </div>
           <div id="customers-filters" className={`${filtersOpen ? "flex" : "hidden"} w-full flex-col gap-3 sm:contents`}>
             <Choice label={t("State")}>
@@ -102,10 +105,17 @@ export function CustomersPage() {
                 value={search.status ?? "all"}
                 onValueChange={(v) => v && go({ status: v === "all" ? undefined : (v as CustomerStatus) })}
                 aria-label={t("State")}
+                className={OPTIONS}
               >
-                <ToggleGroupItem value="all">{t("All")}</ToggleGroupItem>
-                <ToggleGroupItem value="active">{t("Active")}</ToggleGroupItem>
-                <ToggleGroupItem value="suspended">{t("Suspended")}</ToggleGroupItem>
+                <ToggleGroupItem value="all" className={OPTION}>
+                  {t("All")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="active" className={OPTION}>
+                  {t("Active")}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="suspended" className={OPTION}>
+                  {t("Suspended")}
+                </ToggleGroupItem>
               </ToggleGroup>
             </Choice>
             <Choice label={t("Management")}>
@@ -115,34 +125,29 @@ export function CustomersPage() {
                 value={search.management ?? "all"}
                 onValueChange={(v) => v && go({ management: v === "all" ? undefined : (v as CustomerManagement) })}
                 aria-label={t("Management")}
-                className="flex-wrap"
+                className={OPTIONS}
               >
-                {/* As wide as its words (not equal thirds), so that on a narrow screen the choices wrap whole. */}
-                <ToggleGroupItem value="all" className="flex-auto">
+                <ToggleGroupItem value="all" className={OPTION}>
                   {t("All")}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="managed" className="flex-auto">
+                <ToggleGroupItem value="managed" className={OPTION}>
                   {t(MANAGEMENT.managed)}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="status_only" className="flex-auto">
+                <ToggleGroupItem value="status_only" className={OPTION}>
                   {t(MANAGEMENT.status_only)}
                 </ToggleGroupItem>
               </ToggleGroup>
             </Choice>
             {/* On a phone here, folded with them: under the title it would push the first customer down. */}
-            <div className="sm:hidden">
+            <div className="w-full sm:hidden">
               <Choice label={t("View")}>
                 <ViewSwitch view={view} onView={(v) => go({ view: v })} />
               </Choice>
             </div>
           </div>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {list.isPlaceholderData ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
+          {/* Read out only: seen, it is the sign that turns in the search field, so the list under it never moves. */}
+          <p className="sr-only" role="status">
+            {list.isPlaceholderData ? t("Updating…") : null}
           </p>
         </div>
 
@@ -168,7 +173,7 @@ export function CustomersPage() {
           </Empty>
         ) : (
           <>
-            {view === "board" ? <CustomerBoard rows={rows} only={search.management} /> : <CustomerTable rows={rows} />}
+            {view === "board" ? <CustomerBoard rows={rows} /> : <CustomerTable rows={rows} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {list.hasNextPage
@@ -189,16 +194,20 @@ export function CustomersPage() {
   );
 }
 
+/** A group's options: on a phone one per line, each as wide as the group; where there is room, in a row, each as wide as its words. */
+const OPTIONS = "w-full flex-col items-stretch sm:w-fit sm:flex-row sm:items-center";
+const OPTION = "flex-none justify-start sm:flex-auto sm:justify-center";
+
 /** The customers as cards or as a list; cards, the usual view, are left out of the address. */
 function ViewSwitch({ view, onView }: { view: "board" | "list"; onView: (view: CustomersSearch["view"]) => void }) {
   const { t } = useI18n();
   return (
-    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")}>
-      <ToggleGroupItem value="board">
+    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")} className={OPTIONS}>
+      <ToggleGroupItem value="board" className={OPTION}>
         <Columns2 aria-hidden="true" />
         {t("Cards")}
       </ToggleGroupItem>
-      <ToggleGroupItem value="list">
+      <ToggleGroupItem value="list" className={OPTION}>
         <List aria-hidden="true" />
         {t("List")}
       </ToggleGroupItem>
@@ -206,11 +215,11 @@ function ViewSwitch({ view, onView }: { view: "board" | "list"; onView: (view: C
   );
 }
 
-/** A group of choices: under its name on a phone, on its own in the row where there is room (its name is read out). */
+/** A group of choices with its name: above it on a phone, before it in the row where there is room (two groups start with «All»). */
 function Choice({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-1.5 sm:contents">
-      <span aria-hidden="true" className="text-sm font-medium sm:hidden">
+    <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+      <span aria-hidden="true" className="text-sm font-medium">
         {label}
       </span>
       {children}
@@ -279,21 +288,17 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
 
 /**
  * The customers as cards, in a column for each way we look after them (those we manage first), as a board: each card
- * its state, what needs a look, its activity and today's use. On a narrow screen the columns follow each other.
+ * its state, what needs a look, its activity and today's use. On a narrow screen the columns follow each other. A column
+ * no customer is in is not drawn, and the other takes the whole width, its cards from the left.
  */
-function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: CustomerManagement | undefined }) {
+function CustomerBoard({ rows }: { rows: readonly Customer[] }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const groups = boardColumns(rows, only);
+  const groups = boardColumns(rows);
   return (
     <div className={`grid grid-cols-1 gap-4 ${groups.length > 1 ? "lg:grid-cols-2" : ""}`}>
       {groups.map(({ management: m, items }) => (
-        // One under the other, a column without customers comes after the one with them.
-        <section
-          key={m}
-          aria-labelledby={`board-${m}`}
-          className={`@container/column flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3 ${items.length ? "" : "order-last lg:order-none"}`}
-        >
+        <section key={m} aria-labelledby={`board-${m}`} className="@container/column flex min-w-0 flex-col gap-3 rounded-xl bg-muted/50 p-3">
           <header className="flex flex-col gap-1 px-1">
             <h2 id={`board-${m}`} className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
               {t(MANAGEMENT[m])}
@@ -303,17 +308,14 @@ function CustomerBoard({ rows, only }: { rows: readonly Customer[]; only: Custom
             </h2>
             <p className="text-sm text-muted-foreground">{t(MANAGEMENT_HINT[m])}</p>
           </header>
-          {items.length ? (
-            <ul className="grid grid-cols-1 gap-3 @2xl/column:grid-cols-2">
-              {items.map((c) => (
-                <li key={c.id} className="min-w-0">
-                  <CustomerCard customer={c} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-1 pb-2 text-sm text-muted-foreground">{m === "managed" ? t("No customer has entrusted us its management yet.") : t("Every customer here is managed by us.")}</p>
-          )}
+          {/* As many cards side by side as the column holds at a width their words need. */}
+          <ul className="grid grid-cols-1 gap-3 @2xl/column:grid-cols-2 @5xl/column:grid-cols-3 @7xl/column:grid-cols-4">
+            {items.map((c) => (
+              <li key={c.id} className="min-w-0">
+                <CustomerCard customer={c} />
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
     </div>
@@ -456,8 +458,8 @@ function SignalLines({ h, customerId }: { h: TenantHealth; customerId: string })
   );
 }
 
-/** The name to look for, sent after a pause in typing or on Enter. */
-function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+/** The name to look for, sent after a pause in typing or on Enter. `busy`: customers are being looked for (its icon turns). */
+function SearchBox({ value, busy, onSearch }: { value: string; busy: boolean; onSearch: (q: string) => void }) {
   const { t } = useI18n();
   const [text, setText] = React.useState(value);
   const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -468,7 +470,7 @@ function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) =
     if (q.trim() !== value) onSearch(q.trim());
   };
   return (
-    <InputGroup icon={<Search />} className="min-w-0 flex-1 sm:w-72 sm:flex-none">
+    <InputGroup icon={busy ? <Spinner aria-hidden="true" /> : <Search />} className="min-w-0 sm:w-72">
       <Input
         type="search"
         value={text}

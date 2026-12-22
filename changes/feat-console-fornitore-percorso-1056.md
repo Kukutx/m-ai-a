@@ -12,7 +12,12 @@
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
   "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
   the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
-  and after too many wrong codes the step stays, says why, and offers the way back. A test compares the two pages.
+  and after too many wrong codes the step stays, says why, and offers the way back. The admin key, single sign-on and the
+  choice of the organization have the same words, places and icons too; without an installation's logo the product's mark
+  heads the texts in both. A test compares the two pages.
+- **New console: an empty field at the sign-in is marked in the page's language.** The browser's own bubble spoke the
+  browser's language and hid when the page scrolled; now the line stands under the field, as in the classic console. A
+  server that is busy or cannot be reached is told in the same words in both.
 - **Sign-in, both consoles: the field to correct is marked.** After a wrong password, and after a wrong code while the
   authenticator app is set up, its field is outlined in red and has the focus, as at the code step. In the classic
   console's set-up a refused code is now said above the field, and a long button wraps instead of leaving the card.
@@ -25,6 +30,9 @@
   and when somebody last signed in.
 - **Sign-in code step, both consoles: the account's address is whole.** A long one was cut with dots; it now goes on
   under itself.
+- **Provider console: the filters have their names, and no half of the board is empty.** "State" and "Management" stand
+  before their choices at every width; both began with an unexplained "All". A column no customer is in is not drawn, and
+  the other takes the whole width with its cards from the left. On a phone each choice has a line of its own.
 - **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
   cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the
@@ -41,7 +49,12 @@
   role. On a phone the message stood behind the buttons. In the API a refused code keeps `403 step_up` and adds `cause`
   (`code_wrong`, `code_used`); the limit of 10 checks in 15 minutes answers `429` with `code_limit`.
 - **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
-  says what is wrong.
+  says what is wrong. It warns before the last code the account may try, then says that the account has to wait; before,
+  it blamed the network. In the API a wrong code at `POST /v1/admin/me/totp/confirm` adds `checksLeft`.
+- **Provider console: the customers no longer move while a search or a filter runs.** A line that came and went above the
+  list pushed it down and back; the sign that turns is now in the search field.
+- **Provider console: nothing goes past the screen on a phone with large text.** With the browser's text at 200 % the
+  board and a customer's page went sideways.
 - **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is
   asked for once more by itself; if it does not come then either, the page says so with a button to reload, and never
   reloads by itself.
@@ -58,4 +71,4 @@
 ### Modifiche
 
 - **Pagina di accesso: la mascotte su un fondo in tinta unita.** Se è impostata una mascotte, lo sfondo scelto non compare più nella pagina di accesso; compare, nel riquadro accanto al modulo, solo quando non c'è una mascotte.
-- **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: **Mostra** è dentro il campo della password e la chiave di amministrazione è in **Altri modi per accedere**.
+- **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: **Mostra** è dentro il campo della password, la chiave di amministrazione è in **Altri modi per accedere** e un campo lasciato vuoto è segnalato sotto il campo stesso, nella lingua della pagina.

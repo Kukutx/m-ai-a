@@ -234,7 +234,7 @@ const SUPPORT_SESSION = "ga_sp_e2e_example";
  * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
  * a customer's management or to enter its console is in the answer's `changed` and `entered`.
  */
-async function asOperator(page, { name = ME.name } = {}) {
+async function asOperator(page, { name = ME.name, customers = CUSTOMERS } = {}) {
   const changed = [];
   const entered = [];
   const lifecycle = [];
@@ -255,7 +255,7 @@ async function asOperator(page, { name = ME.name } = {}) {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status");
       const management = url.searchParams.get("management");
-      const items = CUSTOMERS.map(now)
+      const items = customers.map(now)
         .filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!status || c.status === status) && (!management || c.management === management))
         .map((c) => ({ ...c, health: { ...c.health, siteList: undefined } }));
       return json({ items, nextCursor: null });
@@ -641,6 +641,20 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
   test.describe(`the customers' page, ${size}`, () => {
     test.use({ ...use, locale: "it-IT" });
 
+    test("each filter has its name before it, in the page's language, and nothing goes sideways", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      for (const name of ["Stato", "Gestione"]) {
+        const label = page.locator("#customers-filters").getByText(name, { exact: true });
+        await expect(label).toBeVisible();
+        const [words, choices] = [await label.boundingBox(), await page.getByRole("group", { name, exact: true }).boundingBox()];
+        expect(words.x + words.width, `«${name}», before its choices`).toBeLessThanOrEqual(choices.x);
+        expect(Math.abs(words.y + words.height / 2 - choices.y - choices.height / 2), `«${name}», on its choices' line`).toBeLessThanOrEqual(1);
+      }
+      await fits(page, "the customers");
+      await step(page, `filters-${size.replace(/\W+/g, "-")}`);
+    });
+
     test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
       await asOperator(page);
       await signIn(page, "/console/");
@@ -717,12 +731,112 @@ test.describe("the customers on a phone, text at 125 %", () => {
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(1);
+    // One choice per line, whole, as wide as the others: nine short words are not read across the lines.
+    for (const name of ["Stato", "Gestione", "Vista"]) {
+      const group = page.locator("#customers-filters").getByRole("group", { name, exact: true });
+      const seen = await group.getByRole("radio").evaluateAll((all) =>
+        all.map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const b = el.getBoundingClientRect();
+          return { x: Math.round(b.x), top: Math.round(b.top), bottom: Math.round(b.bottom), width: Math.round(b.width), cut: el.scrollWidth > el.clientWidth + 1 };
+        }),
+      );
+      expect(new Set(seen.map((s) => `${s.x} ${s.width}`)).size, `«${name}»: one edge, one width`).toBe(1);
+      expect(seen.filter((s, i) => s.cut || (i > 0 && s.top < seen[i - 1].bottom - 1)), `«${name}»: cut, or beside another`).toEqual([]);
+    }
     await statusOnly.click();
     await expect(page).toHaveURL(/management=status_only/);
     await expect(filters).toHaveAccessibleName("Filtri (1)");
     await fits(page, "the filters");
     await step(page, "phone-filters");
   });
+});
+
+for (const [size, text] of [["1366", 1], ["phone-390-125", 1.25], ["phone-390-125", 1.5]]) {
+  test.describe(`the customers looked for, ${size}, text at ${text * 100} %`, () => {
+    test.use({ ...SIZES.find(([s]) => s === size)[1], textScale: text, locale: "it-IT" });
+
+    test("they do not move while a search or a filter runs, nor once it has answered", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const board = page.locator('main section[aria-labelledby^="board-"]').first();
+      await expect(board).toBeVisible();
+      const phone = size !== "1366";
+      if (phone) await page.getByRole("button", { name: "Filtri" }).click();
+      // The server answers when the test says.
+      let answer = () => undefined;
+      await page.route("**/v1/platform/tenants?**", async (route) => {
+        await new Promise((go) => (answer = go));
+        await route.fallback();
+      });
+      const top = async () => Math.round((await board.boundingBox()).y + (await page.evaluate(() => scrollY)));
+      const running = page.getByRole("status").filter({ hasText: "Aggiornamento…" });
+      const before = await top();
+      for (const [what, ask] of [
+        ["a filter", () => page.getByRole("radio", { name: "Solo stato" }).click()],
+        ["a search", () => page.getByRole("searchbox").fill("esempio")],
+      ]) {
+        await ask();
+        await expect(running).toHaveCount(1);
+        await expect(page.locator("main .animate-spin")).toHaveCount(1);
+        expect(await top(), `${what}, while it runs`).toBe(before);
+        if (what === "a filter") await step(page, `running-${size}-${text * 100}`);
+        answer();
+        await expect(running).toHaveCount(0);
+        expect(await top(), `${what}, once answered`).toBe(before);
+      }
+    });
+  });
+}
+
+test.describe("the board without half of it empty", () => {
+  test.use({ viewport: { width: 1366, height: 768 }, locale: "it-IT" });
+  const only = (management) => CUSTOMERS.map((c) => ({ ...c, management }));
+
+  for (const [name, customers, heading] of [
+    ["every customer is only looked after by its state", only("status_only"), /^Solo stato/],
+    ["we manage every customer", only("managed"), /^Gestito da noi/],
+    ["there is one customer", CUSTOMERS.slice(1, 2), /^Solo stato/],
+  ])
+    test(`${name}: one column, as wide as the page, its cards from the left`, async ({ page }) => {
+      await asOperator(page, { customers });
+      await signIn(page, "/console/");
+      const columns = page.locator('main section[aria-labelledby^="board-"]');
+      await expect(columns.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3 }) }).or(columns.locator("ul > li")).first()).toBeVisible();
+      await expect(columns).toHaveCount(1);
+      await expect(columns.getByRole("heading", { level: 2 })).toHaveText(heading);
+      const [column, title] = [await columns.boundingBox(), await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox()];
+      expect([column.x, column.width].map(Math.round), "the column, as wide as the page").toEqual([title.x, title.width].map(Math.round));
+      const cards = await columns.locator("ul").first().evaluate((ul) => [...ul.children].map((li) => li.getBoundingClientRect()).map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width) })));
+      expect(cards).toHaveLength(customers.length);
+      // The first row from the left edge, and with more than one customer more than one card in it.
+      expect(cards[0].x - Math.round(column.x), "the first card, from the column's edge").toBeLessThanOrEqual(16);
+      if (cards.length > 1) expect(cards[1].y, "the second card, beside the first").toBe(cards[0].y);
+      expect(new Set(cards.map((c) => c.width)).size, "one width").toBe(1);
+      await step(page, `board-${customers.length}-${heading.source.replace(/\W+/g, "")}`);
+    });
+});
+
+test.describe("the provider's pages on a phone, text at 200 %", () => {
+  test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], textScale: 2, locale: "it-IT" });
+
+  // The lists of customers and of operators are DataTable's, with a test of their own.
+  for (const [name, path, heading] of PAGES.filter(([p]) => !["customers-list", "operators"].includes(p)))
+    test(`${name}: nothing is wider than the screen`, async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      await go(page, path);
+      await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+      await expect(page.locator('main [data-slot="skeleton"], main .animate-spin')).toHaveCount(0);
+      await step(page, `text-200-${name}`);
+      await fits(page, name);
+      if (name === "customers") {
+        await page.getByRole("button", { name: "Filtri" }).click();
+        await step(page, `text-200-filters`);
+        await fits(page, "the filters");
+      }
+    });
 });
 
 test.describe("the provider console's customers", () => {

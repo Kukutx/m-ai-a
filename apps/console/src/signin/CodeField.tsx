@@ -7,12 +7,11 @@
 import * as React from "react";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
-import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { KeyRound } from "lucide-react";
-import { FormError } from "./parts";
+import { Checked, FieldMark, FormError, SignInForm } from "./parts";
 
 /** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
 export function isRecoveryCode(input: string): boolean {
@@ -64,8 +63,7 @@ export function CodeField({
     inputRef.current?.select();
   }, [error]);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     if (busy) return;
     // A code of the wrong shape is said here: the server would count it as a try.
     if (totp ? digits.length !== 6 : !isRecoveryCode(value)) {
@@ -89,23 +87,25 @@ export function CodeField({
     autoFocus,
     inputSize: "lg",
     disabled: ended,
+    required: true,
     "aria-invalid": message && !ended ? true : undefined,
     "aria-describedby": hint ? `${id}-hint` : undefined,
   } as const;
 
   return (
-    <form onSubmit={submit} noValidate>
+    <SignInForm onSubmit={submit}>
       <FieldGroup spacing="tight">
         <FormError message={message} />
         <Field data-invalid={message && !ended ? true : undefined}>
           <FieldLabel variant="strong" htmlFor={id}>{label ?? (totp ? t("Verification code") : t("Recovery code"))}</FieldLabel>
           {totp ? (
-            <Input name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
+            <Checked name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
           ) : (
             <InputGroup icon={<KeyRound />}>
-              <Input name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
+              <Checked name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
             </InputGroup>
           )}
+          <FieldMark id={id} />
           {hint ? (
             <FieldDescription id={`${id}-hint`}>
               {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
@@ -119,6 +119,6 @@ export function CodeField({
           </Button>
         )}
       </FieldGroup>
-    </form>
+    </SignInForm>
   );
 }

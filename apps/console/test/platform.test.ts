@@ -152,9 +152,10 @@ describe("the customers' board", () => {
     ]);
   });
 
-  it("shows one column under a filter, and empty columns as such", () => {
-    expect(boardColumns(rows, "managed")).toEqual([{ management: "managed", items: [rows[1]] }]);
-    expect(boardColumns([], undefined).map((c) => c.items)).toEqual([[], []]);
+  it("has no column without customers: all managed alike, one customer, a filter", () => {
+    expect(boardColumns([rows[1]!])).toEqual([{ management: "managed", items: [rows[1]] }]);
+    expect(boardColumns([rows[0]!, rows[2]!])).toEqual([{ management: "status_only", items: [rows[0], rows[2]] }]);
+    expect(boardColumns([])).toEqual([]);
   });
 });
 

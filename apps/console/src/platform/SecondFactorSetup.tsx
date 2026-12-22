@@ -17,7 +17,7 @@ import { ApiError, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "../signin/AuthLayout";
-import { FormError, PasswordInput, refusal } from "../signin/parts";
+import { FormError, PasswordInput, SignInForm, refusal } from "../signin/parts";
 import { RecoveryCodesView } from "../signin/RecoveryCodes";
 import { TotpEnrolmentView } from "../signin/TotpEnrolment";
 import { ACCOUNT_IN_CLASSIC } from "./account";
@@ -132,15 +132,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
       description={t("The provider console asks for the code of an authenticator app besides your password. Set it up now: you do it only once.")}
       back={back}
     >
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          const current = String(new FormData(e.currentTarget).get("current") ?? "");
-          if (current) void start(current);
-          else setError(t("Enter your password."));
-        }}
-      >
+      <SignInForm onSubmit={(e) => void start(String(new FormData(e.currentTarget).get("current") ?? ""))}>
         {/* Whose password it is, for the browser's password manager. */}
         <input type="text" name="username" autoComplete="username" value={me.email ?? ""} readOnly hidden />
         <FieldGroup spacing="tight">
@@ -153,6 +145,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
               id="second-factor-password"
               name="current"
               autoComplete="current-password"
+              required
               autoFocus
               showName={t("Show password")}
               aria-invalid={error ? true : undefined}
@@ -165,7 +158,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
             {t("Continue")}
           </Button>
         </FieldGroup>
-      </form>
+      </SignInForm>
     </AuthLayout>
   );
 }
