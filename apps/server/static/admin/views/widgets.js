@@ -8,6 +8,7 @@ import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
+import { otherSiteImage, pictureFrame } from "../lib/previewPicture.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
@@ -752,7 +753,7 @@ const BUILT_IN_ICONS = () => [
 ];
 /** Panel backgrounds of the widget (packages/widget/src/styles.ts), light and dark theme. */
 const WIDGET_BG = { light: "#ffffff", dark: "#17181b" };
-/** A picture frame, for an image at an address the console may not load: it loads only its own images (CSP img-src 'self'). */
+/** A picture frame, for an image at an address the preview cannot show: not a whole https address, or one that fails to load. */
 const IMAGE_GLYPH =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3 3 3-3 5 5"/></svg>';
 
@@ -776,11 +777,18 @@ const ownImage = (raw) => {
   }
 };
 
+/** Whether the preview shows the image at an address: on the console's own server, or framed from an https site. */
+const shownImage = (raw) => !!(ownImage(raw) || otherSiteImage(raw));
+
 /**
- * An image at an address, in a span of class `cls`: the image itself when it is on the console's own server, else the
- * picture frame, also when it fails to load (`failed` is told then).
+ * An image at an address, in a span of class `cls`: the image itself when it is on the console's own server, in a frame
+ * of its own (`frame`: caption and slot, lib/previewPicture.js) when it is on an https site, else the picture frame,
+ * also when an image of the console's server fails to load (`failed` is told then).
  */
-const addressImage = (raw, cls, failed) => {
+const addressImage = (raw, cls, failed, frame) => {
+  const other = otherSiteImage(raw);
+  // The welcome page's picture (a height of its own) is as wide as the page, the picture centred in it.
+  if (other) return h("span", { class: `${cls} pic`, style: frame.height ? "justify-self:stretch" : null }, pictureFrame(other, frame.caption, { fill: true, ...frame }));
   const src = ownImage(raw);
   if (!src) return glyph(cls);
   const span = h("span", { class: `${cls} pic` });
@@ -919,12 +927,13 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     const hero = f.welcomeStyle.value === "hero";
     welcomeField.hidden = !hero;
     const greeting = hero && !!welcomeUrl;
-    // Said only for an image the preview cannot show: one on another site (the console loads only its own), or one that fails.
+    // Said only for an image the preview cannot show: not a whole https address (or one on this server), or one of this
+    // server that fails. One on an https site shows in a frame of its own, which shows the picture frame if it fails.
     const framed = () => (caption.hidden = false);
     // The mascot's own button picture where the icon chosen draws none (a built-in icon, or the logo without one).
     const mascotButton = !!m.button && !(choice === "url" || (choice === "brand" && logo));
     caption.hidden = ![choice === "url" && f.iconUrl.value, mascotButton && m.button, header && headerUrl, answers && answersUrl, greeting && welcomeUrl].some(
-      (url) => url && !ownImage(url),
+      (url) => url && !shownImage(url),
     );
     brandNote.hidden = choice !== "brand";
     brandNote.className = logo ? "small muted" : "notice warn small";
@@ -936,8 +945,15 @@ function widgetLook(f, t, assistantsList, mascot = null) {
 
     // Preview: the header avatar and the floating button, drawn as the widget draws them.
     const image = (choice === "brand" && logo) || choice === "url" || mascotButton;
-    const picture = (size) => {
-      // The logo, or an image at an address on the console's own server; one elsewhere is a frame (below).
+    // The colours behind the pictures: the header's, the chat's and the button's (admin.css .wl-head, .wl-chat, .wl-launcher).
+    const headBg = solid ? used : mode === "dark" ? WIDGET_BG.dark : WIDGET_BG.light;
+    const chatBg = mode === "dark" ? WIDGET_BG.dark : WIDGET_BG.light;
+    // `slot`: where the picture goes, for one framed from an https site (pictureFrame's size, corners and colour).
+    const picture = (size, slot) => {
+      const url = mascotButton ? m.button : choice === "url" ? f.iconUrl.value : "";
+      const other = url && otherSiteImage(url);
+      if (other) return pictureFrame(other, tx("Icon"), { size, radius: "var(--radius-small)", ...slot });
+      // The logo, or an image at an address on the console's own server; any other is a frame (below).
       const src = mascotButton ? ownImage(m.button) : choice === "brand" ? logo : choice === "url" ? ownImage(f.iconUrl.value) : null;
       if (src) {
         // A logo that is not square shows whole inside the ring, its corners on the inner circle, as in the widget.
@@ -988,11 +1004,13 @@ function widgetLook(f, t, assistantsList, mascot = null) {
           : tx("Shown next to the icon, e.g. \"Ask us\". Makes the button easier to notice.");
     const words = f.launcherLabelMode.value !== "hover" && (style === "pill" || style === "avatar-capsule") ? label || tx("Virtual assistant") : "";
     const iconSize = style === "avatar" || style === "avatar-capsule" ? (image ? 56 : 30) : words ? 22 : 30;
+    // On the button: the picture fills a round one (avatar, avatar-capsule's disc), else sits at its size on the colour.
+    const round = { fill: true, radius: "50%", bg: used };
     const button = h(
       "div",
       // Beside the picture, the text is on the page's side: on its right in the bottom left corner.
       { class: `wl-launcher ${!words && style === "pill" ? "icon" : style}${f.launcherShape.value === "square" && !picturing ? " square" : ""}${image ? " img" : ""}${f.position.value === "bottom-left" ? " left" : ""}` },
-      style === "avatar-capsule" ? h("span", { class: "wl-disc" }, picture(iconSize)) : picture(iconSize),
+      style === "avatar-capsule" ? h("span", { class: "wl-disc" }, picture(iconSize, round)) : picture(iconSize, style === "avatar" ? round : { bg: used }),
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
     stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || (pictured ? 64 : 56)}px`;
@@ -1001,20 +1019,24 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${solid ? " solid" : ""}` },
         header
-          ? addressImage(headerUrl, "wl-avatar img own", framed)
-          : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18)),
+          ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), radius: "var(--radius-small)", bg: headBg })
+          : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
         // The name on up to two lines, as the chat's own header shows it.
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
-      // an address on another site is a frame, as the console loads only its own images.
+      // an address the preview cannot show, or one of this server that fails to load, is a frame.
       h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
       button,
     ];
     stage.replaceChildren(...parts.filter(Boolean));
 
     function answerIcon() {
-      return f.messageAvatar.value === "hide" ? null : answers ? addressImage(answersUrl, "wl-answer-icon", framed) : h("span", { class: "wl-answer-icon" }, picture(16));
+      return f.messageAvatar.value === "hide"
+        ? null
+        : answers
+          ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), radius: "50%", bg: chatBg })
+          : h("span", { class: "wl-answer-icon" }, picture(16, { bg: chatBg }));
     }
     function bubbleStart() {
       const avatar = answerIcon();
@@ -1031,7 +1053,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         h(
           "div",
           { class: "wl-hero" },
-          greeting ? addressImage(welcomeUrl, "wl-welcome", framed) : null,
+          greeting ? addressImage(welcomeUrl, "wl-welcome", framed, { caption: tx("Picture in the welcome message"), height: "48px", bg: chatBg }) : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),

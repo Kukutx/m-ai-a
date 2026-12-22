@@ -76,6 +76,9 @@ const OUTSIDE: Record<string, "redirect" | "product file" | "page" | "json" | "m
   // 'none': security.test.ts), and the top-level security.txt sent to the one under /.well-known/ (RFC 9116 §3).
   "GET /security": "page",
   "GET /security.txt": "redirect",
+  // A picture on another site in the widget editor's preview (1.0.55): a document with no script, sandboxed, that loads
+  // only that picture, reads no cookie and is framed only by this server's pages (previewPicture.test.ts).
+  "GET /admin/preview-picture": "page",
   // The MCP endpoint: JSON-RPC with an admin key in Authorization.
   "GET /mcp": "mcp",
   "POST /mcp": "mcp",

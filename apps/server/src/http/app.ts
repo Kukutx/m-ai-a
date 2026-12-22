@@ -38,6 +38,7 @@ import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir, widgetCacheControl } from "./static.js";
@@ -276,6 +277,8 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
       return (await serveFonts(c, rel)) ?? c.notFound();
     });
+    // A picture on another site in the widget editor's preview, in a frame of its own (previewPicture.ts).
+    app.get(PREVIEW_PICTURE_PATH, previewPicture);
     app.get("/admin/*", async (c) => {
       const rel = c.req.path.slice("/admin/".length) || "index.html";
       if (rel === "index.html") return (await consolePage(c)) ?? c.notFound();
