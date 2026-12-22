@@ -132,8 +132,9 @@ export function ConversationsPage() {
             <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
               {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
                   never sets the table's width. On a phone a row is three lines at most: the title, the site, and when
-                  with how a request for a person stands. */}
-              <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1">
+                  with how a request for a person stands; a line cut ends where the room does, not at its last whole
+                  word, so titles that start alike differ as far as they can. */}
+              <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1 @max-lg/rows:break-all">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
@@ -153,7 +154,7 @@ export function ConversationsPage() {
       glance: (c) => (
         <>
           <span className="sr-only">{t("Site")}: </span>
-          <span dir="auto" className="line-clamp-1">
+          <span dir="auto" className="line-clamp-1 break-all">
             {sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}
           </span>
         </>
