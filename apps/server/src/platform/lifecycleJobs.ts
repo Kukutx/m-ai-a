@@ -28,9 +28,16 @@ export async function runDueDeletions(s: JobServices, hooks: DeletionHooks = {})
         due: true,
         // In the deleting transaction, before the organization's rows go: the platform log's entry outlives them.
         beforeDelete: async (tx, row) => {
-          // What the platform log's entries about it hold of its people (addresses, a written request, reasons, notes,
-          // tickets) goes with it: each entry stays, as what was done, when and by whom.
-          await tx`UPDATE audit_log SET changes = NULL WHERE about_tenant_id = ${row.id} AND tenant_id <> ${row.id} AND changes IS NOT NULL`;
+          // What the platform log's entries about it hold of its people goes with it: the details (addresses, a written
+          // request, reasons, notes, tickets) and, where one of its own people acted, who (id, address), from where (IP)
+          // and with what (browser). Each entry stays as what was done and when; an operator's stays named.
+          await tx`
+            UPDATE audit_log SET changes = NULL,
+              actor_id = CASE WHEN actor_type = 'user' THEN NULL ELSE actor_id END,
+              actor_name = CASE WHEN actor_type = 'user' THEN NULL ELSE actor_name END,
+              ip = CASE WHEN actor_type = 'user' THEN NULL ELSE ip END,
+              user_agent = CASE WHEN actor_type = 'user' THEN NULL ELSE user_agent END
+            WHERE about_tenant_id = ${row.id} AND tenant_id <> ${row.id}`;
           await recordPlatformLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false });
           await hooks.beforeDelete?.(tx, row);
         },

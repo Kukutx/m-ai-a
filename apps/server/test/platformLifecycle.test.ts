@@ -6,7 +6,7 @@
  */
 import { createHmac } from "node:crypto";
 import { Secret, TOTP } from "otpauth";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { newTotpSecret } from "../src/auth/totp.js";
@@ -16,6 +16,9 @@ import { encrypt } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { runDueDeletions, sendDueRecoveries } from "../src/platform/lifecycleJobs.js";
 import { createOperator } from "../src/platform/operators.js";
+import { writePlatformEntry } from "../src/platform/log.js";
+import { copyToPlatformLog } from "../src/support/log.js";
+import { simulatorLog } from "../src/channels/adapters/simulator.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { approveRecovery, startRecovery } from "../src/platform/recovery.js";
 import { tokenCeilingReached } from "../src/platform/tokenCeiling.js";
@@ -97,6 +100,11 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
   });
   afterAll(async () => {
     await t?.close();
+  });
+  // Every call comes from one address: the platform API's count of refused calls per address (30 in 15 minutes)
+  // starts again for each test, whose refusals are on purpose.
+  beforeEach(async () => {
+    await t.sql`DELETE FROM rate_limits`;
   });
 
   describe("suspension", () => {
@@ -319,6 +327,106 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
         await t.s.channels!.stop(1000);
       }
     });
+    it("refuses a question that reaches the organization while its suspension is not yet committed, and leaves no run", async () => {
+      const { id, owner } = await organisation("Comune di esempio P");
+      const a = (await t.call(owner.token, "POST", "/assistants", { name: "Help" })).body;
+      const w = (await t.call(owner.token, "POST", "/widgets", { assistantId: a.id, name: "Site", allowedOrigins: [ORIGIN] })).body.widget;
+      const visitor = async (method: string, path: string, token: string | null, body?: unknown) => {
+        const r = await t.app.request(path, {
+          method,
+          headers: { origin: ORIGIN, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        return { status: r.status, text: await r.text() };
+      };
+      const session = await visitor("POST", "/v1/sessions", null, { widgetId: w.id, anonymousId: "lock-visitor-abcdefghijk" });
+      expect(session.status, session.text).toBe(201);
+      const token = JSON.parse(session.text).token as string;
+      const conv = JSON.parse((await visitor("POST", "/v1/conversations", token, {})).text).id as string;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let ready!: () => void;
+      const uncommitted = new Promise<void>((r) => (ready = r));
+      // The suspension as updateTenant runs it (the row FOR UPDATE, the status, the cancel), held before its commit.
+      const suspension = t.sql.begin(async (tx) => {
+        await tx`SELECT status FROM tenants WHERE id = ${id} FOR UPDATE`;
+        await tx`UPDATE tenants SET status = 'suspended', suspended_at = now() WHERE id = ${id}`;
+        await tx`UPDATE runs SET status = 'cancelled' WHERE tenant_id = ${id} AND status IN ('queued', 'running')`;
+        ready();
+        await gate;
+      });
+      await uncommitted;
+      // The question reads the organization's row with a share lock: it waits for the suspension and then reads it.
+      const asking = visitor("POST", `/v1/conversations/${conv}/runs`, token, { content: "Come richiedo la carta d'identità?" });
+      await new Promise((r) => setTimeout(r, 700));
+      release();
+      await suspension;
+      expect((await asking).status).toBe(401);
+      expect((await t.sql<{ status: string }[]>`SELECT status FROM runs WHERE tenant_id = ${id} AND status <> 'cancelled'`).length).toBe(0);
+      await platform("PATCH", `/tenants/${id}`, { status: "active" });
+    });
+
+    it("stops a channel pass that read the organization before its suspension: nothing asked, refused, collected or sent, and the sweep leaves it", async () => {
+      const { id, owner } = await organisation("Comune di esempio T");
+      const a = (await t.call(owner.token, "POST", "/assistants", { name: "Help" })).body;
+      const cw = (await t.call(owner.token, "POST", "/widgets", { kind: "channel", assistantId: a.id, name: "Channel", defaultLocale: "en", theme: { privacyUrl: "https://example.com/privacy" } })).body.widget;
+      expect((await t.call(owner.token, "PUT", `/widgets/${cw.id}/channel`, { provider: "simulator", settings: { markup: "stars" } })).status).toBe(200);
+      await t.call(owner.token, "POST", `/widgets/${cw.id}/resume`);
+      const secret: string = (await t.call(owner.token, "POST", `/widgets/${cw.id}/channel/reveal`)).body.generated.secret;
+      // The worker is not running: each step of a pass is called here, in order, as pass() calls them.
+      const raw = JSON.stringify({ messages: [{ id: "msg-t1", from: "+390000000003", text: "Hello" }] });
+      const sig = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
+      expect((await t.app.request(`/v1/channels/${cw.id}/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-simulator-signature": sig }, body: raw })).status).toBe(200);
+      const [thread] = await t.sql<{ id: string }[]>`
+        UPDATE channel_threads SET lease_until = now() + interval '60 seconds', lease_token = 'lease-t2' WHERE widget_id = ${cw.id} RETURNING id`;
+      // Past the moment of quiet the worker waits for: the question would be asked now.
+      await t.sql`UPDATE channel_inbound SET created_at = now() - interval '5 minutes', sent_at = now() - interval '5 minutes' WHERE thread_id = ${thread!.id}`;
+      const [row] = await t.sql`SELECT * FROM channel_threads WHERE id = ${thread!.id}`;
+      // A text that was waiting to go out (a team's reply, a part of an answer).
+      await t.sql`INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, source, kind, text) VALUES ('out_t2', ${id}, ${cw.id}, ${thread!.id}, 'test:t2', 'reply', 'Sent after the reactivation')`;
+      const core = t.s.channels as unknown as {
+        context: (t: unknown) => Promise<unknown>;
+        ask: (ctx: unknown) => Promise<unknown>;
+        send: (ctx: unknown) => Promise<void>;
+        sweep: () => Promise<void>;
+        wake: (id: string, afterMs?: number) => void;
+        abort: AbortController;
+      };
+      // A worker stopped by an earlier test keeps its aborted signal (start() makes a new one): sends need a live one.
+      core.abort = new AbortController();
+      const woken: string[] = [];
+      const wake = core.wake;
+      core.wake = (threadId: string) => void woken.push(threadId);
+      try {
+        await core.sweep();
+        expect(woken).toContain(thread!.id);
+        const ctx = await core.context(row);
+        expect(ctx).not.toBeNull();
+
+        expect((await platform("PATCH", `/tenants/${id}`, { status: "suspended" })).status).toBe(200);
+        // The sweep leaves its thread, and a new pass stops at once.
+        woken.length = 0;
+        await core.sweep();
+        expect(woken).not.toContain(thread!.id);
+        expect(await core.context(row)).toBeNull();
+        // The pass that read it before: its question is not asked, nor refused to the person (no "try later" text).
+        await core.ask(ctx);
+        expect((await t.sql<{ state: string }[]>`SELECT state FROM channel_inbound WHERE thread_id = ${thread!.id}`).map((r) => r.state)).toEqual(["waiting"]);
+        expect((await t.sql<{ id: string }[]>`SELECT id FROM channel_outbound WHERE thread_id = ${thread!.id}`).map((r) => r.id)).toEqual(["out_t2"]);
+        // Nor is what waited sent in its name.
+        await core.send(ctx);
+        expect(simulatorLog.sent(cw.id)).toEqual([]);
+        expect((await t.sql<{ state: string }[]>`SELECT state FROM channel_outbound WHERE id = 'out_t2'`)[0]!.state).toBe("waiting");
+
+        // Reactivated, the same pass sends it: the check above refused for the suspension, not for the setup.
+        await platform("PATCH", `/tenants/${id}`, { status: "active" });
+        await core.send(ctx);
+        expect(simulatorLog.sent(cw.id).map((m) => m.text)).toEqual(["Sent after the reactivation"]);
+      } finally {
+        core.wake = wake;
+        await t.sql`UPDATE channel_threads SET lease_until = NULL, lease_token = NULL WHERE id = ${thread!.id}`;
+      }
+    });
   });
 
   describe("an operator's session", () => {
@@ -411,6 +519,31 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       ]);
       // The customer that stays keeps its entries whole.
       expect((await details(kept.id)).find(([a]) => a === "tenant.deletion-schedule")![1]).toMatchObject({ reason: "Contract ended" });
+    });
+
+    it("keeps nothing of the deleted customer's people in the platform log: no details, and not who acted, from where or with what", async () => {
+      const { id, owner } = await organisation("Comune di esempio U");
+      // An entry by the customer's own person (its owner cancelling a recovery), and #283's copy of an owner's decision.
+      const person = { actor_type: "user", actor_id: owner.id, actor_name: owner.email, method: "POST", status: 200, ip: "203.0.113.7", user_agent: "Mozilla/5.0 test", request_id: null, trace_id: null };
+      await t.sql.begin((tx) =>
+        writePlatformEntry(tx, { ...person, aboutTenantId: id, action: "tenant.recovery-cancel", route: "/v1/admin/settings/recoveries/{id}/cancel", target_type: "recovery", target_id: "rcv_u", changes: { by: owner.email } } as never),
+      );
+      await t.sql.begin((tx) =>
+        copyToPlatformLog(tx, { ...person, tenant_id: id, action: "support.approve", route: "/v1/admin/support/requests/{id}/approve", target_type: "support-grant", target_id: "sgr_u", changes: { note: "Ticket 7" } } as never),
+      );
+      await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
+      expect((await schedule(id, { confirmName: "Comune di esempio U", reason: "Contract ended" })).status).toBe(202);
+      await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
+      expect(await runDueDeletions(t.s)).toBe(1);
+      const rows = await t.sql<{ action: string; actor_type: string; actor_id: string | null; actor_name: string | null; ip: string | null; user_agent: string | null; changes: unknown }[]>`
+        SELECT action, actor_type, actor_id, actor_name, ip, user_agent, changes FROM audit_log WHERE about_tenant_id = ${id} ORDER BY at, id`;
+      const of = (action: string) => rows.find((r) => r.action === action)!;
+      for (const action of ["tenant.recovery-cancel", "support.approve"]) {
+        expect(of(action), action).toMatchObject({ actor_type: "user", actor_id: null, actor_name: null, ip: null, user_agent: null, changes: null });
+      }
+      // The operator who scheduled it stays named, without the reason.
+      expect(of("tenant.deletion-schedule")).toMatchObject({ actor_type: "operator", actor_name: deleter.email, changes: null });
+      expect(JSON.stringify(rows)).not.toMatch(/owner@|203\.0\.113\.7|Mozilla|Ticket 7|Contract ended/);
     });
 
     it("is carried out only when due, decided again under the row's lock, and never for the platform organization", async () => {

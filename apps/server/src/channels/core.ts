@@ -185,6 +185,9 @@ interface Ctx {
   lang?: Language;
 }
 
+/** What ask() answers when the organization was suspended since the pass read it. */
+const SUSPENDED = Symbol("suspended");
+
 export class ChannelService {
   timing: ChannelTiming = DEFAULT_TIMING;
   private started = false;
@@ -440,7 +443,8 @@ export class ChannelService {
     try {
       const ctx = await this.context(t);
       if (!ctx) return true;
-      await this.ask(ctx);
+      // Suspended since context() read it: the pass ends, nothing collected or sent.
+      if ((await this.ask(ctx)) === SUSPENDED) return true;
       await this.autoRelease(ctx);
       await this.collect(ctx);
       await this.send(ctx);
@@ -597,7 +601,7 @@ export class ChannelService {
   }
 
   /** Incoming messages that wait: asked as one question, passed to the person handling the chat, or answered with a line. */
-  private async ask(ctx: Ctx): Promise<void> {
+  private async ask(ctx: Ctx): Promise<void | typeof SUSPENDED> {
     const { sql } = this.s;
     const rows = await sql<InboundRow[]>`
       SELECT id, kind, text, sent_at, state, created_at FROM channel_inbound WHERE thread_id = ${ctx.t.id} AND state = 'waiting'
@@ -733,7 +737,7 @@ export class ChannelService {
     } catch (err) {
       if (err instanceof ApiError && err.code === ErrorCode.WidgetPaused) await this.paused(ctx, ids);
       // Suspended meanwhile (startAnswer's only refusal of this kind): the messages wait for the reactivation.
-      else if (err instanceof ApiError && err.code === ErrorCode.Unauthorized) return;
+      else if (err instanceof ApiError && err.code === ErrorCode.Unauthorized) return SUSPENDED;
       else await this.refused(ctx, err, ids);
     }
   }
@@ -1341,6 +1345,11 @@ export class ChannelService {
 
   // ------------------------------------------------------------------ sending
 
+  private async tenantActive(ctx: Ctx): Promise<boolean> {
+    const [r] = await this.s.sql`SELECT 1 FROM tenants WHERE id = ${ctx.t.tenant_id} AND status = 'active'`;
+    return Boolean(r);
+  }
+
   private async renew(ctx: Ctx): Promise<boolean> {
     const [r] = await this.s.sql`
       UPDATE channel_threads SET lease_until = now() + make_interval(secs => ${this.timing.leaseMs / 1000})
@@ -1386,6 +1395,8 @@ export class ChannelService {
         return;
       }
       if (!(await this.renew(ctx))) return;
+      // Suspended meanwhile: nothing more goes out in its name; what waits is sent after the reactivation.
+      if (!(await this.tenantActive(ctx))) return;
       await this.pace(ctx);
       const choices = row.choices && ctx.buttons > 0 ? row.choices.slice(0, ctx.buttons).map((c) => ({ id: c.id, label: c.label })) : undefined;
       const result: SendResult = await ctx.adapter
