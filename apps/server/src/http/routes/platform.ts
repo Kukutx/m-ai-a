@@ -235,7 +235,7 @@ export function platformRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "patch", path: "/v1/platform/console-frame", tag: "Platform: vendor", summary: "Change the consoles' frame",
       description:
         "The band, background picture and footer around both consoles (1.0.55), by the rules of " +
-        "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures shortened); " +
+        "`PATCH /v1/admin/settings/console-frame`. A change is recorded in every tenant's audit log as `console-frame.update` (pictures by type and size only); " +
         "a request that changes nothing records nothing and keeps `updatedAt`. When the frame was an organization's (saved while it was the only one, " +
         "also one since deleted), its pictures, their names and its footer text are cleared unless sent (the audit entry lists them as `null`): they " +
         "never show in other organizations' consoles.",
