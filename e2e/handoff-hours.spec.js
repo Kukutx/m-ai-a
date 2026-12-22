@@ -10,7 +10,7 @@ import { handoffWidget } from "./handoff-widget.js";
 // hours with nobody online, the card says so and offers the contacts and leaving the request, in the visitor's language.
 
 const YES = "Sì, parla con un operatore";
-const THANKS = "Grazie: il team ti risponderà qui o al recapito che hai lasciato, quando qualcuno sarà disponibile.";
+const THANKS = "Grazie: il team risponderà qui o al recapito indicato, quando qualcuno sarà disponibile.";
 /** A laptop, and a 390 px phone with its text at 125 % (the page then lays out 312 px). */
 const SCREENS = [
   ["laptop", { width: 1366, height: 768 }],
@@ -127,9 +127,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const phone = form.getByRole("textbox", { name: "Telefono" });
     await phone.fill("chiamatemi");
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(form.getByRole("alert")).toHaveText("Controlla il numero di telefono.");
+    await expect(form.getByRole("alert")).toHaveText("Controllare il numero di telefono.");
     await expect(phone).toBeFocused();
-    await expect(phone).toHaveAccessibleDescription("Controlla il numero di telefono.");
+    await expect(phone).toHaveAccessibleDescription("Controllare il numero di telefono.");
     const below = await form.evaluate((f) => {
       const alert = f.querySelector('[role="alert"]').getBoundingClientRect();
       const field = f.querySelector('input[type="tel"]').getBoundingClientRect();
@@ -213,11 +213,11 @@ test("within the hours with nobody online: the card says so, the office's contac
     await expect(card.locator(".ga-propose-q")).toHaveText("Al momento non c'è nessuno del team disponibile.");
     await expect(card).not.toContainText("Vuoi parlare con un operatore?");
     await expect(card.getByRole("link")).toHaveCount(3);
-    await expect(card.getByRole("button")).toHaveText(["Lascia la richiesta al team", "Continua con l'assistente"]);
+    await expect(card.getByRole("button")).toHaveText(["Lasciare la richiesta al team", "Continuare con l'assistente"]);
     await expectAccessible(page);
-    await card.getByRole("button", { name: "Lascia la richiesta al team" }).click();
-    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.");
-    await expect(panel.getByText("Hai lasciato la richiesta al team.")).toBeVisible();
+    await card.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
+    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
+    await expect(panel.getByText("Richiesta lasciata al team.")).toBeVisible();
     // The office's contacts follow the notice, in the card's look; the card itself gave way to the answer chosen.
     await expect(panel.locator(".ga-handoff").last().locator(".ga-contacts .ga-link-card")).toHaveCount(3);
     await expect(panel.locator(".ga-propose")).toHaveCount(0);
@@ -225,7 +225,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     // is there, at no set time); the input invites the visitor to say what they need.
     await expect(panel.locator(".ga-wait-text")).toHaveText("Richiesta lasciata al team");
     await expect(panel.locator(".ga-wait-more")).toBeHidden();
-    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Scrivi qui cosa ti serve…");
+    await expect(panel.locator(".ga-input")).toHaveAttribute("placeholder", "Descrivere qui la richiesta…");
     await expect(panel.locator(".ga-wait")).not.toContainText("In attesa di un operatore");
     const conv = await w.admin("GET", `/conversations/${await w.conversation(page)}`);
     expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);
@@ -237,7 +237,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     await expect(panel.locator(".ga-contact-sent")).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
-    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team.");
+    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la richiesta al team.");
     await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(panel.locator(".ga-contact-form")).toHaveCount(0);
     await expect(panel.locator(".ga-wait")).toBeHidden();
@@ -276,7 +276,7 @@ for (const [mode, hours] of [
         const panel = page.locator(".ga-panel");
         await panel.locator('button[aria-label^="Parla con un operatore"]').click();
         // Outside the hours the contacts come at once; with nobody online, once the request is left for the team.
-        if (hours === openNow) await panel.getByRole("button", { name: "Lascia la richiesta al team" }).click();
+        if (hours === openNow) await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
         const notice = panel.locator(hours === openNow ? ".ga-handoff" : ".ga-busy").last();
         await expect(notice).toBeVisible();
         await expect(panel.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
@@ -338,7 +338,7 @@ test("on a phone with large text, nobody online: the card's two buttons show wit
     await w.admin("PUT", "/operator-hours", { hours: openNow() });
     await page.setViewportSize(SCREENS[1][1]);
     for (const [locale, launcher, leave, stay, note] of [
-      ["it", "Assistente virtuale", "Lascia la richiesta al team", "Continua con l'assistente", "Se lasci la richiesta, il team ti risponderà qui quando qualcuno sarà disponibile."],
+      ["it", "Assistente virtuale", "Lasciare la richiesta al team", "Continuare con l'assistente", "Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile."],
       ["en", "Virtual assistant", "Leave my request for the team", "Continue with the assistant", "If you leave your request, the team will answer you here when someone is available."],
       ["ja", /アシスタント/, "担当者にリクエストを残す", "アシスタントを続ける", "リクエストを残すと、対応できる担当者がいるときに、こちらで返信します。"],
     ]) {
@@ -379,11 +379,11 @@ test("on a phone with large text, nobody online: the card's two buttons show wit
     await input.fill("mi passa un impiegato per favore");
     await input.press("Enter");
     const card = panel.locator(".ga-msg-assistant .ga-propose");
-    await expect(card.locator(".ga-btn-primary")).toHaveText("Lascia la richiesta al team");
+    await expect(card.locator(".ga-btn-primary")).toHaveText("Lasciare la richiesta al team");
     await page.waitForTimeout(300);
     await test.step("typed", async () => {
-      await fullyInView(panel, card.getByRole("button", { name: "Lascia la richiesta al team" }), "typed: leave");
-      await fullyInView(panel, card.getByRole("button", { name: "Continua con l'assistente" }), "typed: continue");
+      await fullyInView(panel, card.getByRole("button", { name: "Lasciare la richiesta al team" }), "typed: leave");
+      await fullyInView(panel, card.getByRole("button", { name: "Continuare con l'assistente" }), "typed: continue");
     });
   } finally {
     await tenant.remove();
@@ -401,7 +401,7 @@ test("a contact left in one tab: the other tab shows the thanks too, not an empt
     await page.getByRole("button", { name: "Assistente virtuale" }).click();
     const a = page.locator(".ga-panel");
     await a.locator('button[aria-label^="Parla con un operatore. Al momento non c\'è nessuno"]').click();
-    await a.getByRole("button", { name: "Lascia la richiesta al team" }).click();
+    await a.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
     await expect(a.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
     // A second tab on the same conversation, with the form under the request's notice.
     const other = await page.context().newPage();

@@ -257,9 +257,20 @@ export class Human {
    */
   private updated(conv: Conversation, key?: string) {
     const ended = conv.handoffEnded;
-    const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : key;
+    const assistant = (conv.mode ?? "assistant") === "assistant";
+    // A move (1.0.55) is told once per move, by when it was made, in every tab and after a reload.
+    const transfer = assistant && !ended ? conv.handoffTransfer : undefined;
+    const movedKey = transfer ? `moved:${transfer.at}` : undefined;
+    const once = (ended === "expired" || ended === "cancelled") && conv.handoffRequestedAt ? `end:${askedAt(conv)}` : this.mode === "human" && movedKey ? movedKey : key;
     const was = this.waiting;
+    const movedAt = this.moved?.at;
     this.moved = conv.handoffTransfer;
+    // A waiting request moved to another group: where it went, and it waits with no limit now. One a person had taken is
+    // told as it comes back from them (setMode).
+    if (transfer && movedKey && was && this.mode === "assistant" && transfer.at !== movedAt && !this.chat.noted(movedKey)) {
+      const t = this.d.env.t;
+      this.notice(transfer.team ? t.handoffMoved.replace("{team}", transfer.team) : t.handoffMovedQueue, movedKey);
+    }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
     // An offer made as the wait ended (the server offers once nothing waits; its event may come first): open now.

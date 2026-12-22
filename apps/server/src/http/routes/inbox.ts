@@ -418,8 +418,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/admin/conversations/{id}/transfer", tag: A, summary: "Move a request to another group",
       description:
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
-        "history (`/teams`) for the next group to read. Handled by a person, it leaves them and waits in that group's queue without a limit: the visitor " +
-        "reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
+        "history (`/teams`) for the next group to read. It waits in that group's queue without a limit (a person handling it leaves it; a limit set " +
+        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
         "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
         "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
@@ -450,10 +450,11 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
                 handoff_wait_ended_at = NULL, updated_at = now()
               WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`
           : await tx<ConversationRow[]>`
-              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_notified_at = now(), updated_at = now()
+              UPDATE conversations SET team_id = ${team?.id ?? null}, handoff_transferred_at = now(), handoff_notified_at = now(), updated_at = now()
               WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.id} RETURNING *, ${tx.unsafe(COUNT)}, ${tx.unsafe(teamColumn("conversations"))}`;
-        // No limit on the new wait: the request stays in that group's queue until someone answers or closes it.
-        if (taken) await endWait(tx, conv.id);
+        // No limit on the new wait, taken or not: the request stays in that group's queue until someone answers or closes
+        // it, and a limit set for the first group never ends it with that group's contacts.
+        await endWait(tx, conv.id);
         await logTeamEvent(tx, {
           tenantId: conv.tenant_id,
           conversationId: conv.id,
@@ -465,10 +466,9 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         });
         return { conv, row: row! };
       });
-      if (conv.mode === "human") {
-        await stopRuns(row.id);
-        await announce(row);
-      }
+      if (conv.mode === "human") await stopRuns(row.id);
+      // The visitor reads that it was passed on, and that the wait has no limit now.
+      await announce(row);
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
       return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
