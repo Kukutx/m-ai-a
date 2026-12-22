@@ -171,7 +171,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count, ${waitExpiry(sql, "c")}, ${channelProvider(sql, "c")}
         FROM conversations c WHERE c.tenant_id = ${c.get("tenantId")} AND c.id = ${param(c, "id")}`;
       if (!row) throw notFound("conversation");
-      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
+      return c.json(toAdminConversation(row, can(c.get("actor"), "conversations:reply")));
     });
 
   const follows = new Map<string, number>();
@@ -323,7 +323,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       await afterTakeOver(before, row);
       if (greeting) await s.bus.appendConversation(row.id, "message.created", { message: toMessage(greeting) });
-      return c.json(toAdminConversation(row, can(c.get("actor").role, "conversations:reply")));
+      return c.json(toAdminConversation(row, can(c.get("actor"), "conversations:reply")));
     });
 
   route(app, {
@@ -487,7 +487,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       await announce(row, await movedTo(row, team));
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
-      return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
+      return c.json(toAdminConversation(row, can(actor, "conversations:reply")));
     });
 
   route(app, {

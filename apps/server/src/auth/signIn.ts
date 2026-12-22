@@ -26,6 +26,7 @@ import type { Context } from "hono";
 import { ErrorCode, type SignInStep } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { AppEnv, Services } from "../http/env.js";
+import { handlerRoute } from "../http/handlerRoute.js";
 import { recordAudit } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
 import { deriveKey, sha256 } from "../lib/crypto.js";
@@ -90,7 +91,7 @@ export const requestMeta = (c: Context<AppEnv>): RequestMeta => ({
   userAgent: c.req.header("user-agent")?.slice(0, 300) ?? null,
   requestId: c.get("requestId") ?? null,
   method: c.req.method,
-  route: c.req.routePath || c.req.path,
+  route: handlerRoute(c) || c.req.path,
 });
 
 /** The one answer for every failed sign-in. */
@@ -521,7 +522,7 @@ export class SignIns {
       if (!r) return;
       const at = new Date();
       const zone = await teamTimeZone(sql, account.tenant_id);
-      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, this.s.cfg);
       const text = mailText({ kind, organisation, email: r.email, at, zone, address: approximateAddress(meta.ip), browser: meta.userAgent ?? "" });
       await trySend(mailer, log, kind, { to: r.email, ...text });
     });
