@@ -3705,5 +3705,9 @@
 "Recovery of access approved": "Recupero dell'accesso approvato",
 "Recovery of access: link sent": "Recupero dell'accesso: link inviato",
 "Recovery of access cancelled": "Recupero dell'accesso annullato",
-"Daily token ceiling changed": "Tetto giornaliero di token modificato"
+"Daily token ceiling changed": "Tetto giornaliero di token modificato",
+"Not answered: it refused.": "Senza risposta: ha rifiutato.",
+"Not answered: it handed over to a person.": "Senza risposta: ha passato la richiesta a una persona.",
+"Not answered: no answer.": "Senza risposta: nessuna risposta.",
+"Not answered: it found nothing for it or cites none of its sources, a question without an answer as Insights count one.": "Senza risposta: non ha trovato nulla o non cita nessuna delle sue fonti, una domanda senza risposta come la conta Analisi."
 }
