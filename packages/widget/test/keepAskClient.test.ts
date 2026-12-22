@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// With the close question on (features.keepAsk, 1.0.55), each conversation is kept on its own: the client starts each
-// new conversation under a new anonymous id, keeping the visitor's own choices; never while a request for a person is
-// followed in the tab. The record of conversations asked about holds each one once, and nothing while the question is off.
+// Where the settings keep conversations, each is kept on its own (1.0.55 with the close question, features.keepAsk;
+// always since 1.0.56): the client starts each new conversation under a new anonymous id, keeping the visitor's own
+// choices; never while a request for a person is followed in the tab. The record of conversations asked about holds each
+// one once, and nothing while the question is off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "../src/client.js";
 
@@ -20,8 +21,11 @@ let closeGate: Promise<void> | null = null;
 let closeUntil: number | null = null;
 /** The server refuses the page's sign-in token (expired, wrong secret): 401. */
 let refuseUser = false;
-/** The anonymous ids the server was asked to end (POST /v1/sessions/end). */
+/** The anonymous ids the server was asked to end (POST /v1/sessions/end), and those it ended at once. */
+let told: string[] = [];
 let ended: string[] = [];
+/** The conversations a person was asked for in: their id ends later, closed to its one conversation (none, "", with more). */
+let asked: string[] = [];
 /** Who started each conversation (its anonymous id), and each read of one: the conversation and the id whose session read it. */
 let owners: Record<string, string> = {};
 let reads: { c: string; anon: string }[] = [];
@@ -42,7 +46,7 @@ function stub(features: object) {
         if (body.userToken) return json({ token: "tok_user", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "user:42", kind: "user", name: null } });
         anonIds.push(body.anonymousId);
         prevs.push(body.previousSession);
-        return json({ token: `tok_${body.anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${body.anonymousId}`, kind: "anonymous", name: null }, closedTo: closed[body.anonymousId!] ?? null });
+        return json({ token: `tok_${body.anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${body.anonymousId}`, kind: "anonymous", name: null }, closedTo: closed[body.anonymousId!] || null });
       }
       const close = /^\/v1\/conversations\/([^/]+)\/close-identity$/.exec(path);
       if (close) {
@@ -51,12 +55,19 @@ function stub(features: object) {
         return json({ conversationId: close[1], until: new Date(closeUntil ?? Date.now() + 7 * 86_400_000).toISOString() });
       }
       if (path === "/v1/sessions/end") {
+        const own = Object.keys(owners).filter((x) => owners[x] === body.anonymousId);
+        told.push(body.anonymousId!);
+        if (own.some((x) => asked.includes(x))) {
+          closed[body.anonymousId!] ??= own.length === 1 ? own[0]! : "";
+          return json({ error: { code: "conflict", message: "asked", details: { reason: "request_waiting" } } }, 409);
+        }
         ended.push(body.anonymousId!);
         return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") posts.push(anon);
-      if (path === "/v1/conversations" && closed[anon]) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
-      if (path === "/v1/conversations" && (init?.method ?? "GET") === "GET") return json({ items: [], nextCursor: null });
+      if (path === "/v1/conversations" && (init?.method ?? "GET") === "GET")
+        return json({ items: Object.keys(owners).filter((x) => owners[x] === anon && (!closed[anon] || closed[anon] === x)).map((id) => ({ id, title: "Orari", createdAt: OLD, updatedAt: OLD })), nextCursor: null });
+      if (path === "/v1/conversations" && anon in closed) return json({ error: { code: "conflict", message: "closed", details: { reason: "identity_closed" } } }, 409);
       if (path === "/v1/conversations" && (init?.method ?? "GET") === "POST") {
         owners[`conv_${++n}`] = anon;
         return json({ id: `conv_${n}`, title: null, createdAt: OLD, updatedAt: OLD });
@@ -90,7 +101,9 @@ beforeEach(() => {
   closeGate = null;
   closeUntil = null;
   refuseUser = false;
+  told = [];
   ended = [];
+  asked = [];
   owners = {};
   reads = [];
   posts = [];
@@ -101,7 +114,7 @@ afterEach(() => {
 });
 
 describe("each conversation kept on its own (keepAsk)", () => {
-  it("a new conversation starts under a new anonymous id; the language chosen and the privacy acknowledgement stay, the rest of the earlier id goes", async () => {
+  it("a new conversation starts under a new anonymous id; the language chosen, the privacy acknowledgement and what History lists no more stay, the rest of the earlier id goes", async () => {
     const c = await client();
     await c.createConversation();
     const first = c.get("anon");
@@ -115,7 +128,8 @@ describe("each conversation kept on its own (keepAsk)", () => {
     expect(c.get("anon")).not.toBe(first);
     expect(c.get("lang")).toBe("en");
     expect(c.get("privacyAck")).toMatch(/^v1,/);
-    expect(c.get("hidden")).toBeNull();
+    // The earlier id may come back (opened from History): what was deleted here is not listed with it.
+    expect(c.get("hidden")).toBe(JSON.stringify(["conv_0"]));
     expect(c.get("shown")).toBeNull();
     // Written under the new id, not refused as another visitor's.
     c.set("hidden", JSON.stringify(["conv_1"]));
@@ -140,22 +154,38 @@ describe("each conversation kept on its own (keepAsk)", () => {
     expect(anonIds).toHaveLength(1);
   });
 
-  it("Delete conversation on the next one under that id: only hidden here, the id stays and is not ended, so the conversation the person answers stays reachable", async () => {
+  it("Delete conversation on the next one under that id: hidden here and the server told, which ends the id later; it stays here, so the conversation the person answers stays reachable, and the next one starts under a new id", async () => {
     const c = await client();
     const first = await c.createConversation();
+    c.set("conversation", first.id); // in use (the chat sets it)
     c.set("handoff", JSON.stringify({ c: first.id, t: Date.now() }));
+    asked = [first.id];
     c.set("handoff", null); // New conversation: the note goes, the id stays
     const next = await c.createConversation();
-    const anon = c.get("anon");
+    c.set("conversation", next.id);
+    const anon = c.get("anon")!;
     expect(anonIds).toHaveLength(1);
-    const { gone, ended: told } = c.forget(next.id);
+    const { gone, ended: said } = c.forget(next.id);
     expect(gone).toBe(true);
-    expect(told).toBeNull();
+    // Nothing to say: this device lists it no more.
+    expect(said).toBeNull();
     expect(c.get("anon")).toBe(anon);
     expect(c.listed(next.id)).toBe(false);
     expect(c.listed(first.id)).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
-    expect(ended).toEqual([]);
+    expect([told, ended, closed]).toEqual([[anon], [], { [anon]: "" }]);
+    // The next conversation: refused under that id, started under a new one; History still finds the first.
+    const third = await c.createConversation();
+    c.set("conversation", third.id);
+    expect(posts.slice(-2)).toEqual([anon, c.get("anon")]);
+    expect(owners[third.id]).not.toBe(anon);
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual([first.id]);
+    // Opened again there, also after a page load: the one deleted is not listed with it.
+    expect(c.takeUp(first.id)).toBe(true);
+    const later = new Client("https://a.example", "wgt_1", "it");
+    await later.config();
+    expect((await later.listConversations()).items.map((x) => x.id)).toEqual([first.id, next.id]);
+    expect([first.id, next.id].map((id) => later.listed(id))).toEqual([true, false]);
   });
 
   it("Delete on the conversation a person was asked in: its id and session go from the tab and the server ends it, also after a reload", async () => {
@@ -169,9 +199,9 @@ describe("each conversation kept on its own (keepAsk)", () => {
       if (reload) await c.config();
       const anon = c.get("anon");
       expect(anon).not.toBeNull();
-      const { gone, ended: told } = c.forget(first.id);
+      const { gone, ended: said } = c.forget(first.id);
       expect(gone, `reload ${reload}`).toBe(true);
-      expect(await told, `reload ${reload}`).toBe(true);
+      expect(await said, `reload ${reload}`).toBe(true);
       expect(ended).toEqual([anon]);
       expect(c.get("anon")).toBeNull();
       expect(c.get("session")).toBeNull();
@@ -180,10 +210,11 @@ describe("each conversation kept on its own (keepAsk)", () => {
     }
   });
 
-  it("a page load after New conversation stopped following the request: Delete on the next one under that id only hides it, the person's conversation stays reachable", async () => {
+  it("a page load after New conversation stopped following the request: Delete on the next one under that id hides it, the person's conversation stays reachable", async () => {
     const before = await client();
     const first = await before.createConversation();
     before.set("handoff", JSON.stringify({ c: first.id, t: Date.now() }));
+    asked = [first.id];
     before.set("handoff", null); // New conversation: the note goes, the id stays
     const next = await before.createConversation();
     expect(anonIds).toHaveLength(1);
@@ -194,13 +225,13 @@ describe("each conversation kept on its own (keepAsk)", () => {
     // Another new conversation there shares the id too.
     await c.createConversation();
     expect(anonIds).toHaveLength(1);
-    const { gone, ended: told } = c.forget(next.id);
+    const { gone, ended: said } = c.forget(next.id);
     expect(gone).toBe(true);
-    expect(told).toBeNull();
+    expect(said).toBeNull();
     expect(c.get("anon")).toBe(anon);
     expect(c.listed(first.id)).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
-    expect(ended).toEqual([]);
+    expect([told, ended]).toEqual([[anon], []]);
   });
 
   it("after Delete or No, the next id's start names no session of the id given up", async () => {
@@ -212,10 +243,19 @@ describe("each conversation kept on its own (keepAsk)", () => {
     expect(prevs).toEqual([undefined, undefined]);
   });
 
-  it("the question off: one id for the tab, as before", async () => {
+  it("the question off: the same; keeping off: one id for the tab", async () => {
     const c = await client({ storage: "session", keep: true, keepDays: 7 });
     await c.createConversation();
     await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+    // The visitor is still counted once.
+    expect(prevs).toEqual([undefined, `tok_${anonIds[0]}`]);
+    window.sessionStorage.clear();
+    anonIds = [];
+    const off = await client({ storage: "session", keepAsk: true });
+    await off.createConversation();
+    await off.createConversation();
     expect(anonIds).toHaveLength(1);
   });
 
@@ -386,12 +426,16 @@ describe("a kept conversation in which a person was asked for, then New conversa
     expect(reads).toEqual([{ c: b.id, anon: next }]);
   });
 
-  it("the question off: nothing is listed under another id", async () => {
+  it("the question off: the same", async () => {
     const c = await client({ storage: "session", keep: true, keepDays: 7 });
     const a = await c.createConversation();
+    const kept = c.get("anon")!;
     await c.keep(a.id);
-    expect(await c.heldConversations()).toEqual([]);
-    expect(c.isHeld(a.id)).toBe(false);
+    expect(closed).toEqual({ [kept]: a.id });
+    expect(c.isHeld(a.id)).toBe(false); // the tab's own
+    await c.createConversation();
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual([a.id]);
+    expect(reads).toEqual([{ c: a.id, anon: kept }]);
   });
 });
 

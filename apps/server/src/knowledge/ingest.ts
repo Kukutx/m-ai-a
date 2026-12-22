@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import type { Logger } from "pino";
-import type { Sql } from "../db/pool.js";
+import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { dueSources, feedSettingsOf, getSource, isPushedSource, queueSourceSync, setSourceStatus, type SourceRow } from "../db/store.js";
 import { isLastAttempt, STOPPED_ERROR, type JobRow } from "./jobs.js";
 import { apiScopeKey, isListSource, isLlmsTxt, listBaseline, listedBy, type ApiSyncState, type ListBaseline, type RefusedList } from "./apiSyncState.js";
@@ -359,6 +359,9 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
   // CONCURRENTLY cannot run in a transaction: a connection of its own, outside one.
   const conn = await sql.reserve();
   try {
+    // A build on many passages, and its waits for other transactions, may take longer than the pool's statement
+    // limit: lifted on this connection, and back to the pool's before it returns there.
+    await conn`SET statement_timeout = 0`;
     // The key 1.0.44 takes too: never two builds of one dimension.
     const [lock] = await conn<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(${VECTOR_INDEX_LOCK}::int, ${dim}::int) AS ok`;
     if (!lock?.ok) return false;
@@ -408,6 +411,7 @@ async function buildVectorIndex(sql: Sql, dim: number, log?: Logger): Promise<bo
       await conn`SELECT pg_advisory_unlock(${VECTOR_INDEX_LOCK}::int, ${dim}::int)`.catch(() => {});
     }
   } finally {
+    await conn`RESET statement_timeout`.catch(() => {});
     conn.release();
   }
 }
@@ -1246,6 +1250,8 @@ async function ingestSourceLocked(deps: IngestDeps, tenantId: string, sourceId: 
     let removed = 0;
     // Pruning and the final status are written under the lease, in one transaction.
     await lease.write(async (tx) => {
+      // What is gone from the source goes with all its passages, however many.
+      await liftStatementLimit(tx);
       const keep = [...seen, ...kept];
       // An acceptance is used once: taken off its job first. When another run of the job took it, that run
       // recorded it, and this sync does what it would do without it.

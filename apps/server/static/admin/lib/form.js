@@ -5,7 +5,7 @@
 // fields side by side share their top edge, and a hidden field leaves no empty cell. Styles: form.css.
 import { tx } from "./i18n.js";
 import { bareLabel } from "./labels.js";
-import { h, helpToggle, keepClear } from "./ui.js";
+import { formAnswer, h, helpToggle, keepClear } from "./ui.js";
 import { trackSave } from "./saving.js";
 
 export { bareLabel };
@@ -141,18 +141,59 @@ export function follow(input, auto = true) {
   };
 }
 
+/** How long a saved form's bar stays in view: as long as the message at the bottom of the window (saving.js toast). */
+const SAVED_MS = 5000;
+
 /**
  * The actions of a form on a page: the error or notice line (`msg`), the save state and the button, as a bar that stays
- * at the bottom of the window while the form is longer than it (`sticky`, the default). Call `saved()` after a save
+ * at the bottom of the window while the form has changes and is longer than it (`sticky`, the default); with nothing
+ * changed it rests at the end of the form (form.css). Call `saved()` after a save
  * that worked, with the form's guardUnsaved function called first (the fields are then what is saved). `staysOpen`: a
  * form in a dialog that stays open after its save, so typing goes on while it saves (ui.js busySubmit holds the others).
+ * `extra`: a button at the bar's start (restore, remove). On a phone a page's form keeps it at its end, above the bar,
+ * which holds only the state and the button there: one row.
  */
 export function saveBar(form, button, { msg = null, sticky = true, label, create = false, extra = null, savedAt = null, staysOpen = false } = {}) {
   const status = h("span", { class: "save-status", role: "status", hidden: true });
   if (staysOpen) form.dataset.staysOpen = "";
-  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}` }, msg, h("div", { class: "save-row" }, extra, h("span", { class: "save-gap" }), status, button));
-  if (sticky) keepClear(bar);
+  const line = h("div", { class: "save-row" }, extra, h("span", { class: "save-gap" }), status, button);
+  const bar = h("div", { class: `save-bar${sticky ? " sticky" : ""}` }, msg, line);
+  const el = extra && sticky && !staysOpen && typeof matchMedia === "function" ? besideOrAbove(bar, line, extra) : bar;
+  if (sticky) {
+    keepClear(bar);
+    if (msg) formAnswer(msg, ".save-bar");
+    // The bar comes up with the first change: the field being changed stays above it.
+    if (typeof MutationObserver === "function")
+      new MutationObserver(([first]) => {
+        const field = document.activeElement;
+        if (first.oldValue !== null || !form.dataset.dirty || !form.contains(field) || bar.contains(field)) return;
+        if (field.getBoundingClientRect().bottom > bar.getBoundingClientRect().top) field.scrollIntoView({ block: "nearest" });
+      }).observe(form, { attributeFilter: ["data-dirty"], attributeOldValue: true });
+  }
+  // Just saved, the bar stays where it is while «Saved at …» is read, then rests at the form's end.
+  let resting;
+  const holdSaved = () => {
+    bar.classList.add("just-saved");
+    clearTimeout(resting);
+    resting = setTimeout(() => bar.classList.remove("just-saved"), SAVED_MS);
+  };
   // `savedAt`: a page drawn again after its save still says when.
   const state = trackSave(form, button, status, { ...(label ? { label } : {}), create, savedAt });
-  return { el: bar, saved: state.saved, draw: state.draw };
+  if (savedAt && Date.now() - savedAt < SAVED_MS) holdSaved();
+  return { el, saved: (...said) => (holdSaved(), state.saved(...said)), draw: state.draw };
+}
+/** `bar` with `extra` at the start of its `line`, or before the bar while the window is a phone's (form.css .save-end). */
+function besideOrAbove(bar, line, extra) {
+  const end = h("div", { class: "save-end" }, bar);
+  const phone = matchMedia("(max-width: 760px)");
+  let shown = false;
+  const place = () => {
+    // Its page is gone.
+    if (shown && !end.isConnected) return phone.removeEventListener("change", place);
+    shown = end.isConnected;
+    (phone.matches ? end : line).prepend(extra);
+  };
+  place();
+  phone.addEventListener("change", place);
+  return end;
 }

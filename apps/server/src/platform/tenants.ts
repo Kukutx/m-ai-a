@@ -1,7 +1,7 @@
 /** Tenant lifecycle for operators of a multi-tenant installation. */
 import type { PlatformTenant, SuspensionReason, Tenant, TenantManagement } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../auth/adminKey.js";
-import type { Sql } from "../db/pool.js";
+import { liftStatementLimit, type Sql } from "../db/pool.js";
 import { insertAdminKey } from "../db/store.js";
 import { badRequest, conflictBecause } from "../lib/errors.js";
 import { dropOrganizationFrame, forgetConsoleFrame } from "../lib/consoleFrame.js";
@@ -284,6 +284,8 @@ export async function deleteTenant(sql: Sql, id: string, o: { due?: boolean } & 
 
 function deleteTenantOnce(sql: Sql, id: string, o: { due?: boolean } & DeletionHooks): Promise<DeleteResult> {
   return sql.begin(async (tx) => {
+    // The delete takes everything the organization holds, however much.
+    await liftStatementLimit(tx);
     const [t] = await tx<{ name: string; status: string; due: boolean }[]>`
       SELECT name, status, coalesce(deletion_scheduled_for <= now(), false) AS due FROM tenants WHERE id = ${id} AND kind = 'customer' FOR UPDATE`;
     if (!t) return "not_found";

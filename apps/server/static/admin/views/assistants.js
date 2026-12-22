@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -23,7 +23,7 @@ import {
   versionTexts,
   versionValue,
 } from "../lib/languages.js";
-import { showsAssistantTexts } from "../lib/versionRules.js";
+import { showsAssistantTexts, showsNotice } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
 import { sourcesSection } from "./assistantSources.js";
@@ -56,8 +56,7 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions: Edit, History and Delete in a wide card; in a narrow one (admin.css .row-wide/.row-narrow, GitHub
-   * and Linear) Edit and «⋯» with History, then Delete after a line.
+   * A row's actions: Edit and History (words or icons, see rowAction), and Delete with its word.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -71,16 +70,13 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const narrow = rowMenu(tx("More actions for {0}", a.name), [{ label: tx("History"), run: history }, canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null]);
-    narrow?.classList.add("row-narrow");
     return h(
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      h("button", { class: "btn row-wide", type: "button", onclick: history, text: tx("History") }),
-      canDelete ? h("button", { class: "btn danger row-wide", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
-      narrow,
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
+      rowAction("audit", tx("History"), { onclick: history }),
+      canDelete ? h("button", { class: "btn danger", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };
   main.append(
@@ -352,6 +348,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     return !v || v === standardShown()[kind] || isStandardText(kind, v) || selfTranslating(kind, v) ? "" : v;
   };
   const handoffOn = () => f.handoffEnabled.checked;
+  // The AI notice shows on a widget or a channel of this assistant, as last read: only then a version is asked for it.
+  const noticeShown = !!a && widgetList.some((w) => w.assistantId === a.id && showsNotice(w));
   // A version: the same visitor texts in one more language, each over its main text. Named after their place in the API.
   const version = (code) => {
     const s = a?.texts?.[code] ?? {};
@@ -376,7 +374,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
         empty: tx("Empty: no suggested questions in this language."),
       }),
       placeholder: line("placeholder", tx("Input placeholder"), 120, typed(f.placeholder), { builtIn: BUILT_IN() }),
-      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer)),
+      disclaimer: line("disclaimer", tx("Disclaimer"), 300, typed(f.disclaimer), { counts: () => noticeShown && !!f.disclaimer.value.trim() }),
       handoffLabel: line("handoffLabel", tx("“Talk to a person” button text"), 60, typed(f.handoffLabel), { builtIn: BUILT_IN(), counts: () => handoffOn() && !!f.handoffLabel.value.trim() }),
       handoffUrlLabel: line("handoffUrlLabel", tx("Contact link text"), 60, typed(f.handoffUrlLabel), {
         builtIn: BUILT_IN(),

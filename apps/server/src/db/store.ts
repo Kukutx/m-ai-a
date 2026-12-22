@@ -63,7 +63,7 @@ import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
 import { storedSyncError, syncErrorKey } from "../knowledge/syncErrorView.js";
 import { checkedFields, forgetChecks, requestSuggestionCheck, resultFields } from "../suggestions/queue.js";
-import type { Sql } from "./pool.js";
+import { liftStatementLimit, type Sql } from "./pool.js";
 import type { z } from "zod";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -498,11 +498,12 @@ export function pausedOf(r: WidgetRow): Widget["paused"] {
 /**
  * The saved theme with how an empty chat starts (1.0.50): `welcomeStyle` as saved; absent (saved before 1.0.50, or
  * without it), `hero` for a widget with a welcome picture, so it keeps the start screen with its picture, else `bubble`,
- * the new default. The one place for it: the admin API (the console) and the public config (the widget) both serve it.
+ * the new default. Where the AI notice shows (1.0.56): absent (saved before it), `always`, under the input box, where that
+ * widget has always shown it. The one place for both: the admin API (the console) and the public config (the widget) serve them.
  */
 export function themeOf(r: Pick<WidgetRow, "theme">): Widget["theme"] {
   const t = r.theme;
-  return t.welcomeStyle ? t : { ...t, welcomeStyle: t.welcomeImageUrl ? "hero" : "bubble" };
+  return { ...t, welcomeStyle: t.welcomeStyle ?? (t.welcomeImageUrl ? "hero" : "bubble"), aiNotice: t.aiNotice ?? "always" };
 }
 
 /** `key` reads the identity secret, to say when it cannot be read. */
@@ -1062,8 +1063,10 @@ export async function detachTeam(sql: Tx, tenantId: string, teamId: string, meta
 }
 
 export async function deleteAssistant(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction.
+  // Its widgets go with it (foreign key): their readiness confirmations too, in the same transaction. And all their
+  // conversations, however many.
   return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
     const rows = await tx`DELETE FROM assistants WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
     if (rows.length) await dropOrphanConfirmations(tx, tenantId);
     return rows.length > 0;
@@ -1107,7 +1110,8 @@ export async function getWidget(sql: Tx, tenantId: string, id: string): Promise<
 
 /**
  * A channel widget (1.0.52) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
- * someone switches it on (resume) once it is connected.
+ * someone switches it on (resume) once it is connected. A new widget does not show the AI notice, only its AI tag
+ * (`theme.aiNotice` off, 1.0.56), unless `input` says where: written with it, as an absent one means a widget of before.
  */
 export async function createWidget(
   sql: Tx,
@@ -1124,7 +1128,7 @@ export async function createWidget(
                          features, daily_token_budget, identity_secret, access, sign_in_url, sign_in_message, texts,
                          answer_languages, source_language_note, paused_at, paused_by, pause_mode)
     VALUES (${id}, ${tenantId}, ${channel ? "channel" : "website"}, ${input.assistantId}, ${input.name}, ${input.allowedOrigins},
-            ${sql.json(input.theme)}, ${input.defaultLocale}, ${sql.json(input.features)},
+            ${sql.json({ ...input.theme, aiNotice: input.theme.aiNotice ?? "off" })}, ${input.defaultLocale}, ${sql.json(input.features)},
             ${input.dailyTokenBudget}, ${encryptedSecret}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
             ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${answer.list}, ${answer.note},
             ${channel ? sql`now()` : null}, ${channel ? by : null}, ${channel ? "notice" : null})
@@ -1151,12 +1155,16 @@ export async function updateWidget(
   refuseOlderRevision("widget", patch.revision, c.revision ?? 0);
   check?.(c);
   const answer = patch.answerLanguages ? answerLanguageColumns(patch.answerLanguages) : { list: c.answer_languages ?? null, note: c.source_language_note ?? false };
+  // A theme sent without where the AI notice shows keeps the widget's (1.0.56): the client may not know the setting, and
+  // absent it means a widget of before, with the notice under the input box.
+  const aiNotice = patch.theme?.aiNotice ?? c.theme.aiNotice;
+  const theme = patch.theme && aiNotice ? { ...patch.theme, aiNotice } : (patch.theme ?? c.theme);
   const rows = await sql<WidgetRow[]>`
     UPDATE widgets SET
       assistant_id = ${patch.assistantId ?? c.assistant_id},
       name = ${patch.name ?? c.name},
       allowed_origins = ${patch.allowedOrigins ?? c.allowed_origins},
-      theme = ${sql.json(patch.theme ?? c.theme)},
+      theme = ${sql.json(theme)},
       default_locale = ${patch.defaultLocale !== undefined ? patch.defaultLocale : c.default_locale},
       features = ${sql.json(patch.features ?? c.features)},
       daily_token_budget = ${patch.dailyTokenBudget !== undefined ? patch.dailyTokenBudget : c.daily_token_budget},
@@ -1213,13 +1221,27 @@ export async function resumeWidget(sql: Tx, tenantId: string, id: string): Promi
 }
 
 export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promise<boolean> {
-  // With its readiness confirmations, in the same transaction.
-  return inTransaction(sql, async (tx) => {
-    const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
-    if (rows.length) await dropOrphanConfirmations(tx, tenantId);
-    return rows.length > 0;
-  });
+  // With its readiness confirmations, in the same transaction, and all its conversations, however many.
+  const once = () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
+      if (rows.length) await dropOrphanConfirmations(tx, tenantId);
+      return rows.length > 0;
+    });
+  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade:
+  // Postgres stops one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+  for (let tries = 1; ; tries++) {
+    try {
+      return await once();
+    } catch (err) {
+      if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
+    }
+  }
 }
+
+/** Times a widget's deletion is tried while the database stops it for others (deleteWidget). */
+const DELETE_TRIES = 4;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -1237,7 +1259,7 @@ const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtext
 const tryLockOwner = async (tx: Tx, o: Owner): Promise<boolean> =>
   (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0)) AS ok`)[0]!.ok;
 
-/** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
+/** The conversation an owner's id is closed to (closeIdentity; '' for none, endLater), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
   tx<{ conversation_id: string; until: Date; ended: boolean }[]>`
     SELECT conversation_id, until, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities
@@ -1270,9 +1292,9 @@ export async function createConversation(
 /**
  * Closes an anonymous visitor id of a widget to its conversation `id` (1.0.55, migration 093), for `days` from now: the
  * id starts no other conversation (createConversation) and reads no other (getOwnedConversation, listOwnedConversations).
- * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes.
- * Never lifted. Again for the same conversation: its end as set then. Null: the id owns another conversation too, or
- * is closed to another one.
+ * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes
+ * and with the row locked (an erasure running now is waited for: no closure is made after it). Never lifted. Again for
+ * the same conversation: its end as set then. Null: the id owns another conversation too, or is closed to another one.
  */
 export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<Date | null> {
   return inTransaction(sql, async (tx) => {
@@ -1282,7 +1304,7 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
     const own = await tx<{ id: string }[]>`
       SELECT id FROM conversations
       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
-      LIMIT 2`;
+      ORDER BY id LIMIT 2 FOR NO KEY UPDATE`;
     if (own.length !== 1 || own[0]!.id !== id) return null;
     const [row] = await tx<{ until: Date }[]>`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
@@ -1293,8 +1315,8 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
 }
 
 /**
- * The conversation an owner's id is closed to, or null; `until`: the end of its days; ended: past them, or ended by
- * the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
+ * The conversation an owner's id is closed to ('' for none: endLater), or null; `until`: the end of its days; ended:
+ * past them, or ended by the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
  */
 export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; until: Date; ended: boolean } | null> {
   const [closed] = await closedTo(sql, owner);
@@ -1302,21 +1324,99 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
 }
 
 /**
+ * A request for a person waits in the inbox, or a person answers, in conversation `id` of the owner's id, or one was asked
+ * for in another of its conversations, whichever tab asked: the reply is read with that id, so it does not end at once
+ * (endLater). Asked first, under the owner's lock: the rows are locked, in one order, so a request being recorded now is
+ * waited for and counted, and what is read next is as an erasure or retention running now leaves it.
+ */
+const personAsked = async (tx: Tx, o: Owner, id: string): Promise<boolean> =>
+  (
+    await tx<Pick<ConversationRow, "id" | "mode" | "handoff_at" | "handoff_resolved_at" | "handoff_released_at">[]>`
+      SELECT id, mode, handoff_at, handoff_resolved_at, handoff_released_at FROM conversations
+      WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+      ORDER BY id FOR NO KEY UPDATE`
+  ).some((r) => r.mode === "human" || (r.id === id ? waitingSince(r) : r.handoff_at) !== null);
+
+/**
+ * The visitor gave the id up with conversation `id` while a person is asked for (personAsked): it ends in `days` days,
+ * closed to the conversation until then as closeIdentity does it. With other conversations it is closed to none ('') and
+ * reads them all until that end, as the reply may come to another; it starts none either way. A closure it has holds.
+ */
+const endLater = (tx: Tx, o: Owner, id: string, days: number) => tx`
+  INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+  SELECT ${o.tenantId}, ${o.widgetId}, ${o.subjectId}, CASE WHEN count(*) = 1 THEN ${id} ELSE '' END, now() + make_interval(days => ${days})
+  FROM conversations WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+  ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
+
+/**
  * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
  * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
  * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
- * to and from other ids go (visitor_links), and none is made again (linkVisitor).
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor). False while a person is asked for
+ * (personAsked): it ends in `days` days, the widget's, or when its closure says (endLater).
  */
-export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
-  await inTransaction(sql, async (tx) => {
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<boolean> {
+  return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
+    if ((await personAsked(tx, owner, id)) && !(await closedTo(tx, owner))[0]?.ended) {
+      await endLater(tx, owner, id, days);
+      return false;
+    }
+    // Erased meanwhile: no record of the id is made again.
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
-      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
+      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now()
+      WHERE EXISTS (SELECT 1 FROM conversations WHERE tenant_id = ${owner.tenantId} AND (id = ${id} OR (widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})))
       ON CONFLICT (tenant_id, widget_id, subject_id) DO UPDATE SET revoked_at = coalesce(closed_identities.revoked_at, now())`;
     await tx`
       DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    return true;
+  });
+}
+
+/**
+ * Conversation `id` goes on under a new anonymous id, `next`, and the id it had ends (1.0.56): the visitor keeps it on the
+ * device no more, and the tab showing it goes on. Only while the id owns exactly that conversation (as closeIdentity
+ * counts), and `next` was never used. A closure is not lifted by it: the new id is closed to the conversation too, until
+ * the same end. Under the owner locks of both ids. The links that count one visitor once name the new id. Not while a
+ * person is asked for (personAsked: the tab that asked follows the id it had, which ends later as revokeIdentity has it).
+ * Null once moved; else why not.
+ */
+export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string, days: number): Promise<"other_conversations" | "request_waiting" | null> {
+  return inTransaction(sql, async (tx) => {
+    const to = { ...owner, subjectId: next };
+    for (const o of [owner, to].sort((a, b) => (a.subjectId < b.subjectId ? -1 : 1))) await lockOwner(tx, o);
+    const owned = (o: Owner) =>
+      tx<{ id: string }[]>`
+        SELECT id FROM conversations
+        WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+        LIMIT 2`;
+    const asked = await personAsked(tx, owner, id);
+    const own = await owned(owner);
+    if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return "other_conversations";
+    if ((await owned(to)).length || (await closedTo(tx, to)).length) return "other_conversations";
+    if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return "other_conversations";
+    if (asked) {
+      await endLater(tx, owner, id, days);
+      return "request_waiting";
+    }
+    await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
+    // Closed to none while it had others (endLater): to this one now, so that the id still finds it (ofSubject).
+    await tx`
+      UPDATE closed_identities SET conversation_id = ${id}
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
+    await tx`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+      SELECT tenant_id, widget_id, ${next}, conversation_id, until FROM closed_identities
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
+    await tx`
+      UPDATE visitor_links SET subject_id = CASE WHEN subject_id = ${owner.subjectId} THEN ${next} ELSE subject_id END,
+        root_subject_id = CASE WHEN root_subject_id = ${owner.subjectId} THEN ${next} ELSE root_subject_id END
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    await revokeIdentity(tx, owner, id, days);
+    return null;
   });
 }
 
@@ -1360,13 +1460,20 @@ export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Prom
 }
 
 /**
- * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
+ * Another conversation than the one the owner's id is closed to (closeIdentity; '': none, endLater) is none of its own. `conv`: the
  * conversation's id column in the query (a run's read joins its conversation as `cv`).
  */
 export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id`) => sql`
   AND NOT EXISTS (SELECT 1 FROM closed_identities ci
                   WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
-                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
+                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id NOT IN (${conv}, ''))`;
+
+/**
+ * The conversations of a subject (a data access or erasure request names it): also one that has gone on under a new
+ * anonymous id since (moveIdentity), so an id noted earlier still finds it.
+ */
+export const ofSubject = (sql: Tx, tenantId: string, subjectId: string) => sql`
+  (subject_id = ${subjectId} OR id IN (SELECT conversation_id FROM closed_identities WHERE tenant_id = ${tenantId} AND subject_id = ${subjectId}))`;
 
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
@@ -1394,12 +1501,15 @@ export async function listOwnedConversations(
 
 /** Visitors' deletions are permanent (messages, runs and events cascade). */
 export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
-  const rows = await sql`
-    DELETE FROM conversations
-    WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-      AND subject_id = ${owner.subjectId}
-    RETURNING id`;
-  return rows.length > 0;
+  return inTransaction(sql, async (tx) => {
+    await liftStatementLimit(tx);
+    const rows = await tx`
+      DELETE FROM conversations
+      WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND subject_id = ${owner.subjectId}
+      RETURNING id`;
+    return rows.length > 0;
+  });
 }
 
 export async function listMessages(
@@ -1455,12 +1565,12 @@ export async function insertMessage(
 /**
  * The answer `messageId` offers the visitor a person (1.0.47, the card), with the request's reason for when they accept.
  * Stored as the offer is made, before the client is told: "yes" (`proposalId`) works from then on. finishMessage
- * records whether the offer is all the answer is.
+ * records whether the offer is all the answer is. `teamId` (1.0.56): the group the card says the request goes to with "yes".
  */
-export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null }): Promise<void> {
+export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null; teamId?: string | null }): Promise<void> {
   await sql`
-    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only)
-    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false)
+    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only, team_id)
+    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false, ${m.teamId ?? null})
     ON CONFLICT (message_id) DO NOTHING`;
 }
 
@@ -1820,7 +1930,11 @@ export async function updateSource(
         config = ${config ? tx.json(config as never) : null}, secret_headers_enc = ${secretHeaders},
         revision = revision + 1, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${id}`;
-    if (p.access) await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
+    if (p.access) {
+      // All the source's passages, however many.
+      await liftStatementLimit(tx);
+      await tx`UPDATE chunks SET access = ${access} WHERE tenant_id = ${tenantId} AND source_id = ${id}`;
+    }
     // The old description's vector goes with it (the new one is embedded after saving).
     if (p.description !== undefined && (p.description || null) !== c.description) await tx`DELETE FROM source_description_embeddings WHERE source_id = ${id}`;
     return getSource(tx, tenantId, id);
@@ -1851,6 +1965,8 @@ export async function dueSources(sql: Sql, limit = 50): Promise<{ id: string; te
 /** Deletes it and takes it off the assistants that use it (a new version of each, by `by`). */
 export async function deleteSource(sql: Tx, tenantId: string, id: string, by: string | null = null): Promise<boolean> {
   return inTransaction(sql, async (tx) => {
+    // The delete takes all the source's pages and passages, however many.
+    await liftStatementLimit(tx);
     const [gone] = await tx<{ name: string }[]>`DELETE FROM knowledge_sources WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING name`;
     if (gone) await detachFromAssistants(tx, tenantId, "source_ids", id, { by, note: `Removed with the deleted source "${gone.name}"` });
     if (gone) await detachFeed(tx, tenantId, id, { by, note: `Removed with the deleted source "${gone.name}"` });

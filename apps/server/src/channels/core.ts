@@ -12,7 +12,8 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
-import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { ErrorCode, isTerminalEvent, type Attachment, type Citation, type HandoffCard, type HandoffResult, type PublicTeam } from "@m-ai-a/protocol";
+import { liftStatementLimit } from "../db/pool.js";
 import {
   channelSubject,
   createConversation,
@@ -50,7 +51,8 @@ import { movedAway, requestHandoff, teamNow, type TeamNow } from "../runs/handof
 /** A group chosen on a card that is no longer offered (1.0.55, 409 team_not_offered): nothing was recorded. */
 const teamGone = (err: unknown): boolean =>
   err instanceof ApiError && err.code === ErrorCode.Conflict && (err.details as { reason?: unknown } | undefined)?.reason === "team_not_offered";
-import { contactsOfTeam, getTeam, hoursForTeam, listTeams, offeredTeams, teamsNow } from "../inbox/teams.js";
+import { publicTeams } from "../inbox/autoTeam.js";
+import { contactsOfTeam, getTeam, hoursForTeam, listTeams, offeredTeams, teamSettings } from "../inbox/teams.js";
 import { cancelRequest, endWait } from "../runs/handoffWaits.js";
 import { anyDestination, availabilityText, hoursStatus } from "../runs/hours.js";
 import type { ChannelAdapter, Choice, Connection, InboundMedia, InboundMessage, InboundRequest, SendResult, UnreadKind } from "./adapter.js";
@@ -102,7 +104,8 @@ interface InboundRow {
  * What picking an option does (design rule 16: options are opaque ids, never the person's words): ask its label (a
  * suggested question), accept the offer of a person (`proposalId`: the answer that made it) or decline it, acknowledge
  * the privacy notice (`version`), cancel the request for a person, or leave the request to the team (the
- * leave-a-contact form of the widget: the chat is the way back), or, asked whether to erase their data (1.0.55), erase it
+ * leave-a-contact form of the widget: the chat is the way back), or see the groups to change the one a request went to by
+ * itself (1.0.56; `teamId`, that group), or, asked whether to erase their data (1.0.55), erase it
  * or keep it.
  */
 export type ChoiceAction =
@@ -112,12 +115,14 @@ export type ChoiceAction =
   | { type: "ack"; version: string }
   | { type: "cancel" }
   | { type: "leave"; teamId?: string | null }
+  /** Another group than the one a request went to by itself (1.0.56, `teamId`); with `proposalId`, before it is made: the card's. */
+  | { type: "change"; teamId: string | null; proposalId?: string | null }
   /** `at`: when the question was asked (1.0.55): an old confirmation asks again. */
   | { type: "erase"; at?: number }
   | { type: "keep" };
 
 /** The card's texts as a run's `handoff.proposed` stored them, with its groups (1.0.55). */
-type CardData = { question: string; line: string; yes: string; no: string; teams?: PublicTeam[]; proposedTeamId?: string };
+type CardData = Pick<HandoffCard, "question" | "line" | "yes" | "no" | "teams" | "proposedTeamId" | "team" | "changeLabel">;
 
 export interface StoredChoice extends Choice {
   action: ChoiceAction;
@@ -1007,6 +1012,15 @@ export class ChannelService {
       await this.mark([r.id], "told");
       return;
     }
+    if (a.type === "change") {
+      // Before anyone is told (1.0.56): the card with every group, whose answer makes the request.
+      if (a.proposalId !== undefined && conv.mode !== "human" && !(await this.waiting(conv))) {
+        const card = await this.card(ctx, null, a.proposalId);
+        await this.queue(ctx, { source: `in:${r.id}`, kind: "offer", parts: card.parts, choices: card.choices });
+      } else await this.changeOptions(ctx, `in:${r.id}`, (await this.waiting(conv)) ? (conv.team_id ?? null) : a.teamId);
+      await this.mark([r.id], "told");
+      return;
+    }
     if (!ctx.assistant.handoff.enabled) {
       await this.mark([r.id], "dropped");
       return;
@@ -1077,8 +1091,10 @@ export class ChannelService {
         trigger: a.proposalId ? "assistant" : "visitor",
         subject,
         locales,
-        // A group chosen among the card's numbered options (1.0.55); absent on a card without groups.
-        ...(a.teamId !== undefined ? { teamId: a.teamId, proposalId: a.proposalId } : {}),
+        // A group chosen among the card's numbered options (1.0.55); absent on a card without groups, or whose line names
+        // the group the request goes to by itself (1.0.56).
+        ...(a.teamId !== undefined ? { teamId: a.teamId } : {}),
+        proposalId: a.proposalId,
       });
     } catch (err) {
       if (!teamGone(err)) throw err;
@@ -1100,7 +1116,7 @@ export class ChannelService {
   private async handoffText(
     ctx: Ctx,
     source: string,
-    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts" | "available">,
+    r: Pick<HandoffResult, "message" | "url" | "lead" | "recorded" | "contacts" | "available" | "team" | "change">,
     before: Part[] = [],
     kind = "handoff",
     teamId?: string | null,
@@ -1109,12 +1125,16 @@ export class ChannelService {
     const parts: Part[] = [...before];
     if (r.lead?.text) parts.push({ text: r.lead.text, convert: this.plain(ctx) });
     parts.push({ text: r.message, convert: (x) => toChannelText(x, ctx.markup) });
-    let choices: StoredChoice[] | null = null;
+    const choices: StoredChoice[] = [];
+    // Gone to a group by itself (1.0.56): the message names it, and the person may choose another one.
+    const change: StoredChoice[] = r.change ? [{ id: choiceId(), label: r.change.label, action: { type: "change", teamId: r.team?.id ?? null } }] : [];
     if (r.recorded === false) {
       const contacts = await this.contactLines(ctx, t, r);
       if (contacts.length) parts.push({ text: contacts.join("\n"), convert: this.plain(ctx) });
-      // Left, the request goes to the group of the card (1.0.55).
-      if (ctx.widget.features.contactForm === true) choices = [{ id: choiceId(), label: t.leaveRequest, action: { type: "leave", ...(teamId !== undefined ? { teamId } : {}) } }];
+      // Left, the request goes to the group of the card (1.0.55), or to the one it was for by itself (1.0.56).
+      const to = teamId !== undefined ? teamId : r.team?.id;
+      if (ctx.widget.features.contactForm === true) choices.push({ id: choiceId(), label: t.leaveRequest, action: { type: "leave", ...(to !== undefined ? { teamId: to } : {}) } });
+      choices.push(...change);
     } else {
       if (r.contacts && r.available === false) {
         // A group's request while nobody of it can answer (1.0.55): its contacts, as the widget's box.
@@ -1126,11 +1146,11 @@ export class ChannelService {
       if (conv && conv.mode !== "human" && (await this.waiting(conv))) {
         // Waiting until someone answers (1.0.55): the answer comes in this chat, so the person may close the app.
         if (ctx.queued) parts.push({ text: t.more.queued, convert: this.plain(ctx) });
-        choices = [{ id: choiceId(), label: (await this.texts(ctx)).handoffCard.cancel, action: { type: "cancel" } }];
+        choices.push({ id: choiceId(), label: (await this.texts(ctx)).handoffCard.cancel, action: { type: "cancel" } }, ...change);
       }
       if (!ctx.t.handoff_open) await this.saveThread(ctx, { handoff_open: true });
     }
-    await this.queue(ctx, { source, kind, parts, choices });
+    await this.queue(ctx, { source, kind, parts, choices: choices.length ? choices : null });
   }
 
   /**
@@ -1302,9 +1322,10 @@ export class ChannelService {
     const team = await teamNow(this.s.sql, ctx.t.tenant_id, now, null, ctx.widget.id);
     // Groups (1.0.55): one option each, the proposed one first and marked, a group nobody of which can answer now said so,
     // then the general queue; the run's list (as the card showed it then), else the groups now.
-    const groups = data?.teams ?? (await this.groupsNow(ctx));
+    const groups = data?.teams ?? (data?.team ? [] : await this.groupsNow(ctx));
     if (groups.length) return this.groupCard(ctx, lang, c, groups, data?.proposedTeamId ?? null, proposalId, team, now);
-    const away = team && !team.status.open ? messages(lang).handoffCard : null;
+    // The group its line names answers for itself (1.0.56), not the general queue.
+    const away = team && !team.status.open && !data?.team ? messages(lang).handoffCard : null;
     const back = team && away ? availabilityText(team.status, team.hours.timeZone, lang, now, addressOf(ctx.assistant)) : null;
     const contacts = away ? await this.contactLines(ctx, messages(lang).channel) : [];
     return {
@@ -1316,22 +1337,37 @@ export class ChannelService {
       choices: [
         { id: choiceId(), label: away?.leave ?? c.yes, action: { type: "handoff", proposalId } },
         { id: choiceId(), label: away?.stay ?? c.no, action: { type: "no" } },
+        // The group its line names is not the one they want (1.0.56): said in the same message, before anyone is told.
+        ...(data?.team && data.changeLabel ? [{ id: choiceId(), label: data.changeLabel, action: { type: "change" as const, teamId: data.team.id, proposalId } }] : []),
       ],
     };
   }
 
   /** The groups the assistant offers, as the card shows them, with whether someone of each can answer now (none without groups). */
-  private async groupsNow(ctx: Ctx): Promise<PublicTeam[]> {
-    const rows = await offeredTeams(this.s.sql, ctx.assistant);
-    if (!rows.length) return [];
-    const now = await teamsNow(this.s.sql, ctx.t.tenant_id, rows, new Date(), ctx.widget.id);
-    return rows.map((r) => ({ id: r.id, name: r.name, open: now.get(r.id)?.open ?? true }));
+  private async groupsNow(ctx: Ctx, auto = false): Promise<PublicTeam[]> {
+    const { sql } = this.s;
+    const rows = await offeredTeams(sql, ctx.assistant, auto);
+    return rows.length ? publicTeams(sql, ctx.t.tenant_id, ctx.widget.id, rows) : [];
+  }
+
+  /**
+   * The groups to choose from in place of the one a request went to by itself (1.0.56, `from`), as numbered options.
+   * Nothing once a person has taken the request, or without another group.
+   */
+  private async changeOptions(ctx: Ctx, source: string, from: string | null): Promise<void> {
+    const auto = (await teamSettings(this.s.sql, ctx.t.tenant_id)).choice === "auto";
+    const groups = (await this.groupsNow(ctx, auto)).filter((g) => g.id !== from);
+    if (!groups.length || ctx.conv?.mode === "human") return;
+    const { teamAuto } = await this.texts(ctx);
+    // No option to leave it so: who writes nothing, or something else, leaves it.
+    const card = await this.groupCard(ctx, await this.language(ctx), { question: teamAuto.change, line: "", yes: "", no: "" }, groups, null, null, null, new Date());
+    await this.queue(ctx, { source, kind: "offer", parts: card.parts, choices: card.choices });
   }
 
   /**
    * The card with groups (1.0.55), as text with numbered options: the question (or, while no group can answer, that
    * nobody can now), the line «A chi scrivere?», one option per group (the proposed one first, marked; one nobody of
-   * which can answer now, said so), the general queue, and No (or going on with the assistant).
+   * which can answer now, said so), the general queue, and No (or going on with the assistant), when the card has one.
    */
   private async groupCard(ctx: Ctx, lang: string, c: CardData | Messages["handoffCard"], groups: PublicTeam[], proposedId: string | null, proposalId: string | null, team: TeamNow | null, now: Date): Promise<{ parts: Part[]; choices: StoredChoice[] }> {
     const m = messages(lang);
@@ -1352,7 +1388,7 @@ export class ChannelService {
           numbered: true as const,
         })),
         { id: choiceId(), label: words.any, action: { type: "handoff", proposalId, teamId: null }, numbered: true },
-        { id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" }, numbered: true },
+        ...(c.no ? [{ id: choiceId(), label: open ? c.no : m.handoffCard.stay, action: { type: "no" as const }, numbered: true as const }] : []),
       ],
     };
   }
@@ -1460,6 +1496,7 @@ export class ChannelService {
     await sql.begin(async (tx) => {
       // What arrives for this address meanwhile waits for the erasure (storeIncoming takes the same lock).
       await lockAddress(tx, ctx.widget.id, ctx.t.address);
+      await liftStatementLimit(tx);
       const conversations = await tx`DELETE FROM conversations WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       const memories = await tx`DELETE FROM memories WHERE tenant_id = ${ctx.t.tenant_id} AND subject_id = ${subject} RETURNING id`;
       // Its incoming and outgoing rows go with it (cascade).

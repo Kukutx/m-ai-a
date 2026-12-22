@@ -71,10 +71,10 @@
     if (n < WAITS_MS.length) setTimeout(() => {
       const next = document.createElement(t.localName);
       for (const { name, value } of t.attributes) next.setAttribute(name, value);
-      // At an address of its own: at the same one a browser may give again what it has, a stylesheet that came damaged or,
-      // before mid-2026, a module that failed.
+      // At an address never used before: at one it knows a browser may give again what it has, a file that came damaged or,
+      // before mid-2026, a module that failed, and it may keep that for a year.
       const address = t.src ? "src" : "href";
-      next.setAttribute(address, `${t.getAttribute(address).split("?")[0]}?${n + 1}`);
+      next.setAttribute(address, `${t.getAttribute(address).split("?")[0]}?${Date.now()}`);
       next.tries = n + 1;
       t.replaceWith(next);
     }, WAITS_MS[n] * (0.75 + Math.random() / 2));

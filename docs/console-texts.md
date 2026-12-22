@@ -96,7 +96,7 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   `helpLine(text, more, cls)` gives a line on a page or in a dialog with its «?»; `helpToggle` is the «?» alone, for
   a layout of its own. The editors in categories (`lib/sections.js`) still cut a hint that runs past one line,
   with «?» to read it, as a safety net: a hint written by these rules never needs it.
-- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton)` ends the form with
+- Dialogs: `modal(title, form)` has the × (named Close) at the top; `formActions(primaryButton, { msg })` ends the form with
   «Annulla» and the primary button, bottom-right. `confirmAction(message, actionLabel, { details })` takes the
   message's question as the title and the rest as the line under it; with values, pass `ask(tx("template"), …values)`,
   so a value's own «?» or «. » (a page title, «Uff. Tributi») stays inside the title (`consoleAsk.test.ts` checks
@@ -108,7 +108,9 @@ MCP server); «Invita» adds a person; «Elimina» deletes a thing, «Rimuovi» 
   `accessChoice` / `accessTags` behind `accessChooser` (`lib/ui.js`; a new API key's tags, which always include
   everyone's knowledge, come from `keyAccessTags`), `groupsProblem` (no group, or `public` / `users`
   typed as a group), `askParts` behind `ask`. `typeName` gives a model type's name.
-- New console: the same rules. `apps/console/DESIGN.md` covers its components.
+- New console: the same rules. `apps/console/DESIGN.md` covers its components; `apps/console/src/shell/form.tsx` is
+  the form pattern, and its `HelpLine` is `helpLine`'s twin: a line outside a field (a dialog's description, a list's
+  line) with its «?».
 - Every changed text changes in every catalog that has it (`apps/server/static/admin/i18n/*.json`,
   `apps/console/src/i18n/it/*.json`) and where `docs/guide/` quotes it. `console-i18n.test.ts` and
   `apps/console/test/catalog.test.ts` fail on a missing or unused text.
