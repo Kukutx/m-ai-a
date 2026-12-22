@@ -836,6 +836,110 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect(await rowsOf(t4.id)).toEqual([]);
   }, 90_000);
 
+  describe("the person writes while a pass already has the chat: what was kept for their next message goes", () => {
+    /** The messages arrive (and `also` happens) once a pass has read the chat, with when the person last wrote, and not yet what waits. */
+    const during = async (w: W, threadId: string, msgs: Record<string, unknown>[], also?: () => Promise<unknown>) => {
+      const channels = s.channels as unknown as { context(t: { id: string }): Promise<unknown> };
+      const context = channels.context;
+      await s.channels!.idle();
+      let read!: () => void;
+      const begun = new Promise<void>((ok) => (read = ok));
+      let go!: () => void;
+      const stored = new Promise<void>((ok) => (go = ok));
+      const spy = vi.spyOn(channels, "context").mockImplementation(async (t) => {
+        if (t.id === threadId) {
+          read();
+          await stored;
+        }
+        return context.call(channels, t);
+      });
+      try {
+        s.channels!.wake(threadId);
+        await begun;
+        expect((await play(w, msgs)).status).toBe(200);
+        await also?.();
+      } finally {
+        go();
+        spy.mockRestore();
+      }
+      await s.channels!.idle();
+    };
+    /** Asked for a person, then silent for longer than the reply window. */
+    const silent = async (w: W, address: string) => {
+      const t = await askPerson(w, address);
+      await s.channels!.idle();
+      await sql`UPDATE channel_threads SET last_in_at = now() - interval '25 hours' WHERE id = ${t.id}`;
+      return { id: t.id, conv: t.conversation_id!, texts: () => sentTo(w, address).slice(2) };
+    };
+    /** What has not been sent, in order. */
+    const left = async (id: string) => (await sql<{ kind: string; state: string }[]>`SELECT kind, state FROM channel_outbound WHERE thread_id = ${id} AND state <> 'sent' ORDER BY seq`).map((r) => `${r.kind} ${r.state}`);
+    const joined = T.joined.replace("{name}", "Marco");
+    /** Sent more than a day ago: the provider could not deliver it before. */
+    const late = (address: string) => msg(address, "Any news?", { sentAt: new Date(Date.now() - 24.5 * 3600_000).toISOString() });
+    /** A colleague's reply, kept: its two texts. */
+    const reply = async (t: { id: string; conv: string }) => {
+      await admin("POST", `/conversations/${t.conv}/reply`, { content: "Your document is ready.", displayName: "Marco" }, 201);
+      await waitFor(async () => (await left(t.id)).slice(0, 2).join() === "note kept,reply kept", 10_000, "kept");
+    };
+    const both = [joined, "Marco: Your document is ready."];
+
+    it("that a colleague took the request; kept when only a message a day old has come", async () => {
+      const w = await channelWidget("Kept lines desk");
+      const t = await silent(w, "+391090");
+      await during(w, t.id, [late("+391090")], () => admin("POST", `/conversations/${t.conv}/assign`, { displayName: "Marco" }, 200));
+      expect(t.texts()).toEqual([]);
+      expect(await left(t.id)).toEqual(["note kept"]);
+      await during(w, t.id, [msg("+391090", "Hello?")]);
+      expect(t.texts()).toEqual([joined]);
+      expect(await left(t.id)).toEqual([]);
+    });
+
+    it("a colleague's reply; not for a message a day old, unless a new one comes with it", async () => {
+      const w = await channelWidget("Kept replies desk");
+      const t = await silent(w, "+391091");
+      await reply(t);
+      await during(w, t.id, [late("+391091")]);
+      expect(t.texts()).toEqual([]);
+      expect(await left(t.id)).toEqual(["note kept", "reply kept"]);
+      await during(w, t.id, [late("+391091"), msg("+391091", "Hello?")]);
+      expect(t.texts()).toEqual(both);
+      expect(await left(t.id)).toEqual([]);
+    });
+
+    it("the reply they were asked to write again for, once they press the button", async () => {
+      const w = await channelWidget("Kept replies desk, asked", { reopen: true });
+      const t = await silent(w, "+391092");
+      await reply(t);
+      await waitFor(() => simulatorLog.reopened(w.id).length === 1, 10_000, "asked to write again");
+      await during(w, t.id, [msg("+391092", null, { kind: "reopen" })]);
+      expect(t.texts()).toEqual(both);
+      expect(await left(t.id)).toEqual([]);
+      expect(simulatorLog.reopened(w.id)).toHaveLength(1);
+    });
+
+    it("and the request to write again that had not gone yet is withdrawn", async () => {
+      const w = await channelWidget("Kept replies desk, not asked", { reopen: true });
+      const t = await silent(w, "+391093");
+      simulatorLog.failNext(w.id, { ok: false, retry: true, error: "HTTP 503", retryAfterMs: 600_000 });
+      await reply(t);
+      await waitFor(async () => (await sql`SELECT 1 FROM channel_outbound WHERE thread_id = ${t.id} AND kind = 'reopen' AND attempts = 1`).length === 1, 10_000, "tried");
+      await s.channels!.idle();
+      await sql`UPDATE channel_outbound SET next_attempt_at = now() WHERE thread_id = ${t.id} AND kind = 'reopen'`;
+      await during(w, t.id, [msg("+391093", "Hello?")]);
+      expect(simulatorLog.reopened(w.id)).toEqual([]);
+      expect(t.texts()).toEqual(both);
+      expect(await left(t.id)).toEqual(["reopen cancelled"]);
+    });
+
+    it("nothing is kept from someone who wrote today when a message a day old comes", async () => {
+      const w = await channelWidget("Open window desk");
+      const t = await askPerson(w, "+391094");
+      await during(w, t.id, [late("+391094")], () => admin("POST", `/conversations/${t.conversation_id}/assign`, { displayName: "Marco" }, 200));
+      expect(sentTo(w, "+391094").slice(2)).toEqual([joined]);
+      expect(await left(t.id)).toEqual([]);
+    });
+  });
+
   it("keeps the request to write again while the organization is suspended, and sends it once after the reactivation", async () => {
     const w = await channelWidget("Reopen paused desk", { reopen: true });
     const status = (value: "active" | "suspended") => sql`UPDATE tenants SET status = ${value} WHERE id = (SELECT tenant_id FROM widgets WHERE id = ${w.id})`;

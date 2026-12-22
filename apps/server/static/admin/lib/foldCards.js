@@ -53,6 +53,12 @@ function stateOf(card) {
     if (value.named && !values.length) return { tone: "named", parts: [value.named] };
     if (value && !value.named && !values.includes(value)) values.push(value);
   }
+  // What the server's operator sets is shown as text (lib/readout.js): said as its form says it.
+  for (const pair of values.length ? [] : card.querySelectorAll(".readout>div")) {
+    const [name, value] = [...pair.children].map((el) => squeeze(el.textContent));
+    if (!values.length && [tx("Yes"), tx("No")].includes(value)) return { tone: "named", parts: [`${name}: ${value}`] };
+    if (value && values.length < 2 && !values.includes(value)) values.push(value);
+  }
   if (values.length) return { tone: "", parts: values.map((value, i) => (i ? ` · ${value}` : value)) };
   const names = [...card.querySelectorAll("tbody>tr>:first-child")].map((cell) => squeeze((cell.querySelector("strong,a") ?? cell).textContent)).filter(Boolean);
   const more = names.length - 1;

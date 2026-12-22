@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ verified answers
 import { allowed } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, fmtDate, fmtNumber, guardUnsaved, h, headRow, helpLine, maskedText, modal, notice, present, safely, savedMeanwhile, showError, unmarkField, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { filterField } from "../lib/filters.js";
 import { check, field, row, saveBar } from "../lib/form.js";
@@ -97,11 +97,9 @@ export async function answersDialog(s, { answerId = null } = {}) {
           h(
             "td",
             { class: "row" },
+            // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
             write
-              ? h("button", {
-                  class: "btn",
-                  type: "button",
-                  text: tx("Edit"),
+              ? rowAction("edit", tx("Edit"), {
                   onclick: async () => {
                     // The answer already open with changes: back to them, kept. Another one: never over unsaved text.
                     if (editing?.id === a.id && drafted()) return f.question.focus();
@@ -282,11 +280,15 @@ export async function answersDialog(s, { answerId = null } = {}) {
       { class: "row toolbar filters", style: "margin-bottom:8px" },
       filterField(tx("Filter"), filter, { short: true }),
       count,
-      h("span", { style: "flex:1" }),
-      write ? fileInput : null,
-      write ? importButton : null,
-      h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv }),
-      write ? addButton : null,
+      // The list's actions at the end of the line, or on a line of their own: the two of CSV always side by side, the main
+      // one by itself under them when the three do not fit.
+      h(
+        "div",
+        { class: "row", style: "margin-inline-start:auto;justify-content:flex-end" },
+        write ? fileInput : null,
+        h("div", { class: "row", style: "flex-wrap:nowrap" }, write ? importButton : null, h("button", { class: "btn", type: "button", text: tx("Export CSV"), onclick: exportCsv })),
+        write ? addButton : null,
+      ),
     ),
     write ? csvHint : "",
     importOut,
@@ -530,8 +532,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
       useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
     ),
     { wide: true },
   );

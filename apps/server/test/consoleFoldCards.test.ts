@@ -91,6 +91,17 @@ it("says of a closed card its title and its first two values (one that needs its
   expect(hidden(data!)).toBe(1);
 });
 
+it("says of a card whose settings are shown as text what its form would say", async () => {
+  const { readout } = await import("../static/admin/lib/readout.js");
+  const [vendor, frame, none] = await draw(
+    card("Vendor details", readout([["Legal name", "Example"], ["Registered address", null], ["Privacy contact", "dpo@example.com"], ["Hosting provider", "left out: a third"]])),
+    card("Console frame", readout([["Show the frame", "No"], ["Footer text", "Example"]])),
+    card("Empty", readout([["Legal name", ""]])),
+  );
+  expect([vendor, frame].map((c) => line(c!).textContent)).toEqual(["Example · dpo@example.com", "Show the frame: No"]);
+  expect(line(none!).hidden).toBe(true);
+});
+
 it("says first what is wrong, then what waits, and not what the view hides", async () => {
   const [wrong, waits, asked, ...rest] = await draw(
     card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "The service did not answer. The last answer is from Monday." })),

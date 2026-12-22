@@ -98,6 +98,18 @@ test("a tap, Enter and Space open and close a row; what it opens follows its hea
   }
 });
 
+test("an open row shows no column's name without its value: what a cell says on wider screens only is no value here", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "knowledge");
+  const rows = shown(page).locator("table.ks-list>tbody>tr");
+  // The last update is under the status in a narrow table, and has a column of its own on a phone.
+  await expect(rows.locator(".ks-when").first()).toBeHidden();
+  for (const head of await rows.locator("button.row-head").all()) await head.click();
+  const seen = await rows.locator("td[data-label]:not(.row-name)").evaluateAll((cells) => cells.filter((td) => td.dataset.label && td.checkVisibility()).map((td) => [td.dataset.label, td.innerText.trim()]));
+  expect(seen.filter(([label]) => label === "Last update").length).toBeGreaterThan(0);
+  expect(seen.filter(([, value]) => !value)).toEqual([]);
+});
+
 test("an open row stays open when the page draws itself again, and the focus stays on it and goes back to its button after a dialog", async ({ page, request }) => {
   const sources = await rowSources(request);
   try {

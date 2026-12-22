@@ -62,7 +62,7 @@ describe("tabProbe (1.0.50)", () => {
     }
   });
 
-  it("a tab that asks for a person says so to the others with the conversation id alone, also when the request failed; it hears nothing itself (1.0.56)", async () => {
+  it("a tab that asks for a person says so to the others with the conversation id alone; it hears nothing itself (1.0.56)", async () => {
     const seen: unknown[] = [];
     channel("m-ai-a:wgt_1:tabs").onmessage = (e: MessageEvent) => void seen.push(e.data);
     const heard = { here: vi.fn(), there: vi.fn(), widget: vi.fn() };
@@ -70,11 +70,10 @@ describe("tabProbe (1.0.50)", () => {
     probe("m-ai-a:wgt_1:tabs", () => null, heard.there);
     probe("m-ai-a:wgt_2:tabs", () => null, heard.widget);
     here.asks("conv_1");
-    here.asks("conv_1", true);
     here.asks(null);
     await wait(20);
-    expect(seen).toEqual([{ p: "conv_1" }, { p: "conv_1", f: true }, { p: null }]);
-    expect(heard.there.mock.calls).toEqual([["conv_1", undefined], ["conv_1", true]]);
+    expect(seen).toEqual([{ p: "conv_1" }, { p: null }]);
+    expect(heard.there.mock.calls).toEqual([["conv_1"]]);
     expect(heard.here).not.toHaveBeenCalled();
     expect(heard.widget).not.toHaveBeenCalled();
   });

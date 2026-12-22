@@ -43,6 +43,8 @@ function textOf(el) {
   return squeeze(copy.textContent);
 }
 const empty = (el) => /^—?$/.test(squeeze(el.textContent)) && !el.querySelector("button,input,select,textarea,a,img,svg");
+/** A part of a cell its view shows on wider screens only (what another column says here): on a phone it says nothing. */
+const unseen = (node) => isElement(node) && !node.matches(".row-said") && getComputedStyle(node).display === "none";
 const controls = (cell) => cell.querySelectorAll("button:not([role=menuitem]),a[href],select,input");
 
 /** A date of ui.js's fmtDate in fewer characters: the time today («Today, 14:49» where no name says what it is), else the day. */
@@ -101,7 +103,7 @@ function glance(row, cells, nameCell, name, kinds) {
       if (part.parentNode !== cell || [...cell.childNodes].some((n) => isText(n) && n.data.trim() && n !== wordNode)) return;
       if (isElement(part)) said.add(part);
     }
-    if (cell !== nameCell && (part === cell || [...cell.childNodes].every((n) => said.has(n) || n === part || !n.textContent.trim()))) said.add(cell);
+    if (cell !== nameCell && (part === cell || [...cell.childNodes].every((n) => said.has(n) || n === part || !n.textContent.trim() || unseen(n)))) said.add(cell);
   };
   const badges = (c) => [...c.cell.querySelectorAll(".badge")].filter((b) => !b.closest(".row-head") && !name.includes(b));
   const toned = (list, tone) => list.find((b) => b.matches(`.${tone}:not(.as-is)`));
