@@ -237,12 +237,12 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
    the page's (Data, Console look, Theme, Sign-in page, Vendor, Console frame, API keys, Erase). Two columns from 1600 px,
-   the frame under the vendor beside the Sign-in page, the keys and the erase form side by side at the end; three from
-   2200 px, read column by column. A taller Sign-in page or frame card grows into its flexible row instead of pushing the
-   others apart. */
+   the frame under the vendor and the keys and the erase form under the Sign-in page, so neither column ends far below
+   the other; three from 2200 px, read column by column. The last row is flexible: a taller card grows into it instead
+   of pushing the others apart. */
 @media (min-width:1600px){
-  .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
-    grid-template-areas:"data brand" "theme brand" "signin vendor" "signin frame" "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
+  .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto auto auto 1fr;
+    grid-template-areas:"data brand" "theme brand" "signin vendor" "signin frame" "keys frame" "erase frame";gap:var(--space-5) var(--space-4);align-items:start}
   .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
   .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-signin,.set-vendor,.set-frame,.set-keys,.set-erase){grid-column:1/-1}
   .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-signin{grid-area:signin}.set-vendor{grid-area:vendor}.set-frame{grid-area:frame}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
