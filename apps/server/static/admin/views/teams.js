@@ -26,7 +26,7 @@ export function teamWords(label = me?.teams?.label) {
         transfer: tx("Transfer to…"),
         intro: tx("Each request for a person goes to one office and reaches its people. Without offices everything works as it does now."),
         choice: tx("Who chooses the office"),
-        visitor: tx("The assistant shows the list of offices, with the likelier one marked."),
+        visitor: tx("The assistant shows the list of offices and marks one only when it clearly fits."),
         auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses."),
       }
     : {
@@ -41,7 +41,7 @@ export function teamWords(label = me?.teams?.label) {
         transfer: tx("Transfer to…"),
         intro: tx("Each request for a person goes to one group and reaches its people. Without groups everything works as it does now."),
         choice: tx("Who chooses the group"),
-        visitor: tx("The assistant shows the list of groups, with the likelier one marked."),
+        visitor: tx("The assistant shows the list of groups and marks one only when it clearly fits."),
         auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses."),
       };
 }

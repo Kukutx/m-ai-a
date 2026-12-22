@@ -816,6 +816,100 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     }
   });
 
+  it("a request finds its group by itself: the card names it, the message says who has it and offers to change it, by number; unclear, the groups are asked (1.0.56)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "By topic",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("By topic desk", {}, a.id);
+    const group = (name: string, topics: string[]) => admin("POST", "/teams", { name, topics, memberIds: [] }, 201);
+    const tax = await group("Tax", ["property tax", "tax bill"]);
+    const registry = await group("Registry", ["birth certificate"]);
+    await admin("PUT", "/team-settings", { choice: "auto" }, 200);
+    const teamOf = async (from: string) => (await sql`SELECT team_id FROM conversations WHERE id = ${(await threadOf(from, w.id))!.conversation_id!}`)[0]!.team_id;
+    try {
+      await play([msg("+390091", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390091", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390091", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const card = (await waitFor(() => sentTo("+390091", w.id).length === 2 && sentTo("+390091", w.id), 10_000, "card"))[1];
+      expect(card).toContain("Handled by: Tax.");
+      expect(card).not.toContain("Registry");
+      expect(optionsOf("+390091", w.id).map((c) => c.label)).toEqual([EN.handoffCard.yes, EN.handoffCard.no]);
+      await pickOption("+390091", EN.handoffCard.yes, w);
+      const sent = await waitFor(() => sentTo("+390091", w.id).length === 3 && sentTo("+390091", w.id), 10_000, "request");
+      expect(sent[2]).toContain("Handled by: Tax. A person will write to you here.");
+      expect(await teamOf("+390091")).toBe(tax.id);
+      // Changed: the other group and the general queue, by number; the request moves.
+      expect(optionsOf("+390091", w.id).map((c) => c.label)).toContain(EN.teamAuto.change);
+      await pickOption("+390091", EN.teamAuto.change, w);
+      const list = (await waitFor(() => sentTo("+390091", w.id).length === 4 && sentTo("+390091", w.id), 10_000, "groups"))[3];
+      expect(list).toContain(`1. Registry\n2. ${EN.teamCard.any}\n\n${T.chooseNumber}`);
+      expect(list).not.toContain("Tax");
+      await play([msg("+390091", "1")], { widget: w.id, secret: w.secret });
+      const moved = (await waitFor(() => sentTo("+390091", w.id).length === 5 && sentTo("+390091", w.id), 10_000, "moved"))[4];
+      expect(moved).toContain(T.moved.replace("{team}", "Registry"));
+      expect(await teamOf("+390091")).toBe(registry.id);
+
+      // Nothing to go by: the numbered groups, none marked.
+      await play([msg("+390092", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const [ask] = await waitFor(() => sentTo("+390092", w.id).length === 1 && sentTo("+390092", w.id), 10_000, "groups asked");
+      expect(ask).toContain(`1. Tax\n2. Registry\n3. ${EN.teamCard.any}`);
+      expect(ask).not.toContain(EN.teamCard.suggested);
+    } finally {
+      await admin("PUT", "/team-settings", { choice: "visitor" }, 200);
+      for (const t of [tax, registry]) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
+    }
+  }, 60_000);
+
+  it("a request that went to a closed group by itself: who it is for, its contacts, leaving it there or choosing another group (1.0.56)", async () => {
+    const a = await admin(
+      "POST",
+      "/assistants",
+      {
+        name: "By topic, closed",
+        disclaimer: "AI assistant: answers can be wrong.",
+        handoff: { enabled: true, message: "A person will write to you here.", url: null, label: null, confirm: false },
+        followUps: false,
+        queryRewrite: false,
+      },
+      201,
+    );
+    const w = await channelWidget("By topic closed desk", {}, a.id, { features: { contactForm: true } });
+    const day = [{ from: "00:00", to: "24:00" }];
+    const always = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: always, outsideHours: "contact" } }, 200);
+    const closed = { timeZone: "UTC", weekly: {}, exceptions: [{ date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), ranges: [{ from: "09:00", to: "10:00" }] }] };
+    const tax = await admin("POST", "/teams", { name: "Tax", topics: ["tax bill"], hours: closed, contacts: { url: null, phone: "+1 555 0199", email: null }, memberIds: [] }, 201);
+    const registry = await admin("POST", "/teams", { name: "Registry", topics: ["birth certificate"], memberIds: [] }, 201);
+    await admin("PUT", "/team-settings", { choice: "auto" }, 200);
+    try {
+      await play([msg("+390093", "When is my tax bill due?")], { widget: w.id, secret: w.secret });
+      await waitFor(() => sentTo("+390093", w.id).length === 1, 10_000, "answer");
+      await play([msg("+390093", "I want to talk to a person")], { widget: w.id, secret: w.secret });
+      const told = (await waitFor(() => sentTo("+390093", w.id).length === 2 && sentTo("+390093", w.id), 10_000, "closed"))[1];
+      expect(told).toContain("Handled by: Tax.");
+      expect(told).toContain("Phone: +1 555 0199");
+      expect(optionsOf("+390093", w.id).map((c) => c.label)).toEqual([T.leaveRequest, EN.teamAuto.change]);
+      const conv = (await threadOf("+390093", w.id))!.conversation_id!;
+      expect((await sql`SELECT handoff_at, team_id FROM conversations WHERE id = ${conv}`)[0]).toEqual({ handoff_at: null, team_id: null });
+      await pickOption("+390093", T.leaveRequest, w);
+      await waitFor(() => sentTo("+390093", w.id).length === 3, 10_000, "left");
+      expect((await sql`SELECT team_id FROM conversations WHERE id = ${conv}`)[0]!.team_id).toBe(tax.id);
+    } finally {
+      await admin("PUT", "/team-settings", { choice: "visitor" }, 200);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      for (const t of [tax, registry]) await admin("DELETE", `/teams/${t.id}`, undefined, 204);
+    }
+  });
+
   it("a card with groups asks while the general queue can answer; with every one closed, the earliest return, as the start screen (1.0.55)", async () => {
     const a = await admin(
       "POST",
