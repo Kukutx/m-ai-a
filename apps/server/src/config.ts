@@ -70,7 +70,8 @@ const EnvSchema = z.object({
   /**
    * Former SECRET_KEY values, separated by whitespace, while rotating: stored
    * secrets they encrypted still decrypt and session tokens they signed stay
-   * valid. Run `rotate-secrets`, then remove them.
+   * valid. Run `rotate-secrets`, then remove them when it says: once sessions
+   * have expired, or up to 8 days later where channel erasures are kept.
    */
   SECRET_KEY_PREVIOUS: z
     .string()

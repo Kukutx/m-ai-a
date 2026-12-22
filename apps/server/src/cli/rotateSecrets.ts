@@ -12,7 +12,8 @@ import { parseArgs } from "node:util";
 import { loadConfigOrExit } from "../config.js";
 import { createSql } from "../db/pool.js";
 import { deriveKey, keyring } from "../lib/crypto.js";
-import { moveSecretsSalt, rotateSecrets } from "../ops/rotateSecrets.js";
+import { erasuresKept } from "../channels/erasure.js";
+import { moveSecretsSalt, previousKeyAdvice, rotateSecrets } from "../ops/rotateSecrets.js";
 import { commandName } from "./command.js";
 
 const cmd = commandName("rotate-secrets");
@@ -64,7 +65,7 @@ try {
       console.error("Some values could not be decrypted: add the key that wrote them to SECRET_KEY_PREVIOUS and run again.");
       process.exitCode = 2;
     } else if (!dryRun) {
-      console.log("Done. Every stored secret now uses SECRET_KEY. Remove SECRET_KEY_PREVIOUS once sessions signed with it have expired.");
+      console.log(`Done. Every stored secret now uses SECRET_KEY. ${previousKeyAdvice(await erasuresKept(sql))}`);
     }
   }
 } finally {
