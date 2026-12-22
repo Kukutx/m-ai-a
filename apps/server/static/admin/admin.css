@@ -1287,8 +1287,16 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   .card-head[aria-disabled=true]::after{content:none}
   .card-head:focus-visible{outline:none}
   .card-head:focus-visible::before{outline:2px solid var(--accent);outline-offset:-2px}
-  .card-state{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden;margin:2px 28px 0 0;color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
-  .card-state:is(.bad,.warn,.named){-webkit-line-clamp:2;line-clamp:2}
+  /* One line: a second value that has not 8rem there leaves it whole, and after the first name of a list «and 2 more» stays. */
+  .card-state{display:flex;flex-wrap:wrap;max-height:1lh;overflow:hidden;margin:2px 28px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .card-state[hidden]{display:none}
+  .card-state>span{max-width:100%;overflow:hidden;white-space:pre;text-overflow:ellipsis}
+  .card-state>span+span{flex:1 1 8rem;max-width:max-content}
+  .card-state.list{flex-wrap:nowrap}
+  .card-state.list>span+span{flex:none}
+  .card-state:is(.bad,.warn,.named){display:-webkit-box;max-height:none;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}
+  .card-state:is(.bad,.warn,.named)[hidden]{display:none}
+  .card-state:is(.bad,.warn,.named)>span{white-space:normal}
   .card-state.warn{color:var(--warn)}
   .card-state.bad{color:var(--danger)}
   /* Closed parts take no room; the browser's «Find in page» still reads them, and opens the card. */

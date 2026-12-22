@@ -33,10 +33,12 @@ beforeEach(async () => {
   page();
 });
 
-/** A new page, with a route of its own unless `route` is given. */
-function page(route = `#/cards-${++pages}`) {
+/** A page with an address of its own, or the same one (`again`) drawn again. */
+function page(again = false) {
+  if (!again) location.hash = `#/cards-${++pages}`;
+  window.dispatchEvent(new Event("hashchange"));
   content = ui.h("div", { class: "content" });
-  document.body.replaceChildren(ui.h("section", { class: "page", "data-route": route }, content));
+  document.body.replaceChildren(ui.h("section", { class: "page" }, content));
 }
 const card = (title: string, ...kids: any[]) => ui.h("div", { class: "card" }, ui.h("h2", { text: title }), ...kids);
 const input = (props: Record<string, unknown>) => ui.h("input", props);
@@ -81,7 +83,7 @@ it("says of a closed card its title and its first two values (one that needs its
   expect([data!, look!, keys!, erase!].map(isOpen)).toEqual([false, false, false, false]);
   expect(line(data!).textContent).toBe("Delete after (days): 90");
   expect(line(look!).textContent).toBe("Example · Administration");
-  expect(line(keys!).textContent).toBe("One · Two · +1");
+  expect(line(keys!).textContent).toBe("One and 2 more");
   expect(line(erase!).hidden).toBe(true);
   // The heading keeps its name; the line is the button's description; the rest can be found by the browser's search.
   expect(data!.querySelector("h2")!.textContent).toBe("Data and usage");
@@ -90,16 +92,20 @@ it("says of a closed card its title and its first two values (one that needs its
 });
 
 it("says first what is wrong, then what waits, and not what the view hides", async () => {
-  const [wrong, waits, asked, fine] = await draw(
+  const [wrong, waits, asked, ...rest] = await draw(
     card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "It did not answer." })),
     card("B", ui.h("form", {}, ui.h("p", { class: "notice warn", text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
     card("R", ui.h("form", {}, form.field("Name", input({ value: "Example" }))), ui.h("div", { class: "notice", role: "group", "aria-label": "Request from Anna" }, "Anna asks for two hours.")),
+    // Closed, a caution says what it is about; what to do about it is in the card. A time and «no. 3» do not end it.
+    ...["Conversations are kept forever: set a retention period.", "Asks for 2 more hours. Reason: one more test.", "Open until 18:30 for article no. 3 only.", "对话会永久保留：请设置保留期。"].map((text, i) => card(`W${i}`, ui.h("p", { class: "notice warn", text }))),
     card("C", ui.h("form", {}, ui.h("p", { class: "notice", text: "Set by the operator." }), ui.h("p", { class: "notice warn", hidden: true, text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
   );
   expect([line(wrong!).className, line(wrong!).textContent]).toEqual(["card-state bad", "It did not answer."]);
   expect([line(waits!).className, line(waits!).textContent]).toEqual(["card-state warn", "Kept forever."]);
   expect([line(asked!).className, line(asked!).textContent]).toEqual(["card-state warn", "Request from Anna"]);
-  expect([line(fine!).className, line(fine!).textContent]).toEqual(["card-state", "Example"]);
+  expect(rest.slice(0, 4).map((c) => line(c).textContent)).toEqual(["Conversations are kept forever", "Asks for 2 more hours", "Open until 18:30 for article no. 3 only.", "对话会永久保留"]);
+  const fine = rest[4]!;
+  expect([line(fine).className, line(fine).textContent]).toEqual(["card-state", "Example"]);
 });
 
 it("opens with its title, several at once, and says the values as they are once closed", async () => {
@@ -162,7 +168,7 @@ it("folds a card its view shows or draws again later, open again if it was", asy
   await turn();
   expect([isOpen(late), hidden(late), late.querySelectorAll(".card-state").length]).toEqual([true, 0, 1]);
   // The page drawn again (its language, a save): the same. Another page: closed.
-  page(`#/cards-${pages}`);
+  page(true);
   const [again] = await draw(card("A", ui.h("p", { text: "Words." })));
   expect(isOpen(again!)).toBe(true);
   page();

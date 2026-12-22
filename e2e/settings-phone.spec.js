@@ -74,27 +74,61 @@ test("a tap anywhere on a card, Enter and Space open it; several stay open; noth
 });
 
 test("a card with changes not saved stays open with its save bar in view, and says what was saved once closed", async ({ page }) => {
-  const before = await (await page.request.get("/v1/admin/settings", { headers: headers() })).json();
-  try {
-    const data = head(page, "set-data");
-    await data.click();
-    const budget = card(page, "set-data").locator('input[name="dailyTokenBudget"]');
-    await budget.fill("123456");
-    await expect(data).toHaveAttribute("aria-disabled", "true");
-    await data.click({ force: true });
-    await expect(budget).toBeVisible();
-    const save = card(page, "set-data").locator('.save-bar button[type="submit"]');
-    await expect(save).toBeInViewport({ ratio: 1 });
-    expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    await save.click();
-    await expect(card(page, "set-data").getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
-    await expect(budget).toBeVisible();
-    await data.click();
-    await expect(budget).toBeHidden();
-    await expect(card(page, "set-data").locator(".card-state")).toContainText("123456");
-  } finally {
-    await page.request.patch("/v1/admin/settings", { headers: headers(), data: { dailyTokenBudget: before.dailyTokenBudget ?? null } });
-  }
+  // The save is answered here: how long conversations are kept does not change on the server.
+  let kept = 180;
+  await page.route(/\/v1\/admin\/settings$/, async (route) => {
+    const patch = route.request().method() === "PATCH" ? route.request().postDataJSON() : null;
+    if (patch) kept = patch.retentionDays;
+    const response = await page.request.get("/v1/admin/settings", { headers: headers() });
+    await route.fulfill({ json: { ...(await response.json()), retentionDays: kept } });
+  });
+  const state = card(page, "set-data").locator(".card-state");
+  // Until a period is set, the line says so in a few words; what to do about it is in the card.
+  await expect(state).toHaveText("Conversations are kept forever");
+  await goTo(page, "team");
+  await goTo(page, "settings");
+  await expect(state).toHaveText("Delete conversations after (days): 180");
+  const data = head(page, "set-data");
+  await data.click();
+  const days = card(page, "set-data").locator('input[name="retentionDays"]');
+  const save = card(page, "set-data").locator('.save-bar button[type="submit"]');
+  await days.fill("120");
+  await expect(data).toHaveAttribute("aria-disabled", "true");
+  await data.click({ force: true });
+  await expect(days).toBeVisible();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await save.click();
+  await expect(card(page, "set-data").getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
+  await expect(days).toBeVisible();
+  await data.click();
+  await expect(days).toBeHidden();
+  await expect(state).toHaveText("Delete conversations after (days): 120");
+});
+
+test("Save keeps its place whether or not something changed, and each tick box's hint stands as near to it as the others", async ({ page }) => {
+  await head(page, "set-data").click();
+  const form = card(page, "set-data").locator("form");
+  const end = async (el) => { const b = await el.boundingBox(); return Math.round(b.x + b.width); };
+  const save = form.locator('.save-bar button[type="submit"]');
+  const edge = await end(form);
+  expect(Math.abs((await end(save)) - edge)).toBeLessThanOrEqual(1);
+  await form.locator('input[name="dailyTokenBudget"]').fill("50000");
+  await expect(form.locator('.save-status[data-state="unsaved"]')).toBeVisible();
+  expect(Math.abs((await end(save)) - edge)).toBeLessThanOrEqual(1);
+  const gaps = await form.locator(".fm-check:has(> .check-hint)").evaluateAll((els) =>
+    els.map((el) => Math.round(el.querySelector(":scope > .check-hint").getBoundingClientRect().top - el.querySelector(".fm-check-text").getBoundingClientRect().bottom)),
+  );
+  expect(gaps.length).toBeGreaterThan(1);
+  expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(2);
+  // A finger still has 44 px around the text: just above it is the box's too.
+  const text = form.locator(".fm-check-text").last();
+  await text.scrollIntoViewIfNeeded();
+  const box = await text.boundingBox();
+  const tick = form.locator('.fm-check input[type="checkbox"]').last();
+  const was = await tick.isChecked();
+  await page.touchscreen.tap(box.x + 20, box.y - 8);
+  expect(await tick.isChecked()).toBe(!was);
 });
 
 test("a card that could not be read opens with its error; the browser's search opens the card that has the words", async ({ page }) => {

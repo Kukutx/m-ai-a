@@ -2,8 +2,9 @@
 // it, as a phone's own settings do; several may be open. Started by lib/columns.js, which lays the same cards in columns
 // on a wide screen; no card asks for it, and wider screens never see it. A card opens by itself when it holds changes not
 // saved (it then stays open), an error, or what a link or the browser's «Find in page» points at.
-import { tx } from "./i18n.js";
+import { plural, tx } from "./i18n.js";
 import { h } from "./ui.js";
+import { onThisPage } from "./foldRows.js";
 
 /** The width of admin.css's phone rules; a page being printed stays as drawn. */
 const PHONE = "screen and (max-width:760px)";
@@ -30,32 +31,33 @@ function valueOf(el) {
   return el.type === "number" && value ? { named: `${name()}: ${value}` } : value;
 }
 
+/** What a caution says before it says what to do about it («Kept forever: set a period» → «Kept forever»). */
+const short = (text) => /^(.{16,}?)(?:\.\s+(?=\p{Lu})|[:;]\s)/u.exec(text)?.[1] ?? /^([^：；。]{4,})[：；。]./.exec(text)?.[1] ?? text;
+
 /**
  * One line on how a card stands: what is wrong or waits in it, else its first two values (or the first with its name,
- * alone), else what its list holds.
+ * alone), else what its list holds: the first of them and how many more. Its parts: the second shows only where it has room.
  */
 function stateOf(card) {
   for (const [i, kind] of TROUBLE.entries()) {
     const words = [...card.querySelectorAll(kind)].filter((el) => seen(el) && !el.closest(".card-state,.row-head")).map((el) => squeeze(el.getAttribute("aria-label") ?? el.textContent)).find(Boolean);
-    if (words) return { tone: i ? "warn" : "bad", text: words };
+    if (words) return i ? { tone: "warn", parts: [short(words)] } : { tone: "bad", parts: [words] };
   }
   const values = [];
   for (const el of card.querySelectorAll("form :is(input,select,textarea)")) {
     if (values.length === 2) break;
     const value = !el.closest('[data-unsaved="ignore"]') && seen(el) ? valueOf(el) : "";
-    if (value.named && !values.length) return { tone: "named", text: value.named };
+    if (value.named && !values.length) return { tone: "named", parts: [value.named] };
     if (value && !value.named && !values.includes(value)) values.push(value);
   }
-  if (!values.length) {
-    const names = [...card.querySelectorAll("tbody>tr>:first-child")].map((cell) => squeeze((cell.querySelector("strong,a") ?? cell).textContent)).filter(Boolean);
-    values.push(...names.slice(0, 2));
-    if (names.length > 2) values.push(`+${names.length - 2}`);
-  }
-  return { tone: "", text: values.join(" · ") };
+  if (values.length) return { tone: "", parts: values.map((value, i) => (i ? ` · ${value}` : value)) };
+  const names = [...card.querySelectorAll("tbody>tr>:first-child")].map((cell) => squeeze((cell.querySelector("strong,a") ?? cell).textContent)).filter(Boolean);
+  const more = names.length - 1;
+  return { tone: "list", parts: more > 0 ? [names[0], ` ${plural(more, tx("and 1 more"), tx("and {0} more", more))}`] : names };
 }
 
 /** The cards a person opened, by their title: a page drawn again (its language, a save) shows them open again. */
-let opened = { route: null, titles: new Set() };
+let opened;
 /** What each folded card holds: its title's button, its line, the parts hidden while it is closed. */
 const folded = new WeakMap();
 
@@ -77,9 +79,9 @@ function draw(card, open) {
     if (!open && !el.hidden) el.setAttribute("hidden", "until-found");
     else if (open && el.getAttribute("hidden") === "until-found") el.removeAttribute("hidden");
   }
-  const { tone, text } = open ? { tone: "", text: "" } : stateOf(card);
-  parts.line.hidden = !text;
-  if (parts.line.textContent !== text) parts.line.textContent = text;
+  const { tone, parts: said } = open ? { tone: "", parts: [] } : stateOf(card);
+  parts.line.hidden = !said.length;
+  if (parts.line.textContent !== said.join("")) parts.line.replaceChildren(...said.map((text) => h("span", { text })));
   parts.line.className = `card-state${tone ? ` ${tone}` : ""}`;
   return card;
 }
@@ -88,7 +90,7 @@ function fold(card) {
   const title = titleOf(card);
   if (!title || card.hidden) return;
   const name = squeeze(title.textContent);
-  let open = folded.get(card)?.title === title ? isOpen(card) : opened.titles.has(name);
+  let open = folded.get(card)?.title === title ? isOpen(card) : opened.has(name);
   // A card drawn again by its view has a new title.
   if (folded.get(card)?.title !== title) {
     const line = h("p", { class: "card-state", id: `card-state-${++lines}`, dir: "auto" });
@@ -108,7 +110,7 @@ function fold(card) {
     told.add(error);
     open = true;
   }
-  if (open || dirty(card)) opened.titles.add(name);
+  if (open || dirty(card)) opened.add(name);
   draw(card, open || dirty(card));
 }
 let lines = 0;
@@ -117,7 +119,7 @@ const told = new WeakSet();
 
 /** Opens or closes a card as a person asks: its title stays where it is, what it opens fades in under it. */
 function show(card, open = true) {
-  opened.titles[open ? "add" : "delete"](squeeze(titleOf(card).textContent));
+  opened[open ? "add" : "delete"](squeeze(titleOf(card).textContent));
   draw(card, open);
   if (!open || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
   const { title, line } = folded.get(card);
@@ -138,8 +140,7 @@ function unfold(card) {
 /** Folds the cards of `content` while the window is a phone's. */
 export function foldCards(content) {
   if (typeof MutationObserver !== "function") return;
-  const route = content.closest("[data-route]")?.dataset.route ?? "";
-  if (opened.route !== route) opened = { route, titles: new Set() };
+  opened ??= onThisPage();
   const phone = matchMedia(PHONE);
   const watch = new MutationObserver((records) => {
     const cards = new Set();
