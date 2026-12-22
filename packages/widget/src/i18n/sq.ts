@@ -58,6 +58,8 @@ export default {
   stepHandoff: "Kontakt me një operator",
   stepPlaybook: "Konsultim i procedurës",
   stepPage: "Leximi i faqes",
+  stepOfficial: "Po kontrollohen faqet zyrtare",
+  stepLaw: "Po lexohet ligji",
   memoryTitle: "Çfarë mbaj mend",
   memoryHint: "Informacione që më keni dhënë dhe që i mbaj mend në bisedat e mëvonshme. Fshini ato që nuk dëshironi t'i mbaj mend.",
   memoryEmpty: "Ende nuk mbaj mend asgjë.",

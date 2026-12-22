@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
 
@@ -138,6 +139,7 @@ function playbookForm(x, taken = new Set()) {
             saved();
             dlg.close();
             route();
+            toast(tx("Saved at {0}", clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
             // The code name is folded away: the conflict is shown on it, with the fold open.
