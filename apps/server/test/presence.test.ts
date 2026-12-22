@@ -93,7 +93,7 @@ describe.skipIf(!DB)("available or away (postgres)", () => {
   });
 
   it("a person who answers is available until they say otherwise; keys and other roles have no state", async () => {
-    expect(await admin("GET", "/me/presence", undefined, 200, people.anna.token)).toEqual({ answers: true, away: false, awaySince: null, team: { open: true, opensAt: null, closesAt: null } });
+    expect(await admin("GET", "/me/presence", undefined, 200, people.anna.token)).toEqual({ answers: true, away: false, awaySince: null });
     expect(await admin("GET", "/me/presence", undefined, 200)).toMatchObject({ answers: false, away: false, awaySince: null });
     expect(await admin("GET", "/me/presence", undefined, 200, people.editor.token)).toMatchObject({ answers: false, away: false });
     expect(JSON.stringify(await admin("PUT", "/me/presence", { away: true }, 403))).toContain('"reason":"console_user_only"');
@@ -106,11 +106,12 @@ describe.skipIf(!DB)("available or away (postgres)", () => {
     expect(await operatorOnline(sql, tenantId)).toBe(true);
     expect((await config()).handoff.availability).toMatchObject({ open: true });
     const first = await away("anna", true);
-    expect(first).toMatchObject({ answers: true, away: true, team: { open: true } });
+    expect(first).toMatchObject({ answers: true, away: true });
+    expect(await admin("GET", "/operator-hours", undefined, 200)).toMatchObject({ visitors: { open: true } });
     expect(Date.parse(first.awaySince)).toBeLessThanOrEqual(Date.now());
     // Bruno still answers: someone is available.
     expect(await operatorOnline(sql, tenantId)).toBe(true);
-    expect(await away("bruno", true)).toMatchObject({ away: true, team: { open: false, opensAt: null, closesAt: null } });
+    expect(await away("bruno", true)).toMatchObject({ away: true });
     expect(await operatorOnline(sql, tenantId)).toBe(false);
     const cfg = await config();
     expect(cfg.handoff.availability).toMatchObject({ open: false, opensAt: null });
@@ -126,7 +127,7 @@ describe.skipIf(!DB)("available or away (postgres)", () => {
   it("available again: counted as online again, on every device of theirs", async () => {
     await away("anna", true);
     await away("bruno", true);
-    expect(await away("anna", false)).toMatchObject({ away: false, awaySince: null, team: { open: true } });
+    expect(await away("anna", false)).toMatchObject({ away: false, awaySince: null });
     expect(await operatorOnline(sql, tenantId)).toBe(true);
     expect((await config()).handoff.availability).toMatchObject({ open: true });
     expect(await admin("GET", "/operator-hours", undefined, 200)).toMatchObject({ status: { open: true }, visitors: { open: true } });

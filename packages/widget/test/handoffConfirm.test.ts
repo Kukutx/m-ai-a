@@ -1534,6 +1534,46 @@ describe("operator hours (1.0.49)", () => {
     expect(reads()).toBe(hidden + 2);
   });
 
+  /** The clock moved so that the next whole minute, when the settings are read again, comes `ms` from now. */
+  const nearMinute = (ms: number) => {
+    const real = Date.now.bind(Date);
+    const shift = 60500 - ms - (real() % 60e3);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    onTestFinished(() => clock.mockRestore());
+  };
+  const helpTabs = { features: { feedback: true, sources: true, history: true, helpCenter: true } };
+
+  it("in the chat the settings are read again at the whole minute too: the person button follows, and Home shows it on return (1.0.55)", async () => {
+    nearMinute(2000);
+    let cfg: Json = { ...closed(), ...helpTabs };
+    server({ route: (path) => (path.endsWith("/config") ? json(cfg) : undefined) });
+    const w = tab();
+    w.handle.open();
+    await until(() => w.$(".ga-ask") && row(w)?.open === "false");
+    w.$<HTMLButtonElement>(".ga-ask")!.click();
+    await until(() => !w.$(".ga-ask"));
+    // Someone switches Available on while the visitor is in the chat.
+    cfg = { ...config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN }), ...helpTabs };
+    await until(() => w.person()?.dataset.open === "true", 4000);
+    w.$$(".ga-tab")[0]!.click();
+    await until(() => w.$(".ga-ask"));
+    expect(row(w)).toEqual({ open: "true", name: IT.talkToHuman, state: OPEN });
+  });
+
+  it("in the chat, the closing time passes: at the whole minute the person button no longer says someone answers (1.0.55)", async () => {
+    nearMinute(2000);
+    let cfg: Json = { ...config({ availability: { open: true, closesAt: iso(1500) } }, { availability: OPEN }), ...helpTabs };
+    server({ route: (path) => (path.endsWith("/config") ? json(cfg) : undefined) });
+    const w = tab();
+    w.handle.open();
+    await until(() => w.$(".ga-ask") && row(w)?.open === "true");
+    w.$<HTMLButtonElement>(".ga-ask")!.click();
+    await until(() => !w.$(".ga-ask"));
+    cfg = { ...closed(), ...helpTabs };
+    await until(() => w.person()?.dataset.open === "false", 4000);
+    expect(w.person()!.getAttribute("aria-label")).toBe(`${IT.talkToHuman}. ${BACK}`);
+  });
+
   it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {
     server({ config: closed() });
     const w = tab();

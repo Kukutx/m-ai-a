@@ -9,8 +9,6 @@ import type { Context, Hono } from "hono";
 import { MyPresence, MyPresenceInput } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { forbidden } from "../../lib/errors.js";
-import { teamNow } from "../../runs/handoff.js";
-import { statusView } from "../../runs/hours.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -27,11 +25,8 @@ export function presenceRoutes(app: Hono<AppEnv>, s: Services): void {
   const view = async (c: Context<AppEnv>): Promise<MyPresence> => {
     const a = c.get("actor");
     const mine = answers(c);
-    const [[u], team] = await Promise.all([
-      mine ? sql<{ away_since: Date | null }[]>`SELECT away_since FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
-      teamNow(sql, a.tenantId, new Date()),
-    ]);
-    return { answers: mine, away: !!u?.away_since, awaySince: u?.away_since?.toISOString() ?? null, team: team ? statusView(team.status) : null };
+    const [u] = mine ? await sql<{ away_since: Date | null }[]>`SELECT away_since FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [];
+    return { answers: mine, away: !!u?.away_since, awaySince: u?.away_since?.toISOString() ?? null };
   };
 
   route(app, {
@@ -39,7 +34,7 @@ export function presenceRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. `away`: the caller said they are away (since `awaySince`); away, they do not count as online for visitors, as with the console closed. " +
         "`answers`: the caller is a console user whose role answers requests (`conversations:reply`); for others there is nothing to set. " +
-        "`team`: what visitors are told now about the general queue (null without operator hours).",
+        "What visitors are told is in the widget's config and, for the general queue, GET /v1/admin/operator-hours `visitors`.",
       auth: "admin", response: { status: 200, schema: MyPresence },
     },
     async (c) => c.json(await view(c)));

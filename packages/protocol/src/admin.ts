@@ -446,10 +446,9 @@ export type OperatorHoursInput = z.infer<typeof OperatorHoursInput>;
  * A person's own state for visitors (1.0.55, GET and PUT /v1/admin/me/presence). `away`: they said they are away (since
  * `awaySince`): they do not count as online, as with their console closed, and still see and answer requests.
  * `answers`: the caller answers requests (a console user whose role may reply); for others there is nothing to set.
- * `team`: what visitors are told now about the general queue (operator hours, and whether someone is online and not
- * away); null without operator hours (always open).
+ * What visitors are told is in the widget's config and, for the general queue, GET /v1/admin/operator-hours `visitors`.
  */
-export const MyPresence = z.object({ answers: z.boolean(), away: z.boolean(), awaySince: Timestamp.nullable(), team: OperatorHoursStatus.nullable() });
+export const MyPresence = z.object({ answers: z.boolean(), away: z.boolean(), awaySince: Timestamp.nullable() });
 export type MyPresence = z.infer<typeof MyPresence>;
 
 /** PUT /v1/admin/me/presence: away, or available again. */

@@ -529,6 +529,7 @@ class App {
     // Desktop opens from the visitor take focus into the view (see focusView).
     const desktop = !this.ctx.options.inline && !auto && !this.mediaFull?.matches && !this.mediaCoarse?.matches;
     this.opened = true;
+    this.teamClock();
     chat.human.look(!document.hidden);
     // The host page may have changed its colours since the last time.
     this.applyTheme();
@@ -649,6 +650,7 @@ class App {
   private close() {
     if (!this.opened || this.ctx.options.inline) return;
     this.opened = false;
+    clearTimeout(this.teamTimer);
     this.resumed = false;
     this.gateSeq++;
     this.decided();
@@ -1305,13 +1307,15 @@ class App {
   }
 
   /**
-   * While the start screen's team row is in view on a visible page (1.0.55): the settings read again at the next whole
-   * minute (`now`: at once), so the row follows who is online and its day stays right; midnight and the hours' opening
-   * and closing fall on a whole minute in any time zone.
+   * While the panel is open on a visible page with operator hours and nothing asked (1.0.55): the settings read again at
+   * the next whole minute (`now`: at once), whatever the view, so the start screen's row and the person button follow who
+   * is online and their times and days stay right; midnight and the hours' opening and closing fall on a whole minute in
+   * any time zone. Closed, hidden or asked: nothing is read.
    */
   private teamClock(now = false) {
     clearTimeout(this.teamTimer);
-    const shown = () => this.opened && !document.hidden && !!this.body.querySelector(".ga-team:not([hidden])");
+    const { human } = this.chat;
+    const shown = () => this.opened && !document.hidden && !human.pending && human.mode !== "human" && !!availability(this.env);
     if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
   }
 
