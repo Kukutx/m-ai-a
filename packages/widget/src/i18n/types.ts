@@ -96,6 +96,8 @@ export interface Strings {
   valueYes: string;
   valueNo: string;
   declined: string;
+  /** On an action's step (1.0.56): it was sent, but whether it went through is not known. Of the outcome, not of the visitor's answer. */
+  unsure: string;
   approved: string;
   related: string;
   handoffFailed: string;
@@ -289,6 +291,8 @@ export interface Strings {
   handoffWaitingFor: string;
   /** Above the input instead, while nobody from the team can answer now or the request has no limit (1.0.54): it waits for the team, nobody is waited for. */
   requestLeft: string;
+  /** The same for a request to a group (1.0.56): `{team}`, its name. */
+  requestLeftTo: string;
   /** The input's placeholder while a request is left for the team and the visitor has not written since (1.0.54): an invitation, no promise. */
   writeNeed: string;
   /** The strip's button that cancels a waiting request (1.0.54; the server's `handoff.cancel`, in the request's language). */
@@ -358,6 +362,13 @@ export interface Strings {
   keepAskNo: string;
   keepAskOwn: string;
   keepAskReplaces: string;
+  /**
+   * Last in that card's line while a request left for the team waits (1.0.56): neither answer cancels it; and, unless the
+   * visitor left a contact, where its reply can be read if the conversation is not kept. Both name what they speak of, no
+   * pronoun: the sentences before them speak of the conversation by one.
+   */
+  keepAskLeft: string;
+  keepAskTab: string;
   /** A conversation opened from History or the start screen is gone on the server (deleted, or past its retention; 1.0.55). */
   conversationGone: string;
 }
