@@ -38,13 +38,16 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-/** Six conversations, answered in the browser: titles from one word to a whole question, whatever the other specs left here. */
-async function withConversations(page) {
+/**
+ * Six conversations, answered in the browser: titles from one word to a whole question, whatever the other specs left
+ * here. In the one at `waiting` the visitor asked for a person.
+ */
+async function withConversations(page, waiting = 2) {
   const { widgetId } = seed(preview.state);
   const titles = ["Opening hours", "Which documents do I need to renew the identity card of a minor?", "Hi", null, "Where can I pay the school canteen", "Garden waste"];
   const items = titles.map((title, i) => {
     const at = new Date(Date.UTC(2026, 10, 28, 9, 41) - i * 3_700_000).toISOString();
-    return { id: `conv_fit_${i}`, assistantId: "asst_fit", widgetId, subjectId: `visitor-fit-${i}`, subjectKind: "anonymous", title, messageCount: 2 + i, handoffRequestedAt: i === 2 ? at : null, metadata: {}, createdAt: at, updatedAt: at };
+    return { id: `conv_fit_${i}`, assistantId: "asst_fit", widgetId, subjectId: `visitor-fit-${i}`, subjectKind: "anonymous", title, messageCount: 2 + i, handoffRequestedAt: i === waiting ? at : null, metadata: {}, createdAt: at, updatedAt: at };
   });
   await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items, nextCursor: null } }));
 }
@@ -132,7 +135,8 @@ for (const [width, height, text] of [
 test("390 px, text at 125 %: a conversation is three lines at most, with its site's whole name", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
-  await withConversations(page);
+  // The longest title, with a mark beside it on a wider screen.
+  await withConversations(page, 1);
   await signIn(page);
   await openFromMenu(page, "conversations");
   const rows = await page.getByRole("list", { name: /^(Conversations|Conversazioni)$/ }).locator(":scope > li").evaluateAll((items) =>
@@ -156,6 +160,8 @@ test("390 px, text at 125 %: a conversation is three lines at most, with its sit
   );
   expect(rows.length).toBe(6);
   expect(rows.filter((r) => r.lines > 3 || r.cut.length)).toEqual([]);
+  // How many messages it has is said where it is opened.
+  await expect(page.locator("main li").filter({ visible: true }).filter({ hasText: /Messages|Messaggi/ })).toHaveCount(0);
 });
 
 /**
