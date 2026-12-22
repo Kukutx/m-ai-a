@@ -67,6 +67,7 @@ export default {
   valueYes: "Так",
   valueNo: "Ні",
   declined: "Не дозволено",
+  unsure: "Результат не підтверджено",
   approved: "Дозволено",
   related: "Пов’язані запитання",
   handoffFailed: "Не вдалося зв’язатися з оператором. Спробуйте ще раз.",

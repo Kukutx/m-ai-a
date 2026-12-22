@@ -67,6 +67,7 @@ export default {
   valueYes: "Sì",
   valueNo: "No",
   declined: "Non consentita",
+  unsure: "Esito non confermato",
   approved: "Consentita",
   related: "Domande correlate",
   handoffFailed: "Non è stato possibile contattare un operatore. Riprovare tra poco.",

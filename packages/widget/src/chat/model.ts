@@ -4,8 +4,8 @@ import type { Citation, Message } from "@m-ai-a/protocol";
 export interface ToolChip {
   callId: string;
   title: string;
-  /** `stopped`: still under way or waiting when the answer was stopped (not done). */
-  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
+  /** `stopped`: still under way or waiting when the answer was stopped (not done). `unknown`: it may have been done or not. */
+  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped" | "unknown";
 }
 
 /**

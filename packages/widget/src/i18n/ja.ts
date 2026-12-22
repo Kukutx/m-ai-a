@@ -67,6 +67,7 @@ export default {
   valueYes: "はい",
   valueNo: "いいえ",
   declined: "拒否しました",
+  unsure: "結果未確認",
   approved: "許可しました",
   related: "関連する質問",
   handoffFailed: "チームに連絡できませんでした。もう一度お試しください。",

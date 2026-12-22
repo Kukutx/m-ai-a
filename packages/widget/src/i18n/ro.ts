@@ -67,6 +67,7 @@ export default {
   valueYes: "Da",
   valueNo: "Nu",
   declined: "Nepermisă",
+  unsure: "Rezultat neconfirmat",
   approved: "Permisă",
   related: "Întrebări similare",
   handoffFailed: "Nu a fost posibilă contactarea unui operator. Încercați din nou.",

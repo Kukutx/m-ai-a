@@ -67,6 +67,7 @@ export default {
   valueYes: "是",
   valueNo: "否",
   declined: "已拒绝",
+  unsure: "结果未确认",
   approved: "已允许",
   related: "相关问题",
   handoffFailed: "无法联系工作人员，请重试。",
