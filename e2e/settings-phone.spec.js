@@ -164,16 +164,27 @@ test("what an owner must act on is open and in view when the console opens at Se
 });
 
 test("a closed card's line is one line, two for a warning, its second value whole; its fields are no stops of the keyboard", async ({ page }) => {
-  const lines = await shown(page).locator(".card-fold:not(.open) .card-state:not([hidden])").evaluateAll((els) =>
-    els.map((el) => {
-      const one = parseFloat(getComputedStyle(el).lineHeight);
-      const second = el.children[1];
-      const inSight = second && second.getBoundingClientRect().top < el.getBoundingClientRect().bottom - 2;
-      return { says: el.textContent, rows: Math.round(el.getBoundingClientRect().height / one), most: el.matches(".bad,.warn,.named") ? 2 : 1, cut: Boolean(inSight && second.getBoundingClientRect().right > el.getBoundingClientRect().right + 1) };
-    }),
-  );
-  expect(lines.length).toBeGreaterThan(4);
-  expect(lines.filter((l) => l.rows > l.most || l.cut)).toEqual([]);
+  const lines = () =>
+    shown(page).locator(".card-fold:not(.open) .card-state:not([hidden])").evaluateAll((els) =>
+      els.map((el) => {
+        const one = parseFloat(getComputedStyle(el).lineHeight);
+        const second = el.matches(".bad,.warn,.named") ? null : el.children[1];
+        const inSight = second && second.getBoundingClientRect().top < el.getBoundingClientRect().bottom - 2;
+        const whole = second && second.scrollWidth <= second.clientWidth + 1 && second.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1;
+        return { says: el.textContent, rows: Math.round(el.getBoundingClientRect().height / one), most: el.matches(".bad,.warn,.named") ? 2 : 1, second: inSight ? (whole ? "whole" : "cut") : "out of sight" };
+      }),
+    );
+  // At every width of a phone: a value that stops fitting leaves the line, it is never cut.
+  const seconds = new Set();
+  for (let width = 430; width >= 320; width -= 10) {
+    await page.setViewportSize({ width, height: 844 });
+    const now = await lines();
+    expect(now.length).toBeGreaterThan(4);
+    expect(now.filter((l) => l.rows > l.most || l.second === "cut"), `${width} px`).toEqual([]);
+    for (const l of now) seconds.add(l.second);
+  }
+  expect([...seconds].sort()).toEqual(["out of sight", "whole"]);
+  await page.setViewportSize({ width: 390, height: 844 });
   // From the first card's title, Tab goes from title to title.
   await head(page, "set-data").focus();
   const stops = [];
