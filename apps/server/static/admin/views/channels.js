@@ -454,7 +454,18 @@ export async function channels(main) {
                       // Delete keep their words.
                       // The sliders of Settings: the wrench is MCP servers' «Tools».
                       rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
+                      // With fields to fill in, «Switch on» opens the window at the first of them, marked, as its own button does.
+                      write && c
+                        ? switchButton(w, c, adapterOf(c.provider), {
+                            done: () => route(),
+                            inRow: true,
+                            beforeOn: async () => {
+                              if (!c.missing?.length) return true;
+                              edit(w, "missing")();
+                              return false;
+                            },
+                          })
+                        : null,
                       write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
                         ? h("button", {
@@ -674,7 +685,8 @@ export function settingRows(adapter, c, write) {
 
 /**
  * The connection: fields from the adapter, the address to paste at the provider, how answers read, and the state.
- * `at`: "readiness" opens it at its readiness check (below the settings).
+ * `at`: "readiness" opens it at its readiness check (below the settings); "missing" at the first field still to fill
+ * in before switching on.
  */
 function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
@@ -712,6 +724,11 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // The settings as last saved, to tell values typed since (a check or test tries what the form shows, saved or not).
   const settingsNow = () => JSON.stringify(values().settings);
   let savedSettings = settingsNow();
+  // The choices as last saved: one changed since may change which fields are required (a check by header needs no app
+  // secret), which only the server knows (see requiredNow).
+  const choicesNow = () => JSON.stringify([...inputs].filter(([f]) => f.kind === "choice").map(([, input]) => input.value));
+  let savedChoices = choicesNow();
+  let savedSecrets = c?.secrets ?? {};
   // The widget's revision this form started from: a save over a newer one is asked about first (see savedMeanwhile).
   const base = { revision: w.revision };
   /** Saves the form; null when someone else saved the widget meanwhile and the person chose not to save over it. */
@@ -727,7 +744,9 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     // Saved secrets are not typed again: their boxes say they are saved.
     for (const [f, input] of inputs) if (f.kind === "secret") input.value = "";
     markSaved(saved);
+    savedSecrets = saved.secrets ?? {};
     savedSettings = settingsNow();
+    savedChoices = choicesNow();
     clean();
     return saved;
   };
@@ -747,11 +766,36 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
   const badge = h("span", {}, stateBadge(c));
-  // The fields still to fill in as last saved: «Switch on» becomes the main action once each of them holds something.
+  // The fields still to fill in as last saved, among them those that only the settings require (the server's list).
   let missingNow = c?.missing ?? [];
   const filled = (n) => {
-    const input = [...inputs].find(([f]) => f.name === n)?.[1];
-    return !!input && (input.type === "checkbox" ? input.checked : input.value.trim() !== "");
+    const entry = [...inputs].find(([f]) => f.name === n);
+    if (!entry) return false;
+    const [f, input] = entry;
+    // A saved secret's empty box keeps it.
+    if (f.kind === "secret" && savedSecrets[n]) return true;
+    return input.type === "checkbox" ? input.checked : input.value.trim() !== "";
+  };
+  // «Switch on» is the main action once every field required now holds something: each one the provider always needs,
+  // emptied since or not, and those the settings needed at the last save, unless a choice changed since (pressed, it
+  // checks by itself and says what is missing).
+  const requiredNow = () => [
+    ...[...inputs].filter(([f]) => f.required).map(([f]) => f.name),
+    ...(choicesNow() === savedChoices ? missingNow : []),
+  ];
+  /** Each field still to fill in marked where it is, as a server's error about a field is, and the first one shown. */
+  const showMissing = (missing) => {
+    missingLine.hidden = !missing.length;
+    if (!missing.length) return;
+    missingLine.textContent = missingText(missing);
+    for (const [f, input] of inputs) if (missing.includes(f.name)) markField(input, tx("Required to switch the channel on."));
+    const first = [...inputs].find(([f]) => missing.includes(f.name))?.[1];
+    if (first) {
+      const fold = first.closest("details");
+      if (fold) fold.open = true;
+      first.focus();
+      first.scrollIntoView({ block: "center" });
+    }
   };
   const beforeOn = async () => {
     out.replaceChildren();
@@ -760,19 +804,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     badge.replaceChildren(stateBadge(saved));
     missingNow = saved.missing;
     switchOn?.classList.toggle("primary", !saved.missing.length);
-    missingLine.hidden = !saved.missing.length;
-    if (!saved.missing.length) return true;
-    missingLine.textContent = missingText(saved.missing);
-    // Each field still empty is marked where it is, as a server's error about a field is.
-    for (const [f, input] of inputs) if (saved.missing.includes(f.name)) markField(input, tx("Required to switch the channel on."));
-    const first = [...inputs].find(([f]) => saved.missing.includes(f.name))?.[1];
-    if (first) {
-      const fold = first.closest("details");
-      if (fold) fold.open = true;
-      first.focus();
-      first.scrollIntoView({ block: "center" });
-    }
-    return false;
+    showMissing(saved.missing);
+    return !saved.missing.length;
   };
   // The State box's buttons wrap their words within it on a phone with larger text, instead of passing its edge.
   const fits = "white-space:normal;max-width:100%;text-align:start";
@@ -911,9 +944,15 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
-  // Off with fields to fill in: «Switch on» turns primary as they are typed (it saves first), quiet again if one is emptied.
-  if (switchOn && !c.enabled && !c.secretsUnreadable) form.addEventListener("input", () => switchOn.classList.toggle("primary", missingNow.every(filled)));
+  // Off: «Switch on» turns primary as the required fields are typed (it saves first), quiet again if one is emptied.
+  if (switchOn && !c.enabled && !c.secretsUnreadable) {
+    const follow = () => switchOn.classList.toggle("primary", requiredNow().every(filled));
+    form.addEventListener("input", follow);
+    form.addEventListener("change", follow);
+  }
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
+  // Opened by a row's «Switch on» with fields to fill in: the first of them, marked, as the window's own button shows it.
+  if (at === "missing" && write) showMissing(c?.missing ?? []);
   if (at === "readiness") {
     // At its start, the heading with the focus. Its items load after the form opens: until then the box keeps the
     // dialog's height, so the heading reaches the top at once and stays there when they are listed. What loaded
