@@ -28,6 +28,7 @@ import { streamIds } from "../src/lib/streamIds.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -776,7 +777,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded", "succeeded"]);
     expect(await sql`SELECT failures FROM operator_push_devices WHERE id = ${annas!.id}`).toEqual([{ failures: status === 429 ? 0 : 1 }]);
     // Taken this time: told once, and only that computer.
-    await sql`UPDATE jobs SET status = 'queued', run_after = now(), payload = payload - 'told' WHERE id = ${next.id}`;
+    await sql`UPDATE jobs SET run_after = now(), payload = payload - 'told' WHERE id = ${next.id}`;
+    await putJobBack(sql, next.id, "queued");
     to.length = 0;
     services.clear();
     now = 201;
@@ -825,7 +827,7 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       expect(received).toHaveLength(1);
       // One the newer did not tell (it was in its quiet time, say) is told by the older.
       await sql`UPDATE jobs SET payload = payload - 'told' WHERE type = 'operator_alert'`;
-      await sql`UPDATE jobs SET status = 'queued', run_after = now() WHERE id = ${first.id}`;
+      await putJobBack(sql, first.id, "queued");
       expect(await w.tick()).toBe(true);
       expect(received).toHaveLength(2);
     } finally {
