@@ -51,7 +51,7 @@ test("Actions and MCP servers: a name's format under it, said once: the error ta
     const name = dlg.getByRole("textbox", { name: label, exact: true });
     // The field around it (a «has» locator is read from inside the field, so not through the dialog's).
     const box = dlg.locator(".fm-field", { has: page.getByRole("textbox", { name: label, exact: true }) });
-    const hint = box.locator(".hint");
+    const hint = box.locator(".hint:not([data-field-error])");
     // Before anything is typed: the format in sight under the field.
     await expect(hint, route).toBeVisible();
     await expect(hint, route).toContainText(route === "mcp" ? "lowercase letters, digits and _" : rule);
