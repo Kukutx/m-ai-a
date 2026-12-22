@@ -886,7 +886,7 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
 test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letters, an action's name), never under Actions' pinned buttons at 1024 px, inside the card at 390 px", async ({ page, request }) => {
   const tool = "cerca_pratica_anagrafica";
   const short = `righe_${stamp()}_polifunzionale`;
-  const long = `righe_${stamp()}_`.padEnd(64, "polifunzionale");
+  const long = `righe_lungo_${stamp()}_`.padEnd(64, "polifunzionale");
   const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `tools${stamp().slice(-6)}`, title: "Righe tools desk", url: "http://127.0.0.1:9/mcp" } })).json();
   const actions = [];
   for (const name of [short, long]) actions.push(await (await request.post("/v1/admin/actions", { headers: auth(), data: { name, title: `Righe ${name.length}`, description: "Finds a request by its number.", url: "https://api.example.com/requests/{requestId}", method: "GET" } })).json());
