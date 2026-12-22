@@ -89,14 +89,17 @@ describe("the source form", () => {
     for (const name of ["Items path (optional)", "Text field"]) expect(screen.getByRole("textbox", { name })).toBeTruthy();
   });
 
-  it("says beside Test why it is off until there is an address", async () => {
+  it("Test, pressed with no address, says so on the URL field and focuses it; typed, the message goes", async () => {
     await newSource("api");
     const test = screen.getByRole("button", { name: "Test" }) as HTMLButtonElement;
-    expect(test.disabled).toBe(true);
-    expect(described(test)).toEqual(["Write the URL first."]);
-    fireEvent.change(screen.getByRole("textbox", { name: "URL" }), { target: { value: "https://example.com/api/v1/news" } });
     expect(test.disabled).toBe(false);
-    expect(test.getAttribute("aria-describedby")).toBeNull();
+    fireEvent.click(test);
+    const url = screen.getByRole("textbox", { name: "URL" });
+    await waitFor(() => expect(document.activeElement).toBe(url));
+    expect(described(url)).toContain("Write the URL to test.");
+    expect(api).not.toHaveBeenCalled();
+    fireEvent.change(url, { target: { value: "https://example.com/api/v1/news" } });
+    expect(described(url)).not.toContain("Write the URL to test.");
   });
 
   it("opens the fold when the server refuses a value in it, and focuses that value", async () => {
@@ -117,7 +120,7 @@ describe("the source form", () => {
     show(<SourceDialog source={saved} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />);
     await screen.findByRole("textbox", { name: "URL" });
     expect(screen.queryByRole("note")).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Signed-in visitors only" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Anyone signed in" }));
     const note = await screen.findByRole("note");
     expect(note.textContent).toContain("Changing who can read it applies to all stored documents immediately.");
     expect(described(screen.getByRole("radiogroup"))).toEqual(["Changing who can read it applies to all stored documents immediately."]);

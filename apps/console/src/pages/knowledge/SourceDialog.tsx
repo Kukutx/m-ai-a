@@ -1,13 +1,12 @@
 /**
  * Add a source, or change one (views/knowledge.js sourceForm and sourceEdit). C07: the address first, with the name
- * taken from it until the person writes one; who may read it as a choice of every visitor, signed-in visitors or some
- * access groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
+ * taken from it until the person writes one; who may read it as a choice of everyone, anyone signed in or only these
+ * groups; the update interval in words. A save someone else's save overtook (409 `changed`) keeps what was
  * typed and offers to reload the source with this person's changes put back on it.
  */
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SOURCE_DESCRIPTION_MAX, SOURCE_MAX_PAGES, type KnowledgeSource } from "@m-ai-a/protocol";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
@@ -15,12 +14,12 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Info } from "lucide-react";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { useKnowledgeRights } from "./rights";
+import { ANSWERS_FIRST } from "./answers/words";
 import { Advanced, FORM_STACK, FormRow, Note } from "../../shell/form";
 import { AreaField, fieldId, focusRefused, labelsIn, refusedOf, SelectField, TextField, type Refused } from "../../shell/formFields";
 import { ApiAdvanced, ApiSettings, FeedAdvanced, FeedSettings, isBasicPath } from "./SourceSettings";
@@ -63,6 +62,11 @@ export function SourceDialog({
   const [named, setNamed] = React.useState(editing);
   const [headersWrong, setHeadersWrong] = React.useState(false);
   const [reloaded, setReloaded] = React.useState(false);
+  /** Test pressed with no address (counted): said on the URL field, which then takes the focus. */
+  const [noUrl, setNoUrl] = React.useState(0);
+  React.useEffect(() => {
+    if (noUrl) document.getElementById(fieldId(FORM, "url"))?.focus();
+  }, [noUrl]);
   /** The form's own names of its fields, read when a save is refused, for the sentences about them. */
   const [labels, setLabels] = React.useState<Record<string, string>>({});
   const content = React.useRef<HTMLDivElement>(null);
@@ -127,18 +131,29 @@ export function SourceDialog({
   };
 
   const close = () => guard.leave(onClose);
-  const typeHints: Partial<Record<SourceType, string>> = {
-    manual: t("Upload files or push documents through the API after adding the source."),
-    answers: t("Questions with the answer your team checked. Assistants follow them over other sources."),
-    api: t("The address of a JSON API (GET). Each item of the list it returns becomes a document; items removed from the API are removed here at the next sync."),
-    suggestions: t(
-      "The address of a JSON list of suggested questions, such as a portal's most searched pages. Its items are never searched: an assistant shows them under Suggested questions, Also show, when its sources answer them.",
-    ),
+  // What the kind chosen is, in one line under it; how it works behind «?» (docs/console-texts.md rules 2 and 3).
+  const typeHints: Partial<Record<SourceType, [string, string?]>> = {
+    manual: [t("Upload files or push documents through the API after adding the source.")],
+    answers: [t(ANSWERS_FIRST)],
+    api: [
+      t("Each item of a JSON list becomes a document."),
+      t("The address answers a GET request with JSON. Items removed from the API are removed here at the next sync."),
+    ],
+    suggestions: [
+      t("Questions offered to visitors, never searched."),
+      t("A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them."),
+    ],
   };
-  const urlPlaceholder = api_ ? "https://example.com/api/v1/news" : feed ? "https://example.com/api/content-feed/v1/ricerche_popolari" : "https://example.com/help/";
+  // Short enough to show whole, with room to spare, on a phone with large text (390 px at 125 %): «example.org» is as
+  // reserved as «example.com» (RFC 2606) and narrower. The hint says the rest.
+  const urlPlaceholder = api_ || feed ? "https://example.org/api" : "https://example.org";
   const urlHint: Partial<Record<SourceType, [string, string?]>> = {
     website: [t("The start page: links are followed on the same site, under its folder."), t("Pages that robots.txt excludes are skipped.")],
     sitemap: [t("A sitemap.xml or llms.txt file.")],
+    suggestions: [
+      t("At most 100 items are read, by rank."),
+      t("An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days."),
+    ],
   };
   const sync = syncChoices({ t, lang }, form.sync, feed);
   const wide = api_ || feed;
@@ -162,21 +177,16 @@ export function SourceDialog({
                   onChange={(v) => setForm((f) => withType(f, v))}
                   options={SOURCE_TYPES.map(([v, l]) => [v, t(l), readsWithHeaders(v) && !rights.editApi] as const)}
                   aria-describedby={rights.editApi ? undefined : "source-api-note"}
+                  hint={typeHints[type]?.[0]}
+                  more={typeHints[type]?.[1]}
                   refused={refused}
                 />
               )}
               {editing || rights.editApi ? null : (
                 <p id="source-api-note" className="text-sm text-muted-foreground">
-                  {t("API (JSON) sources keep the credentials of another service, which the server then calls: only the Owner and Admin roles can add, change or test them.")}{" "}
-                  {t("The same holds for feeds of suggested questions, whose items every visitor sees.")}
+                  {t("API sources and feeds: only Owners and Admins can add, change or test them.")}
                 </p>
               )}
-              {!editing && typeHints[type] ? (
-                <Alert>
-                  <Info />
-                  <AlertDescription>{typeHints[type]}</AlertDescription>
-                </Alert>
-              ) : null}
               {pushed ? null : (
                 <TextField
                   form={FORM}
@@ -191,7 +201,7 @@ export function SourceDialog({
                   onChange={(url) => set(named ? { url } : { url, name: nameFromAddress(url) })}
                   hint={urlHint[type]?.[0]}
                   more={urlHint[type]?.[1]}
-                  refused={refused}
+                  refused={noUrl && !form.url.trim() ? new Map(refused).set("url", t("Write the URL to test.")) : refused}
                 />
               )}
               <TextField
@@ -235,6 +245,7 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
               {feed ? (
@@ -246,6 +257,7 @@ export function SourceDialog({
                   currentUrl={form.url}
                   headersWrong={headersWrong}
                   refused={refused}
+                  onNoUrl={() => setNoUrl((n) => n + 1)}
                 />
               ) : null}
               {/* What every crawled source has, then what an API or a feed has, with a good default: the same place
@@ -321,7 +333,7 @@ export function SourceDialog({
 /** Headers typed that are not a JSON object of texts: shown on the field, nothing is sent. */
 class HeadersError extends Error {}
 
-/** Who may read a source (C07): every visitor, signed-in visitors only, or the access groups written. */
+/** Who may read a source (C07), in the glossary's words (docs/console-texts.md rule 8), as the classic console says it. */
 function AccessField({
   form,
   opened,
@@ -345,9 +357,9 @@ function AccessField({
       <RadioGroup value={form.access} onValueChange={(v) => set({ access: v as SourceForm["access"] })} aria-describedby={changing ? "source-access-note" : undefined}>
         {(
           [
-            ["public", t("Every visitor")],
-            ["users", t("Signed-in visitors only")],
-            ["groups", t("Only some access groups")],
+            ["public", t("Everyone")],
+            ["users", t("Anyone signed in")],
+            ["groups", t("Only these groups")],
           ] as const
         ).map(([v, label]) => (
           <div key={v} className="flex items-center gap-2">

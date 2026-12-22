@@ -65,7 +65,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             }}
             options={assistants.map((a) => [a.id, a.name] as const)}
           />
-          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("A question visitors ask")} value={question} onChange={setQuestion} />
+          <TextField form={FORM} path="q" label={t("Question")} type="search" required autoFocus placeholder={t("When are you open?")} value={question} onChange={setQuestion} />
           <TextField
             form={FORM}
             path="access"
@@ -73,7 +73,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             placeholder="staff, hr"
             value={groups}
             onChange={setGroups}
-            hint={t("Comma-separated. Without them, only what every visitor may read is searched.")}
+            hint={t("Comma-separated. Empty: only what everyone may read.")}
           />
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">
