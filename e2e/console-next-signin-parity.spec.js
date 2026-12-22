@@ -52,7 +52,7 @@ const COMMON = {
   sub: [".login-card > .login-sub", ".signin-sub"],
   foot: [".login-foot", ".signin-foot", { text: false }],
   powered: [".login-powered", ".signin-powered"],
-  language: [".login-lang", '.signin-foot-row [data-variant="field"]', { text: false }],
+  language: [".login-lang select", '.signin-foot-row [data-variant="field"]', { text: false }],
   panel: [".login-mascot", ".signin-panel"],
   picture: [".login-mascot img", ".signin-panel img"],
 };
@@ -70,6 +70,7 @@ const STEPS = {
     ...COMMON,
     back: [".login-back", ".signin-back button", { ink: true }],
     account: [".login-account", ".signin-account"],
+    who: [".login-account strong", ".signin-account strong"],
     code: ['.login-card input[name="code"]', '.signin-body input[name="code"]'],
     submit: ['.login-card form button[type="submit"]', '.signin-body form button[type="submit"]'],
     recovery: [".login-links button", "[data-other-code] button", { ink: true }],
@@ -214,6 +215,8 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     await Promise.all([...document.images].map((i) => i.decode().catch(() => undefined)));
     document.activeElement?.blur();
   });
+  // Nor a control under the mouse, left where the last button was pressed.
+  await page.mouse.move(0, 0);
   await page.waitForTimeout(300);
   return { page, context };
 }
@@ -237,13 +240,13 @@ const read = (page, parts, which) =>
           const el = document.querySelector(places[which]);
           // The words' own box: from the first letter to the last, whatever holds them.
           const words = [];
-          if (el && places[2]?.ink) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
+          if (el) for (let w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) words.push(n);
           const range = document.createRange();
           if (words.length) {
             range.setStart(words[0], 0);
             range.setEnd(words.at(-1), words.at(-1).length);
           }
-          const box = words.length ? range.getBoundingClientRect() : el?.getBoundingClientRect();
+          const box = words.length && places[2]?.ink ? range.getBoundingClientRect() : el?.getBoundingClientRect();
           if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return [part, null];
           const s = getComputedStyle(el);
           const field = el.matches("input");
@@ -256,7 +259,14 @@ const read = (page, parts, which) =>
               box: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
               text,
               look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
-              colors: { text: text ? drawn(s.color) : null, surface: places[2]?.ink ? null : surface, opacity: [Number(s.opacity) * 255] },
+              // How tall its words are together: a label on two lines in one console and on one in the other shows here.
+              words: words.length && text ? range.getBoundingClientRect().height : 0,
+              colors: {
+                text: text ? drawn(s.color) : null,
+                surface: places[2]?.ink ? null : surface,
+                edge: parseFloat(s.borderTopWidth) > 0 ? drawn(s.borderTopColor) : null,
+                opacity: [Number(s.opacity) * 255],
+              },
               corner: seen && !places[2]?.ink ? parseFloat(s.borderTopLeftRadius) : 0,
             },
           ];
@@ -303,10 +313,11 @@ function differences(classic, next) {
       const d = b.box[k] - a.box[k];
       if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
+    if (Math.abs(a.words - b.words) > NEAR) out.push(`${part}: words ${a.words.toFixed(1)} px tall in /admin/, ${b.words.toFixed(1)} in /console/`);
     if (a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
     if (JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
     if (Math.abs(a.corner - b.corner) > 0.5) out.push(`${part}: corners of ${a.corner} px in /admin/, ${b.corner} px in /console/`);
-    for (const k of ["text", "surface", "opacity"]) {
+    for (const k of ["text", "surface", "edge", "opacity"]) {
       const [x, y] = [a.colors[k], b.colors[k]];
       if (x && y && x.some((v, i) => Math.abs(v - y[i]) > 3)) out.push(`${part}: ${k} ${x} in /admin/, ${y} in /console/`);
     }

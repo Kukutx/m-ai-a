@@ -494,6 +494,7 @@ label.password-field>input{grid-row:2;grid-column:1;padding-right:5.25rem}
 .login .btn:not(.primary):not(.ghost):hover{background:var(--tint)}
 .login form>div:empty,.sign-in-again form>div:empty{display:none}
 .login .login-card>.btn.block,.login .login-card>div>.btn.block,.sign-in-again .dlg-body>div>.btn.block{margin-top:.5rem}
+:is(.login .login-card,.sign-in-again .dlg-body>div)>:is(form,.totp-setup)+.btn.login-again{margin-top:1rem}
 .login form .notice,.sign-in-again form .notice{margin-bottom:0}
 /* Messages on the sign-in steps: an icon in front in the text's colour; information on the primary colour's tint, a
    warning with a bar at its start. */

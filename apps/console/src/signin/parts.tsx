@@ -38,7 +38,7 @@ export function refusal(err: unknown, t: (text: string, ...args: unknown[]) => s
 export function StartAgain({ onClick }: { onClick: () => void }) {
   const { t } = useI18n();
   return (
-    <Button wrap type="button" variant="flat" size="xl" className="mt-2 w-full" autoFocus onClick={onClick}>
+    <Button wrap type="button" variant="flat" size="xl" className="mt-2 w-full [form+&]:mt-4" autoFocus onClick={onClick}>
       {t("Back to sign-in")}
     </Button>
   );
@@ -100,7 +100,7 @@ export function AccountChip({ email, onChange }: { email: string; onChange?: () 
         <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
       </Avatar>
       <div>
-        <strong dir="auto" title={email} className="block truncate text-sm font-semibold text-heading">
+        <strong dir="auto" title={email} className="block truncate font-semibold text-heading">
           {email}
         </strong>
         <span className="text-muted-foreground">{t("Password correct")}</span>
