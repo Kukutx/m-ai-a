@@ -2,6 +2,7 @@
 // form fields, icons, theme and language pickers.
 import { LANG, LANGS, plural, setLang, tx } from "./i18n.js";
 import { brandLogos, brandName, contactHref, currentBrand, useBrand } from "./brand.js";
+import { frameBand, frameFooter, mountFrame } from "./frame.js";
 import { NEVER, changeIdentity, cookieSession, identitySignal, onIdentityChange, requestAs, sameOwner, sessionHeaders } from "./session.js";
 import { accessChoice, accessTags, askParts, groupsProblem, keyAccessTags, nameList, splitQuestion } from "./words.js";
 import { route } from "./nav.js";
@@ -327,6 +328,8 @@ const CONFLICTS = () => ({
   not_simulator: tx("Only the simulator can play a message."),
   changed: tx("This item changed while you were reading it. Close this window to see the list as it is now."),
   already_running: tx("This is already running or waiting to run. Try again once it has finished."),
+  mail_not_configured: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail."),
+  no_addresses: tx("Save the addresses first: the test goes to the saved ones."),
 });
 /** Actions only an Owner may take (403 `owner_only`, by `details.action`); without one, the admin keys of 1.0.42. */
 const OWNER_ONLY = () => ({
@@ -398,6 +401,13 @@ const REASONS = {
   logo_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
   logo_size: (f) => tx("{0}: the image is too large.", f),
   logo_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  // The consoles' frame (1.0.55): its pictures, the band's colour and the logos' names.
+  image_type: (f) => tx("{0}: the image must be PNG, JPEG or WebP.", f),
+  image_size: (f) => tx("{0}: the image is too large.", f),
+  image_invalid: (f) => tx("{0}: the image is damaged or incomplete.", f),
+  color: (f) => tx("{0}: write a colour such as #0a6a71.", f),
+  band_contrast: (f) => tx("{0}: white text on this colour is not readable enough (at least 4.5:1).", f),
+  logo_name: (f) => tx("{0}: a logo needs its name, which is read out in its place.", f),
   unknown_feed: (f) => tx("{0}: this feed no longer exists. Choose another, or None.", f),
   // Items a list names that were deleted meanwhile, by their names in the form (see errorParts), else their ids.
   unknown_source: goneText("unknown_source"),
@@ -432,6 +442,7 @@ const REASONS = {
   hours_date: (f) => tx("{0}: not a day of the calendar.", f),
   hours_duplicate_date: (f) => tx("{0}: this day is already in the list.", f),
   hours_never_open: () => tx("Add at least one range, on a week day or a special day. To stop requests for a person altogether, turn off human handoff in the assistant."),
+  office_email: (f) => tx("{0}: write e-mail addresses such as office@example.org, one per line.", f),
   speaks_as_ai: (f) => tx("{0}: a person answers under this name: not a name for the AI assistant or a bot.", f),
   name_is_email: (f) => tx("{0}: visitors would see this e-mail address: write a name.", f),
   range_too_long: (f, d) => tx("This period is too long for these figures: at most {0} days. Choose a longer step (a day or a month) or a shorter period.", fmtNumber(d.maximum)),
@@ -1679,7 +1690,7 @@ export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
   const isForm = typeof HTMLFormElement === "function" && form instanceof HTMLFormElement;
-  // Read before busy() relabels a «Save» button «Saving…».
+  // Leaving waits for every submit but a Send, a reply emptied at once (busy() relabels only «Save», never «Send»).
   const waits = isForm && !sendsWith(form, event.submitter);
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
   if (!isForm) return run;
@@ -1909,14 +1920,19 @@ export function formActions(primary) {
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
  * --sticky-foot-h, is the room that area keeps free when a field is scrolled into view (form.css scroll-padding-bottom),
- * so a field reached with Tab is never left under it. Returns `bar`.
+ * so a field reached with Tab is never left under it. An area with more than one bar (Team, Settings: one per card)
+ * keeps the tallest one's height free, whichever changed last. Returns `bar`.
  */
 export function keepClear(bar) {
   if (typeof ResizeObserver !== "function") return bar;
+  bar.dataset.keepClear = "";
+  const areaOf = (el) => el.closest(".dlg-body") ?? document.documentElement;
   new ResizeObserver(() => {
     if (!bar.isConnected) return;
-    const area = bar.closest(".dlg-body") ?? document.documentElement;
-    area.style.setProperty("--sticky-foot-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    const area = areaOf(bar);
+    const bars = [...area.querySelectorAll("[data-keep-clear]")].filter((b) => areaOf(b) === area);
+    const tallest = Math.max(...bars.map((b) => b.getBoundingClientRect().height));
+    area.style.setProperty("--sticky-foot-h", `${Math.ceil(tallest)}px`);
   }).observe(bar);
   return bar;
 }
@@ -1974,6 +1990,7 @@ const ICONS = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   inbox: "M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6z",
   hours: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  teams: "M3 21h18M5 21V7l7-4 7 4v14M10 21v-4h4v4M9 10h2M13 10h2M9 13.5h2M13 13.5h2",
   conversations: "M4 5h16v11H9.5L5 20v-4H4z",
   insights: "M5 20V11M12 20V4M19 20v-6",
   assistants: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
@@ -2050,11 +2067,32 @@ export function supportLine(b = currentBrand()) {
   );
 }
 
+/**
+ * The installation's frame around the signed-in console (#app's .layout), or none while it is off (lib/frame.js). The
+ * sign-in page never has it. Called after the console is drawn and when the brand changes.
+ */
+export function drawFrame(b = currentBrand()) {
+  const box = document.getElementById("app")?.querySelector(":scope > .layout");
+  if (!box) return;
+  const f = b.frame;
+  const who = { name: brandName(b), subtitle: b.subtitle || tx("Admin console"), mark: brandLogos(b)[0] ?? null };
+  mountFrame(box, f ? { band: frameBand(f, who), foot: frameFooter(f, { poweredBy: b.page?.poweredByName ?? null }) } : null);
+  // On a phone the bar at the top is the band: the frame's first logo at its end.
+  const bar = box.querySelector(".mobilebar");
+  bar?.querySelector(".cf-bar-logo")?.remove();
+  if (bar && f?.bandLogo) {
+    const img = h("img", { class: "cf-bar-logo", src: f.bandLogo, alt: f.bandLogoName, decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    bar.append(img);
+  }
+}
+
 /** Uses a brand (from the server or the cache) and draws it again wherever the console shows it. */
 export function setBrand(b, slot) {
   useBrand(b, slot);
   for (const el of document.querySelectorAll(".side .brand, .mobilebar .brand")) el.replaceWith(brand(el.dataset.subtitle || undefined));
   for (const el of document.querySelectorAll(".account-menu [data-support], .login [data-support]")) el.replaceWith(supportLine());
+  drawFrame();
   // The sign-in page draws its own parts again (lib/signin.js).
   document.dispatchEvent(new Event("m-ai-a-brand"));
 }

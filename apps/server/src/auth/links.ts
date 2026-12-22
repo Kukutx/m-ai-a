@@ -2,7 +2,9 @@
  * Set-password links: 32 random bytes, only their SHA-256 stored; single use (one conditional update);
  * an invitation lasts 72 hours, a reset 30 minutes; a new link for a person ends their older ones.
  * The token travels in the address's fragment (`/admin/#/set-password?token=…`), so it never reaches
- * server logs or a Referer.
+ * server logs or a Referer. A link asked for from the new console (CONSOLE_PREVIEW) opens there instead
+ * (`/console/#/set-password?token=…`); every other link, and every link while the preview is off, opens the
+ * classic console, which every installation serves.
  */
 import type { Sql } from "../db/pool.js";
 import { sha256 } from "../lib/crypto.js";
@@ -14,7 +16,11 @@ type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export type LinkPurpose = keyof typeof LINK_SECONDS;
 
-export const linkUrl = (publicBaseUrl: string, token: string) => `${publicBaseUrl.replace(/\/+$/, "")}/admin/#/set-password?token=${encodeURIComponent(token)}`;
+/** The console a link opens in: the classic one (/admin/) or the new one (/console/, a preview). */
+export type LinkConsole = "classic" | "new";
+
+export const linkUrl = (publicBaseUrl: string, token: string, console: LinkConsole = "classic") =>
+  `${publicBaseUrl.replace(/\/+$/, "")}/${console === "new" ? "console" : "admin"}/#/set-password?token=${encodeURIComponent(token)}`;
 
 /** A new link for `userId`; it replaces the person's older one (one row per person, in one statement). */
 export async function issueLink(tx: Tx, userId: string, purpose: LinkPurpose, createdBy: string): Promise<{ token: string; expiresAt: Date }> {

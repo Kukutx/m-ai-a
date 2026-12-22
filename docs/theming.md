@@ -183,6 +183,7 @@ Saved per widget (console, or `theme` in the admin API). Empty or absent means t
 | `privacyAck` | `{ enabled, texts, reaskDays, alsoBefore }`: visitors acknowledge the privacy notice before their first question or file, in a short block above the input box (not a consent); `alsoBefore` (`conversation`, `search`; none by default) asks for it before a new conversation or a search too. Needs `privacyUrl`. See [api.md](api.md#privacy-acknowledgement). |
 | `feedbackStyle`, `messageMeta`, `messageMetaShow`, `sections` | Layout variants (above). |
 | `resumeConversation`, `resumeAfterMinutes` | Opening the chat again with a conversation on this device (1.0.50): `new` (absent, since 1.0.54), `ask` or `continue`, see [privacy](privacy.md#opening-the-chat-again). |
+| `keepAskQuestion`, `keepAskText`, `keepAskYes`, `keepAskNo`, `keepAskReplaces` | The texts of the question at the first close (`features.keepAsk`, 1.0.55), instead of the built-in ones in the visitor's language: the question (up to 140 characters; `{n}` stands for the days kept), the line under it (300), the two buttons (40 each), and the line added when keeping it replaces the conversation kept before on the device (140; also after **Keep** in the menu). The line on the server's own keeping and the privacy notice's link always follow. Keep the advice to choose Yes only on one's own device. Versions in other languages: `texts`, as for the other texts. |
 | `zIndex`, `zIndexOpen`, `offsetX`, `offsetY` | Stacking and position (above); an embed option wins. |
 
 **Pictures in the site's colour (1.0.49).** An SVG for `headerIconUrl`, `messageIconUrl` or `welcomeImageUrl` whose styles read the CSS variable `--maia-colore` or `--ga-accent` (the M-AI-A mark's `colori-comune` files do: the ring, the dot and, in the white version, the eye's light) is drawn in the widget's accent colour, the one the button and the header use, so a new accent, a preset or the host page's own `--ga-accent` recolours it with nothing else to change, also when the accent changes on the page (an accent read from the site, the system's dark mode). In the header it stands on a round disc in the panel's colour (1.0.54), so it keeps the accent there too, also on a header in the accent (1.0.52–1.0.53 drew its parts in the header's text colour instead). Beside the answers and above the greeting it keeps the accent. An `<img>` keeps the page's CSS variables out, so the widget reads the file once per page, writes the colour on its root element and shows it from a `data:` address; as an image it still runs no script and loads nothing else. Only files on the assistant's own server or on the page's own site are read for that (a plain logo elsewhere would cost every page view a refused request): put such a file on one of them. A file on the assistant's server needs its host to allow cross-origin reads (`Access-Control-Allow-Origin`), and a page with a Content Security Policy needs `data:` in `img-src` (the assistant's host is already in its `connect-src`); where either is missing, for a file elsewhere, and for any other image (PNG, WebP, an SVG that reads neither variable), the file is shown as it is, in its own colours. Pictures such as PNG photos or the 3D mascot cannot be recoloured: use the white (`bianca`) version, which reads on any colour, or a file made for that colour; the button's picture sits on a disc and ring drawn in the accent by the widget itself.
@@ -301,6 +302,22 @@ Every text size is also multiplied by the visitor's own browser text size: the b
 (`[data-m-ai-a]{--ga-text-scale:1.1}`); the sizes themselves stay in `--ga-font-size`, `--ga-title-size` and
 `--ga-heading-size`. A value that changes nothing (`preset`, `normal`, a `fontStack` without `custom`) is left out
 of the public config, so the config of a widget without them is as before.
+
+### Larger text chosen by the visitor
+
+With `features.largerText` (1.0.55; console: *Widgets → Edit → Messages → Reading aids*; not saved, it is on with the
+`institutional` preset the widget shows, the embed's `data-preset` or else the saved one, and off with the others), the
+chat's menu offers **Text size**, before the languages: normal, large (×1.15) or extra large (×1.3). The choice is kept
+on the visitor's device with the widget's other data (in the tab only with `storage: "session"`; for the page only
+where the browser blocks the site's data) and applies on the next pages too. It sets `data-ga-text` (`large`, `larger`; absent for normal)
+on the host and `--ga-reader` to the factor, which multiplies the panel's text sizes (`--ga-fs`, `--ga-fs-sm`,
+`--ga-fs-xs`, `--ga-fs-heading`) on top of `--ga-text-scale`, and the few sizes set in pixels (the AI notice's cap,
+the Help article's and the memory's headings); the header's title, the button and its hint keep their size. A menu
+taller than the room under the header scrolls inside the panel.
+Its code, with that of answers read aloud (`features.readAloud`: a speaker button beside each answer's copy button,
+read by a voice installed on the device, in the answer's language when the server says it), is a file of its own,
+`access.<hash>.js` (about 8 KB, 3.5 KB gzip), which
+the chat UI fetches only for a widget that offers one of them.
 
 ## Stylesheets
 

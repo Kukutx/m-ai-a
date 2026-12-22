@@ -13,6 +13,7 @@ import {
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import type { Env, Nav } from "./state.js";
 
 // ------------------------------------------------------------------ speech
@@ -134,6 +135,8 @@ export class Composer {
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
+  private rtl = false;
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -306,30 +309,34 @@ export class Composer {
 
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). In full on the start screen and until
-   * the first answer is complete; then CSS folds the widget's own notice, where longer than a line (FOLD_CHARS), into one
-   * short line (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus
-   * on it. A notice the site wrote in the console is never folded (it may be one it must show).
+   * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
+   * answers; the notice comes back when the assistant does (1.0.54). In full on the start screen and until the first
+   * answer is complete; then CSS folds the widget's own notice, where longer than a line (FOLD_CHARS), into one short
+   * line (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus on
+   * it. A notice the site wrote in the console is never folded (it may be one it must show).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
+    const person = this.d.chat.human.mode === "human";
     // Not set in the console: the widget's own notice, in the visitor's language.
     const set = cfg?.assistant.disclaimer?.trim() || "";
-    const text = this.d.chat.human.mode === "human" ? "" : set || (cfg ? t.disclaimerDefault : "");
+    const text = person ? t.personFooter : set || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     const d = this.disclaimer;
     // The same notice again (each event of the conversation looks): as it is, opened or not, the focus where it was.
-    const shown = `${text}\n${privacy ?? ""}\n${t.disclaimerShort}\n${t.privacy}`;
+    const shown = `${person}\n${text}\n${privacy ?? ""}\n${t.disclaimerShort}\n${t.privacy}`;
     if (shown === this.noticeShown) return;
     this.noticeShown = shown;
     d.classList.remove("ga-full");
-    // Only the widget's own notice (none set, or the stock text saved as it is), longer than a line: a text the site
-    // wrote stays whole, a line already stays as it is.
+    // Only the widget's own AI notice (none set, or the stock text saved as it is), longer than a line: a text the site
+    // wrote stays whole, a line already stays as it is, and so does the line that a person answers.
     const own = !!set && set !== t.disclaimerDefault;
-    d.classList.toggle("ga-foldable", !own && foldWidth(text) > FOLD_CHARS);
+    d.classList.toggle("ga-foldable", !person && !own && foldWidth(text) > FOLD_CHARS);
     d.replaceChildren();
-    if (text) {
-      const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", text });
+    // The AI notice's own class only for that notice, not for the line that a person answers.
+    if (text && person) d.append(h("span", { title: text, text }));
+    else if (text) {
+      const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", title: text, text });
       // Its words drawn by CSS from its name; it opens the full text, which it names.
       const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-notice-full", html: I.info });
       short.addEventListener("click", () => {
@@ -347,12 +354,20 @@ export class Composer {
     this.notesBtn.hidden = this.disclaimer.hidden;
   }
 
-  /** The input's placeholder (and name): dictation, the person handling the chat, or the assistant. */
+  /**
+   * The input's placeholder (and name): dictation, the person handling the chat, an invitation to say what the visitor
+   * needs while their request is left for the team and they have not written since (1.0.54, in its language), or the
+   * assistant.
+   */
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
-    const { human } = this.d.chat;
+    const { human, messages } = this.d.chat;
     const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
-    this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
+    let invite = human.left;
+    for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
+    const [need, l] = invite ? this.d.env.in(human.lang) : [];
+    this.rtl = !this.recognition && !person && !!l && RTL.has(l);
+    this.input.placeholder = this.recognition ? t.listening : person || need?.writeNeed || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }
@@ -365,6 +380,7 @@ export class Composer {
       input.value = input.value.slice(0, QUESTION_MAX_CHARS);
       this.cutNotice();
     }
+    input.dir = this.rtl && !input.value ? "rtl" : "auto";
     this.fit();
     // Near the limit: how much is left.
     const n = input.value.length;
@@ -501,6 +517,8 @@ export class Composer {
     this.tick();
     dict.timer = window.setInterval(() => this.tick(), 500);
     this.d.labels();
+    // An answer read aloud stops: the microphone would hear the device's voice (access.ts).
+    window.__mAiAAccess?.stop();
     try {
       rec.start();
     } catch {
@@ -815,6 +833,15 @@ export class Composer {
     for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
     this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
     this.renderTray();
+    this.onInput();
+  }
+
+  /** The conversation deleted from this device: the words in the box, dictation, the files and a draft put away go. */
+  discard() {
+    this.stopVoice();
+    this.unhold(false);
+    this.input.value = "";
+    this.clearPending();
     this.onInput();
   }
 

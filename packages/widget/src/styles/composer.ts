@@ -68,11 +68,11 @@ export const COMPOSER = /* css */ `
 
 /* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
    at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
-.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
-.ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
+.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),calc(11.75px * var(--ga-reader,1)));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
+.ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
-.ga-disclaimer a svg,.ga-ack-text a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
+.ga-disclaimer a svg,.ga-ack-text a svg,.ga-keep-d a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
 .ga-ack{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-surface-2)}
 /* A long text scrolls on its own, so the button stays in the panel on small screens; the padding keeps the focus ring of its links whole. */
 .ga-ack-text{flex:1 1 12em;margin:-4px;padding:4px;font-size:var(--ga-fs-sm);line-height:1.45;overflow-wrap:anywhere;max-height:25vh;overflow:auto}

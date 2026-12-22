@@ -25,6 +25,20 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
     DELETE FROM memories m USING tenants t
     WHERE t.id = m.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0
       AND greatest(m.updated_at, m.last_used_at) < now() - make_interval(days => coalesce(t.retention_days, ${defaultDays}))`;
+  // An anonymous id closed to a conversation or ended (1.0.55) is kept while it owns one, or while its days run
+  // (a closure whose conversation the visitor deleted): then nothing of it is left to protect.
+  await sql`
+    DELETE FROM closed_identities ci
+    WHERE (ci.revoked_at IS NOT NULL OR ci.until <= now())
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = ci.tenant_id AND c.widget_id = ci.widget_id AND c.subject_id = ci.subject_id)`;
+  // A link between anonymous ids of one tab (1.0.55) only counts visitors: it goes once its id owns no conversation (a
+  // day after it was made, as the conversation may follow the session).
+  await sql`
+    DELETE FROM visitor_links vl
+    WHERE vl.created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM conversations c
+                      WHERE c.tenant_id = vl.tenant_id AND c.widget_id = vl.widget_id AND c.subject_id = vl.subject_id)`;
   // Recorded searches follow the conversation retention.
   await sql`
     DELETE FROM searches x USING tenants t
@@ -52,6 +66,8 @@ export async function purgeExpired(sql: Sql, defaultDays: number): Promise<numbe
   // Channels: incoming rows only stop a provider's repeated call (their text is already in the conversation), and a
   // person's thread (their address) goes once their conversations have and nothing happened within the retention period.
   await sql`DELETE FROM channel_inbound WHERE created_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
+  // An erasure's hash is kept as long as a repeat of what came before it can arrive (channels/core.ts storeIncoming).
+  await sql`DELETE FROM channel_erasures WHERE erased_at < now() - make_interval(days => ${DEDUPE_DAYS})`;
   await sql`
     DELETE FROM channel_threads x USING tenants t
     WHERE t.id = x.tenant_id AND coalesce(t.retention_days, ${defaultDays}) > 0 AND x.conversation_id IS NULL
