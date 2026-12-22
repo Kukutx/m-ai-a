@@ -332,7 +332,7 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     // An id already ended is not linked, whatever checked it before.
     const own = (subjectId: string) => ({ tenantId, widgetId, subjectId });
     const gone = await visitor(address());
-    await revokeIdentity(sql, own(gone.subjectId), await conversation(gone.token, address()));
+    await revokeIdentity(sql, own(gone.subjectId), await conversation(gone.token, address()), 7);
     await linkVisitor(sql, own(gone.subjectId), next.subjectId);
     expect(await rootOf(gone.subjectId)).toBeNull();
     // A root that moves while a link waits for its locks, and ends meanwhile: the link does not wait for the new
@@ -355,7 +355,7 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     expect(await rootOf(middle.subjectId)).toBe(first.subjectId);
     let releaseEnd!: () => void;
     const ending = sql.begin(async (tx) => {
-      await revokeIdentity(tx as never, own(first.subjectId), firstIn);
+      await revokeIdentity(tx as never, own(first.subjectId), firstIn, 7);
       await new Promise<void>((r) => (releaseEnd = r));
     });
     await sleep(300);
@@ -412,7 +412,7 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     const racingIn = await conversation(racing.token, address());
     let releaseRace!: () => void;
     const endingRace = sql.begin(async (tx) => {
-      await revokeIdentity(tx as never, own(racing.subjectId), racingIn);
+      await revokeIdentity(tx as never, own(racing.subjectId), racingIn, 7);
       await new Promise<void>((r) => (releaseRace = r));
     });
     await sleep(300);

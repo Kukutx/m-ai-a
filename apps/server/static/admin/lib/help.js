@@ -11,7 +11,6 @@ const svg = (d) => {
   el.querySelector("path").setAttribute("d", d);
   return el;
 };
-const HELP_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.4M12 16.8h.01";
 const NEW_ICON = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6h.01";
 
 /** The title of the page open, for the question's context. */
@@ -155,7 +154,7 @@ function buildPanel() {
     h(
       "div",
       { class: "help-top" },
-      h("h2", { id: "help-title" }, svg(HELP_ICON), tx("Help")),
+      h("h2", { id: "help-title" }, icon("help"), tx("Help")),
       h("button", { class: "btn icon-btn", type: "button", onclick: closePanel, "aria-label": tx("Close"), title: tx("Close") }, icon("close")),
     ),
     h("form", { class: "help-ask", onsubmit: submit }, h("label", { for: "help-q", class: "help-label", text: tx("Your question") }), input, h("button", { class: "btn primary", type: "submit", text: tx("Ask") })),
@@ -250,13 +249,13 @@ function notesBanner(info) {
 
 /** Draws the help buttons and the notice in the console's shell (admin.js calls it after drawing the shell). */
 export function mountHelp() {
-  const nav = document.querySelector(".side .nav");
-  if (nav && !document.querySelector(".side .help-open")) {
-    nav.after(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, svg(HELP_ICON), h("span", { text: tx("Help") }))));
+  const account = document.querySelector(".side .account");
+  if (account && !document.querySelector(".side .help-open")) {
+    account.before(h("div", { class: "help-entry" }, h("button", { class: "nav-item help-open", type: "button", onclick: toggleHelp }, icon("help"), h("span", { text: tx("Help") }))));
   }
   const bar = document.querySelector(".mobilebar");
   if (bar && !bar.querySelector(".help-open")) {
-    bar.append(h("button", { class: "btn ghost help-open", type: "button", "aria-label": tx("Help"), title: tx("Help"), onclick: toggleHelp }, svg(HELP_ICON)));
+    bar.append(h("button", { class: "btn ghost help-open", type: "button", "aria-label": tx("Help"), title: tx("Help"), onclick: toggleHelp }, icon("help")));
   }
   syncButtons();
   void api("GET", "/me/whats-new")

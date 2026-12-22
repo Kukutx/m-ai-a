@@ -14,8 +14,16 @@ export const clock = (d = new Date()) => d.toLocaleTimeString(LANG, { hour: "2-d
 const TOAST_MS = 5000;
 const TOAST_ACTION_MS = 9000;
 
+/** The bars with a form's Save and what they say of it: on a page, in a dialog, in a dialog with sections. */
+const BARS = ".save-bar, .form-actions, .sf-foot";
+/** Room (px) between a bar and the toast above it. */
+const ABOVE_BAR = 12;
+
 let host = null;
 let hideTimer;
+let watching = false;
+/** Tells when a form's first change after the toast is made (its data-dirty): what the toast says is over then. */
+let changes = null;
 /** Where the focus was before it went into the toast: it goes back there when the toast closes. */
 let cameFrom = null;
 const isModal = (d) => {
@@ -33,7 +41,8 @@ const toastPlace = () => [...document.querySelectorAll("dialog[open]")].filter(i
 /**
  * A short message at the bottom of the window for a few seconds (a toast), said to screen readers (announce: polite,
  * in the open dialog when there is one). `tone`: ok (a check), warn (a mark that asks to look), info. `action`:
- * { label, run } for one button in it, such as «See the answer». A new message replaces the one shown.
+ * { label, run } for one button in it, such as «See the answer». A new message replaces the one shown, and the next
+ * change in a form takes it away, so «Saved» never stands over a form changed again; one with a button stays.
  */
 export function toast(text, { tone = "ok", action = null, quiet = false } = {}) {
   if (!host) {
@@ -46,6 +55,12 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
       if (!host.contains(e.relatedTarget)) cameFrom = e.relatedTarget;
     });
     host.addEventListener("focusout", () => later(TOAST_MS));
+    if (typeof MutationObserver === "function") {
+      changes = new MutationObserver((records) => {
+        if (!host.hidden && !host.querySelector(".toast-action") && records.some((r) => r.oldValue === null && r.target.dataset.dirty)) hide();
+      });
+      changes.observe(document.body, { subtree: true, attributeFilter: ["data-dirty"], attributeOldValue: true });
+    }
   }
   settle();
   const close = h("button", { class: "toast-close", type: "button", "aria-label": tx("Close"), title: tx("Close"), text: "×", onclick: () => hide() });
@@ -57,6 +72,8 @@ export function toast(text, { tone = "ok", action = null, quiet = false } = {}) 
     : null;
   host.replaceChildren(h("div", { class: `toast ${tone}`, "data-tone": tone }, h("span", { class: "toast-mark", "aria-hidden": "true" }), h("span", { class: "toast-text", text }), act, close));
   show();
+  // What was changed before the message is not the next change.
+  changes?.takeRecords();
   // `quiet`: a status line on the page already says it (trackSave).
   if (!quiet) announce(action ? `${text} ${action.label}.` : text);
   later(action ? TOAST_ACTION_MS : TOAST_MS);
@@ -82,6 +99,40 @@ function show() {
     host.classList.add("toast-inline");
   }
   host.hidden = false;
+  host.style.removeProperty("bottom");
+  hold();
+  keepOffBars();
+  if (!watching && typeof requestAnimationFrame === "function") {
+    watching = true;
+    requestAnimationFrame(watchBars);
+  }
+}
+/** Keeps the toast where it stands now, `up` px higher, whatever bar or page comes and goes under it. */
+function hold(up = 0) {
+  const bottom = Number.parseFloat(getComputedStyle(host).bottom);
+  if (Number.isFinite(bottom)) host.style.bottom = `${bottom + up}px`;
+}
+/** On every frame while the toast shows: the page scrolls, a bar grows, a form's first change brings its bar up. */
+function watchBars() {
+  watching = !host.hidden;
+  if (!watching) return;
+  keepOffBars();
+  requestAnimationFrame(watchBars);
+}
+/**
+ * The toast covers no bar (BARS): where it would, it goes to the lowest place over none, its own (admin.css) or above a
+ * bar. It moves for nothing else.
+ */
+function keepOffBars() {
+  const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const bars = [...(host.parentNode?.querySelectorAll(BARS) ?? [])].filter((el) => !el.closest(".pending")).map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+  const now = host.getBoundingClientRect();
+  if (!bars.some((b) => over(now, b))) return;
+  host.style.removeProperty("bottom");
+  const own = host.getBoundingClientRect();
+  const places = [own.bottom, ...bars.map((b) => b.top - ABOVE_BAR).filter((y) => y < own.bottom)].sort((a, b) => b - a);
+  const free = places.find((y) => y >= own.height && !bars.some((b) => over({ left: own.left, right: own.right, top: y - own.height, bottom: y }, b)));
+  hold(own.bottom - (free ?? own.bottom));
 }
 function later(ms) {
   clearTimeout(hideTimer);
@@ -98,6 +149,13 @@ function hide() {
   // Closed from the keyboard (×, its button): the focus goes back where it was, not to the page's start.
   if (focused && cameFrom?.isConnected) cameFrom.focus();
   cameFrom = null;
+}
+/**
+ * The person goes to another page: a message of the page they leave goes with it, as «Saved.» would read as the next
+ * page's. One with a button names what it is about, and stays.
+ */
+export function leaveToast() {
+  if (host && !host.hidden && !host.querySelector(".toast-action")) hide();
 }
 /** The message shown now, if any (tests). */
 export const toastText = () => (host && !host.hidden ? (host.querySelector(".toast-text")?.textContent ?? "") : "");

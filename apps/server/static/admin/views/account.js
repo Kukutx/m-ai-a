@@ -5,7 +5,7 @@ import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
-import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely, rowAction } from "../lib/ui.js";
 import { check, field, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
@@ -25,7 +25,8 @@ const passwordInput = (autocomplete, name) => h("input", { type: "password", nam
 
 export async function account(main) {
   if (me?.type !== "user") {
-    main.append(h("div", { class: "card" }, notice(tx("You are signed in with an admin key: it has no account of its own."))));
+    // A provider's operator is a person, whose own account is elsewhere; an admin key is nobody's.
+    main.append(h("div", { class: "card" }, notice(me?.type === "operator" ? tx("You work here for the provider: your own password and two-step verification are in the provider's console.") : tx("You are signed in with an admin key: it has no account of its own."))));
     return;
   }
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
@@ -258,9 +259,9 @@ function passkeysPart(sec, keepLast, showCodes) {
         h("div", {}, h("span", { dir: "auto", text: p.name }), h("div", { class: "small muted", text: p.lastUsedAt ? tx("Added {0}, last used {1}", fmtDate(p.createdAt), fmtDate(p.lastUsedAt)) : tx("Added {0}", fmtDate(p.createdAt)) })),
         h(
           "div",
-          { class: "row" },
-          h("button", { class: "btn", type: "button", text: tx("Rename"), onclick: () => rename(p) }),
-          keepLast ? null : h("button", { class: "btn danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
+          { class: "row row-acts" },
+          rowAction("edit", tx("Rename"), { onclick: () => rename(p) }),
+          keepLast ? null : rowAction("trash", tx("Remove"), { danger: true, onclick: () => remove(p) }),
         ),
       ),
     ),
@@ -272,7 +273,7 @@ function sessionsCard(sec) {
   const rows = sec.sessions.map((s) =>
     h(
       "tr",
-      {},
+      { "data-id": s.id },
       h("td", { "data-label": tx("Signed in with") }, how(s), s.current ? h("span", { class: "badge ok", style: "margin-left:8px", text: tx("this session") }) : null),
       h("td", { class: "small", "data-label": tx("Started"), text: fmtDate(s.createdAt) }),
       h("td", { class: "small", "data-label": tx("Last seen"), text: fmtDate(s.lastSeenAt) }),

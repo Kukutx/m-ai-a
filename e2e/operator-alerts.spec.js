@@ -11,7 +11,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, seed, signInAs, test, title, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, fromSources, seed, signInAs, test, title, withTestDatabase } from "./helpers.js";
 
 // The full Chromium in its new headless mode: the headless shell reports notifications as blocked.
 test.use({ channel: "chromium" });
@@ -259,6 +259,7 @@ async function anotherPerson(page, role) {
 }
 
 test("someone else signed in while the browser asked for permission: nothing is turned on for them", async ({ page }) => {
+  await fromSources(page);
   await prepare(page, { push: "fake" });
   // The browser's question stays open until the test answers it.
   await page.addInitScript(() => {
@@ -304,6 +305,93 @@ test("a subscription the browser replaced is registered again at once, though th
   }, renewed);
   await expect.poll(() => sent, { timeout: 10_000 }).toContain(renewed);
   expect((await (await page.request.get("/v1/admin/me/alerts", { headers: { authorization: `Bearer ${await page.evaluate(() => sessionStorage.getItem("m-ai-a-admin-key"))}` } })).json()).device).toBe(true);
+});
+
+/** `id` signs in again in this browser, as on another day: back from single sign-on, with a sign-in of its own. */
+async function newSignIn(page, id) {
+  const { createLoginCode } = await import(pathToFileURL(join(import.meta.dirname, "..", "apps", "server", "dist", "auth", "console.js")).href);
+  const code = await withTestDatabase((sql) => createLoginCode(sql, id));
+  await page.evaluate((code) => history.replaceState(null, "", `/admin/#/login?code=${code}`), code);
+  await page.reload();
+}
+
+/**
+ * An administrator with alerts on here, and the server as when nobody else gets any: until this sign-in registers the
+ * computer (`hold.register`, for the test to let through or refuse), a request reaches nobody.
+ */
+async function onlyOneAlerted(page, context, baseURL) {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  await prepare(page, { push: "fake" });
+  const id = await signInAs(page, "admin");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const hold = { registered: false, register: null, reads: 0 };
+  await page.route(/\/v1\/admin\/overview\?/, async (route) => {
+    const [response, nobodyAlerted] = [await route.fetch(), !hold.registered];
+    const o = await response.json();
+    await route.fulfill({ response, json: { ...o, attention: { ...o.attention, nobodyAlerted } } });
+    hold.reads++;
+  });
+  await page.route(/\/v1\/admin\/users$/, async (route) => {
+    const [response, alertsOn] = [await route.fetch(), hold.registered];
+    await route.fulfill({ response, json: (await response.json()).map((u) => (u.id === id ? { ...u, alertsOn } : u)) });
+  });
+  await page.route("**/v1/admin/me/alerts/device", (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    hold.register = async (works) => {
+      hold.register = null;
+      if (!works) return route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } });
+      const response = await route.fetch();
+      hold.registered = response.ok();
+      return route.fulfill({ response });
+    };
+  });
+  const shown = page.locator("section.page:not(.pending)");
+  return {
+    id,
+    hold,
+    needs: shown.getByRole("heading", { name: "Needs attention" }),
+    line: shown.locator("ul.attention li", { hasText: "With the console closed, nobody gets alerts of new requests" }),
+    mine: shown.locator(`tr[data-user="${id}"] td[data-label="Status"]`),
+  };
+}
+
+for (const works of [true, false]) {
+  test(`signing in with alerts on: the Overview and Team wait for this computer's registration, which ${works ? "works" : "fails"}, to say who gets alerts`, async ({ page, context, baseURL }) => {
+    if (!works) allowConsoleError(page, /status of 503/);
+    const { id, hold, needs, line, mine } = await onlyOneAlerted(page, context, baseURL);
+    // The page is there while the registration is held back; only that line is not.
+    await newSignIn(page, id);
+    await expect(needs).toBeVisible();
+    await expect.poll(() => !!hold.register).toBe(true);
+    await expect.poll(() => hold.reads).toBeGreaterThan(0);
+    await expect(line).toHaveCount(0);
+    const reads = hold.reads;
+    await hold.register(works);
+    await expect.poll(() => hold.reads, { message: "read again" }).toBeGreaterThan(reads);
+    await expect(line).toHaveCount(works ? 0 : 1);
+
+    hold.registered = false;
+    await newSignIn(page, id);
+    await expect(needs).toBeVisible();
+    await expect.poll(() => !!hold.register).toBe(true);
+    await page.evaluate(() => (location.hash = "#/team"));
+    await expect(mine).toBeVisible();
+    await expect(mine).not.toContainText("Alerts with the console closed");
+    await hold.register(works);
+    await expect(mine).toContainText(`Alerts with the console closed: ${works ? "on" : "off"}`);
+  });
+}
+
+test("signing in with alerts on: a registration that does not end is not waited for longer than half a minute", async ({ page, context, baseURL }) => {
+  test.setTimeout(90_000);
+  const { id, hold, needs, line } = await onlyOneAlerted(page, context, baseURL);
+  await newSignIn(page, id);
+  await expect(needs).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await expect(line).toHaveCount(1, { timeout: 45_000 });
+  // It ends well after all: the line goes.
+  await hold.register(true);
+  await expect(line).toHaveCount(0);
 });
 
 test("a test that does not reach the computer says so, and shows nothing in its place", async ({ page, context, baseURL }) => {
@@ -764,6 +852,7 @@ async function takenOver(page) {
 }
 
 test("the sign-in ending while a reply is being written does not cut into it: «Sign in again» waits for a pause, and takes none of it", async ({ page }) => {
+  await fromSources(page);
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);
   await prepare(page);
@@ -891,6 +980,8 @@ for (const [what, place, button] of [
   test(`the first request refused once the sign-in has ended is an export (${what}): one dialog, and it can be used`, async ({ page }) => {
     allowConsoleError(page, /status of 401/);
     await prepare(page);
+    // The waiting count, which the console reads on its own, is not the first one refused.
+    await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
     const id = await signInAs(page, "admin");
     await page.goto(`/admin/#/${place}`);
     await expect(button(page)).toBeVisible();

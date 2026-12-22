@@ -11,7 +11,7 @@ export default {
   resumeFirst: "To attach a file, first choose “{continue}” or “{new}”.",
   clearChat: "Delete conversation",
   chatCleared: "Conversation deleted from this device.",
-  chatClearedHere: "Conversation deleted from this device, but the server could not be reached: another tab open on it may still show it.",
+  chatClearedHere: "Conversation deleted from this device, but another tab open on it may still show it.",
   history: "Conversations",
   back: "Back",
   placeholder: "Ask a question…",

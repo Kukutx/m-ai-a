@@ -57,7 +57,7 @@ import { storedName } from "../attachments/names.js";
 import { iso, isoOrNull } from "../lib/time.js";
 import { sha256 } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
-import { eligible } from "../inbox/eligible.js";
+import { eligible, nobodyInGroup } from "../inbox/eligible.js";
 import { isUnreadable } from "../lib/storedSecrets.js";
 import { shownAddress } from "../lib/addresses.js";
 import { refusedList, syncNotes } from "../knowledge/apiSyncState.js";
@@ -1222,13 +1222,26 @@ export async function resumeWidget(sql: Tx, tenantId: string, id: string): Promi
 
 export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promise<boolean> {
   // With its readiness confirmations, in the same transaction, and all its conversations, however many.
-  return inTransaction(sql, async (tx) => {
-    await liftStatementLimit(tx);
-    const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
-    if (rows.length) await dropOrphanConfirmations(tx, tenantId);
-    return rows.length > 0;
-  });
+  const once = () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      const rows = await tx`DELETE FROM widgets WHERE tenant_id = ${tenantId} AND id = ${id} RETURNING id`;
+      if (rows.length) await dropOrphanConfirmations(tx, tenantId);
+      return rows.length > 0;
+    });
+  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade:
+  // Postgres stops one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+  for (let tries = 1; ; tries++) {
+    try {
+      return await once();
+    } catch (err) {
+      if ((err as { code?: string }).code !== "40P01" || "savepoint" in sql || tries === DELETE_TRIES) throw err;
+    }
+  }
 }
+
+/** Times a widget's deletion is tried while the database stops it for others (deleteWidget). */
+const DELETE_TRIES = 4;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -1246,7 +1259,7 @@ const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtext
 const tryLockOwner = async (tx: Tx, o: Owner): Promise<boolean> =>
   (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0)) AS ok`)[0]!.ok;
 
-/** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
+/** The conversation an owner's id is closed to (closeIdentity; '' for none, endLater), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
   tx<{ conversation_id: string; until: Date; ended: boolean }[]>`
     SELECT conversation_id, until, (revoked_at IS NOT NULL OR until <= now()) AS ended FROM closed_identities
@@ -1279,9 +1292,9 @@ export async function createConversation(
 /**
  * Closes an anonymous visitor id of a widget to its conversation `id` (1.0.55, migration 093), for `days` from now: the
  * id starts no other conversation (createConversation) and reads no other (getOwnedConversation, listOwnedConversations).
- * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes.
- * Never lifted. Again for the same conversation: its end as set then. Null: the id owns another conversation too, or
- * is closed to another one.
+ * Only while the id owns exactly that conversation, every row counted whatever its state, under the lock creation takes
+ * and with the row locked (an erasure running now is waited for: no closure is made after it). Never lifted. Again for
+ * the same conversation: its end as set then. Null: the id owns another conversation too, or is closed to another one.
  */
 export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<Date | null> {
   return inTransaction(sql, async (tx) => {
@@ -1291,7 +1304,7 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
     const own = await tx<{ id: string }[]>`
       SELECT id FROM conversations
       WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}
-      LIMIT 2`;
+      ORDER BY id LIMIT 2 FOR NO KEY UPDATE`;
     if (own.length !== 1 || own[0]!.id !== id) return null;
     const [row] = await tx<{ until: Date }[]>`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
@@ -1302,8 +1315,8 @@ export async function closeIdentity(sql: Tx, owner: Owner, id: string, days: num
 }
 
 /**
- * The conversation an owner's id is closed to, or null; `until`: the end of its days; ended: past them, or ended by
- * the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
+ * The conversation an owner's id is closed to ('' for none: endLater), or null; `until`: the end of its days; ended:
+ * past them, or ended by the visitor (revokeIdentity). An ended id gets no session and its sessions are refused (sessionAuth, event streams).
  */
 export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversationId: string; until: Date; ended: boolean } | null> {
   const [closed] = await closedTo(sql, owner);
@@ -1311,21 +1324,99 @@ export async function identityClosure(sql: Tx, owner: Owner): Promise<{ conversa
 }
 
 /**
+ * A request for a person waits in the inbox, or a person answers, in conversation `id` of the owner's id, or one was asked
+ * for in another of its conversations, whichever tab asked: the reply is read with that id, so it does not end at once
+ * (endLater). Asked first, under the owner's lock: the rows are locked, in one order, so a request being recorded now is
+ * waited for and counted, and what is read next is as an erasure or retention running now leaves it.
+ */
+const personAsked = async (tx: Tx, o: Owner, id: string): Promise<boolean> =>
+  (
+    await tx<Pick<ConversationRow, "id" | "mode" | "handoff_at" | "handoff_resolved_at" | "handoff_released_at">[]>`
+      SELECT id, mode, handoff_at, handoff_resolved_at, handoff_released_at FROM conversations
+      WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+      ORDER BY id FOR NO KEY UPDATE`
+  ).some((r) => r.mode === "human" || (r.id === id ? waitingSince(r) : r.handoff_at) !== null);
+
+/**
+ * The visitor gave the id up with conversation `id` while a person is asked for (personAsked): it ends in `days` days,
+ * closed to the conversation until then as closeIdentity does it. With other conversations it is closed to none ('') and
+ * reads them all until that end, as the reply may come to another; it starts none either way. A closure it has holds.
+ */
+const endLater = (tx: Tx, o: Owner, id: string, days: number) => tx`
+  INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+  SELECT ${o.tenantId}, ${o.widgetId}, ${o.subjectId}, CASE WHEN count(*) = 1 THEN ${id} ELSE '' END, now() + make_interval(days => ${days})
+  FROM conversations WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+  ON CONFLICT (tenant_id, widget_id, subject_id) DO NOTHING`;
+
+/**
  * The visitor ended their anonymous id with conversation `id`: deleted it from the device, or chose not to keep it.
  * Ended from now on, closed or not: under the lock creation and closing take, a closure is marked ended, and an id
  * never closed gets an ended one. Never lifted: the id gets no session, and the sessions it has are refused. Its links
- * to and from other ids go (visitor_links), and none is made again (linkVisitor).
+ * to and from other ids go (visitor_links), and none is made again (linkVisitor). False while a person is asked for
+ * (personAsked): it ends in `days` days, the widget's, or when its closure says (endLater).
  */
-export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise<void> {
-  await inTransaction(sql, async (tx) => {
+export async function revokeIdentity(sql: Tx, owner: Owner, id: string, days: number): Promise<boolean> {
+  return inTransaction(sql, async (tx) => {
     await lockOwner(tx, owner);
+    if ((await personAsked(tx, owner, id)) && !(await closedTo(tx, owner))[0]?.ended) {
+      await endLater(tx, owner, id, days);
+      return false;
+    }
+    // Erased meanwhile: no record of the id is made again.
     await tx`
       INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until, revoked_at)
-      VALUES (${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now())
+      SELECT ${owner.tenantId}, ${owner.widgetId}, ${owner.subjectId}, ${id}, now(), now()
+      WHERE EXISTS (SELECT 1 FROM conversations WHERE tenant_id = ${owner.tenantId} AND (id = ${id} OR (widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId})))
       ON CONFLICT (tenant_id, widget_id, subject_id) DO UPDATE SET revoked_at = coalesce(closed_identities.revoked_at, now())`;
     await tx`
       DELETE FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
         AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    return true;
+  });
+}
+
+/**
+ * Conversation `id` goes on under a new anonymous id, `next`, and the id it had ends (1.0.56): the visitor keeps it on the
+ * device no more, and the tab showing it goes on. Only while the id owns exactly that conversation (as closeIdentity
+ * counts), and `next` was never used. A closure is not lifted by it: the new id is closed to the conversation too, until
+ * the same end. Under the owner locks of both ids. The links that count one visitor once name the new id. Not while a
+ * person is asked for (personAsked: the tab that asked follows the id it had, which ends later as revokeIdentity has it).
+ * Null once moved; else why not.
+ */
+export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string, days: number): Promise<"other_conversations" | "request_waiting" | null> {
+  return inTransaction(sql, async (tx) => {
+    const to = { ...owner, subjectId: next };
+    for (const o of [owner, to].sort((a, b) => (a.subjectId < b.subjectId ? -1 : 1))) await lockOwner(tx, o);
+    const owned = (o: Owner) =>
+      tx<{ id: string }[]>`
+        SELECT id FROM conversations
+        WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+        LIMIT 2`;
+    const asked = await personAsked(tx, owner, id);
+    const own = await owned(owner);
+    if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return "other_conversations";
+    if ((await owned(to)).length || (await closedTo(tx, to)).length) return "other_conversations";
+    if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return "other_conversations";
+    if (asked) {
+      await endLater(tx, owner, id, days);
+      return "request_waiting";
+    }
+    await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
+    // Closed to none while it had others (endLater): to this one now, so that the id still finds it (ofSubject).
+    await tx`
+      UPDATE closed_identities SET conversation_id = ${id}
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
+    await tx`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+      SELECT tenant_id, widget_id, ${next}, conversation_id, until FROM closed_identities
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
+    await tx`
+      UPDATE visitor_links SET subject_id = CASE WHEN subject_id = ${owner.subjectId} THEN ${next} ELSE subject_id END,
+        root_subject_id = CASE WHEN root_subject_id = ${owner.subjectId} THEN ${next} ELSE root_subject_id END
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    await revokeIdentity(tx, owner, id, days);
+    return null;
   });
 }
 
@@ -1369,13 +1460,20 @@ export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Prom
 }
 
 /**
- * Another conversation than the one the owner's id is closed to (closeIdentity) is none of its own. `conv`: the
+ * Another conversation than the one the owner's id is closed to (closeIdentity; '': none, endLater) is none of its own. `conv`: the
  * conversation's id column in the query (a run's read joins its conversation as `cv`).
  */
 export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id`) => sql`
   AND NOT EXISTS (SELECT 1 FROM closed_identities ci
                   WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
-                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
+                    AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id NOT IN (${conv}, ''))`;
+
+/**
+ * The conversations of a subject (a data access or erasure request names it): also one that has gone on under a new
+ * anonymous id since (moveIdentity), so an id noted earlier still finds it.
+ */
+export const ofSubject = (sql: Tx, tenantId: string, subjectId: string) => sql`
+  (subject_id = ${subjectId} OR id IN (SELECT conversation_id FROM closed_identities WHERE tenant_id = ${tenantId} AND subject_id = ${subjectId}))`;
 
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
@@ -1467,12 +1565,12 @@ export async function insertMessage(
 /**
  * The answer `messageId` offers the visitor a person (1.0.47, the card), with the request's reason for when they accept.
  * Stored as the offer is made, before the client is told: "yes" (`proposalId`) works from then on. finishMessage
- * records whether the offer is all the answer is.
+ * records whether the offer is all the answer is. `teamId` (1.0.56): the group the card says the request goes to with "yes".
  */
-export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null }): Promise<void> {
+export async function recordProposal(sql: Tx, m: { tenantId: string; conversationId: string; messageId: string; reason: string | null; teamId?: string | null }): Promise<void> {
   await sql`
-    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only)
-    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false)
+    INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only, team_id)
+    VALUES (${m.messageId}, ${m.conversationId}, ${m.tenantId}, ${m.reason}, false, ${m.teamId ?? null})
     ON CONFLICT (message_id) DO NOTHING`;
 }
 
@@ -1625,8 +1723,12 @@ export interface ConversationFilter {
   scope?: string[] | null | undefined;
   /** With the person's name and address on a channel and the contact a visitor left (toAdminConversation). */
   contact?: boolean | undefined;
-  /** Only requests of these groups (1.0.55), and with `none` those of the general queue too. */
-  teams?: { ids: string[]; none: boolean } | undefined;
+  /**
+   * Only requests of these groups (1.0.55), and with `none` those of the general queue too. With `caller` (1.0.56, the
+   * groups are the caller's) also what the caller must not miss: the requests they handle, whatever the group, and those
+   * of a group where nobody may answer, which alert everybody (nobodyInGroup).
+   */
+  teams?: { ids: string[]; none: boolean; caller?: string | undefined } | undefined;
 }
 
 /** The organization's hours after which a request nobody took is unanswered (1.0.51). */
@@ -1646,14 +1748,34 @@ const QUEUED_SINCE = "GREATEST(c.handoff_at, c.handoff_released_at)";
 const siteScope = (sql: Tx, scope: string[] | null | undefined) =>
   scope ? sql`AND c.widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``;
 
+/** Handled by `by`, a console user or an API key. */
+const handledBy = (sql: Tx, by: string) => sql`(c.assignee_id = ${by} OR (c.assignee_key_id = ${by} AND c.assignee_key_at = c.assigned_at))`;
+
+/**
+ * The filter by group (ConversationFilter.teams). The groups where nobody may answer are found once per query, for each
+ * of the organization's sites, not once per conversation.
+ */
+const inTeams = (sql: Tx, tenantId: string, f: NonNullable<ConversationFilter["teams"]>) => sql`AND (
+      c.team_id IN ${f.ids.length ? sql(f.ids) : sql`(NULL)`}
+      ${f.none ? sql`OR c.team_id IS NULL` : sql``}
+      ${
+        f.caller
+          ? sql`OR ${handledBy(sql, f.caller)}
+            OR (c.team_id, c.widget_id) IN (
+              SELECT c.team_id, c.widget_id
+              FROM (SELECT t.tenant_id, t.id AS team_id, w.id AS widget_id FROM teams t JOIN widgets w ON w.tenant_id = t.tenant_id WHERE t.tenant_id = ${tenantId}) c
+              WHERE ${nobodyInGroup(sql)})`
+          : sql``
+      })`;
+
 /** The filters other than the inbox state, shared by the list and the counts. Every column is of `c`. */
-export function conversationWhere(sql: Tx, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
+export function conversationWhere(sql: Tx, tenantId: string, f: Omit<ConversationFilter, "handoff" | "sort" | "assigneeId" | "stale">) {
   const q = f.q?.trim();
   return sql`
     ${siteScope(sql, f.scope)}
     ${f.widgetId ? sql`AND c.widget_id = ${f.widgetId}` : sql``}
     ${f.assistantId ? sql`AND c.assistant_id = ${f.assistantId}` : sql``}
-    ${f.teams ? sql`AND (c.team_id IN ${f.teams.ids.length ? sql(f.teams.ids) : sql`(NULL)`} ${f.teams.none ? sql`OR c.team_id IS NULL` : sql``})` : sql``}
+    ${f.teams ? inTeams(sql, tenantId, f.teams) : sql``}
     ${q ? sql`AND (c.title ILIKE ${contains(q)} OR c.handoff_reason ILIKE ${contains(q)} OR c.subject_id ILIKE ${contains(q)} OR c.id = ${q})` : sql``}`;
 }
 
@@ -1688,9 +1810,9 @@ export async function adminListConversations(
       ${h === "waiting" ? sql`AND ${sql.unsafe(INBOX_WAITING)}` : sql``}
       ${h === "active" ? sql`AND c.mode = 'human'` : sql``}
       ${h === "resolved" ? sql`AND c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant'` : sql``}
-      ${filter.assigneeId ? sql`AND (c.assignee_id = ${filter.assigneeId} OR (c.assignee_key_id = ${filter.assigneeId} AND c.assignee_key_at = c.assigned_at))` : sql``}
+      ${filter.assigneeId ? sql`AND ${handledBy(sql, filter.assigneeId)}` : sql``}
       ${stale}
-      ${conversationWhere(sql, filter)}
+      ${conversationWhere(sql, tenantId, filter)}
     ${waitingOldest ? sql`ORDER BY GREATEST(c.handoff_at, c.handoff_released_at), c.id` : sql`ORDER BY c.updated_at DESC, c.id DESC`}
     LIMIT ${limit}`;
   return rows.map((r) => toAdminConversation(r, !!filter.contact));
@@ -1711,13 +1833,13 @@ export async function inboxCounts(
         count(*) FILTER (WHERE ${waiting}) AS waiting,
         count(*) FILTER (WHERE ${waiting} AND ${sql.unsafe(QUEUED_SINCE)} < now() - make_interval(hours => ${hours})) AS unanswered,
         count(*) FILTER (WHERE c.mode = 'human') AS active,
-        count(*) FILTER (WHERE c.mode = 'human' AND (c.assignee_id = ${me} OR (c.assignee_key_id = ${me} AND c.assignee_key_at = c.assigned_at))) AS mine,
+        count(*) FILTER (WHERE c.mode = 'human' AND ${handledBy(sql, me)}) AS mine,
         count(*) FILTER (WHERE c.handoff_resolved_at IS NOT NULL AND c.mode = 'assistant' AND c.handoff_resolved_at >= now() - interval '30 days') AS resolved
       FROM conversations c
-      WHERE c.tenant_id = ${tenantId} AND (c.handoff_at IS NOT NULL OR c.mode = 'human') ${conversationWhere(sql, filter)}`,
+      WHERE c.tenant_id = ${tenantId} AND (c.handoff_at IS NOT NULL OR c.mode = 'human') ${conversationWhere(sql, tenantId, filter)}`,
     sql<{ widget_id: string; n: string }[]>`
       SELECT c.widget_id, count(*) AS n FROM conversations c
-      WHERE c.tenant_id = ${tenantId} AND ${waiting} ${conversationWhere(sql, { ...filter, widgetId: undefined })}
+      WHERE c.tenant_id = ${tenantId} AND ${waiting} ${conversationWhere(sql, tenantId, { ...filter, widgetId: undefined })}
       GROUP BY c.widget_id`,
   ]);
   return {

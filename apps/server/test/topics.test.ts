@@ -274,10 +274,16 @@ describe.skipIf(!DB)("topics (postgres)", () => {
     };
     /** Claims the job again for the next attempt, as the job worker does. */
     const claim = (jobId: string, attempts: number) => sql`UPDATE jobs SET status = 'running', attempts = ${attempts}, locked_at = now() WHERE id = ${jobId}`;
+    // A connection of its own: in the pool, the look could be sent behind the very statement that waits, and never answer.
+    let watch: Sql;
+    beforeAll(() => {
+      watch = createSql(DB!, 1);
+    });
+    afterAll(() => watch?.end({ timeout: 5 }));
     /** Waits until a statement of this database containing `text` waits for a lock. */
     const waitsForLock = async (text: string) => {
       for (let i = 0; i < 250; i++) {
-        const [x] = await sql<{ n: number }[]>`
+        const [x] = await watch<{ n: number }[]>`
           SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()
             AND query LIKE ${`%${text}%`} AND wait_event_type = 'Lock'`;
         if (x!.n) return;
@@ -325,14 +331,15 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         });
         return isOpen;
       };
-      const left = analyze(r.as(1), pausing(claimAndStart, true));
+      // Expected from the start: its failure may come before the answer to the other's commit.
+      const left = expect(analyze(r.as(1), pausing(claimAndStart, true))).rejects.toThrow("analysis failed");
       try {
         await waitsForLock("UPDATE topic_reports SET status = $1");
       } finally {
         commit();
         await next;
       }
-      await expect(left).rejects.toThrow("analysis failed");
+      await left;
       expect(await report(r.id)).toMatchObject({ status: "running", error: null });
       await analyze(r.as(2));
       expect(await report(r.id)).toMatchObject({ status: "completed", error: null });

@@ -54,7 +54,7 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 
 ## Signing in to the console
 
-1. Open the console address in your browser, for example `https://assistant.example.com/admin/` (technical support gives you the real one).
+1. Open the console address in your browser, for example `https://assistant.example.com/admin/` (technical support gives you the real one). It needs an up-to-date browser: Chrome or Edge 117, Firefox 128, Safari 17 or later; with an older one the sign-in page says so. The chat on the site also works in less recent browsers.
 2. Type your **E-mail** and **Password** and press **Sign in**. If you use two-step verification (owners and admins must; others can turn it on in **My account**), enter the **Code from your authenticator app**, or press **Use a passkey**; with your phone lost, **Use a recovery code**. The first time, use the link to set your password that you received by e-mail or from your administrator.
 3. If your organization uses single sign-on, press **Sign in with single sign-on** and use your usual work account.
 4. The admin key is under **Other ways to sign in** → **Admin key** → **Sign in with key**. On a new installation, while no account has a password yet and there is no single sign-on, the page shows the key first: sign in with it, then invite yourself as **Owner** under **Team and sign-in**.
