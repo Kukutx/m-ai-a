@@ -282,11 +282,19 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(mine(await anna("GET", "/saved-replies"))).toEqual([own.id, own2.id]);
     expect(mine(await anna("PUT", "/saved-replies/order", { ids: [own2.id, own.id] }))).toEqual([own2.id, own.id]);
     await anna("DELETE", `/saved-replies/${own2.id}`, undefined, 204);
-    // Then the ready-made ones for a public office.
+    // Then the ready-made ones (1.0.55): a new organization's are for any organization, the public sector's for a public office.
+    expect(await anna("GET", "/saved-replies/examples")).toEqual({ sector: "general" });
     const examples = await admin("POST", "/saved-replies/examples", { language: "it" });
     expect(examples.length).toBeGreaterThanOrEqual(5);
     expect(examples.every((r: { personal: boolean; language: string }) => !r.personal && r.language === "it")).toBe(true);
     expect(JSON.stringify(examples)).not.toMatch(/assistente virtuale|intelligenza artificiale/i);
+    expect(examples.map((r: { title: string }) => r.title)).toContain("Sul sito");
+    await sql`UPDATE tenants SET sector = 'public' WHERE id = ${tenantId}`;
+    expect(await anna("GET", "/saved-replies/examples")).toEqual({ sector: "public" });
+    const office = await anna("POST", "/saved-replies/examples", { language: "it", personal: true });
+    expect(office.map((r: { title: string }) => r.title)).toContain("Servizio online");
+    for (const r of office) await anna("DELETE", `/saved-replies/${r.id}`, undefined, 204);
+    await sql`UPDATE tenants SET sector = 'general' WHERE id = ${tenantId}`;
     expect((await anna("GET", "/saved-replies?language=en")).every((r: { language: string | null }) => r.language === null)).toBe(true);
     await anna("DELETE", `/saved-replies/${own.id}`, undefined, 204);
     // A limit for the team's and one for each person's own: one person's never keep the team from adding.
@@ -481,18 +489,18 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     expect(await as(laptop)("GET", "/me")).toMatchObject({ publicName: null, visitorName: "Carla" });
     // Handed back and taken again by the same person: the visitor met them already, no second hello.
     const greeted = (await greeting(c1)).length;
-    await as(laptop)("POST", `/conversations/${c1}/release`, { resolve: false }, 200);
+    await as(laptop)("POST", `/conversations/${c1}/release`, { resolve: false, ifAssignment: (await as(laptop)("GET", `/conversations/${c1}`)).assignment }, 200);
     await as(laptop)("POST", `/conversations/${c1}/assign`, {}, 200);
     expect(await greeting(c1)).toHaveLength(greeted);
     // Also under another name since: the greeting goes by the person, not by the name (c2 met «Carla B.»).
-    await as(phone)("POST", `/conversations/${c2}/release`, { resolve: false }, 200);
+    await as(phone)("POST", `/conversations/${c2}/release`, { resolve: false, ifAssignment: (await as(phone)("GET", `/conversations/${c2}`)).assignment }, 200);
     await as(phone)("POST", `/conversations/${c2}/assign`, {}, 200);
     expect((await greeting(c2)).map((m: { content: string }) => m.content)).toEqual(["Ciao, sono Carla B. Come posso aiutarti?"]);
     // The same for someone who took the request over by replying, then changed their name.
     const c5 = await asked("replied", ITALIAN);
     await as(laptop)("POST", `/conversations/${c5}/reply`, { content: "Buongiorno, verifico subito." }, 201);
     await as(laptop)("PUT", "/me/public-name", { publicName: "Carla Bianchi" });
-    await as(laptop)("POST", `/conversations/${c5}/release`, { resolve: false }, 200);
+    await as(laptop)("POST", `/conversations/${c5}/release`, { resolve: false, ifAssignment: (await as(laptop)("GET", `/conversations/${c5}`)).assignment }, 200);
     await as(laptop)("POST", `/conversations/${c5}/assign`, {}, 200);
     expect((await greeting(c5)).map((m: { content: string }) => m.content)).toEqual(["Buongiorno, verifico subito."]);
     await as(laptop)("PUT", "/me/public-name", { publicName: null });
@@ -503,7 +511,7 @@ describe.skipIf(!DB)("inbox for many sites (postgres)", () => {
     const marcoVerdi = await session(verdi.id);
     const c6 = await asked("twoMarcos", ITALIAN);
     await as(marcoRossi)("POST", `/conversations/${c6}/assign`, {}, 200);
-    await as(marcoRossi)("POST", `/conversations/${c6}/release`, { resolve: false }, 200);
+    await as(marcoRossi)("POST", `/conversations/${c6}/release`, { resolve: false, ifAssignment: (await as(marcoRossi)("GET", `/conversations/${c6}`)).assignment }, 200);
     await as(marcoVerdi)("POST", `/conversations/${c6}/assign`, {}, 200);
     expect((await greeting(c6)).map((m: { content: string }) => m.content)).toEqual(["Ciao, sono Marco. Come posso aiutarti?", "Ciao, sono Marco. Come posso aiutarti?"]);
     // Who wrote is kept beside the messages (message_authors: messages keeps its row type), and goes with the conversation.

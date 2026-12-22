@@ -63,6 +63,7 @@ function ready(over: Partial<ReadinessContext> = {}): ReadinessContext {
     languages: { widget: "it", installation: "en", assistant: null, interfaces: ["it", "en"], assistantVersions: {}, widgetVersions: {} },
     // No suggested questions: their items do not apply.
     suggestions: { lists: [], feed: null },
+    installation: { securityContact: true, publicHttps: true },
     ...over,
   };
 }

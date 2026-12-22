@@ -26,7 +26,7 @@ Both use Streamable HTTP. The current protocol revision (2026-07-28, stateless) 
 
 | Tool | |
 |---|---|
-| `search_knowledge` | Hybrid search. `{ query, limit?, sourceIds? }` → passages with title, URL and `documentId` (also as `structuredContent`). |
+| `search_knowledge` | Hybrid search. `{ query, limit?, sourceIds? }` → at most `limit` (default 8) passages with title, URL and `documentId` (also as `structuredContent`): the query's own first and, in the places they leave free, those that only the [search glossary](knowledge.md#search) finds (1.0.55). |
 | `ask` | A grounded answer with numbered citations from one of your assistants (same instructions, sources and model). `{ question, assistantId? }` |
 | `get_document` | Full text of a document. `{ documentId }` |
 | `list_sources` | Knowledge sources the key can read. |

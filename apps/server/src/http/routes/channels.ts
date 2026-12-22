@@ -72,7 +72,7 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
   const tid = (c: Context<AppEnv>) => c.get("tenantId");
   const deps = () => connectionDeps(s);
   /** Only people who may reply to visitors see a person's address (a phone number). */
-  const mayReply = (c: Context<AppEnv>) => can(c.get("actor").role, "conversations:reply");
+  const mayReply = (c: Context<AppEnv>) => can(c.get("actor"), "conversations:reply");
   const toThread = (r: ThreadRowLite, showAddress: boolean): ChannelThread => ({
     id: r.id,
     widgetId: r.widget_id,
@@ -250,13 +250,14 @@ export function channelRoutes(app: Hono<AppEnv>, s: Services): void {
         "For adapters that can (`capabilities.register`; Telegram: getMe, then setWebhook with the generated secret token, `allowed_updates` " +
         "message and callback_query, one connection at a time). Others are set in the provider's own console with `webhookUrl`. Needs " +
         "PUBLIC_BASE_URL to be the server's public https address (`not_https`). A failure is kept as the connection's last error (1.0.52) until a register works; " +
-        "a check, a test or a send that works does not clear it. When the connection was saved again during the call, it is set again with the newer one.",
+        "a check, a test or a send that works does not clear it. Registers of one channel follow each other, each with the connection as saved when its turn comes (1.0.55); when the connection was saved again during the call, it is set again with the newer one.",
       auth: "admin", response: { status: 200, schema: ChannelActionResult },
     },
     async (c) => {
-      const { widget, conn, adapter } = await connectionOf(c);
+      const { widget, adapter } = await connectionOf(c);
       if (!adapter.register) return c.json({ ok: false, code: "not_supported", detail: "set the address in the provider's console" });
-      const r = await registerConnection(sql, deps(), widget.id, adapter, conn, c.req.raw.signal);
+      // One register of a channel at a time (1.0.55): this one waits for one in progress, then sets what is saved then.
+      const r = await registerConnection(sql, deps(), widget, adapter, c.req.raw.signal);
       return c.json({ ok: r.ok, code: r.code, detail: r.detail });
     });
 

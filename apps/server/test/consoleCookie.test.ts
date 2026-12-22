@@ -863,8 +863,14 @@ describe.skipIf(!DB)("console session in the browser's cookie (postgres)", () =>
       const p = await consoleApp(DB!, { CONSOLE_PREVIEW: "true", PLATFORM_ADMIN_TOKEN: "platform-token-0123456789abcdefghijklmnop" }, { keepSchema: true });
       try {
         const k = cookieOf(await page(p, null, "POST", "/auth/console-session/key", { body: { key: p.adminKey } }))!;
+        // 1.0.55: the cookie is read for operators only; an admin key's (or a customer's person's) is refused as not one.
         const withCookieOnly = await p.app.request("/v1/platform/tenants", { headers: { cookie: `${NAME}=${k}`, "x-m-ai-a-console": "1" } });
-        expect(withCookieOnly.status).toBe(401);
+        expect(withCookieOnly.status).toBe(403);
+        expect((await withCookieOnly.json()).error.details).toMatchObject({ reason: "platform_operator" });
+        const withToken = await p.app.request("/v1/platform/tenants", {
+          headers: { cookie: `${NAME}=${k}`, "x-m-ai-a-console": "1", authorization: "Bearer platform-token-0123456789abcdefghijklmnop" },
+        });
+        expect(withToken.status).toBe(200);
       } finally {
         await p.close();
       }

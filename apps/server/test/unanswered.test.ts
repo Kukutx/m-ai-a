@@ -14,7 +14,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { overview } from "../src/insights/overview.js";
 import { analyzeTopicsJob, collectQuestions } from "../src/insights/topics.js";
-import { unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer, type AnswerFacts } from "../src/insights/unanswered.js";
 import { toolFacts } from "../src/runs/tools.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { addMemory } from "../src/memory/memories.js";
@@ -44,6 +44,20 @@ describe("questions without an answer (unit)", () => {
     expect(unansweredAnswer(facts({ grounded: false }))).toBe(false);
     expect(unansweredAnswer(facts({ otherMaterial: true }))).toBe(false);
     expect(unansweredAnswer(facts({ refused: true }))).toBe(false);
+  });
+  it("never counts a message that is only a greeting, a thank-you or a goodbye, whatever the search found", () => {
+    for (const text of [
+      "ciao", "Ciao!", "grazie mille", "Buongiorno", "buon pomeriggio", "ok, grazie", "A presto!", "Tutto chiaro", "Thank you very much!", "hello", "Good afternoon",
+      "Merci beaucoup", "Au revoir", "¡Hola!", "Buenas tardes", "Danke schön", "Guten Morgen", "Muito obrigado", "Bom dia", "Boa tarde", "Mulțumesc", "Bună ziua",
+      "La revedere", "Hvala lepa", "Dober dan", "Faleminderit", "Mirëdita", "Tung", "Дякую", "Добрий день", "شكرا", "السلام عليكم", "ありがとうございます", "谢谢",
+    ])
+      expect(onlyCourtesy(text), text).toBe(true);
+    // A word that is courtesy only beside a greeting or a thank-you asks something on its own.
+    for (const text of ["ciao, come si rinnova la carta d'identità?", "grazie, e gli orari dell'anagrafe?", "casd", "chi è batman", "orari", "", "   ", "Morgen?", "Tarde?", "afternoon?", "presto?", "dan?", "giorno?", "Noite?", "Вечір?"])
+      expect(onlyCourtesy(text), text).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ courtesy: true }))).toBe(false);
+    expect(unansweredAnswer(facts({ passages: 0, searched: false, courtesy: false }))).toBe(true);
   });
   it("counts a short follow-up that got only the earlier topic's passages and cites none of them", () => {
     expect(unansweredAnswer(facts({ passages: 3, earlier: 3, searched: false }))).toBe(true);
@@ -304,5 +318,18 @@ describe.skipIf(!DB)("questions without an answer (postgres)", () => {
       SELECT r.unanswered, m.tool_calls FROM runs r JOIN messages m ON m.id = r.assistant_message_id WHERE r.conversation_id = ${conv}`;
     expect(run!.tool_calls?.map((c) => c.name)).toEqual(["read_source_page"]);
     expect(run!.unanswered).toBe(true);
+  }, 120_000);
+
+  it("titles the search, page and playbook steps in the question's language", async () => {
+    // In English for every language before 1.0.55.
+    const convs = [await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? playbook"), await converse(widgets.grounded, "Quando escono i risultati dell'anagrafe? opened")];
+    const steps = await sql<{ name: string; title: string }[]>`
+      SELECT e.data->>'name' AS name, e.data->>'title' AS title FROM run_events e JOIN runs r ON r.id = e.run_id
+      WHERE r.conversation_id IN ${sql(convs)} AND e.type = 'tool.started' ORDER BY r.created_at, e.seq`;
+    expect(steps.map((x) => [x.name, x.title])).toEqual([
+      ["search_knowledge", "Ricerca nelle informazioni del sito"],
+      ["open_playbook", "Consultazione della procedura"],
+      ["read_source_page", "Lettura della pagina"],
+    ]);
   }, 120_000);
 });

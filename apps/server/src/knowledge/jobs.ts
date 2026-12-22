@@ -5,7 +5,7 @@ import type { Sql } from "../db/pool.js";
 import { newId } from "../lib/ids.js";
 import { withSpan } from "../lib/telemetry.js";
 
-export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions";
+export type JobType = "ingest_source" | "deliver_webhook" | "run_eval" | "analyze_topics" | "check_suggestions" | "operator_alert" | "operator_escalation";
 export interface JobRow {
   id: string;
   tenant_id: string;
@@ -14,8 +14,8 @@ export interface JobRow {
   attempts: number;
 }
 
-/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times. */
-const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2 };
+/** Webhooks retry for about 4 hours (30s, 1m, 2m ... 64m); ingestion three times; an alert to the team once (a late one helps nobody). */
+const MAX_ATTEMPTS: Record<JobType, number> = { ingest_source: 3, deliver_webhook: 9, run_eval: 2, analyze_topics: 2, check_suggestions: 2, operator_alert: 1, operator_escalation: 1 };
 const STALE_AFTER = "15 minutes";
 /** What a job found stale at its last attempt fails with: no attempt ended it. */
 export const STOPPED_ERROR = "stopped without finishing: its worker stopped, or it ran longer than JOB_MAX_RUN_MS";
@@ -33,17 +33,26 @@ export const isLastAttempt = (job: Pick<JobRow, "type" | "attempts">): boolean =
 export const held = (sql: Sql, job: Pick<JobRow, "id" | "attempts">) =>
   sql`id = ${job.id} AND attempts = ${job.attempts} AND status IN ('running', 'queued')`;
 
-export async function enqueueJob(sql: Sql | import("postgres").TransactionSql<{}>, tenantId: string, type: JobType, payload: Record<string, unknown>): Promise<string> {
+/** Queues a job, to run now or `afterSeconds` from now (run_after). */
+export async function enqueueJob(
+  sql: Sql | import("postgres").TransactionSql<{}>,
+  tenantId: string,
+  type: JobType,
+  payload: Record<string, unknown>,
+  options: { afterSeconds?: number } = {},
+): Promise<string> {
   const id = newId("job");
-  await sql`INSERT INTO jobs (id, tenant_id, type, payload) VALUES (${id}, ${tenantId}, ${type}, ${sql.json(payload as never)})`;
+  const after = Math.max(0, options.afterSeconds ?? 0);
+  await sql`INSERT INTO jobs (id, tenant_id, type, payload, run_after)
+    VALUES (${id}, ${tenantId}, ${type}, ${sql.json(payload as never)}, now() + make_interval(secs => ${after}))`;
   return id;
 }
 
 /**
  * Lanes run independently, so slow work (a crawl, an evaluation run) never
- * delays webhook deliveries, nor the checks of suggested questions.
+ * delays webhook deliveries, alerts to the team, nor the checks of suggested questions.
  */
-export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"]];
+export const DEFAULT_LANES: JobType[][] = [["deliver_webhook"], ["ingest_source"], ["run_eval", "analyze_topics"], ["check_suggestions"], ["operator_alert", "operator_escalation"]];
 
 /**
  * Postgres-backed job queue (FOR UPDATE SKIP LOCKED): safe with many workers,
@@ -97,12 +106,14 @@ export class JobWorker {
     for (const job of reset) if (job.status === "failed") await this.gaveUp(job);
     // Tenants take turns: the ready job of the tenant whose last job of that type was claimed longest ago (or never),
     // the oldest first within a tenant, so one tenant's backlog never holds another's jobs back. Each type keeps its
-    // own turns, so neither type of a shared lane waits behind the other's backlog.
+    // own turns, so neither type of a shared lane waits behind the other's backlog. A suspended organisation's jobs
+    // wait in the queue until it is reactivated.
     const rows = await this.sql<JobRow[]>`
       WITH next AS (
         SELECT j.id FROM jobs j
         LEFT JOIN job_turns t ON t.type = j.type AND t.tenant_id = j.tenant_id
         WHERE j.status = 'queued' AND j.run_after <= now() AND j.type = ANY(${types})
+          AND NOT EXISTS (SELECT 1 FROM tenants s WHERE s.id = j.tenant_id AND s.status = 'suspended')
         ORDER BY t.claimed_at NULLS FIRST, j.created_at
         FOR UPDATE OF j SKIP LOCKED LIMIT 1
       ), claimed AS (

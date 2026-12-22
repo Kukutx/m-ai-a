@@ -5,8 +5,9 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
+import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
 import { installation, installationLanguage, interfaceLanguages } from "../lib/languages.js";
 
@@ -189,14 +190,30 @@ export function windowBar(provider, w, counts) {
 
 /** The adapter's title (its channel and format), translated for the known ones. */
 const adapterTitle = (a) => ({ telegram: tx("Telegram (Bot API)"), whatsapp: tx("WhatsApp (Meta Cloud API format)"), simulator: tx("Simulator (no outside account)") })[a.id] ?? a.title;
+/**
+ * The channel's name alone, for the list to pick it from: an option is not cut on a phone or beside another field
+ * (GOV.UK's select guidance: short options, the explanation in the hint); `adapterNote` says what it is under the list.
+ */
+const adapterName = (a) => ({ telegram: "Telegram", whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[a.id] ?? a.title;
+const adapterNote = (a) =>
+  ({
+    telegram: tx("A Telegram bot, through the Bot API."),
+    whatsapp: tx("The Meta Cloud API format: Meta's own, or a partner's that uses it."),
+    messenger: tx("The conversations of a Facebook Page, through the Messenger Platform."),
+    instagram: tx("The direct messages of an Instagram professional account."),
+    simulator: tx("Try the channel here, with no outside account."),
+  })[a?.id] ?? null;
 
-/** Labels and help of the known adapters' fields (the API gives them in English, which shows for any other). */
+/**
+ * Labels and help of the known adapters' fields (the API gives them in English, which shows for any other), by name, or
+ * by `adapter.name` where one adapter's field says something of its own.
+ */
 const FIELD_TEXT = () => ({
   phoneNumberId: [tx("Phone number ID"), tx("The number's ID in WhatsApp Manager (not the phone number itself).")],
   accessToken: [tx("Access token"), tx("A system user's permanent token with whatsapp_business_messaging, or the partner's API key.")],
   appSecret: [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256). Needed with the signature check.")],
   verifyToken: [tx("Verify token"), tx("Paste it with the callback address in the app's WhatsApp webhook settings.")],
-  verification: [tx("How calls are checked"), tx("Meta signs its calls with the app secret; a gateway may send the verify token in a header instead.")],
+  verification: [tx("How calls are checked"), tx("Meta signs its calls with the app secret (X-Hub-Signature-256); a gateway may send the verify token in a header instead.")],
   verifyHeader: [tx("Header with the verify token"), tx("Only with the header check.")],
   apiBaseUrl: [tx("Provider address"), tx("The provider's API address; change it only for a partner gateway or your own API server.")],
   apiVersion: [tx("API version"), tx("Meta retires versions: use one listed as current in the Graph API changelog.")],
@@ -208,16 +225,47 @@ const FIELD_TEXT = () => ({
   botUsername: [tx("Bot user name"), tx("Read from Telegram when the channel is switched on.")],
   botId: [tx("Bot id"), tx("Read from Telegram when the channel is switched on.")],
   secret: [tx("Signing secret"), tx("Signs the calls that play incoming messages (X-Simulator-Signature).")],
-  markup: [tx("Markup"), tx("How bold, italic and links are written.")],
+  markup: [tx("Markup"), tx("How bold, italic and links are written: *bold* and _italic_ for WhatsApp, HTML for Telegram.")],
   maxText: [tx("Longest text"), tx("Characters in one message; longer texts are split between paragraphs.")],
   replyWindowHours: [tx("Reply window (hours)"), tx("Replies after this many hours of the person's silence wait for them to write again; 0 = no window.")],
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
+  buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
+  maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
+  reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
+  "whatsapp.typing": [tx("Show \"typing…\""), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
+  reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
+  reopenLanguage: [tx("Template language"), tx("The language code of the template's approved translation (it, en_US…).")],
+  pageId: [tx("Page ID"), tx("The Facebook Page's ID (Page → About → Page transparency, or the Meta app's Messenger settings).")],
+  pageAccessToken: [tx("Page access token"), tx("A token of the Page with pages_messaging, from the Meta app's Messenger settings (a system user's token does not expire).")],
+  accountId: [tx("Instagram account ID"), tx("The professional account's Instagram ID (the Meta app's Instagram settings list it with its token).")],
+  "instagram.accessToken": [tx("Access token"), tx("The account's access token with instagram_business_manage_messages (or, through a Facebook Page, the Page's token).")],
+  "messenger.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "instagram.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "messenger.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  "instagram.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  handoffWait: [tx("Waiting for a person"), tx("Within the wait limit: after the assistant's limit the person is told the team is busy, with the office's contacts, as on the website. Until someone answers: the request stays in the Inbox, and the person is told the answer comes in this chat.")],
+  dataCommands: [tx("Copy and erasure by chat command"), tx("Off by default. When on, the person can write «export» for a copy of their conversations in this chat from the last 30 days, or «delete my data» to erase them and their contact after confirming.")],
+  exportsPerDay: [tx("Copies a day per person"), tx("With copy and erasure by chat command on: how many copies one person can ask for in 24 hours.")],
 });
-const fieldText = (f) => FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** A field's label and help in words, for the adapter `adapterId`. */
+const fieldText = (f, adapterId) => FIELD_TEXT()[`${adapterId}.${f.name}`] ?? FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** The name of a setting that may be left empty, as its label shows it (the known adapters' in words of their own). */
+const OPTIONAL_TEXT = () => ({
+  appSecret: tx("App secret (optional)"),
+  verifyHeader: tx("Header with the verify token (optional)"),
+  apiVersion: tx("API version (optional)"),
+  replyWindowHours: tx("Reply window in hours (optional)"),
+  buttons: tx("Buttons (optional)"),
+  reopenTemplate: tx("Template that reopens the chat (optional)"),
+  reopenLanguage: tx("Template language (optional)"),
+});
+const optionalText = (f, label) => OPTIONAL_TEXT()[f.name] ?? `${label} (${tx("optional")})`;
 /** The options of the known adapters' choices in words (another adapter's show as they are). */
 const CHOICE_TEXT = () => ({
-  verification: { signature: tx("Meta's signature (X-Hub-Signature-256)"), header: tx("Verify token in a header (gateway)") },
-  markup: { plain: tx("Plain text"), stars: tx("*Bold* and _italic_ (WhatsApp)"), html: tx("HTML (Telegram)") },
+  // Short enough not to be cut on a phone: the field's hint says the rest (the signature's header, who uses which).
+  verification: { signature: tx("Meta's signature"), header: tx("Verify token in a header") },
+  markup: { plain: tx("Plain text"), stars: tx("*Bold* and _italic_"), html: tx("HTML") },
+  handoffWait: { limit: tx("Within the wait limit"), queue: tx("Until someone answers") },
 });
 const choiceText = (f, o) => CHOICE_TEXT()[f.name]?.[o] ?? o;
 /** A field's label by its name (the readiness check lists missing fields by name). */
@@ -233,12 +281,14 @@ const originOf = (url) => {
 };
 
 /**
- * A channel setting's control with its name. A required one shows "*" after the name; error texts leave it out, since
- * they name the field by the control's data-label («Indirizzo del fornitore: …», not «Indirizzo del fornitore *: …»).
+ * A channel setting's control with its name. As everywhere in the console (GOV.UK) only a setting that may be left empty
+ * says so, «(optional)» in `shown`; a required one says it on its control (aria-required: a saved secret's empty box
+ * keeps it, so the browser does not ask for it). Error texts name the field by the control's data-label, the name alone.
  */
-export function settingField(label, input, hint, required) {
+export function settingField(label, input, hint, required, shown = label) {
   input.dataset.label = label;
-  return field(required ? `${label} *` : label, input, hint);
+  if (required) input.setAttribute("aria-required", "true");
+  return field(shown, input, hint);
 }
 
 /** A value to read or copy (an address, a token to paste at the provider): not a form field, so not a label. */
@@ -478,10 +528,20 @@ async function newChannel(assistants, adapters, signal) {
   await installation();
   // Given up meanwhile (another dialog opened, the page was left): nothing opens (see opener).
   if (signal.aborted) return;
-  const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100, placeholder: tx("e.g. Telegram help desk") });
+  const name = h("input", { ...NOT_SIGN_IN, name: "name", required: true, maxlength: 100 });
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, text: a.name })));
   const language = h("select", { name: "language" }, interfaceLanguages().map(([code, label]) => h("option", { value: code, selected: code === installationLanguage(), text: label })));
-  const provider = h("select", { name: "provider" }, adapters.map((a) => h("option", { value: a.id, text: adapterTitle(a) })));
+  const provider = h("select", { name: "provider" }, adapters.map((a) => h("option", { value: a.id, text: adapterName(a) })));
+  const providerField = field(tx("Channel"), provider, adapterNote(adapters[0]));
+  // The name's example and the channel's hint follow the channel chosen (no example for the simulator, or a channel
+  // the console does not know).
+  const example = () => {
+    const brand = { telegram: "Telegram", whatsapp: "WhatsApp" }[provider.value];
+    name.placeholder = brand ? tx("e.g. {0} help desk", brand) : "";
+    setHint(providerField, adapterNote(adapters.find((a) => a.id === provider.value)));
+  };
+  provider.addEventListener("change", example);
+  example();
   const msg = h("div");
   const form = h(
     "form",
@@ -500,10 +560,10 @@ async function newChannel(assistants, adapters, signal) {
           }
         }),
     },
-    field(tx("Name"), name),
-    field(tx("Assistant"), assistant),
-    field(tx("Language"), language, tx("The language of automatic messages.")),
-    field(tx("Channel"), provider),
+    // The channel first, whole, with what it is under it; then the short fields side by side.
+    providerField,
+    fieldRow(field(tx("Name"), name), field(tx("Assistant"), assistant)),
+    narrow(field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
     msg,
     formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
@@ -523,7 +583,7 @@ export function settingRows(adapter, c, write) {
   // Generated values shown on request, hidden again after a save (it may make them anew).
   const generated = [];
   const row = (f) => {
-    const [label, help] = fieldText(f);
+    const [label, help] = fieldText(f, adapter.id);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
     const value = c?.settings?.[f.name] ?? f.default;
     let input;
@@ -549,7 +609,7 @@ export function settingRows(adapter, c, write) {
       input = h("input", { name: `settings.${f.name}`, type: "checkbox", checked: value === true });
       input.dataset.label = label;
       inputs.set(f, input);
-      return h("div", {}, h("label", { class: "check" }, input, label), hint ? h("p", { class: "muted small check-hint" }, hint) : null);
+      return check(input, label, hint);
     } else if (f.kind === "choice") {
       input = h("select", { name: `settings.${f.name}` }, (f.options ?? []).map((o) => h("option", { value: o, selected: o === value, text: choiceText(f, o) })));
     } else {
@@ -564,12 +624,16 @@ export function settingRows(adapter, c, write) {
       input.addEventListener("input", () => {
         const now = originOf(input.value.trim() || String(f.default ?? ""));
         moved.hidden = !cleared.length || now === saved;
-        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x)[0]).join(", "));
+        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
       });
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
-    const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, f.required || c?.missing?.includes(f.name));
+    const needed = f.required || c?.missing?.includes(f.name);
+    // A required secret not saved yet is asked for by the browser on saving, on the field, as every required box; a saved
+    // one's empty box keeps it.
+    if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
+    const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
     return [shown, moved];
   };
@@ -583,7 +647,7 @@ export function settingRows(adapter, c, write) {
   };
   // Settings rarely changed (a gateway's address, an API version) are folded away.
   const advanced = adapter.fields.filter((f) => f.advanced).flatMap(row).filter(Boolean);
-  const folded = h("details", { class: "fold" }, h("summary", { text: tx("Advanced settings") }), h("div", { style: "display:grid;gap:10px" }, advanced));
+  const folded = advancedFold(...advanced);
   const rows = [...adapter.fields.filter((f) => !f.advanced).flatMap(row), advanced.length ? folded : null];
   showOnly();
   for (const w of new Set(only.map(([, x]) => x.field))) [...inputs].find(([x]) => x.name === w)?.[1].addEventListener("change", showOnly);
@@ -593,6 +657,8 @@ export function settingRows(adapter, c, write) {
     for (const [name, [input, mark]] of savedMarks) {
       const saved = !!conn?.secrets?.[name];
       mark.hidden = !saved;
+      // Saved: its empty box keeps it, so it is no longer asked for.
+      if (saved) input.required = false;
       input.setAttribute("placeholder", saved ? "••••••••" : "");
     }
   };
@@ -608,11 +674,12 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
   const { rows, inputs, markSaved } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
-  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: "https://example.com/privacy" });
+  const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
   const sources = h("input", { name: "sources", type: "checkbox", checked: w.features?.sources !== false });
   const leave = h("input", { name: "contactForm", type: "checkbox", checked: w.features?.contactForm === true });
-  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default") });
+  const files = h("input", { name: "attachmentsToPerson", type: "checkbox", checked: w.features?.attachmentsToPerson === true });
+  const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default"), "data-placeholder": "default" });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
   // Something the list shows changed (a save, a refused switch-on, a test's result): the list is drawn again on closing.
@@ -620,7 +687,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   // Marks the form as saved (a switch-on saves it first and the form stays open when the provider refuses).
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? "+39…" : "", "data-unsaved": "ignore" });
+  // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", phoneExample(true)) : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
@@ -643,7 +711,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const save = async () => {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
-    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
+    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked, attachmentsToPerson: files.checked };
     const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, { ask: tx("Someone else saved this channel meanwhile. Replace their version with yours? To see their changes, close this window and open the channel again."), notSaved: tx("Not saved. To see their changes, close this window and open the channel again.") }, msg);
     if (!next) return null;
     w = next;
@@ -667,7 +735,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     }
   };
   /** What is still to fill in before switching on, by the fields' labels. */
-  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", "));
+  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
   const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
@@ -725,6 +793,31 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     const [now, conn, assistantsNow] = await Promise.all([api("GET", `/widgets/${w.id}`), api("GET", `/widgets/${w.id}/channel`), api("GET", "/assistants")]);
     connectionForm(now, conn, assistantsNow, adapters);
   };
+  // A message to a real person, the other check: a button beside the connection test that shows its recipient
+  // (closed until asked, as Stripe's «Send test webhook» is a button), not a second fold beside «Advanced settings».
+  const testRow = write
+    ? h(
+        "div",
+        { class: "row", style: "align-items:end", id: `chan-test-${w.id}`, hidden: true },
+        field(tx("Recipient"), testTo, tx("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")),
+        action(tx("Send"), "test", tx("Sent"), () => ({ to: testTo.value.trim() || "-" })),
+      )
+    : null;
+  const testOpen = write
+    ? h("button", {
+        class: "btn",
+        type: "button",
+        text: tx("Send a test message"),
+        "aria-expanded": "false",
+        "aria-controls": testRow.id,
+        onclick: () => {
+          const show = testRow.hidden;
+          testRow.hidden = !show;
+          testOpen.setAttribute("aria-expanded", String(show));
+          if (show) testTo.focus();
+        },
+      })
+    : null;
   const state = c
     ? h(
         "fieldset",
@@ -738,9 +831,10 @@ function connectionForm(w, c, assistants, adapters, at = null) {
               "div",
               { class: "row" },
               action(tx("Test connection"), "check", tx("Reachable")),
-              h("details", { class: "fold" }, h("summary", { text: tx("Send a test message") }), h("div", { class: "row", style: "align-items:end" }, field(tx("Recipient"), testTo, tx("A phone number in international format (WhatsApp), or a chat id (Telegram). WhatsApp delivers it only if the person wrote in the last 24 hours.")), action(tx("Send"), "test", tx("Sent"), () => ({ to: testTo.value.trim() || "-" })))),
+              testOpen,
             )
           : null,
+        testRow,
         out,
       )
     : null;
@@ -777,11 +871,12 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       { class: "box" },
       h("legend", { text: tx("Answers") }),
       field(tx("Assistant"), assistant),
-      field(tx("Privacy notice"), privacy, tx("Linked under the AI notice that opens every conversation.")),
-      h("div", {}, h("label", { class: "check" }, ack, tx("Ask to confirm the privacy notice before the first question")), h("p", { class: "muted small check-hint", text: tx("As on the website: questions wait until the person picks the confirmation.") })),
-      h("label", { class: "check" }, sources, tx("Show sources")),
-      h("div", {}, h("label", { class: "check" }, leave, tx("Let people leave their request to the team")), h("p", { class: "muted small check-hint", text: tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.") })),
-      field(tx("Daily token budget"), budget, tx("Past it, answers are passages of the sources, as on the website.")),
+      field(tx("Privacy notice (optional)"), privacy, tx("Linked under the AI notice that opens every conversation.")),
+      check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
+      check(sources, tx("Show sources")),
+      check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
+      check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
+      narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,

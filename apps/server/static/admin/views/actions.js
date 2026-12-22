@@ -1,8 +1,10 @@
 // ------------------------------------------------------------------ actions
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, field, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
+import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
 import { actionTest } from "./playbooks.js";
 
@@ -27,7 +29,7 @@ export async function actions(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Action"), tx("Request"), tx("Rules"), ""),
             h(
               "tbody",
@@ -37,10 +39,10 @@ export async function actions(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
-                  h("td", { class: "small mono" }, address(`${x.method} ${x.url}`)),
+                  h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   h(
                     "td",
-                    {},
+                    { "data-label": tx("Rules") },
                     x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
                     x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
                     x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
@@ -73,16 +75,33 @@ export async function actions(main) {
   );
 }
 
+/** What an empty Parameters field saves: no arguments, and the server refuses any the model makes up. */
+const NO_ARGUMENTS = { type: "object", properties: {}, additionalProperties: false };
+/**
+ * Shown as an empty field: a new action, or NO_ARGUMENTS as stored (in any key order). Any other schema shows as it is,
+ * so saving never tightens one silently (`{ type: "object", properties: {} }` accepts any argument).
+ */
+const noArguments = (p) =>
+  !p || (Object.keys(p).length === 3 && p.type === "object" && p.additionalProperties === false && typeof p.properties === "object" && p.properties !== null && !Object.keys(p.properties).length);
+
 function actionForm(x) {
   const write = allowed("config:write");
   const f = {
-    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: "get_order_status" }),
-    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("Checking your order") }),
-    description: h("textarea", { name: "description", value: x?.description ?? "", rows: 3, required: true, maxlength: 2000, placeholder: tx("When the model should use it, and what it returns.") }),
+    name: h("input", { name: "name", value: x?.name ?? "", required: true, pattern: "[a-zA-Z][a-zA-Z0-9_\\-]{0,63}", maxlength: 64, placeholder: tx("e.g. {0}", "get_request_status") }),
+    title: h("input", { name: "title", value: x?.title ?? "", required: true, maxlength: 100, placeholder: tx("e.g. {0}", tx("Checking your request")) }),
+    description: h("textarea", { name: "description", value: x?.description ?? "", rows: 3, required: true, maxlength: 2000 }),
     method: h("select", { name: "method" }, ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => h("option", { value: m, text: m }))),
-    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: "https://api.example.com/orders/{orderId}" }),
-    parameters: h("textarea", { name: "parameters", class: "mono", rows: 7, value: JSON.stringify(x?.parameters ?? { type: "object", properties: { orderId: { type: "string", description: tx("Order number") } }, required: ["orderId"] }, null, 2) }),
-    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : '{ "Authorization": "Bearer …" }' }),
+    url: h("input", { name: "url", value: x?.url ?? "", required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://api.example.com/requests/{requestId}") }),
+    // A new action starts without arguments: an example typed in as a value would be saved with it (the assistant would
+    // then ask every visitor for it). The example is the placeholder.
+    parameters: h("textarea", {
+      name: "parameters",
+      class: "mono",
+      rows: 7,
+      value: noArguments(x?.parameters) ? "" : JSON.stringify(x.parameters, null, 2),
+      placeholder: tx("e.g. {0}", JSON.stringify({ type: "object", properties: { requestId: { type: "string", title: tx("Request number") } }, required: ["requestId"] }, null, 2)),
+    }),
+    headers: h("textarea", { name: "headers", class: "mono", rows: 3, value: "", placeholder: tx("e.g. {0}", '{ "Authorization": "Bearer …" }') }),
     // Typed in seconds, kept in milliseconds (the API's timeoutMs); the name stays, so the server's refusal lands here.
     timeoutMs: h("input", { name: "timeoutMs", type: "number", required: true, min: 1, max: 30, step: "any", value: msToSeconds(x?.timeoutMs ?? 10000) }),
     confirm: h("input", { type: "checkbox", checked: x?.confirm ?? false }),
@@ -90,7 +109,7 @@ function actionForm(x) {
     enabled: h("input", { type: "checkbox", checked: x?.enabled ?? true }),
   };
   f.method.value = x?.method ?? "POST";
-  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_order_status.");
+  const nameRule = tx("Letters, digits, _ and -, starting with a letter (up to 64), for example get_request_status.");
   explainPattern(f.name, nameRule);
   const msg = h("div");
   const rev = x ? { revision: x.revision } : null;
@@ -107,7 +126,8 @@ function actionForm(x) {
               description: f.description.value.trim(),
               method: f.method.value,
               url: f.url.value.trim(),
-              parameters: parseJson(f.parameters.value || "{}", f.parameters),
+              // Empty: no arguments.
+              parameters: f.parameters.value.trim() ? parseJson(f.parameters.value, f.parameters) : NO_ARGUMENTS,
               timeoutMs: secondsToMs(f.timeoutMs.value),
               confirm: f.confirm.checked,
               requireUser: f.requireUser.checked,
@@ -118,20 +138,28 @@ function actionForm(x) {
             if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, { ask: tx("Someone else saved this action meanwhile. Replace their version with yours? To see their changes, close this window and open the action again."), notSaved: tx("Not saved. To see their changes, close this window and open the action again.") }, msg)) : !(await api("POST", "/actions", body))) return;
             dlg.close();
             route();
+            toast(tx("Saved at {0}", clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
         }),
     },
-    h("div", { class: "two" }, field(tx("Tool name"), f.name, tx("For example get_order_status.")), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
-    field(tx("Description"), f.description),
-    h("div", { class: "two" }, field(tx("Method"), f.method), field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
-    field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body.")),
-    field(tx("Parameters (JSON Schema)"), f.parameters),
-    field(tx("Headers (JSON, stored encrypted)"), f.headers, x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : null),
-    h("label", { class: "check" }, f.confirm, tx("Ask the visitor before each call (use for anything that changes data)")),
-    h("label", { class: "check" }, f.requireUser, tx("Signed-in users only; forward their identity as GA-User-* headers")),
-    h("label", { class: "check" }, f.enabled, tx("Action enabled")),
+    // The name's shape is in its placeholder, and its rule shows when it is broken.
+    row(field(tx("Tool name"), f.name), field(tx("Label"), f.title, tx("Shown to visitors while it runs."))),
+    field(tx("Description"), f.description, tx("When the model should use it, and what it returns.")),
+    lead(field(tx("Method"), f.method), field(tx("URL"), f.url, null, tx("{name} placeholders take the arguments' values. Other arguments go to the query string (GET, DELETE) or the JSON body."))),
+    field(tx("Parameters (optional)"), f.parameters, tx("A JSON Schema of the arguments the model passes. A property's «title» names it on the card that asks visitors to confirm. Empty: none.")),
+    field(
+      tx("Headers (optional)"),
+      f.headers,
+      x?.headersUnreadable ? h("span", { class: "bad", text: tx("Headers not readable: enter them again.") }) : x?.headerNames?.length ? tx("Configured: {0}. Leave empty to keep.", x.headerNames.join(", ")) : tx("JSON, stored encrypted: for example an API key or bearer token. Never shown again after saving."),
+    ),
+    check(f.confirm, tx("Ask the visitor before each call"), tx("For anything that changes data.")),
+    advanced(
+      narrow(field(tx("Timeout (seconds)"), f.timeoutMs, tx("From 1 to 30."))),
+      check(f.requireUser, tx("Signed-in users only"), tx("Their identity goes with each call as GA-User-* headers.")),
+      check(f.enabled, tx("Action enabled")),
+    ),
     msg,
     write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
   );

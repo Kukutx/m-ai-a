@@ -81,6 +81,8 @@ export function consoleCss(): string {
     "  --radius-*: initial;",
     "  --font-*: initial;",
     `  --tracking-code: ${consoleShape.trackingCode};`,
+    `  --container-page: ${consoleShape.page.width};`,
+    `  --container-page-wide: ${consoleShape.page.wideWidth};`,
 
     "}",
     "",
@@ -105,6 +107,8 @@ export function consoleCss(): string {
     "",
     "/* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */",
     `@custom-variant side-menu (@media (width >= ${consoleShape.sidebar.breakpoint}));`,
+    "/* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */",
+    `@custom-variant wide-page (@media (width >= ${consoleShape.page.wideFrom}));`,
     "",
   ].join("\n");
 }

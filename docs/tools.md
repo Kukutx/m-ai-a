@@ -60,7 +60,8 @@ With `officialSources` on, the model may search official websites the assistant 
 answer such a question (1.0.50), or answer only part of it (1.0.54): a page that tells how to book the identity card
 but not the documents, the cost or the time still leaves those to an official website. A question the organization's
 own sources answer in full, or one about the organization's own offices, hours, services, events, people or local
-fees, opens no search. To turn it on:
+fees, opens no search. To turn it on, in the console: **Assistants** → **Edit** → **Knowledge** → **Official
+websites** (1.0.55: the starter list below in one click, the websites one per line, the limits); or through the API:
 
 ```bash
 curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" -H 'content-type: application/json' -d '{
@@ -97,8 +98,10 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   stays available for answers. `ga_official_searches_total` counts the searches of visitors (not of previews and
   evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
-- **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
-  tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
+- **Which models.** Models with a web search (today Anthropic's own API, also when connected in the console; not Claude
+  on AWS Bedrock, which has no web search tool); with none, the tool is not offered, and the readiness check gives
+  advice while the setting is on (`official_sources`). Whether another search engine (one in the EU, say) takes its
+  place there is for whoever runs the service to decide. Never for the `private` alias: the search words would reach a search engine. Its tokens count
   in the run's totals and the daily budget like a helper call's.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
@@ -159,16 +162,18 @@ from it, with that article's own link, instead of pointing to a site in general 
 - **What runs.** The model calls `read_law_article` with up to three articles: one of the assistant's chosen `articles`
   (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
   needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
-  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 15
-  articles for a Comune; it applies only when sent as `articles` (the console does not offer it yet). The server finds
+  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 16
+  articles for a Comune (environmental information listed before the general right of access); it applies only when sent as `articles`. The console sets all of it (1.0.55: **Assistants** → **Edit** → **Knowledge** →
+**National laws**): on or off, this list in one click, articles added with what people ask and the article's link as
+copied from normattiva.it (the form keeps the identifier in it), and the two limits. The server finds
   the act (the API's advanced search), then reads the article: from a local copy of Normattiva's collections when one is
   set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the newest version of an act wins, a copy older than 45 days not used),
   else from the open-data API (not for decrees of the President, whose addresses it refuses), else from the article's
   own public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force
   today, chosen by its dates, never by its place in a list; a version that comes into force later is never used. From
   the API and the page, the link carries today's date (`!vig=`) and opens the text that was read; from the local copy,
-  the text is the act's version in the file («in force since <its date>, in a copy of <day>») and the link opens today's
-  version on normattiva.it, which may be newer.
+  the text is the act's version in the file, said in force on the day of the copy (the file's date is the whole act's
+  version, not the article's), and the link opens today's version on normattiva.it, which may be newer.
 - **What the model gets.** The article as passages, each with the act's title, the article's heading, the commi asked (a
   long article without them: the first ones, with how many there are), the date in force and the link. Update notes
   are never given as the rule: an article without commi is given without them, and the local copy gives them marked as
@@ -177,6 +182,22 @@ from it, with that article's own link, instead of pointing to a site in general 
   not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could not
   be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and to
   point to the competent office.
+- **Follow-ups.** A follow-up keeps the law in context: when the question is a follow-up as the search reads one (a
+  short question after another) and the previous answer cited articles read from Normattiva, those articles (at most
+  three) are read again, in force today, with the commi read for that answer (a citation of an article read in part
+  keeps them as `commi`; one read from its first comma is read whole), and given to the model with this answer's
+  sources, so «e se pago dopo?» is answered from the same article and its sentences pass the check without a new read.
+  The model gets each one as the tool gives it (an article that only amends other acts, commi repealed or not read, how
+  many commi it has), and is told of one that is now repealed, not found or not read in time; all of it as information
+  for a follow-up of that topic: a question on another subject or article reads the right article with the tool. An
+  article read in the day comes from the server's cache (it is kept whole for the day, whatever commi were asked); one
+  read again from Normattiva waits its turn in the queue, and the answer waits at most 3 seconds for the first and one
+  queue gap more for each other one, while the question is searched. In a widget run these reads take no limit: they
+  were counted when first read. Carried passages are the earlier topic's: they are not counted in the run's
+  `source_count`, and an answer that cites none of them and found nothing else counts as without an answer in Insights.
+  Single answers (previews, quality tests) given a history do the same with the article links in its answers (the commi
+  its text names for each, or the whole article); there the caller wrote that history, so these reads are taken from
+  the answer's `perConversation` and from the day's count (the previews' own) before anything is read.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
   named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
@@ -194,8 +215,15 @@ from it, with that article's own link, instead of pointing to a site in general 
   shown as they are written while each already passes the check; from the first that might not, and from the «taken from
   normattiva.it» sentence, the rest waits and arrives once checked.
 - **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
-  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds; after
-  a 5xx the API is not asked again for 5 minutes; acts and texts are kept for a day. Normattiva receives only the act's
+  300, UTC days); previews count apart. A read that never reached Normattiva (refused by the queue, or stopped while it
+  waited for its turn) is given back to both. All requests of the server to Normattiva are spaced by at least 2 seconds
+  and wait their turn: each tenant has its own queue and the tenants take turns, visitors before previews and quality
+  tests, so one busy tenant never holds the others' places; a request whose answer is stopped leaves its queue, and one
+  that would wait more than 12 seconds for its turn is not queued (the text «could not be read now»). One call of the
+  tool reads its articles together and takes at most 20 seconds; those not read by then are said as such. An act and
+  robots.txt are asked once however many reads of one queue need them at the same time. After a 5xx the API is not asked again for 5
+  minutes, also by the reads already waiting their turn (they read the page); acts and articles are kept for a day.
+  Commi the model names are kept only when shaped as a comma's number («738», «5-bis»). Normattiva receives only the act's
   kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
   1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
   to 20): nothing of the visitor, digits of a phone number or a tax code included.
@@ -227,14 +255,14 @@ Create actions in the console (*Actions*) or with `POST /v1/admin/actions`:
 - `{param}` placeholders in the URL are filled from the arguments (URL-encoded). Other arguments go in the query string for `GET`/`DELETE` and in a JSON body otherwise.
 - `headers` are encrypted at rest and never returned by the API (only their names). They are sent only to the origin of the action's `url`: changing `url` to another origin needs them again (`400`, `details[].reason: secret_origin_changed`, 1.0.45).
 - `{placeholder}`s may stand in the path and the query only. An address whose scheme, host or port is one (also after extra slashes, `https:///{host}/…`, which a URL parser skips, or behind a percent-encoded character the host drops) cannot be saved (`400`, `details[].reason: placeholder_in_host` at `url`): the model fills placeholders, so a visitor who steers it would choose where the action calls. An action saved so before 1.0.45 is not called (`code: "placeholder_in_host"`) until its address names the site.
-- `confirm: true` makes the widget ask the visitor before the call ("Allow" / "Deny"). Use it for anything that changes data.
+- `confirm: true` makes the widget ask the visitor before the call ("Allow" / "Deny"). Use it for anything that changes data. A confirmation applies to the call it was given for: this action, these exact arguments, the action as it was saved when the visitor was asked; it is used once. A later call asks again, also of the same action with the same arguments in the same answer. An action saved again, turned off or deleted while the visitor is asked is not performed, and the model is told so (1.0.55).
 - `requireUser: true` hides the action from anonymous visitors and forwards the signed-in user to your API.
 - Responses are given to the model as text (JSON is compacted, at most 16 KB). HTTP status ≥ 400 is reported to the model as an error.
 - When the assistant masks personal data, or text given to the model (messages, page, files, memory) still holds a placeholder from when it did, a call whose arguments contain a placeholder for a masked detail (`[email]`, `[phone]`…, also written another way, see [masking](privacy.md)) is never sent, to actions, MCP tools or page tools alike: the model is told the value was hidden for privacy and points the visitor to the official form or channel. Otherwise such text is ordinary data and the call is sent.
 - The trade-off: an argument with a data name in square brackets meant as a label (`[CF]`, `[tel]`) is refused too, because a missed placeholder would reach a real service; `{cf}`, `<tel>` and Markdown links are not.
 - With masking on, what a page tool returns is masked before the model sees it (the page runs in the visitor's browser). Action and MCP results are given as they are.
 - Requests go through the same SSRF-safe client as the crawler: private and loopback addresses are blocked unless `OUTBOUND_ALLOW_PRIVATE_NETWORKS=true`, and non-`GET` requests never follow redirects.
-- `POST /v1/admin/actions/{id}/test` calls the action with sample arguments, so you can check it before attaching it.
+- `POST /v1/admin/actions/{id}/test` calls the action with sample arguments, so you can check it before attaching it. Arguments that do not match its parameters are not sent (`code: "invalid_arguments"`, 1.0.55), as a run refuses them; `details` names each one at fault (`path`, `message`, the zod issue `code`, and `keys` for names the parameters do not have).
 
 ### Verifying requests
 
@@ -295,7 +323,7 @@ MAiA.registerTool({
 - At most 20 page tools are sent with a run. Names must match `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`.
 - Page tools are declared by the page, so treat them like any client input: never expose something through a page tool that the visitor could not already do in your UI.
 
-Custom UIs (not using the widget) can offer the same thing over HTTP: send `clientTools` with `POST /v1/conversations/{id}/runs`, wait for the `tool.input_required` event with `kind: "client"`, then `POST /v1/runs/{runId}/tool-results` with `{ callId, output, isError? }`. Confirmations use the same endpoint with `{ callId, approved: true | false }`. Unanswered requests time out after 2 minutes.
+Custom UIs (not using the widget) can offer the same thing over HTTP: send `clientTools` with `POST /v1/conversations/{id}/runs`, wait for the `tool.input_required` event with `kind: "client"`, then `POST /v1/runs/{runId}/tool-results` with `{ callId, output, isError? }`. Confirmations use the same endpoint with `{ callId, approved: true | false }`. Unanswered requests time out after 2 minutes. Each `callId` is unique in its run and is answered once (a second answer: `409`, `already_answered`; an answer after the time-out: `409`, `not_waiting`), and the answer applies to that call only (1.0.55).
 
 ## Human handoff
 
@@ -330,13 +358,26 @@ Three handoff settings (1.0.47; an assistant saved before reads as the defaults,
 | `waitMinutes` | `3` | How long a request waits for a person (1 to 60 minutes) before the server ends it. |
 | `afterWait` | `contacts` | What the visitor gets then: the contact page (`url`) and, new, the office's `phone` and `email` (each optional; a phone such as `+39 06 1234 5678`, else a `400`). |
 
-**Asking first.** With `confirm` on, the person button, a typed request for a person and the model's `handoff_to_human` tool all lead to one card: «Vuoi parlare con un operatore?», with the line «La richiesta arriva al personale dell'ufficio.» and the buttons «Sì, parla con un operatore» and «No, continua con l'assistente» (in the visitor's language: `languages[L].handoff` of the public config, and the `handoff.proposed` run event). Nothing reaches the team and no request is made before «Sì»: the button shows the card from the config; a typed request gets it with no model call and no search (0 tokens); the model's tool only offers (its tool result tells the model that nothing was sent and not to ask the question itself), and the model may still answer what else was asked. «Sì» is `POST /v1/conversations/{id}/handoff` (with `proposalId`, the card's message, when it came from an answer: the request then takes the visitor's words, or the model's reason, and the webhook's `trigger` is `assistant`); «No» sends nothing. The card's message is not an answer: it has `handoffProposed: true`, the console shows it as an offer (no «Correggi questa risposta»), the model never sees an empty one in the history, and Insights count an answer that is only the card neither as a question nor as an answer (one with text from the model counts as usual). A visitor who already waits is not asked again: typing a request then keeps their place and reminds the team, as with `confirm` off. That is decided when the answer hands over, on the conversation as it is then: a visitor who pressed the person button while the answer was written is reminded too, and if their request ended meanwhile (cancelled, at the limit, closed), nothing reaches the team and they get the card instead. With `confirm` off, everything works as in 1.0.46 (the button and the tool hand over at once, `handoff.requested`). One-off answers (console preview, quality tests, MCP `ask`) do not ask first: nobody could accept a card there, so they answer as in 1.0.46, with the handoff message and the link.
+**Asking first.** With `confirm` on, the person button, a typed request for a person and the model's `handoff_to_human` tool all lead to one card: «Parlare con un operatore?», with the line «La richiesta arriva al personale dell'ufficio.» and the buttons «Sì, parlare con un operatore» and «No, continuare con l'assistente» (in the visitor's language: `languages[L].handoff` of the public config, and the `handoff.proposed` run event). Nothing reaches the team and no request is made before «Sì»: the button shows the card from the config; a typed request gets it with no model call and no search (0 tokens); the model's tool only offers (its tool result tells the model that nothing was sent and not to ask the question itself), and the model may still answer what else was asked. «Sì» is `POST /v1/conversations/{id}/handoff` (with `proposalId`, the card's message, when it came from an answer: the request then takes the visitor's words, or the model's reason, and the webhook's `trigger` is `assistant`); «No» sends nothing. The card's message is not an answer: it has `handoffProposed: true`, the console shows it as an offer (no «Correggi questa risposta»), the model never sees an empty one in the history, and Insights count an answer that is only the card neither as a question nor as an answer (one with text from the model counts as usual). A visitor who already waits is not asked again: typing a request then keeps their place and reminds the team, as with `confirm` off. That is decided when the answer hands over, on the conversation as it is then: a visitor who pressed the person button while the answer was written is reminded too, and if their request ended meanwhile (cancelled, at the limit, closed), nothing reaches the team and they get the card instead. With `confirm` off, everything works as in 1.0.46 (the button and the tool hand over at once, `handoff.requested`). One-off answers (console preview, quality tests, MCP `ask`) do not ask first: nobody could accept a card there, so they answer as in 1.0.46, with the handoff message and the link.
 
 **The wait limit.** A new request (or one back in the queue after a hand-back) waits `waitMinutes`; asking again while it is open keeps its limit. The server ends it at the limit, not the browser: every server checks every `HANDOFF_EXPIRY_INTERVAL_MS` (5 s) and ends each wait past its limit once, under the conversation's row lock, so a person who joins first wins and two servers never end the same wait. Then the conversation's `handoffEnded` is `expired`, every open tab gets `conversation.updated`, the request leaves the Inbox's waiting list (it is listed as closed), the `handoff.expired` webhook is sent once, and the person button works again; the widget shows «In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.» and the contacts. A person can still join and write afterwards; the visitor sees it while the chat is open. A request recorded outside the operator hours has no limit, and neither have requests already waiting when the server was upgraded to 1.0.47, nor requests a 1.0.46 server records during a rolling update (a limit left for an earlier request does not apply to them). The minutes waited are the same in every tab, on the server's clock: `handoffWaitingSince`, `handoffAskedAt`, `handoffExpiresAt` and, once it ended, `handoffEndedAt` on the conversation ([api.md](api.md)); after a hand-back the visitor waits from asking again, while the Inbox keeps the hand-back time for the queue. The Inbox has `handoffWaitedSeconds` once a wait ended.
 
 **Leaving a contact** (1.0.49, the widget's `features.contactForm`, off by default). Where the visitor would only get the office's contacts (after the wait limit, or outside operator hours in `contact` mode), the widget offers a form: an e-mail or a phone (at least one; 400 `contact_needed`, `contact_email`, `contact_phone`) and an optional message of up to 500 characters, with a privacy line and the widget's privacy notice link. `POST /v1/conversations/{id}/handoff/contact` (the visitor's session; 403 `contact_form_off` with the form off; the privacy acknowledgement and the request limit as for a request, plus 3 contacts per conversation and `CONTACTS_PER_HOUR_IP` per client IP per hour; 409 `handoff_taken` when a person already joined, and nothing is stored) stores it on the conversation with a request for a person (a new one, also outside hours, or the open one), with no limit on the wait, notifies the team (`handoff.requested` with `contact`) and shows it in the Inbox. It is deleted with the conversation (retention, erasure), and the message is masked like questions when the assistant masks personal data.
 
 **Cancelling.** `POST /v1/conversations/{id}/handoff/cancel` (the visitor's session) ends a waiting request as `cancelled` («Annulla la richiesta» in the widget): `conversation.updated` to every tab and the `handoff.cancelled` webhook. Without a waiting request (none, ended, or a person joined) nothing changes; it answers with the conversation either way.
+
+### While nobody from the team can answer
+
+With operator hours set (1.0.49), nobody from the team can answer outside the hours, and within them while nobody who answers in the Inbox is online. Since 1.0.54 the assistant and the widget then say so instead of offering a person:
+
+- The model is told that nobody can answer now: it does not offer to pass the visitor to a person and does not promise a reply. The person button, a typed request for a person and the model's handoff tool show the card in its away form: one line saying that nobody is available (or when the team is back), the office's contacts (the contact page, phone and e-mail that are set), the buttons «Lascia la richiesta al team» and «Continua con l'assistente», and under them a small note on what leaving the request leads to («Se la richiesta viene lasciata, il team risponderà qui quando qualcuno sarà disponibile.»; the leave-a-contact form, when on, shows itself after the press). The office's contacts look as in the notices; they, the buttons and the note are as wide as the card. A run's card is all in the language of its answer, the note and the contacts' names included, and the contact link's own text in its version in that language, else «Contact page» in that language (`leaveNote` and `contacts` in the `handoff.proposed` event); a card in a right-to-left language reads right to left in a panel that does not. The person button's card is in the language its texts are in (the assistant's main one when the visitor's has none), its contacts' names too. Answered or gone by, the card keeps its line and the office's contacts, and only its buttons give way to the answer chosen; a screen reader hears that line, not a question the card did not ask. What follows the card is in its language, and direction: the answer chosen, the request's notice and its contacts, the leave-a-contact form and its thanks, the waiting line with its cancel button, and the header's status. «Lascia la richiesta al team» records the request (`POST /v1/conversations/{id}/handoff`), and the reply says that nobody is available now and that the team will answer there when someone is available, with no time; outside the hours in `message` mode it says when the team is back and that it will answer there. The office's contacts follow the reply, as on the card. The notice with the reply, and the leave-a-contact form after it, show from their start. Within the hours too the request then has no wait limit (`expiresAt: null`), as outside them in `message` mode: it waits in the Inbox until someone answers or resolves it. The waiting line reads «Richiesta lasciata al team» (outside the hours, with when the team is back) instead of the minutes waited, still with «Annulla la richiesta», and until the visitor writes again the input invites them to say what they need («Descrivere qui la richiesta…»). «Continua con l'assistente» records nothing.
+- The widget reads whether someone is online again when the person button is pressed (the settings it read at the start may be minutes old), and decides whether a person is waited for from the request's answer (`available`, `expiresAt`), not from those settings.
+- Outside the hours in `contact` mode a request would reach nobody, so there is nothing to confirm: the person button, a typed request and the model's tool show at once when the team is back and the office's contacts, with the leave-a-contact form when it is on (`handoff.requested` with `recorded: false`, no card).
+- A request made while someone was online keeps its wait limit. At the limit the widget (reading the settings again) and the channels check who is online then: «In questo momento gli operatori sono tutti occupati» while someone is, else «Nessuno del team ha potuto rispondere in tempo…».
+- The leave-a-contact form promises no call back: it says the team can also answer at the contact left, and its confirmation that the team will answer in the chat or at that contact when someone is available.
+- After a contact left with the form, the chat shows one state: the confirmation in the chat and «Richiesta inviata» in the header (short enough for a phone with large text in every language), without the waiting line; after a reload, and in other tabs open on the conversation, the confirmation in place of the form. A request made again after a hand-back keeps that contact and has no limit either.
+- While a person answers, the footer says so («Risponde una persona del team, non l'intelligenza artificiale.», or the widget's own line, `theme.humanNotice`, 1.0.55) in place of the AI notices, the widget's and the assistant's own.
+- On a messaging channel the card is the same, as text: the line, the contacts, the note on what leaving the request leads to, and the options to leave the request or go on with the assistant. The contact page's line uses the assistant's **Contact link text** in the person's language when it is set (its main text in the main language, its version in another), else the channel's own words.
 
 ### Live takeover from the console (or your helpdesk)
 
@@ -359,7 +400,7 @@ Everything goes through the API, so a helpdesk or chat tool can carry the conver
 | Receive the visitor's messages | `message.received` webhook |
 | Hand back or resolve | `POST /v1/admin/conversations/{id}/release` `{ resolve }` |
 
-Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
+Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`; resume with the last frame's `id:`, an opaque position since 1.0.55, see [api.md](api.md#compatibility)) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
 
 #### The name visitors see
 
@@ -389,6 +430,7 @@ Webhooks follow the [Standard Webhooks](https://www.standardwebhooks.com/) speci
 | `message.received` | `{ conversationId, message, assignee, subject }`: the visitor wrote while a person handles the conversation |
 | `source.synced` | `{ sourceId, status, pages?, failures?, skipped?, error?, acceptedShorterList? }` (`skipped`: linked pages of a website crawl that are gone or need a sign-in; `acceptedShorterList`: `{ accepted, items, lastComplete, removed }` when an admin [accepted a shorter list](knowledge.md#accepting-a-shorter-list) and this sync applied it, 1.0.45) |
 | `audit.recorded` | An [audit log](api.md#audit-log) entry: `{ id, at, actor, action, target, changes, … }` |
+| `subject.erased` | `{ subjectId, by, deletedConversations, conversationIds, deletedMemories, deletedChannelThreads? }`: a person's data was erased (1.0.55), by an admin (`by: "admin"`: `DELETE /v1/admin/subjects/{subjectId}`, which the console's **Settings → Erase a visitor's data** and **Channels → Find a person → Erase this person's data** call) or by the person (`by: "person"`: the chat command on a messaging channel). A visitor deleting a conversation in the website chat, the erasure of a memory and `DELETE /v1/admin/conversations/{id}` send no event. It is queued in the erasure's own transaction and delivered afterwards, with retries like every event, only if the erasure is committed. It tells whoever received the person's data by webhook (a helpdesk, an archive) to delete their copies too (GDPR art. 19). In the same transaction, deliveries whose data names the subject or one of the erased conversations are dropped, whether waiting (a first try, or a retry after a failure) or being sent at that moment; one being sent still arrives once, and is never retried, so a receiver should drop any event older (by `timestamp`) than a `subject.erased` for the same subject or conversation. `subjectId` is the `subject` of the earlier events (`user:…`, `anon:…`, `channel:<thread id>`), `conversationIds` lists at most 1,000 of the erased conversations (`deletedConversations` has the full count), and `deletedChannelThreads` is there for a channel person. It carries no content and no address |
 
 Body: `{ "type": "<event>", "timestamp": "<ISO 8601>", "data": { … } }`. The payload is fixed when the event happens, so retries send identical bytes.
 
@@ -408,4 +450,4 @@ function verifyWebhook(headers, rawBody, secret /* "whsec_…" */) {
 }
 ```
 
-Delivery: any `2xx` within 15 seconds counts as received. Otherwise it is retried with exponential backoff (about 15 s up to 1 h, 9 attempts in total). Recent deliveries, with status and response code, are listed in the console and at `GET /v1/admin/webhooks/{id}/deliveries`. Secrets can be rotated, and `POST /v1/admin/webhooks/{id}/test` sends a signed test event right away. A failed delivery keeps only the status and its standard phrase (`HTTP 500 Internal Server Error`), never what the receiver answered, which goes to the server logs (1.0.45).
+Delivery: any `2xx` within 15 seconds counts as received. Otherwise it is retried with exponential backoff (about 15 s up to 1 h, 9 attempts in total). Recent deliveries, with status and response code, are listed in the console and at `GET /v1/admin/webhooks/{id}/deliveries` (404 for a webhook that does not exist or is another organization's). Secrets can be rotated, and `POST /v1/admin/webhooks/{id}/test` sends a signed test event right away. A failed delivery keeps only the status and its standard phrase (`HTTP 500 Internal Server Error`), never what the receiver answered, which goes to the server logs (1.0.45).

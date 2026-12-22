@@ -66,6 +66,16 @@ export const ChannelCapabilities = z.object({
   replyWindowHours: z.number().nullable(),
   /** Buttons one message may carry (0 = choices become numbered lines). */
   buttons: z.number().int(),
+  /**
+   * The longest label a button takes (WhatsApp's reply buttons: 20 characters); null or absent: any. Options that do not
+   * all fit, or are more than `buttons`, come as numbered lines (1.0.55).
+   */
+  buttonLabelMax: z.number().int().nullable().optional(),
+  /**
+   * The longest text in UTF-8 bytes, where the provider counts bytes and not characters (Instagram: 1,000); texts are
+   * split to fit both this and `maxText` (1.0.55). Null or absent: `maxText` only.
+   */
+  maxTextBytes: z.number().int().nullable().optional(),
   /** Outgoing messages per second for the whole connection, and per chat. */
   perSecond: z.number(),
   perChatPerSecond: z.number().nullable(),
@@ -75,6 +85,13 @@ export const ChannelCapabilities = z.object({
   simulate: z.boolean(),
   /** Whether the person sees that an answer is being written (Telegram's "typing…"), with the settings as saved. */
   typing: z.boolean(),
+  /**
+   * Whether a reply written after the reply window closed sends a message that reopens the chat (WhatsApp: an approved
+   * template, billed by the provider), with the settings as saved (1.0.55). Absent: false.
+   */
+  reopen: z.boolean().optional(),
+  /** Whether a photo or document the person sends can reach the person of the team handling the chat (1.0.55). Absent: false. */
+  media: z.boolean().optional(),
 });
 export type ChannelCapabilities = z.infer<typeof ChannelCapabilities>;
 

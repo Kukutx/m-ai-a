@@ -40,7 +40,7 @@ Che cosa vede il visitatore: «Preparo la risposta…» a lungo, prima delle pri
 | --- | --- |
 | Un modello lento o sovraccarico (capita spesso con i modelli locali senza scheda grafica) | **Panoramica → Stato e previsioni → Attesa delle prime parole**. Scegli un modello più veloce, oppure chiedi all'assistenza tecnica di aumentare le risorse |
 | Il modello principale va in errore e il successivo subentra dopo un'attesa | Guarda **Risposte di riserva**; vedi [i modelli di riserva](#modelli-di-riserva-risposte-da-un-altro-modello) |
-| Molti visitatori contemporaneamente | I visitatori possono leggere «In questo momento l'assistente è molto richiesto. Riprova tra qualche secondo.» Se succede spesso, avvisa l'assistenza tecnica |
+| Molti visitatori contemporaneamente | I visitatori possono leggere «In questo momento l'assistente è molto richiesto. Riprovare tra qualche secondo.» Se succede spesso, avvisa l'assistenza tecnica |
 
 ### Le risposte sono solo citazioni
 
@@ -60,9 +60,9 @@ Che cosa vede il visitatore: «Ecco cosa ho trovato nelle fonti disponibili:» s
 | Nessun modello ha potuto rispondere e non è prevista la modalità «Solo citazioni» | **Modelli di IA → Prova**; risolvi il problema di chiave o di credito |
 | Il server o il database non funzionano | Se dura più di qualche minuto, avvisa l'assistenza tecnica |
 
-Altri messaggi che il visitatore può vedere: «La risposta ha richiesto troppo tempo. Riprova.» (modello troppo lento), «La risposta si è interrotta. Riprova.» (riavvio del server durante la risposta), «Hai inviato troppi messaggi in poco tempo…» (limite per visitatore, passa da solo), «Problema di rete…» (la connessione del visitatore).
+Altri messaggi che il visitatore può vedere: «La risposta ha richiesto troppo tempo. Riprovare.» (modello troppo lento), «La risposta si è interrotta. Riprovare.» (riavvio del server durante la risposta), «Troppi messaggi in poco tempo…» (limite per visitatore, passa da solo), «Problema di rete…» (la connessione del visitatore).
 
-«L'assistente è sospeso per il momento. Riprova più tardi.»: qualcuno del team ha sospeso il widget. In **Widget** la riga mostra **Sospeso**, da quando e chi l'ha sospeso; **Riprendi** lo riattiva ([sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
+«L'assistente è sospeso per il momento. Riprovare più tardi.»: qualcuno del team ha sospeso il widget. In **Widget** la riga mostra **Sospeso**, da quando e chi l'ha sospeso; **Riprendi** lo riattiva ([sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
 
 ## Modelli e costi
 
@@ -75,7 +75,7 @@ L'avviso della Panoramica dice «Il …% delle risposte è stato dato da un sist
 | «la chiave API è stata rifiutata» | La chiave è sbagliata, revocata o scaduta | Crea una nuova chiave presso il fornitore; **Modelli di IA → Modifica → Chiave API**, **Prova la connessione**, **Salva** |
 | «il credito dell'account è esaurito» | Credito prepagato o tetto di spesa raggiunto | Ricarica o alza il tetto nell'account del fornitore; poi **Prova** |
 | «troppe richieste, oppure quota esaurita» | Limite di richieste o quota del fornitore | Chiedi al fornitore di alzarlo, oppure aggiungi un secondo modello per lo stesso tipo di modello |
-| «il modello non è stato trovato sul server» | Nome del modello sbagliato, modello ritirato dal fornitore o non caricato sul server locale | **Carica i modelli del server** e scegline uno valido |
+| «il modello non è stato trovato sul server» | Nome del modello sbagliato, modello ritirato dal fornitore o non caricato sul server locale | **Modifica** il modello, incolla di nuovo la chiave se richiesto e scegline uno dall'elenco **Modello**: è quello del server |
 | «non ha risposto in tempo» / «il server del fornitore ha restituito errori» | Fornitore lento o in difficoltà | Di solito è temporaneo; se persiste, aggiungi un altro modello o passa a un altro |
 | «non era raggiungibile» | Indirizzo sbagliato, problema di rete, server locale spento | Controlla l'indirizzo; per i server locali avvisa l'assistenza tecnica |
 
@@ -132,7 +132,7 @@ Su un indirizzo non autorizzato non aprono nulla neppure `MAiA.open()` e i pulsa
 
 ### I visitatori vedono il messaggio di accesso
 
-«Per usare l'assistente accedi al sito.», senza un campo in cui scrivere.
+«Per usare l'assistente occorre accedere al sito.», senza un campo in cui scrivere.
 
 | Causa probabile | Che cosa fare |
 | --- | --- |

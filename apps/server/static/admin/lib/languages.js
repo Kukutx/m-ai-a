@@ -34,6 +34,15 @@ export const installationLanguage = () => known?.language ?? null;
 export const newAssistantTexts = () => known?.assistant ?? null;
 /** The languages the widget has an interface for, as [code, own name], in the server's order. */
 export const interfaceLanguages = () => (known?.languages ?? []).map((l) => [l.code, l.name]);
+/**
+ * The languages a question is recognised in (a search glossary group's choices), as [code, own name]: those with an
+ * interface first, in the server's order, then the others by name. A server that does not send them: the interface ones.
+ */
+export function questionLanguages() {
+  const own = interfaceLanguages();
+  const rest = (known?.detectable ?? []).filter((code) => !own.some(([c]) => c === code)).map((code) => [code, languageName(code)]);
+  return [...own, ...rest.sort((a, b) => a[1].localeCompare(b[1]))];
+}
 /** Whether the widget has an interface in this language. */
 export const hasInterface = (code) => (known?.languages ?? []).some((l) => l.code === code);
 /** Whether a refusal ("refusal") or handoff ("handoff") message reaches each visitor in their language by itself, as the server says. */
@@ -161,7 +170,11 @@ export function languageBar({ legend, main, codes, mainLanguage, version, before
   const openVersion = (code) => {
     const v = version(code);
     const remove = readOnly ? null : h("button", { type: "button", class: "btn danger", text: tx("Remove this language") });
-    const page = addPage(code, [...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
+    // Every field of a version may be left empty (visitors then read the main text): said once, and none is marked
+    // optional (form pattern rule 5).
+    const optional = h("p", { class: "small muted", text: tx("A field left empty shows the main text.") });
+    const page = addPage(code, [optional, ...[v.el].flat(), remove ? h("div", { class: "row" }, remove) : null]);
+    page.panel.dataset.allOptional = "";
     remove?.addEventListener("click", async () => {
       if (!(await confirmAction(ask(tx("Remove the texts in {0}? They are deleted when you save."), languageName(code)), tx("Remove")))) return;
       page.tab.remove();

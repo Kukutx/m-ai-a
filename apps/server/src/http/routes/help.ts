@@ -31,9 +31,33 @@ const ArticleQuery = z.object({
 
 const SNIPPET = 180;
 
-/** Plain text for a one-line preview (no markdown or HTML markup). */
-export function previewText(md: string, max = SNIPPET): string {
-  const plain = md
+/** Letters and digits only, lower case: how a title and the start of a text are compared. */
+const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The text without its first words when they repeat `title` (XC-25: a verified answer or a page whose text starts with
+ * its own question or heading would show the title twice in a list), with the punctuation after them; the text as it is
+ * when that would leave nothing.
+ */
+function withoutTitle(plain: string, title: string): string {
+  const want = bare(title);
+  if (!want) return plain;
+  let got = "";
+  for (let i = 0; i < plain.length && got.length < want.length; i++) {
+    got += bare(plain[i]!);
+    if (got.length === want.length && got === want) {
+      if (/^[\p{L}\p{N}]/u.test(plain.slice(i + 1))) return plain; // the title ends inside a longer word
+      const rest = plain.slice(i + 1).replace(/^[\s.:;,!?·–—-]+/, "");
+      return rest || plain;
+    }
+    if (!want.startsWith(got)) return plain;
+  }
+  return plain;
+}
+
+/** Plain text for a one-line preview (no markdown or HTML markup), without a first line that repeats `title`. */
+export function previewText(md: string, max = SNIPPET, title?: string): string {
+  let plain = md
     .replace(/<\/?[a-z][a-z0-9]*\b[^>]*>/gi, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -41,6 +65,7 @@ export function previewText(md: string, max = SNIPPET): string {
     .replace(/[*_`~|]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  if (title) plain = withoutTitle(plain, title);
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 30)).trimEnd()}…`;
@@ -105,8 +130,9 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
   route(app, {
       method: "get", path: "/v1/help/articles", tag: "Help center", summary: "Browse or search articles",
       description:
-        "Without `q`: the articles of all collections (or of `collection`) by title, in pages. With `q`: the best matching articles " +
-        "first, each with the passage that matched (no AI answer; searches count in Insights). Where the widget asks for its privacy " +
+        "Without `q`: the articles of all collections (or of `collection`) by title, in pages. With `q`: at most `limit` best matching " +
+        "articles (up to 20), first the query's own, then, in the places they leave free, those that only the organization's search " +
+        "glossary finds, each with the passage that matched (no AI answer; searches count in Insights). Where the widget asks for its privacy " +
         "acknowledgement before a search (`theme.privacyAck.alsoBefore` holds `search`), a search without the current `privacyAckVersion` " +
         "the visitor acknowledged gets 428 `privacy_ack_required`: nothing is searched or stored. Browsing needs none.",
       auth: "session", query: ArticleQuery, response: { status: 200, schema: HelpArticleList },
@@ -119,23 +145,27 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
       if (query.q) {
         requireAckBefore(c.get("widget"), "search", query.privacyAckVersion, c.get("session").locale);
         // Search models only as private as the assistant's own; they get the masked text.
+        const limit = Math.min(query.limit, 20);
         const passages = await retrieve(sql, s.models.forTenant(sc.tenantId).searchFor(sc.assistant.model_alias), s.log, {
           tenantId: sc.tenantId,
           sourceIds: ids,
           access: sc.access,
           query: query.q,
           modelQuery: forModel(sc.assistant, query.q),
-          limit: Math.min(query.limit, 20),
+          limit,
+          glossaryPlaces: "free",
         });
         const best = new Map<string, (typeof passages)[number]>();
         for (const p of passages) if (!best.has(p.documentId)) best.set(p.documentId, p);
         const docs = best.size
           ? await sql<{ id: string; source_id: string }[]>`SELECT id, source_id FROM documents WHERE tenant_id = ${sc.tenantId} AND id IN ${sql([...best.keys()])}`
           : [];
-        const items: HelpArticleSummary[] = [...best.values()].flatMap((p) => {
-          const d = docs.find((x) => x.id === p.documentId);
-          return d ? [{ id: p.documentId, collectionId: d.source_id, title: p.title, url: p.url, date: p.modified ?? p.published ?? null, snippet: previewText(p.content) }] : [];
-        });
+        const items: HelpArticleSummary[] = [...best.values()]
+          .flatMap((p) => {
+            const d = docs.find((x) => x.id === p.documentId);
+            return d ? [{ id: p.documentId, collectionId: d.source_id, title: p.title, url: p.url, date: p.modified ?? p.published ?? null, snippet: previewText(p.content, SNIPPET, p.title) }] : [];
+          })
+          .slice(0, limit);
         const q = sc.assistant.redact_pii ? redactPii(query.q) : query.q;
         void sql`INSERT INTO searches (tenant_id, widget_id, assistant_id, query, result_count)
                  VALUES (${sc.tenantId}, ${sc.widgetId}, ${sc.assistant.id}, ${q.slice(0, 500)}, ${items.length})`.catch((err: unknown) =>
@@ -155,7 +185,7 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
         LIMIT ${query.limit + 1} OFFSET ${offset}`;
       const more = rows.length > query.limit;
       const body: HelpArticleList = {
-        items: rows.slice(0, query.limit).map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "") })),
+        items: rows.slice(0, query.limit).map((r) => ({ id: r.id, collectionId: r.source_id, title: r.title, url: r.url, date: r.date, snippet: previewText(r.first ?? "", SNIPPET, r.title) })),
         nextCursor: more ? String(offset + query.limit) : null,
       };
       return c.json(body);
@@ -178,7 +208,7 @@ export function helpRoutes(app: Hono<AppEnv>, s: Services): void {
       if (!chunks.length) throw notFound("article");
       const body: HelpArticle = {
         id: d.id, collectionId: d.source_id, title: d.title, url: d.url, date: d.date,
-        snippet: previewText(chunks[0]!.content), content: articleMarkdown(d.title, chunks),
+        snippet: previewText(chunks[0]!.content, SNIPPET, d.title), content: articleMarkdown(d.title, chunks),
       };
       // What a visitor may read depends on who they are: never cache it.
       c.header("Cache-Control", "no-store");

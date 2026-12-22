@@ -3,8 +3,12 @@ import type { ChatController } from "../chat/controller.js";
 import { I, LINK_ICONS, h, link, themeImage } from "../dom.js";
 import { webUrl } from "../links.js";
 import { plainText } from "../markdown.js";
-import { quotesNow, tabsOn, type Env } from "../state.js";
+import { quotesNow, sectorTexts, tabsOn, type Env } from "../state.js";
+import { teamRow } from "./availability.js";
 import { searchForm } from "./help.js";
+
+/** How long after the start screen is drawn a picture that fails is still unseen (the panel opens in .18 s), in ms. */
+const UNSEEN_MS = 300;
 
 export interface HomeDeps {
   env: Env;
@@ -19,6 +23,10 @@ export interface HomeDeps {
   previous(): string | null;
   /** Back to it, as History opens it. */
   openPrevious(id: string): void;
+  /** Asks for a person, as the header's person button (1.0.55: the start screen's row with whether someone answers now). */
+  askPerson(): void;
+  /** A request for a person is open, or a person answers: the start screen has no row of the team's state then. */
+  personAsked(): boolean;
 }
 
 /**
@@ -47,19 +55,22 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
   // An announcement (service status, holiday hours…) comes first, so nobody asks about it in vain.
   const notice = full ? noticeCard(env) : null;
   if (notice) box.appendChild(notice);
-  // Whether someone from the team answers now (operator hours) is the header's person button: its dot, and its name and
-  // tooltip with the text (1.0.50: no line here too, it repeated the button).
+  // Whether someone from the team answers now (operator hours): the header's person button has its dot, and the start
+  // screen the way to a person with its state in words (1.0.55; views/availability.ts), under the greeting.
   const greeting = cfg?.assistant.greeting ?? "";
   const intro = theme?.intro?.trim();
   if (chatStart) box.appendChild(greetingMessage(d, greeting, intro));
   else {
-    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative; one that cannot be loaded leaves
-    // nothing in its place. Long greetings read as a paragraph, so the suggestions stay in view.
+    // A picture beside the greeting (1.0.49, above it until 1.0.53), decorative. One refused at once (a site's rules, a
+    // missing file: while the panel opens, before anyone sees the screen) is left out; one that fails later keeps its
+    // room on the screen shown, so the greeting and the questions do not move under the visitor's pointer (1.0.55), and
+    // is left out when the start screen is drawn again. Long greetings read as a paragraph, so the suggestions stay in view.
+    const drawn = performance.now();
     box.appendChild(
       h(
         "div",
         { class: "ga-hello" },
-        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => img.remove()),
+        themeImage(theme?.welcomeImageUrl, d.apiBase, "ga-welcome-img", 56, (img) => (performance.now() - drawn < UNSEEN_MS ? img.remove() : void (img.style.visibility = "hidden"))),
         h("div", { class: "ga-hello-text" }, h("h2", { text: greeting, class: greeting.length > 70 ? "ga-long" : undefined }), intro ? h("p", { class: "ga-intro", text: intro }) : null),
       ),
     );
@@ -73,6 +84,10 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     back.addEventListener("click", () => d.openPrevious(prev));
     box.appendChild(back);
   }
+  // On Home (tabs) after the way into the chat, else under the greeting: read before the questions. With tabs, an empty
+  // chat leaves it to Home, as the notice.
+  const team = full ? teamRow(env, d.personAsked(), () => d.askPerson()) : null;
+  if (team && !home) box.appendChild(team);
   if (home) {
     const last = [...d.chat.messages].reverse().find((m) => m.role !== "notice" && m.content);
     const ask = h(
@@ -83,6 +98,7 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
     );
     ask.addEventListener("click", () => d.showChat());
     box.appendChild(ask);
+    if (team) box.appendChild(team);
     box.appendChild(
       searchForm(t, "", (q) => {
         if (q) d.search(q);
@@ -105,10 +121,11 @@ export function welcome(d: HomeDeps, home = false, held = false): HTMLElement {
       b.addEventListener("click", () => d.chat.send(s));
       list.appendChild(b);
     }
+    if (chatStart) scrollSides(list);
     box.appendChild(chatStart ? list : section(title, list));
   }
   const links = full ? linkList(env) : null;
-  if (links) box.appendChild(section(theme?.linksTitle?.trim() || t.servicesTitle, links));
+  if (links) box.appendChild(section(theme?.linksTitle?.trim() || sectorTexts(env).linksTitle, links));
   return box;
 }
 
@@ -134,6 +151,22 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.appendChild(pic);
   }
   return msg;
+}
+
+/**
+ * A row that scrolls sideways (the suggested questions on a touch screen, 1.0.55): which of its sides hide more, for the
+ * fade there (`ga-more-start`, `ga-more-end`). Wrapped (with a mouse) it scrolls nowhere and has neither.
+ */
+export function scrollSides(row: HTMLElement): void {
+  const sync = () => {
+    // Right to left, scrollLeft runs from 0 to negative values.
+    const x = Math.abs(row.scrollLeft);
+    row.classList.toggle("ga-more-start", x > 1);
+    row.classList.toggle("ga-more-end", x < row.scrollWidth - row.clientWidth - 1);
+  };
+  row.addEventListener("scroll", sync, { passive: true });
+  // Drawn, and whenever the panel's width changes (a phone turned, the panel widened).
+  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(row);
 }
 
 /** The widget's notice (theme.notice), a link when it has an address; null without one. */

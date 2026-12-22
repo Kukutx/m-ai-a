@@ -43,12 +43,12 @@ test("asks the visitor to acknowledge the privacy notice before the first questi
     await expect(button).toBeFocused();
     await expect(page.locator(".ga-msg-user")).toHaveCount(0);
 
-    // With the keyboard.
+    // With the keyboard; acknowledged, the question that waited goes (1.0.55).
     await page.keyboard.press("Enter");
     await expect(block).toBeHidden();
     await expect(input).toBeFocused();
-    await expect(input).toHaveValue("How do I add the assistant to my website?");
-    await input.press("Enter");
+    await expect(page.locator(".ga-msg-user")).toHaveText([/How do I add the assistant to my website\?/]);
+    await expect(input).toHaveValue("");
     await expect(page.locator(".ga-msg-assistant").last()).toContainText(/script/i, { timeout: 15_000 });
 
     // Recorded on the conversation, with its time.
@@ -101,7 +101,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await openPage(page, "widgets");
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
     // The edit dialog by name: after the save, the readiness check of the widget may open in its place.
-    const dialog = page.getByRole("dialog", { name: "Edit Privacy test" });
+    const dialog = page.getByRole("dialog", { name: "Edit widget: Privacy test" });
     await openCategory(page, "Texts for visitors");
     const toggle = dialog.getByLabel("Ask visitors to confirm they have read the privacy notice");
     await expect(toggle).not.toBeChecked();
@@ -127,7 +127,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await language.fill("en-GB");
     await language.blur();
     await expect(language).toHaveValue("en");
-    const text = dialog.getByLabel("Text", { exact: true });
+    const text = dialog.getByLabel("Text (optional)", { exact: true });
     // A link that is not a web page is refused, in one line that names the field.
     allowConsoleError(page, /status of 400 .*\/v1\/admin\/widgets\/wgt_\w+$/);
     await text.fill("I have read the [privacy notice](javascript:alert(1)).");
@@ -139,7 +139,7 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await dialog.getByRole("button", { name: "Add a language", exact: true }).click();
     const second = dialog.getByLabel("Language", { exact: true }).last();
     await second.fill("en-US");
-    await dialog.getByLabel("Text", { exact: true }).last().fill("Another text");
+    await dialog.getByLabel("Text (optional)", { exact: true }).last().fill("Another text");
     const group = dialog.getByRole("group", { name: "Texts for visitors" });
     await group.getByRole("button", { name: "+ Add a language" }).click();
     await group.locator(".lang-add").getByRole("button").first().click();
@@ -150,17 +150,17 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await expect(second).toHaveAttribute("aria-invalid", "true");
     await expect(second).toHaveAccessibleDescription("en is listed twice: keep it once.");
     await expect(second).toBeFocused();
-    await expect(dialog.getByLabel("Text", { exact: true }).first()).toHaveAttribute("aria-invalid", "true");
+    await expect(dialog.getByLabel("Text (optional)", { exact: true }).first()).toHaveAttribute("aria-invalid", "true");
     expect((await (await request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json()).theme.privacyAck?.enabled).not.toBe(true);
-    await dialog.getByLabel("Text", { exact: true }).first().fill("I have read the [privacy notice] and the [terms of use](https://www.example.org/terms).");
+    await dialog.getByLabel("Text (optional)", { exact: true }).first().fill("I have read the [privacy notice] and the [terms of use](https://www.example.org/terms).");
     await dialog.getByRole("button", { name: "Remove language" }).last().click();
-    await dialog.getByLabel("Ask again after (days)").fill("180");
+    await dialog.getByLabel("Ask again after (optional)").fill("180");
     // After the save, the widget's readiness check, which opens when the widget is not ready yet.
     let checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${widget.id}/readiness`));
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toBeHidden();
     await checked;
-    const readiness = page.getByRole("dialog", { name: /^Readiness of / });
+    const readiness = page.getByRole("dialog", { name: /^Readiness check: / });
     if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     const saved = await (await request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json();
@@ -182,6 +182,31 @@ test("the console switches it on, with a text per language", async ({ page, requ
     await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
     await openCategory(page, "Texts for visitors");
     await expect(dialog.getByRole("group", { name: "Also ask before" }).getByLabel("A search")).toBeChecked();
+  } finally {
+    await remove();
+  }
+});
+
+test("a language added with its text left empty is saved without it, so it gets the built-in text", async ({ page, request }) => {
+  const { widget, headers, remove } = await widgetWith(request, { privacyUrl: NOTICE });
+  try {
+    await signIn(page);
+    await openPage(page, "widgets");
+    await page.locator("tr", { hasText: "Privacy test" }).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit widget: Privacy test" });
+    await openCategory(page, "Texts for visitors");
+    await dialog.getByLabel("Ask visitors to confirm they have read the privacy notice").check();
+    await dialog.getByRole("button", { name: "Add a language", exact: true }).click();
+    await dialog.getByLabel("Language", { exact: true }).fill("it");
+    await expect(dialog.getByLabel("Text (optional)", { exact: true })).toHaveValue("");
+    const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${widget.id}/readiness`));
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await checked;
+    const readiness = page.getByRole("dialog", { name: /^Readiness check: / });
+    if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
+    const saved = await (await request.get(`/v1/admin/widgets/${widget.id}`, { headers })).json();
+    expect(saved.theme.privacyAck).toMatchObject({ enabled: true, texts: {} });
   } finally {
     await remove();
   }

@@ -52,7 +52,12 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
     stopped,
     tr.guardrail ? t("Stopped by a guardrail: {0}{1}", GUARDRAIL_LABELS[tr.guardrail.kind] ? t(GUARDRAIL_LABELS[tr.guardrail.kind]!) : tr.guardrail.kind, tr.guardrail.detail ? ` (${tr.guardrail.detail})` : "") : null,
     tr.handoff ? t("Handed off to a person.") : null,
-    tr.handoffProposed ? t("Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.") : null,
+    // While nobody from the team could answer (1.0.54), the card asked nothing: it said so and offered to leave the request.
+    tr.handoffProposed
+      ? tr.handoffAway
+        ? t("Told the visitor that nobody from the team was available and offered to leave the request: nothing reached the team unless they left it.")
+        : t("Asked the visitor whether they want to talk to a person: nothing reached the team before their Yes.")
+      : null,
   ].filter((n): n is string => Boolean(n));
   const toolColumns: Column<Tool>[] = [
     {

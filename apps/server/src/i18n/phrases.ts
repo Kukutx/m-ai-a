@@ -44,14 +44,14 @@ function dateOf(language: Language, at: Date, timeZone: string): string {
 }
 
 /**
- * When the team is back (`at`, for nextAvailable) or replies start (`from`, for handoffRecorded), as a phrase of
- * the language: "domani alle 9:00", "a partire da lunedì 14 dicembre alle 9:00". `now` decides the kind (whenKind).
+ * When the team is back, for nextAvailable and handoffRecorded, as a phrase of the language: "domani alle 9:00",
+ * "lunedì 14 dicembre alle 9:00". `now` decides the kind (whenKind).
  */
-export function whenText(language: string | null | undefined, at: Date, now: Date, timeZone: string, form: "at" | "from"): string {
+export function whenText(language: string | null | undefined, at: Date, now: Date, timeZone: string): string {
   const l = languageFor(language);
   const w = messages(l).when;
   const { time, one } = clock(l, at, timeZone);
-  const texts: WhenTexts = one ? { ...w[form], ...(form === "at" ? w.atOne : w.fromOne) } : w[form];
+  const texts: WhenTexts = one ? { ...w.at, ...w.atOne } : w.at;
   const weekday = new Intl.DateTimeFormat(localeFor(l), { weekday: "long", timeZone }).format(at);
   return fill(texts[whenKind(at, now, timeZone)], { time, weekday, date: dateOf(l, at, timeZone) });
 }
@@ -85,4 +85,16 @@ export function answersOnlyInText(language: string | null | undefined, codes: re
 export function officialInText(language: string | null | undefined, code: string, refs: string): string {
   const l = languageFor(language);
   return fill(messages(l).officialIn, { language: languageNameIn(l, code), refs });
+}
+
+/** A PDF's page as knowledge/chunk.ts pdfPageHeading writes it, as a part of a heading path or a citation's title. */
+const PDF_PAGE_PART = /(^| › )Page (\d+)(?= › | · |$)/gu;
+
+/**
+ * A heading path or a citation's title with each page of a PDF named in the language (pdfPage: «Pagina 4»), as
+ * visitors read it; the stored passages keep pdfPageHeading's «Page 4».
+ */
+export function withPageNames(text: string, language: string | null | undefined): string {
+  const page = messages(languageFor(language)).pdfPage;
+  return text.replace(PDF_PAGE_PART, (_all, lead: string, n: string) => lead + fill(page, { n }));
 }

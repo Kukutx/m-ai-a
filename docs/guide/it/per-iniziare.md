@@ -87,7 +87,7 @@ Segui quest'ordine. Il riquadro **Primi passi** della pagina **Panoramica** segn
 | **Token** | L'unità con cui i fornitori di modelli misurano e fatturano il testo: un breve frammento di parola, per cui una parola corrisponde spesso a uno o due token. |
 | **Solo citazioni** | La modalità senza modello linguistico: l'assistente risponde riportando brani delle fonti. Entra in funzione se non c'è un modello collegato, se tutti i modelli hanno dato errore o se il widget ha esaurito il limite giornaliero di token. |
 | **Limite giornaliero di token** | Il numero massimo di token che un widget può usare in un giorno, contati per ciascun widget separatamente. Una volta raggiunto, le risposte sono solo citazioni finché il conteggio non riparte (alle 00:00 UTC; la console indica l'ora sul tuo orologio). |
-| **Risposta verificata** | Una domanda con la risposta scritta e controllata dalla redazione. Ha la precedenza sulle altre fonti e nella chat è contrassegnata come «Verificata dalla redazione». |
+| **Risposta verificata** | Una domanda con la risposta scritta e controllata dalla redazione. Ha la precedenza sulle altre fonti e nella chat è contrassegnata come «Verificata dal team» («Verificata dalla redazione» per una pubblica amministrazione). |
 | **Chi può leggerla** | Chi può ricevere risposte basate su una fonte: **Tutti**, **Chi ha effettuato l'accesso** o **Solo questi gruppi** definiti dal tuo sito (`public`, `users` e i nomi dei gruppi nell'API). |
 | **Inoltro a un operatore** | La richiesta del visitatore di parlare con una persona. Le richieste arrivano in **Richieste all'operatore**. |
 | **Siti autorizzati** | Gli indirizzi dei siti in cui un widget può comparire. Altrove la chat non si carica. |

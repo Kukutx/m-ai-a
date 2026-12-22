@@ -1,0 +1,5 @@
+### Changed
+
+- **The new console (preview): Knowledge's forms on the same form pattern.** Adding an API source showed some twenty fields at once, the number of pages and the sync interval sat in a different place per type, «(obbligatorio)» and «facoltativo» were said in three ways and four hints repeated their placeholders. A source now shows what it needs (address, name, description, who can read it; for an API also its headers, where the items are and what makes a document) and folds the rest under **Impostazioni avanzate**, which starts with **Numero massimo di pagine** and **Aggiornamento automatico** for every type; optional fields say «(facoltativo)» in their label, long explanations are behind «?», **Prova** says «Prima scrivi l'URL.» while it cannot run, and changing who can read a saved source says in the warning colour that it applies to its documents at once. **Carica** says on the field when no file was chosen instead of staying off, **Prova la ricerca** ties its no-sources notice to its button, and «Usata da» says why an assistant's box cannot be cleared.
+
+## Per i clienti

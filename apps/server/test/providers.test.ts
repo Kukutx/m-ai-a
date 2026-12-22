@@ -74,6 +74,33 @@ describe("OpenAI-compatible streaming tool calls", () => {
     ]);
     expect(chunks).toContainEqual({ type: "usage", inputTokens: 7, outputTokens: 3 });
   });
+
+  it("gives calls without an id ids of their own, unique across steps", async () => {
+    const frames = [
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "get_order", arguments: '{"id":"A-1"}' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 1, function: { name: "get_order", arguments: '{"id":"A-2"}' } }] } }] },
+      { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+    ];
+    const body = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("") + "data: [DONE]\n\n";
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    const m = new OpenAICompatibleChat({ id: "o", baseUrl: "https://api.example/v1", model: "m", requiresKey: false });
+    const ids: string[] = [];
+    for (let step = 0; step < 2; step++) {
+      for await (const c of m.stream({
+        system: "s",
+        messages: [{ role: "user", content: "q" }],
+        question: "q",
+        sources: [],
+        maxOutputTokens: 100,
+        signal: new AbortController().signal,
+        tools: [{ name: "get_order", description: "d", parameters: { type: "object" } }],
+      }))
+        if (c.type === "tool_call") ids.push(c.call.id);
+    }
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    for (const id of ids) expect(id).toMatch(/^call_[0-9a-f]{16}$/);
+  });
 });
 
 describe("OpenAI-compatible streams that break", () => {

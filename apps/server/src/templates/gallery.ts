@@ -119,6 +119,8 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
           name: widgetName(site),
           allowedOrigins: o.allowedOrigins,
           theme: {
+            // The template's design preset where it has one (public services: institutional, 1.0.55).
+            ...(tpl.widget.preset ? { preset: tpl.widget.preset } : {}),
             accentColor: site.accent,
             mode: "auto",
             position: "bottom-right",
@@ -155,25 +157,31 @@ async function installSite(sql: Sql, deps: IngestDeps, tenantId: string, site: G
 /** The key of a site in `findDemoGallery`. */
 export const galleryKey = (s: { lang: string; template: string }) => `${s.lang}:${s.template}`;
 
+/** An installed gallery site: its widget and the accent colour that widget is saved with. */
+export interface InstalledSite {
+  widgetId: string;
+  accent: string | null;
+}
+
 /**
  * The installed gallery's widget for each site (by `galleryKey`), where `seed` installs it (the first organization): a widget of
  * the gallery's name on an assistant of its name that the gallery created. Sites never installed or removed are
  * missing, and an operator's own assistant or widget of the same name is never taken.
  */
-export async function findDemoGallery(sql: Sql): Promise<Map<string, string>> {
-  const rows = await sql<{ assistant: string; widget: string; id: string }[]>`
-    SELECT a.name AS assistant, w.name AS widget, w.id
+export async function findDemoGallery(sql: Sql): Promise<Map<string, InstalledSite>> {
+  const rows = await sql<{ assistant: string; widget: string; id: string; accent: string | null }[]>`
+    SELECT a.name AS assistant, w.name AS widget, w.id, w.theme->>'accentColor' AS accent
     FROM widgets w JOIN assistants a ON a.id = w.assistant_id AND a.tenant_id = w.tenant_id
     JOIN knowledge_sources k ON k.tenant_id = a.tenant_id AND a.source_ids = ARRAY[k.id]::text[]
       AND k.type = 'manual' AND k.name = a.name || ' (demo)'
-    WHERE w.tenant_id = (SELECT id FROM tenants ORDER BY created_at LIMIT 1)
+    WHERE w.tenant_id = (SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1)
       AND w.name = ANY(${GALLERY_SITES.map(widgetName)}::text[])
       AND EXISTS (SELECT 1 FROM assistant_versions v WHERE v.assistant_id = a.id AND v.version = 1 AND v.created_by = ${GALLERY_ACTOR})
     ORDER BY w.created_at, w.id`;
-  const found = new Map<string, string>();
+  const found = new Map<string, InstalledSite>();
   for (const site of GALLERY_SITES) {
     const row = rows.find((r) => r.assistant === site.brand && r.widget === widgetName(site));
-    if (row) found.set(galleryKey(site), row.id);
+    if (row) found.set(galleryKey(site), { widgetId: row.id, accent: row.accent });
   }
   return found;
 }
@@ -194,6 +202,20 @@ export function demoSitesPayload() {
       topics: s.docs.map((d) => ({ title: d.title, summary: firstSentence(d.content) })),
       suggestions: def ? suggestionsFor(s, def) : [],
     };
+  });
+}
+
+export type DemoSitePayload = ReturnType<typeof demoSitesPayload>[number];
+
+/**
+ * The sites as /demo/sites.json serves them: each with the installed gallery's widget (null when not installed), its page
+ * in the colour that widget is saved with, so page and chat agree on a gallery installed by an earlier version or
+ * recoloured in the console (installing never changes a widget that exists); the site's own colour without one.
+ */
+export function withInstalled(sites: DemoSitePayload[], found: Map<string, InstalledSite>) {
+  return sites.map((site) => {
+    const w = found.get(galleryKey(site));
+    return { ...site, accent: w?.accent && /^#[0-9a-f]{6}$/i.test(w.accent) ? w.accent : site.accent, widgetId: w?.widgetId ?? null };
   });
 }
 

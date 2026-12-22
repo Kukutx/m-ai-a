@@ -8,7 +8,7 @@ import { deterministicChecks, type CaseRow } from "../src/evals/evals.js";
 import { chunkText, pdfPageHeading, pdfPageOf } from "../src/knowledge/chunk.js";
 import { extractDocument } from "../src/knowledge/extract.js";
 import type { SourcePassage } from "../src/models/types.js";
-import { citedAnswer, citedPassages, extractCitations, markedAnswer, normalizeCitationMarks, pageAddress, streamedMarks, toCitation, withoutCitationMarks } from "../src/runs/prompt.js";
+import { citedAnswer, citedPassages, extractCitations, markedAnswer, normalizeCitationMarks, pageAddress, repointedAnswer, streamedMarks, toCitation, withoutCitationMarks } from "../src/runs/prompt.js";
 
 const PAGE = "https://comune.example/servizi/carta-identita";
 const TITLE = "Carta d'identità elettronica";
@@ -794,7 +794,8 @@ describe("the answer as it streams", () => {
         }
       }
       const answer = parts.join(next(3) ? " " : "");
-      const want = markedAnswer(answer, sources).text;
+      // As stored: markers on the page that says what they follow (repointedAnswer), one number per page.
+      const want = markedAnswer(repointedAnswer(answer, sources), sources).text;
       expect(want.startsWith(citedAnswer(answer, sources).text), answer).toBe(true);
       for (let k = 0; k < 8; k++) {
         const at = [...new Set(Array.from({ length: next(8) }, () => 1 + next(Math.max(1, answer.length - 1))))].sort((a, b) => a - b).filter((x) => x < answer.length);
@@ -848,7 +849,8 @@ describe("the answer as it streams", () => {
         }
       }
       const answer = parts.join(next(3) ? " " : "");
-      const want = markedAnswer(answer, sources).text;
+      // As stored: markers on the page that says what they follow (repointedAnswer), one number per page.
+      const want = markedAnswer(repointedAnswer(answer, sources), sources).text;
       for (let k = 0; k < 8; k++) {
         const at = [...new Set(Array.from({ length: next(10) }, () => 1 + next(Math.max(1, answer.length - 1))))].sort((a, b) => a - b).filter((x) => x < answer.length);
         const pieces = cut(answer, at);

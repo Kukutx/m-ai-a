@@ -297,6 +297,8 @@ describe.skipIf(!DB)("handing a request for a person over at once (postgres)", (
     // The same handoff the tool gives, on a message that also asks something.
     const viaTool = await ask(token, await conversation(token), "Vorrei parlare con un operatore: quali documenti servono per il passaporto?");
     expect(viaTool.types).toContain("tool.started");
+    // Its step titled in the question's language, as every built-in step (in English before 1.0.55).
+    expect(viaTool.events.filter((e) => e.type === "tool.started").map((e) => [e.data.name, e.data.title])).toContainEqual(["handoff_to_human", "Contatto con un operatore"]);
     expect(direct.of("handoff.requested")!.data).toEqual(viaTool.of("handoff.requested")!.data);
     expect(direct.of("handoff.requested")!.data).toEqual({ message: HANDOFF.message, url: HANDOFF.url, lang: "it" });
 

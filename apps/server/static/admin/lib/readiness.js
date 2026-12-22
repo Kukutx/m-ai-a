@@ -5,7 +5,7 @@ import { allowed } from "./auth.js";
 import { LANG, plural, tx } from "./i18n.js";
 import { languageName } from "./languages.js";
 import { onIdentityChange } from "./session.js";
-import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, h, modal, notice, safely, viewerZone } from "./ui.js";
+import { api, busySubmit, currentPage, errorNotice, field, fmtDate, fmtNumber, formActions, h, modal, notice, safely, viewerZone } from "./ui.js";
 import { channelName, fieldLabel } from "../views/channels.js";
 
 /** A calendar day (YYYY-MM-DD) in the console's language. */
@@ -145,14 +145,28 @@ const TITLES = () => ({
   paused: tx("The chat is not paused"),
   model_expiry: tx("End dates of the AI models"),
   output_marking: tx("Answers marked as AI-generated"),
+  official_sources: tx("Official websites can be searched"),
   quality_tests: tx("Quality tests passed"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
+  answer_languages: tx("Languages the widget answers in"),
   suggestions_answered: tx("Suggested questions the sources answer"),
   suggestions_feed: tx("Feed of suggested questions"),
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
+  security_contact: tx("Security contact published"),
+});
+
+/**
+ * The question asked for an item a person may confirm as intended: its title names what the check wants, the opposite
+ * of what is confirmed. Short, as a dialog's title on a phone; the text under it says what is confirmed. Items only a
+ * person decides keep «Confirm: <title>».
+ */
+const CONFIRM_TITLES = () => ({
+  model: tx("Confirm answers with quotes only?"),
+  ai_disclosure: tx("Confirm your notice about AI?"),
+  safeguards: tx("Confirm the safeguards left off?"),
 });
 
 /** Pages where items are fixed, by the name the menu shows. */
@@ -249,6 +263,17 @@ function languageLine(line) {
   }
 }
 
+/** One finding about a widget's answer languages (answer_languages). */
+function answerLine(line) {
+  const name = languageName(line.language ?? "");
+  switch (line.reason) {
+    case "no_texts": return tx("{0}: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in {1}. Add texts in {0}.", name, languageName(line.main ?? ""));
+    case "no_interface": return tx("{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.", name);
+    case "note_off": return tx("Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.", languageList(line.languages));
+    default: return "";
+  }
+}
+
 /** The language of the main texts and, if any, the other languages with texts. */
 const languagesDone = (main, others) =>
   others?.length ? tx("The main texts are in {0}; texts in other languages: {1}.", languageName(main), new Intl.ListFormat(LANG, { type: "conjunction" }).format(others.map(languageName))) : tx("The main texts are in {0}.", languageName(main));
@@ -265,6 +290,7 @@ function describe(item) {
   const p = item.params ?? {};
   // A line for each finding.
   if ((item.id === "assistant_languages" || item.id === "widget_languages") && Array.isArray(p.lines)) return sentences(...p.lines.map(languageLine));
+  if (item.id === "answer_languages" && Array.isArray(p.lines)) return sentences(...p.lines.map(answerLine));
   const key = `${item.id}:${item.reason ?? (item.state === "ok" ? "ok" : "")}`;
   switch (key) {
     case "allowed_websites:none": return tx("No website is allowed, so the chat appears nowhere. Add the address of each site that shows it.");
@@ -277,9 +303,11 @@ function describe(item) {
     case "channel:off": return tx("The channel is off: people who write are told it is paused. Switch it on under Channels when it is ready.");
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
-    case "model:quotes_only": return tx("No AI model answers the alias \"{0}\": visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.", p.alias);
+    // The alias is named in AI models, not here: office staff read this.
+    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
-    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under Start screen and header.");
+    // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
+    case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
     case "privacy_notice:ok": return tx("Linked at the bottom of the chat: {0}", p.url);
     case "privacy_notice:channel_missing": return tx("The channel links no privacy notice. Enter its address in the channel's settings, under Answers.");
     case "privacy_notice:channel": return tx("Linked in the notice that opens each conversation: {0}", p.url);
@@ -326,6 +354,9 @@ function describe(item) {
     case "output_marking:none": return tx("Some models that may write the answers do not mark them as AI-generated: {0}. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: use models, or a model server, that mark them.", markingList(p.models));
     case "output_marking:not_stated": return tx("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(p.models));
     case "output_marking:ok": return tx("Every model that may write the answers marks them as AI-generated.");
+    case "official_sources:no_search_model": return tx("The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.", p.alias);
+    case "official_sources:private": return tx("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", p.alias);
+    case "official_sources:ok": return tx("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite": return tx("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run": return tx("The test \"{0}\" has never been run.", p.suite);
     case "quality_tests:running": return tx("The test \"{0}\" is running.", p.suite);
@@ -341,6 +372,7 @@ function describe(item) {
     case "quality_tests:ok": return tx("The last runs passed.");
     case "assistant_languages:ok": return languagesDone(p.main, p.languages);
     case "widget_languages:ok": return languagesDone(p.language, p.languages);
+    case "answer_languages:ok": return p.note ? tx("Answers only in {0}; under them the language of the official text is named.", languageList(p.languages)) : tx("Answers only in {0}.", languageList(p.languages));
     case "suggestions_answered:no_answer":
       return sentences(
         tx("The sources do not answer these suggested questions: while an AI model answers they still show, while answers are only quotes they are hidden."),
@@ -367,6 +399,9 @@ function describe(item) {
     case "suggestions_quotes:ok": return tx("While answers are only quotes, each language keeps suggested questions the sources answer.");
     case "privacy_review:": return tx("A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.");
     case "minors_safeguards:": return tx("The audience may include minors. A person confirms that the safeguards are on and that the AI model's terms allow these users.");
+    case "security_contact:not_set": return tx("No security contact is set, so the server publishes no security.txt and the page /security names no one to write to. Set it in Settings, Vendor details; on a server shared by several organizations, the operator of the server sets it.");
+    case "security_contact:not_https": return tx("The server's public address is not https, so its security.txt cannot name its own address or the page /security with the policy. Whoever runs the server sets its https address (PUBLIC_BASE_URL).");
+    case "security_contact:ok": return tx("Published in security.txt and on the page /security.");
     default: return "";
   }
 }
@@ -378,11 +413,18 @@ const STATE = () => ({
   advice: ["warn", tx("Advice")],
 });
 
-/** Where the item is fixed: its page, and the item opened there. */
-function fixHref(fix) {
+/** The category of the widget editor where an item is fixed (its key in views/widgets.js): the link opens it there. */
+export const WIDGET_SECTIONS = { allowed_websites: "general", privacy_notice: "texts" };
+/** The field there, which the editor brings into view with the focus (views/widgets.js, showField). */
+const WIDGET_FIELDS = { allowed_websites: "origins", privacy_notice: "privacyUrl" };
+
+/** Where the item is fixed: its page, the item opened there and, in the widget editor, the category with the field. */
+export function fixHref(fix, itemId = null) {
   if (!fix?.page) return null;
   if (fix.page === "evals" && fix.id) return `#/evals/${encodeURIComponent(fix.id)}`;
-  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}`;
+  const section = fix.page === "widgets" ? WIDGET_SECTIONS[itemId] : null;
+  const place = section ? `&section=${section}${WIDGET_FIELDS[itemId] ? `&field=${WIDGET_FIELDS[itemId]}` : ""}` : "";
+  if (fix.id && (fix.page === "widgets" || fix.page === "assistants" || fix.page === "channels")) return `#/${fix.page}?open=${encodeURIComponent(fix.id)}${place}`;
   return `#/${fix.page}`;
 }
 
@@ -421,9 +463,9 @@ function confirmDialog(widgetId, item) {
       text,
       field(tx("Note (optional)"), note, tx("Who decided, and on which document. Your name and today's date are recorded.")),
       msg,
-      h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Confirm") })),
     );
-    const dlg = modal(tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
+    const dlg = modal(CONFIRM_TITLES()[item.id] ?? tx("Confirm: {0}", TITLES()[item.id] ?? item.id), form);
     dlg.classList.add("narrow");
     dlg.addEventListener("close", () => resolve(done));
     note.focus();
@@ -442,7 +484,7 @@ export function readinessPanel(r, refresh) {
     : h("p", { class: "rd-summary bad" }, h("strong", { text: plural(r.open.blocking, tx("Not ready: 1 blocking item is open."), tx("Not ready: {0} blocking items are open.", r.open.blocking)) }), advice);
   const rows = r.items.map((item) => {
     const [cls, label] = item.state === "todo" ? states[item.severity] : states[item.state];
-    const href = fixHref(item.fix);
+    const href = fixHref(item.fix, item.id);
     const c = item.confirmation;
     const actions = [];
     if (item.state === "todo" && href) actions.push(h("a", { class: "btn", href, text: tx("Open {0}", pages[item.fix.page] ?? item.fix.page) }));
@@ -530,12 +572,19 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
   for (const r of open) shown[r.widgetId] = blocking(r);
   keepShown(shown);
   if (!open.length) return;
-  const body = h("div", {}, h("p", { class: "muted", text: tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.") }));
+  // After an assistant's save, the widgets listed are other objects: the first line says why they are shown.
+  const intro = widgetId
+    ? tx("Saved. Before visitors use the chat, complete these items. You can come back to this list from Widgets → Embed.")
+    : open.length > 1
+      ? tx("Saved. {0} widgets that use this assistant are not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open.length)
+      : tx("Saved. The widget “{0}”, which uses this assistant, is not ready for visitors yet. Complete these items; you can come back to this list from Widgets → Embed.", open[0].widgetName);
+  const body = h("div", {}, h("p", { class: "muted", dir: "auto", text: intro }));
   for (const r of open) {
     const box = h("div", { class: "rd-widget" }, open.length > 1 ? h("h3", { dir: "auto", text: r.widgetName }) : null);
     const reload = async () => box.lastChild.replaceWith(readinessPanel(await readinessOf(r.widgetId), reload));
     box.append(readinessPanel(r, reload));
     body.append(box);
   }
-  modal(open.length > 1 ? tx("Readiness check") : tx("Readiness of {0}", open[0].widgetName), body, { wide: true });
+  // One widget: its name under the title, as in the Sites page's other dialogs.
+  modal(tx("Readiness check"), body, { wide: true, subtitle: open.length > 1 ? null : open[0].widgetName });
 }

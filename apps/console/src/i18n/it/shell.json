@@ -15,6 +15,7 @@
   "Deploy": "Pubblicazione",
   "Editor": "Redattore",
   "Go to the start": "Torna all'inizio",
+  "Groups": "Gruppi",
   "Inbox": "Richieste all'operatore",
   "Insights": "Analisi",
   "It moves to the new console in one of the next versions. Until then, open it in the classic console.": "Arriverà nella nuova console in una delle prossime versioni. Fino ad allora aprila nella console classica.",
@@ -36,6 +37,7 @@
   "Page not found": "Pagina non trovata",
   "Pages": "Pagine",
   "Playbooks": "Procedure",
+  "Provider support": "Assistenza del fornitore",
   "Quality tests": "Test di qualità",
   "Settings": "Impostazioni",
   "Sign out": "Esci",
@@ -45,6 +47,7 @@
   "The address is wrong, or your role cannot open this page.": "L'indirizzo è errato, oppure il tuo ruolo non può aprire questa pagina.",
   "Theme": "Tema",
   "This page is still in the classic console": "Questa pagina è ancora nella console classica",
+  "Version {0}": "Versione {0}",
   "Viewer": "Visualizzatore",
   "Webhooks": "Webhook"
 }
