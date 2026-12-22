@@ -161,6 +161,33 @@ test("opening a row moves only what is under it, once", async ({ page, request }
   }
 });
 
+test("in a dialog too, a row opens under its title: the dialog keeps its place", async ({ page, request }) => {
+  const sources = await rowSources(request);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route(/\/v1\/admin\/sources\/[^/]+\/documents\?/, (route) => route.fulfill({ json: ["Opening hours", "School canteen"].map((title, i) => ({ id: `doc_${i}`, title, url: null, chunkCount: 3, updatedAt: "2026-01-20T10:08:00Z" })) }));
+    // Only the list, so that the dialog is less tall than the screen.
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "dialog form{display:none!important}" }))));
+    await signIn(page);
+    await goTo(page, "knowledge");
+    const source = await openRow(page.locator("section.page:not(.pending) tr", { hasText: sources.manual.name }).first());
+    await pressInRow(source, sources.manual.name, "Documents");
+    const dialog = page.locator("dialog[open]");
+    const title = dialog.locator("tbody tr").first().locator("button.row-head");
+    await expect(title).toBeVisible();
+    const tops = () => Promise.all([dialog, title].map((x) => x.evaluate((el) => Math.round(el.getBoundingClientRect().top))));
+    const before = await tops();
+    const tall = await dialog.evaluate((el) => el.getBoundingClientRect().height);
+    expect(tall, "the dialog has room on the screen").toBeLessThan(700);
+    await title.click();
+    await expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(await dialog.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(tall + 20);
+    expect(await tops()).toEqual(before);
+  } finally {
+    await sources.remove();
+  }
+});
+
 test("a name that is a link keeps its link, and a wider screen shows the table as it was drawn", async ({ page, request }) => {
   const sources = await rowSources(request);
   try {

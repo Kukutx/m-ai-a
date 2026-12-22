@@ -32,7 +32,7 @@ import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { PageHeading } from "../../shell/PageHeading";
 import { SourceFilters, fromText, useSources } from "../../sites";
-import { dateTime, maskedText, sentences } from "../../words";
+import { dateTime, maskedText, sentences, shortTime } from "../../words";
 import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText, loadedText } from "./conversationText";
 import { Transcript } from "./Transcript";
 
@@ -114,6 +114,14 @@ export function ConversationsPage() {
 
   const forget = (id: string) => forgetConversation(queryClient, key, id);
 
+  /** That a person is waited for: beside the title in a table, by the time on a phone, where a row is three lines at most. */
+  const handoff = (c: AdminConversation, className?: string) =>
+    c.handoffRequestedAt ? (
+      <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"} className={className}>
+        {endedText(t, c) ?? t("Handoff requested")}
+      </Badge>
+    ) : null;
+
   const columns: Column<AdminConversation>[] = [
     {
       head: t("Conversation"),
@@ -122,11 +130,11 @@ export function ConversationsPage() {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" onClick={() => setReading(c)}>
               {/* A visitor's words: a long one (an address) breaks anywhere, so it never sets the table's width. */}
-              <span dir="auto" className="line-clamp-2 wrap-anywhere">
+              <span dir="auto" className="line-clamp-2 wrap-anywhere @max-lg/rows:line-clamp-1">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
-            {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
+            {handoff(c, "@max-lg/rows:hidden")}
           </div>
           <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
             {SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · <span className="font-mono">{c.subjectId}</span>
@@ -134,9 +142,31 @@ export function ConversationsPage() {
         </div>
       ),
     },
-    { head: t("Site"), stack: true, glance: true, cell: (c) => <span dir="auto" className="@max-lg/rows:line-clamp-1">{fromText(sources, c) || "—"}</span> },
-    { head: t("Messages"), numeric: true, glance: "label", cell: (c) => f.num(c.messageCount) },
-    { head: t("Last activity"), glance: true, cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    {
+      head: t("Site"),
+      stack: true,
+      glance: true,
+      cell: (c) => (
+        <>
+          <span dir="auto" className="@max-lg/rows:hidden">{fromText(sources, c) || "—"}</span>
+          <span dir="auto" className="line-clamp-1 @lg/rows:hidden">{sources.siteName.get(c.widgetId) || fromText(sources, c) || "—"}</span>
+        </>
+      ),
+    },
+    { head: t("Messages"), numeric: true, wide: true, cell: (c) => f.num(c.messageCount) },
+    {
+      head: t("Last activity"),
+      glance: true,
+      cell: (c) => (
+        <>
+          <span className="whitespace-nowrap @max-lg/rows:hidden">{dateTime(lang, c.updatedAt)}</span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 @lg/rows:hidden">
+            {handoff(c)}
+            {shortTime(lang, c.updatedAt)}
+          </span>
+        </>
+      ),
+    },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
     ...(can("conversations:delete")
@@ -176,7 +206,7 @@ export function ConversationsPage() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
           <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} />
-          <NativeSelect aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
+          <NativeSelect className="w-full sm:w-fit" aria-label={t("Last activity")} value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
             {ACTIVITY_PERIODS.map(([d, label]) => (
               <NativeSelectOption key={d} value={String(d)}>
                 {t(label)}

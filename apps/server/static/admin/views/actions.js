@@ -37,7 +37,7 @@ export async function actions(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   h(

@@ -53,7 +53,7 @@ export async function mcpServers(main) {
               list.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",

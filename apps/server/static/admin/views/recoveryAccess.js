@@ -70,7 +70,7 @@ function row(r, reload) {
     : null;
   return h(
     "tr",
-    {},
+    { "data-id": r.id },
     h(
       "td",
       { "data-label": tx("Address") },

@@ -102,7 +102,7 @@ export async function assistants(main) {
               list.map((a) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": a.id },
                   h("td", { "data-label": tx("Name") }, h("strong", { dir: "auto", text: a.name }), h("div", { class: "muted small", title: a.id, text: `v${a.version}` })),
                   h("td", { "data-label": tx("Model type") }, typeName(a.modelAlias)),
                   h("td", { "data-label": tx("Knowledge sources"), text: a.sourceIds.map((id) => sources.find((s) => s.id === id)?.name ?? id).join(", ") || "—" }),
@@ -800,7 +800,7 @@ function suggestionsShown(v, a, show) {
   const row = (x) =>
     h(
       "tr",
-      {},
+      { "data-id": x.itemId },
       h(
         "td",
         { "data-label": tx("Suggested question") },
@@ -1106,7 +1106,7 @@ async function versionHistory(a, refs) {
           const note = h("div", { style: "flex-basis:100%" });
           return h(
             "tr",
-            {},
+            { "data-id": v.version },
             h("td", { "data-label": heads[0] }, h("strong", { text: `v${v.version}` }), v.version === current ? [" ", h("span", { class: "badge ok", text: tx("Live") })] : null),
             h("td", { class: "small", "data-label": heads[1] }, fmtDate(v.createdAt), h("div", { class: "muted", dir: "auto", text: v.createdBy ?? "" })),
             h(

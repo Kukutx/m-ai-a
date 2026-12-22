@@ -420,6 +420,33 @@ test.describe("the provider console's customers", () => {
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
   });
 
+  test("on a computer a table that fits stays whole; where columns stand under each row, each value starts at one place", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    /** Where each value under the rows starts, by its label; the names and the parts whose words are broken. */
+    const drawn = (path) => async () => {
+      await go(page, path);
+      await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
+      return page.locator("main table").first().evaluate((table) => {
+        const starts = {};
+        for (const value of table.querySelectorAll("dl > div")) {
+          const [label, text] = [value.querySelector("dt"), value.querySelector("dd")];
+          (starts[label.textContent] ??= new Set()).add(Math.round(text.getBoundingClientRect().left));
+        }
+        const { left, right } = table.parentElement.getBoundingClientRect();
+        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0 };
+      });
+    };
+    for (const [path, columns] of [["/console/platform/operators", 5], ["/console/platform/access", 5]]) {
+      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false });
+    }
+    const customers = await drawn("/console/platform?view=list")();
+    expect(customers.past).toBe(false);
+    expect(Object.keys(customers.starts).length, "columns under the row").toBeGreaterThan(0);
+    expect(Object.values(customers.starts).every((n) => n === 1), JSON.stringify(customers.starts)).toBe(true);
+  });
+
   test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
     // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
     await page.setViewportSize({ width: 390, height: 420 });

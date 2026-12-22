@@ -48,6 +48,14 @@ export function dateTime(lang: Lang, iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 }
 
+/** A moment in fewer characters, for a phone's rows: «Today, 10:38», else its day. */
+export function shortTime(lang: Lang, iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  if (at.toDateString() !== now.toDateString()) return at.toLocaleDateString(lang, { year: "numeric", month: "numeric", day: "numeric" });
+  const today = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(0, "day");
+  return `${today.charAt(0).toLocaleUpperCase(lang)}${today.slice(1)}, ${at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 /** A calendar day (YYYY-MM-DD) in words ("15 dicembre 2026"); a dash for none. */
 export function calendarDay(lang: Lang, day: string | null | undefined): string {
   return day ? new Date(`${day}T00:00:00Z`).toLocaleDateString(lang, { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : "—";

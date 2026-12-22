@@ -204,7 +204,7 @@ function keysCard(keys) {
   const keyRow = (k) =>
     h(
       "tr",
-      {},
+      { "data-id": k.id },
       h(
         "td",
         { "data-label": tx("Name") },

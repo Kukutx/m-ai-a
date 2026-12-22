@@ -363,8 +363,8 @@ export function attachmentName(a) {
 export function attachmentThumbs(conversationId, m) {
   if (!m.attachments?.length) return null;
   const row = h("div", { class: "thumbs" });
-  const fetchBlob = (a) =>
-    requestFile(`/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, (r) => r.blob())
+  const fetchBlob = (a, asked) =>
+    requestFile(`/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(a.id)}`, (r) => r.blob(), asked)
       .then(({ res, data }) => (res?.ok && data ? data : Promise.reject(new Error(`HTTP ${res?.status ?? 0}`))));
   for (const raw of m.attachments) {
     const a = { ...raw, name: attachmentName(raw) };
@@ -372,14 +372,15 @@ export function attachmentThumbs(conversationId, m) {
       // A file: its name and size; clicking downloads it.
       const btn = h("button", { class: "thumb-file", type: "button", title: tx("Download {0}", a.name || "file") }, h("b", { text: a.name || tx("File") }), h("span", { class: "small muted", text: ` ${Math.max(1, Math.round(a.size / 1024))} KB` }));
       btn.onclick = () =>
-        fetchBlob(a)
+        fetchBlob(a, true)
           .then((b) => {
             const url = URL.createObjectURL(b);
             const link = h("a", { href: url, download: a.name || attachmentName({ name: "file", mediaType: a.mediaType }) });
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10_000);
           })
-          .catch(() => btn.replaceChildren(h("span", { class: "small muted", text: tx("file unavailable") })));
+          // Signed out: the console asks to sign in again, and the file stays to click.
+          .catch((err) => err.code !== "session_ended" && btn.replaceChildren(h("span", { class: "small muted", text: tx("file unavailable") })));
       row.append(btn);
       continue;
     }
@@ -517,7 +518,7 @@ function traceDialog(t) {
 
 /** An export from the server, read with `read`; a failure is thrown with a message for the person. */
 async function fetchExport(path, read) {
-  const { res, data } = await requestFile(path, read);
+  const { res, data } = await requestFile(path, read, true);
   if (res && !res.ok) throw new Error(tx("Export failed (HTTP {0})", res.status));
   // No answer, or one that broke off.
   if (data === null) throw new Error(tx("The server cannot be reached. Check the connection and try again."));

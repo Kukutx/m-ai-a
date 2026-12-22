@@ -78,6 +78,8 @@ it("says a row's name, its state, its marks and its role; the rest opens under i
   expect(row.dataset.row).toBe("Anna");
   expect(head(row).tagName).toBe("BUTTON");
   expect(head(row).getAttribute("type")).toBe("button");
+  // What the console finds it by when it puts the focus back on a page drawn again.
+  expect(head(row).dataset.focusKey).toBe("row");
   expect(head(row).getAttribute("aria-expanded")).toBe("false");
   // The state is said once: its cell does not open again; everything else does, after the head.
   expect(closed(row)).toEqual(["Role", "Sign-in", "Last sign-in", ""]);
@@ -133,7 +135,7 @@ it("does not say again in what a row opens what its head says: the cell goes, or
   expect(said(one!)).toBe("One on runs without asking Telegram · 3 steps Not delivered: 2");
   // The mark of a tool stays with its tool.
   expect(opens(one!)).toEqual(["look_upruns without askingbook", "connectedChecked yesterday", "never", "Edit"]);
-  expect(said(two!)).toBe(`Two ready without asking Telegram · ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(said(two!)).toBe(`Two ready without asking Telegram · Steps: ${ui.fmtDate(PAST).split(",")[0]}`);
   // So does one in a sentence.
   expect(opens(two!)).toEqual(["@office", "runs without asking", "Checked today", ui.fmtDate(PAST), "never", "Edit"]);
   // A row called as its channel says it once.
@@ -162,15 +164,143 @@ it("says one value where people look for it: a figure with its name, else the da
   expect(said(entry!)).toBe(`Signed in Anna · ${ui.fmtDate(PAST).split(",")[0]}`);
   expect(closed(entry!)).toEqual(["", ""]);
 
-  // «Until» says which time it is.
+  // «Until» says which time it is; an access in use says so first.
   const access = await draw(["Who and why", "Until", "In the console now", ""], tr(td("Who and why", ui.h("strong", { text: "Anna" })), td("Until", ui.fmtDate(PAST)), td("In the console now", "Yes"), actions(button("Revoke"))));
-  expect(said(access.querySelector("tbody tr")!)).toBe(`Anna Until: ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(said(access.querySelector("tbody tr")!)).toBe(`Anna In the console now · Until: ${ui.fmtDate(PAST).split(",")[0]}`);
+  // A time never stands alone: today's says «Today», any other column's its name.
+  const now = await draw(["When", "Action", ""], tr(td("When", ui.fmtDate(new Date())), td("Action", badge("", "Signed in")), actions(button("Details"))));
+  expect(said(now.querySelector("tbody tr")!)).toMatch(/^Signed in Today, \d{1,2}:\d{2}/);
+  const files = await draw(["Name", "Updated", ""], tr(td("Name", ui.h("strong", { text: "Hours" })), td("Updated", ui.fmtDate(new Date())), actions(button("Edit"))));
+  expect(said(files.querySelector("tbody tr")!)).toMatch(/^Hours Updated: \d{1,2}:\d{2}/);
 
   const { shortDate } = await import("../static/admin/lib/foldRows.js");
   expect(shortDate(ui.fmtDate(PAST))).not.toMatch(/:/);
   expect(ui.fmtDate(PAST).startsWith(shortDate(ui.fmtDate(PAST)))).toBe(true);
   expect(shortDate(ui.fmtDate(new Date()))).toMatch(/^\d{1,2}:\d{2}/);
   expect(shortDate("never")).toBe("never");
+});
+
+it("says what follows a name on its line whole, on a line of its own", async () => {
+  const line = () => ui.h("div", {}, ui.h("strong", { text: "Anna" }), ui.h("span", { text: " · Configuration and conversations · Every site" }));
+  const table = await draw(["Who and why", "Status", ""], tr(td("Who and why", ui.h("div", {}, line(), ui.h("div", { text: "Reason: a test" }))), td("Status", "Ended"), actions(button("Revoke"))));
+  const row = table.querySelector<HTMLTableRowElement>("tbody tr")!;
+  expect(head(row).querySelector(".row-head-name")!.textContent).toBe("Anna");
+  expect(head(row).querySelector(".row-head-tail")!.textContent).toBe("Configuration and conversations · Every site");
+  // Drawn again after another change, it is still there, and not a second time in what the row opens.
+  row.cells[1]!.textContent = "Active";
+  await turn();
+  expect(said(row)).toBe("Anna Configuration and conversations · Every site Active");
+  expect([...row.querySelectorAll("td span")].filter((x) => x.textContent!.startsWith(" · ") && !x.matches(".row-said"))).toEqual([]);
+});
+
+it("says what waits before a neutral mark, and a mark with its column's name in one piece", async () => {
+  const table = await draw(["Name", "Status", "Allowed websites", ""], tr(td("Name", ui.h("strong", { text: "One" })), td("Status", badge("", "draft"), badge("warn", "to check")), td("Allowed websites", badge("ok", "2")), actions(button("Edit"))), tr(td("Name", ui.h("strong", { text: "Two" })), td("Status", badge("ok", "live")), td("Allowed websites", badge("warn", "none")), actions(button("Edit"))));
+  const [one, two] = table.querySelectorAll("tbody tr");
+  expect(head(one!).querySelector(".row-head-line")!.firstElementChild!.textContent).toBe("to check");
+  expect(said(two!)).toBe("Two live Allowed websites: none");
+  expect(head(two!).querySelector(".row-head-mark")!.textContent).toBe("Allowed websites: none");
+});
+
+it("knows a row by the id its view gives it: another list of the page never shows another row open", async () => {
+  const entry = (id: string | null, name: string) => {
+    const row = person(name);
+    if (id) row.dataset.id = id;
+    return row;
+  };
+  const isOpen = (table: Element) => [...table.querySelectorAll("tbody tr")].map((r) => r.matches(".open"));
+  const first = await draw(PEOPLE, entry("a", "Created"), entry("b", "Created"), entry("c", "Created"));
+  head(first.querySelectorAll("tbody tr")[1]!).click();
+  // Filtered, then with one more entry: the same one is open, wherever it stands.
+  page.replaceChildren();
+  expect(isOpen(await draw(PEOPLE, entry("a", "Created"), entry("c", "Created")))).toEqual([false, false]);
+  page.replaceChildren();
+  expect(isOpen(await draw(PEOPLE, entry("d", "Created"), entry("a", "Created"), entry("b", "Created")))).toEqual([false, false, true]);
+  // The name a row is found by, when the console puts the focus back, is its own.
+  expect([...page.querySelectorAll<HTMLElement>("tbody tr")].map((r) => r.dataset.row)).toEqual(["d", "a", "b"]);
+  // Without an id, a row closes once the rows are others.
+  page.replaceChildren();
+  await goTo("#/without-ids");
+  head((await draw(PEOPLE, entry(null, "Created"), entry(null, "Created"))).querySelectorAll("tbody tr")[1]!).click();
+  page.replaceChildren();
+  expect(isOpen(await draw(PEOPLE, entry(null, "Changed"), entry(null, "Created")))).toEqual([false, false]);
+});
+
+it("keeps a dialog's open rows apart from the page's", async () => {
+  const same = () => {
+    const row = person();
+    row.dataset.id = "one";
+    return row;
+  };
+  const list = await draw(PEOPLE, same());
+  head(list.querySelector("tbody tr")!).click();
+  const dialog = ui.h("dialog", {}, ui.h("table", { class: "stacked" }, ui.headRow(...PEOPLE), ui.h("tbody", {}, same())));
+  document.body.append(dialog);
+  await turn();
+  expect(dialog.querySelector(".open")).toBeNull();
+  head(dialog.querySelector("tbody tr")!).click();
+  head(list.querySelector("tbody tr")!).click();
+  dialog.querySelector("td")!.append(" ");
+  await turn();
+  expect(dialog.querySelectorAll(".open").length).toBe(1);
+});
+
+it("moves nothing for a person who asked for less motion", async () => {
+  const table = await draw(PEOPLE, person());
+  const row = table.querySelector<HTMLTableRowElement>("tbody tr")!;
+  let moved = 0;
+  for (const cell of row.cells) (cell as any).animate = () => void moved++;
+  head(row).click();
+  expect(moved).toBeGreaterThan(0);
+  head(row).click();
+  moved = 0;
+  const asked = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => (query.includes("prefers-reduced-motion") ? { matches: true } : asked.call(window, query))) as any;
+  try {
+    head(row).click();
+  } finally {
+    globalThis.matchMedia = asked;
+  }
+  expect(row.matches(".open")).toBe(true);
+  expect(moved).toBe(0);
+});
+
+it("reads again only the rows that changed", async () => {
+  const table = await draw(PEOPLE, ...Array.from({ length: 5 }, (_, i) => person(`Person ${i}`)));
+  const rows = [...table.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+  const read: number[] = [];
+  rows.forEach((row, i) => {
+    const cells = row.cells;
+    Object.defineProperty(row, "cells", { get: () => (read.push(i), cells) });
+  });
+  rows[3]!.cells[2]!.replaceChildren(badge("bad", "disabled"));
+  read.length = 0;
+  await turn();
+  expect([...new Set(read)]).toEqual([3]);
+  expect(said(rows[3]!)).toContain("disabled");
+  // One more row, read alone.
+  read.length = 0;
+  table.querySelector("tbody")!.append(person("New"));
+  await turn();
+  expect(read).toEqual([]);
+  expect(table.querySelectorAll("button.row-head").length).toBe(6);
+});
+
+it("keeps the focus when the phone is turned: a row that would hide it opens, a name hands it over", async () => {
+  await wide(844);
+  const table = await draw(PEOPLE, person("Anna"), person("Bruno"));
+  const [first, second] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  second!.querySelector("select")!.focus();
+  await wide(390);
+  expect(second!.matches(".open")).toBe(true);
+  expect(first!.matches(".open")).toBe(false);
+  expect(document.activeElement).toBe(second!.querySelector("select"));
+  head(first!).focus();
+  await wide(844);
+  expect(document.activeElement).toBe(first!.cells[0]);
+  await wide(390);
+  expect(document.activeElement).toBe(head(first!));
+  expect(first!.matches(".open")).toBe(false);
+  expect(first!.cells[0]!.hasAttribute("tabindex")).toBe(false);
 });
 
 it("leaves a row whole when it is a name and one more fact, and «nothing yet» as it is", async () => {
@@ -220,6 +350,11 @@ it("follows what its view changes: a new value, a role chosen in the row, the st
   await turn();
   expect(said(row)).toBe("Anna B. disabled Owner");
   expect(row.querySelectorAll(".row-head").length).toBe(1);
+  // It goes by its new name, and is given back with nothing of the old one.
+  expect(row.dataset.row).toBe("Anna B.");
+  await wide(1200);
+  expect(row.cells[0]!.innerHTML).toBe("<strong>Anna B.</strong>");
+  expect(row.hasAttribute("data-row")).toBe(false);
 });
 
 it("changes nothing when nothing changed", async () => {

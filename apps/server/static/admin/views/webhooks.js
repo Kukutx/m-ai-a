@@ -69,7 +69,7 @@ export async function webhooks(main) {
                 const testOut = h("div", { class: "small", "aria-live": "polite" });
                 return h(
                   "tr",
-                  {},
+                  { "data-id": w.id },
                   h(
                     "td",
                     {},
@@ -218,7 +218,7 @@ async function deliveries(w) {
               rows.map((d) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": d.id },
                   h("td", {}, h("div", { text: eventLabel(d.event) }), h("code", { class: "small muted", text: d.event })),
                   h("td", { "data-label": tx("Status") }, h("span", { class: `badge ${d.status === "succeeded" ? "ok" : d.status === "failed" ? "bad" : "warn"}`, text: DELIVERY_STATUS[d.status] ?? d.status })),
                   h("td", { "data-label": tx("Attempts"), text: String(d.attempts) }),

@@ -642,7 +642,7 @@ function healthDetails(cap) {
           cap.deployments.map((d) =>
             h(
               "tr",
-              {},
+              { "data-id": d.id },
               h("td", {}, h("strong", { text: d.kind === "extractive" ? tx("Quotes only") : d.name }), d.model && d.kind !== "extractive" ? h("div", { class: "small muted mono", text: d.model }) : null),
               h("td", { "data-label": tx("Kind") }, h("span", { class: "badge", text: KIND[d.kind]() })),
               h("td", { "data-label": tx("Answers"), text: num(d.answers) }),
@@ -666,10 +666,10 @@ function healthDetails(cap) {
           limited.map((b) =>
             h(
               "tr",
-              {},
+              { "data-id": b.widgetId },
               h("td", {}, h("strong", { text: b.widgetName })),
               h("td", { "data-label": tx("Used today"), text: tx("{0} of {1} ({2})", num(b.usedToday), num(b.budget), share(b.usedToday, b.budget)) }),
-              h("td", { "data-label": tx("At this pace"), text: b.usedUp ? tx("Used up until {0}", when(b.resetsAt)) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day") }),
+              h("td", { "data-label": tx("At this pace") }, b.usedUp ? h("span", { class: "bad", text: tx("Used up until {0}", when(b.resetsAt)) }) : b.runsOutAt ? tx("Runs out at about {0}", clock(b.runsOutAt)) : tx("Lasts the day")),
               h("td", { "data-label": tx("Last 7 days, on average"), text: `${num(b.averageDaily)} (${share(b.averageDaily, b.budget)})` }),
             ),
           ),
@@ -736,7 +736,7 @@ function usageDetails(usage, models, days, exportFrom) {
         models.map((m) =>
           h(
             "tr",
-            {},
+            { "data-id": m.alias },
             h("td", {}, aliasName(m.alias)),
             h("td", { "data-label": tx("Models (in the order they take over)") }, m.deployments.flatMap((d) => [h("span", { class: `badge as-is ${d.available ? "ok" : ""}`, title: d.available ? tx("available") : tx("not configured"), text: `${deploymentName(d)}${d.vision ? tx(" · sees images") : ""}` }), " "])),
           ),

@@ -53,7 +53,7 @@ export function LogPage() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor={kindId}>{t("Kind of action")}</Label>
-          <NativeSelect id={kindId} value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
+          <NativeSelect id={kindId} className="w-full sm:w-fit" value={search.action ?? ""} onChange={(e) => go({ action: (e.target.value || undefined) as LogKind | undefined })}>
             <NativeSelectOption value="">{t("Every action")}</NativeSelectOption>
             {LOG_KINDS.map((k) => (
               <NativeSelectOption key={k} value={k}>

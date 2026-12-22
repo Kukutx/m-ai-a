@@ -273,7 +273,7 @@ function sessionsCard(sec) {
   const rows = sec.sessions.map((s) =>
     h(
       "tr",
-      {},
+      { "data-id": s.id },
       h("td", { "data-label": tx("Signed in with") }, how(s), s.current ? h("span", { class: "badge ok", style: "margin-left:8px", text: tx("this session") }) : null),
       h("td", { class: "small", "data-label": tx("Started"), text: fmtDate(s.createdAt) }),
       h("td", { class: "small", "data-label": tx("Last seen"), text: fmtDate(s.lastSeenAt) }),

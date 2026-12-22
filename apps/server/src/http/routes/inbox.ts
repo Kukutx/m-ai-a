@@ -229,7 +229,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
               held = wait;
               late.add(skipped);
               // Written earlier, seen after the cursor went past it: sent now, out of order (the console keeps each id once).
-              const lateIds = late.ids();
+              const lateIds = late.ids(last);
               const shown = lateIds.length
                 ? await sql<{ id: string; conversation_id: string; type: string; data: unknown; created_at: Date }[]>`
                     SELECT id, conversation_id, type, data, created_at FROM conversation_events WHERE id = ANY(${lateIds}) ORDER BY id`
@@ -252,6 +252,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
                 last = Math.max(last, e.id);
                 const sent: ConversationEvent & { id: string } = { ...e, id: ids.event(conv.tenant_id, e.id) };
                 await stream.writeSSE({ id: ids.position(conv.tenant_id, last), event: e.type, data: JSON.stringify(sent) });
+                late.found(e.id);
                 lastWrite = Date.now();
               }
               if (ended) break;
