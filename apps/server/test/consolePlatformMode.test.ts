@@ -11,16 +11,19 @@ import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { createCookieSession } from "../src/auth/cookieSession.js";
+import { HOLD_FAILURES } from "../src/auth/limits.js";
 import { recoveryCodesLeft, recoveryKeys, replaceRecoveryCodes } from "../src/auth/recoveryCodes.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
 import { loadConfig } from "../src/config.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { encrypt } from "../src/lib/crypto.js";
+import { signIns } from "../src/http/routes/signIn.js";
 import { createOperator, removeOperator, updateOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
-import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
+import { consoleApp, ORIGIN, type ConsoleApp } from "./fixtures/consoleApp.js";
 import { codeOf, COOKIE_NAME, cookieClient, cookieOf, PW, type Someone, type Tab } from "./fixtures/consoleCookie.js";
+import { SoftAuthenticator } from "./fixtures/softAuthenticator.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SHARED_TOKEN = "platform-token-0123456789abcdefghijklmnop";
@@ -189,8 +192,8 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
   it("moves an operator's classic sign-in into the cookie, once: the provider's console opens without a second sign-in", async () => {
     const who = await c.operator(platformId, "operations");
     const bearer = await classicSignIn(who);
-    // The classic console learns that the provider's console is there, for them.
-    expect((await call(bearer, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: true });
+    // The classic console learns that the provider's console is there, for them, with this sign-in.
+    expect((await call(bearer, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: "this-sign-in" });
     const [before] = await t.sql`SELECT expires_at FROM console_sessions WHERE user_id = ${who.id}`;
 
     // Not for another website's page, nor without the console's header: nothing is moved by that.
@@ -203,7 +206,7 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect(new Date(r.body.session.expiresAt).getTime()).toBe(before!.expires_at.getTime());
     expect(JSON.stringify(r.body)).not.toMatch(/ga_c[sc]_/);
     const tab: Tab = { cookie: cookieOf(r)!, id: r.body.session.id };
-    expect((await c.admin(tab, "GET", "/me")).body).toMatchObject({ type: "operator", tenantId: platformId });
+    expect((await c.admin(tab, "GET", "/me")).body).toMatchObject({ type: "operator", tenantId: platformId, providerConsole: "this-sign-in" });
     expect((await provider(tab, "GET", "/tenants")).status).toBe(200);
     // It confirms as every session in the cookie: moved is not confirmed.
     const customer = await createTenant(t.sql, "Customer of a moved sign-in");
@@ -236,11 +239,13 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     for (const token of [bearer, sso.token]) {
       const r = await handOver(token);
       expect([r.status, reasonOf(r), r.headers.get("set-cookie")]).toEqual([409, "confirm_unavailable", null]);
-      expect((await call(token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: true });
+      // The classic console knows it before anybody clicks: the provider's console is another tab's, with its own sign-in.
+      expect((await call(token, "GET", "/v1/admin/me", {})).body).toMatchObject({ type: "operator", providerConsole: "own-sign-in" });
     }
     expect(await cookieSessionsOf(who.id)).toHaveLength(0);
     // With the app beside the passkey, the same sign-in moves.
     await t.sql`UPDATE console_users SET totp_secret_enc = ${app!.totp_secret_enc}, totp_confirmed_at = now() WHERE id = ${who.id}`;
+    expect((await call(bearer, "GET", "/v1/admin/me", {})).body.providerConsole).toBe("this-sign-in");
     expect((await handOver(bearer)).body.session.confirmWith).toEqual(["totp"]);
   });
 
@@ -322,12 +327,12 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect([plain.status, reasonOf(plain), plain.headers.get("set-cookie")]).toEqual([403, "console_platform_only", null]);
 
     const owner = await customerPerson("owner", true);
-    const first = await c.page(null, "POST", "/auth/password", { body: { email: owner.email, password: PW } });
-    expect(first.body).toMatchObject({ next: "second-factor", methods: ["totp", "recovery"] });
     const steps = [await c.freshCode(owner.id, owner.secret!), owner.codes[0]!];
     const step = async () => (await t.sql<{ totp_last_step: string | null }[]>`SELECT totp_last_step FROM console_users WHERE id = ${owner.id}`)[0]!.totp_last_step;
     const before = await step();
     for (const code of steps) {
+      const first = await c.page(null, "POST", "/auth/password", { body: { email: owner.email, password: PW } });
+      expect(first.body).toMatchObject({ next: "second-factor", methods: ["totp", "recovery"] });
       const r = await c.page(null, "POST", "/auth/second-factor", { body: { pending: first.body.pending, code } });
       expect([r.status, reasonOf(r), r.headers.get("set-cookie"), r.body.token]).toEqual([403, "console_platform_only", null, undefined]);
     }
@@ -343,6 +348,94 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     const classic = await t.auth("/auth/password", { email: owner.email, password: PW }, { ip: c.ip() });
     const done = await t.auth("/auth/second-factor", { pending: classic.body.pending, code: owner.codes[0]! }, { ip: c.ip() });
     expect([done.status, typeof done.body.token]).toEqual([200, "string"]);
+  });
+
+  describe("the attempts of a sign-in refused there", () => {
+    /** A sign-in at /console/ from one address, with the right password and, with an app, a right code: its last answer. */
+    const refusedFrom = async (ip: string, who: Someone, tenant?: string) => {
+      const h = { "x-forwarded-for": ip };
+      const first = await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: PW, ...(tenant ? { tenant } : {}) }, h });
+      if (!who.secret) return { answer: first, pending: null };
+      expect(first.body.next, JSON.stringify(first.body)).toBe("second-factor");
+      const pending = first.body.pending as string;
+      return { answer: await c.page(null, "POST", "/auth/second-factor", { body: { pending, code: await c.freshCode(who.id, who.secret) }, h }), pending };
+    };
+    /** What is counted for this e-mail from its addresses, and for the account's codes. */
+    const counted = async (who: Someone) => {
+      const s = signIns(t.s);
+      const rows = await t.sql<{ failures: number }[]>`
+        SELECT failures FROM console_sign_in_holds WHERE (subject = ${s.subject(who.email)} AND address <> '*') OR subject = ${s.accountSubject(who.id)}`;
+      return rows.reduce((n, r) => n + r.failures, 0);
+    };
+
+    it("are taken back when the person was right: the classic console opens after as many as they like, and nobody gets a mail", async () => {
+      for (const app of [false, true]) {
+        const who = await customerPerson(app ? "owner" : "editor", app);
+        // Two addresses: more than an address may count, then more than an account may count from all of them.
+        const addresses = [c.ip(), c.ip()];
+        for (const ip of addresses) {
+          for (let i = 0; i <= HOLD_FAILURES; i++) expect([app, i, reasonOf((await refusedFrom(ip, who)).answer)]).toEqual([app, i, "console_platform_only"]);
+        }
+        expect([app, await counted(who)]).toEqual([app, 0]);
+        await backgroundIdle();
+        for (const ip of addresses) expect((await t.auth("/auth/password", { email: who.email, password: PW }, { ip })).body.next).toBe(app ? "second-factor" : "done");
+        expect(await t.sql`SELECT 1 FROM audit_log WHERE action = 'auth.locked' AND target_id = ${who.id}`).toHaveLength(0);
+        expect(t.mail.to(who.email)).toEqual([]);
+      }
+    });
+
+    it("count as before when something was wrong: a password, or a code after the right password", async () => {
+      const editor = await customerPerson("editor", false);
+      const from = c.ip();
+      const wrong = (ip: string, email: string) => c.page(null, "POST", "/auth/password", { body: { email, password: "not this one at all" }, h: { "x-forwarded-for": ip } });
+      for (let i = 0; i < HOLD_FAILURES; i++) expect((await wrong(from, editor.email)).status).toBe(401);
+      expect(reasonOf((await refusedFrom(from, editor)).answer)).toBe("sign_in_failed");
+      expect(reasonOf(await t.auth("/auth/password", { email: editor.email, password: PW }, { ip: from }))).toBe("sign_in_failed");
+
+      // The right password alone, with wrong codes: nothing of it is taken back.
+      const owner = await customerPerson("owner", true);
+      const at = c.ip();
+      const h = { "x-forwarded-for": at };
+      for (let round = 0; round < 2; round++) {
+        const first = await c.page(null, "POST", "/auth/password", { body: { email: owner.email, password: PW }, h });
+        for (let i = 0; i < 4; i++) expect((await c.page(null, "POST", "/auth/second-factor", { body: { pending: first.body.pending, code: "aaaa-bbbb-cccc" }, h })).status).toBe(401);
+      }
+      expect(reasonOf((await t.auth("/auth/password", { email: owner.email, password: PW }, { ip: at })))).toBe("sign_in_failed");
+    });
+
+    it("take back their own alone when the e-mail is another organization's too, and once: a refused sign-in is over", async () => {
+      for (const app of [false, true]) {
+        const who = await customerPerson(app ? "owner" : "editor", app);
+        const other = await createTenant(t.sql, "Another organization with this address");
+        await t.user("editor", who.email, other);
+        const from = c.ip();
+        for (let i = 0; i < 6; i++) await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: "not this one at all", tenant: other }, h: { "x-forwarded-for": from } });
+        expect([app, await counted(who)]).toEqual([app, 6]);
+        const { answer, pending } = await refusedFrom(from, who, t.tenantId);
+        expect([app, reasonOf(answer)]).toEqual([app, "console_platform_only"]);
+        expect([app, await counted(who)]).toEqual([app, 6]);
+        if (!pending) continue;
+        const again = await c.page(null, "POST", "/auth/second-factor", { body: { pending, code: await c.freshCode(who.id, who.secret!) }, h: { "x-forwarded-for": from } });
+        expect([again.status, reasonOf(again)]).toEqual([410, "pending_expired"]);
+        expect(await counted(who)).toBe(6);
+      }
+    });
+
+    it("are taken back after a passkey too", async () => {
+      const who = await customerPerson("editor", false);
+      const { token } = (await t.auth("/auth/password", { email: who.email, password: PW }, { ip: c.ip() })).body;
+      const key = new SoftAuthenticator(new URL(ORIGIN).hostname, ORIGIN);
+      const creation = (await t.call(token, "POST", "/me/passkeys/options", { current: PW })).body;
+      expect((await t.call(token, "POST", "/me/passkeys", { response: key.register(creation), name: "Laptop" })).status).toBe(200);
+      const h = { "x-forwarded-for": c.ip() };
+      for (let i = 0; i < 6; i++) {
+        const { pending } = (await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: PW }, h })).body;
+        const options = (await c.page(null, "POST", "/auth/passkey/options", { body: { pending }, h })).body;
+        const r = await c.page(null, "POST", "/auth/passkey", { body: { pending, response: key.assert(options) }, h });
+        expect([i, r.status, reasonOf(r)]).toEqual([i, 403, "console_platform_only"]);
+      }
+      expect(await counted(who)).toBe(0);
+    });
   });
 
   it("does not set up a second factor for a console that will not open, and says nothing with a wrong password", async () => {
@@ -454,7 +547,7 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
       expect(r.body.providerConsole).toBeUndefined();
       const op = await operator("operations");
       const theirs = await open.app.request("/v1/admin/me", { headers: { authorization: `Bearer ${op.token}` } });
-      expect(await theirs.json()).toMatchObject({ type: "operator", providerConsole: true });
+      expect(await theirs.json()).toMatchObject({ type: "operator", providerConsole: "own-sign-in" });
     } finally {
       await open.close();
     }

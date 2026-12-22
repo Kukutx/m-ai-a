@@ -15,8 +15,8 @@ export const isOwner = () => me?.role === "owner";
 /** A person, with an account of their own: the provider's staff (`operator`) too; not an admin key or a support session. */
 export const isPerson = (who = me) => who?.type === "user" || who?.type === "operator";
 
-/** The provider's console: the customers. */
-const PROVIDER_CONSOLE = "/console/platform";
+/** The provider's console: the customers. `me.providerConsole` says whether it goes on with this sign-in or asks for its own. */
+export const PROVIDER_CONSOLE = "/console/platform";
 /** Whether an address (its #/…) names a page of this console that this person may open. */
 const namesPage = (address) => {
   const page = address.replace(/^#\//, "").split(/[/?]/)[0];
@@ -32,7 +32,7 @@ export async function signedIn(address = location.hash) {
   // The provider's staff work in the provider's console: without a page of this one in the address, the sign-in moves
   // there. So it does for a browser that chose the new console: what the address asked is done (a sign-in). A sign-in that
   // cannot move (single sign-on, a passkey as the only second factor) goes on here.
-  const toProvider = me.providerConsole === true && !namesPage(address);
+  const toProvider = me.providerConsole === "this-sign-in" && !namesPage(address);
   if (getKey() && (toProvider || (prefersNew() && (await newConsoleOffered()))) && (await handOver(getKey())).ok) {
     sessionStorage.removeItem(KEY);
     location.assign(toProvider ? PROVIDER_CONSOLE : `/console/${location.hash}`);
@@ -254,8 +254,9 @@ export async function tryNewConsole() {
 }
 
 /**
- * "Customers", in the menu of the provider's staff: the provider's console, with this tab's sign-in moved there when it
- * can be. When it cannot, that console asks for a sign-in of its own, and this one stays for whoever comes back.
+ * "Customers", in the menu of the provider's staff: the provider's console, with this tab's sign-in moved there. No page
+ * of that console opens in a tab that still holds this one's credential: when the move fails this console stays, says
+ * why, and its menu has the way of a sign-in that cannot move (a link to another tab, admin.js).
  */
 export async function openProviderConsole() {
   if (!(await mayLeave())) return;
@@ -263,7 +264,13 @@ export async function openProviderConsole() {
   if (key) {
     // As in tryNewConsole: nothing still on its way carries the credential the hand-over ends.
     changeIdentity();
-    if ((await handOver(key)).ok) sessionStorage.removeItem(KEY);
+    const r = await handOver(key);
+    if (!r.ok) {
+      me = { ...me, providerConsole: "own-sign-in" };
+      render();
+      return showError(r.status === 409 ? tx("This sign-in cannot move to the provider's console. Choose Customers again: that console opens in another tab, with a sign-in of its own.") : new ApiError(r.status, r.data));
+    }
+    sessionStorage.removeItem(KEY);
   }
   location.assign(PROVIDER_CONSOLE);
 }

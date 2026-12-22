@@ -15,7 +15,7 @@ the classic console, and the support sessions operators open are let in. Operato
 the console's usual sign-in page, or on the classic one at `/admin/`, and land on **Customers**, whatever address of the
 new console they opened: the classic console hands the sign-in over by itself. It keeps an operator only on a page of its own that the
 address names, or when the sign-in cannot move yet (single sign-on, a passkey as the only second factor); **Customers** in
-its menu then opens the provider's console. Their session is
+its menu then opens the provider's console, for a sign-in that cannot move in another tab, where it asks for one of its own. Their session is
 the browser's: a reload and a new tab stay signed in, and signing out in one tab ends it in all of them, with every
 customer's console open beside it ([access.md](access.md#the-console-session-in-the-browser)). In production this needs
 an `https` address (`PUBLIC_BASE_URL`): on plain `http` the new console's sign-in is refused. The section
@@ -100,7 +100,7 @@ credential: it opens nothing but beside the operator's own session in this brows
 tab closed before the answer has its session ended at once. Once in, the tab lets go of the operator's page
 (`window.opener`). The tab shows a banner across the top: whose console it is, who acts, until when, and **Leave**,
 which ends the support session and closes the tab. A support session unused for `SUPPORT_IDLE_MINUTES` (30) ends, and so
-do all of them when the operator signs out or signs in again; the tab then says so and offers to close. Operators need an authenticator app: every entry and every change of
+do all of them when the operator signs out or signs in again; the tab then says so, naming a new sign-in when that is why, and offers to close. Operators need an authenticator app: every entry and every change of
 management is confirmed with its code, which a passkey alone cannot give.
 
 The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;

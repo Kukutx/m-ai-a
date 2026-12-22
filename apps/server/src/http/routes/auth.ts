@@ -53,7 +53,7 @@ import { readConsoleTheme } from "../../lib/consoleTheme.js";
 import { cachedConsoleFrame, consoleFrameFor, frameShownTo, slotFromPath, type ReadyFrame } from "../../lib/consoleFrame.js";
 import { readVendor } from "../../lib/vendor.js";
 import { hasFirstRunName } from "../../lib/firstRunOrganization.js";
-import { deriveKey, oldSaltKey } from "../../lib/crypto.js";
+import { deriveKey, oldSaltKey, sha256 } from "../../lib/crypto.js";
 import { badRequest, conflictBecause, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { activeTraceIds } from "../../lib/telemetry.js";
 import { defaultLanguage } from "../../i18n/messages.js";
@@ -64,8 +64,8 @@ import type { AppEnv, Services } from "../env.js";
 import { handlerRoute } from "../handlerRoute.js";
 import { matchesEtag } from "../middleware.js";
 import { manageable } from "./accounts.js";
-import { clearSessionCookie, cookieSessionsRefused } from "../consoleSession.js";
-import { hasLiveCookieSession } from "../../auth/cookieSession.js";
+import { clearSessionCookie, confirmWith, cookieSessionsRefused } from "../consoleSession.js";
+import { hasLiveCookieSession, type SessionMethod } from "../../auth/cookieSession.js";
 import { signIns } from "./signIn.js";
 
 /**
@@ -306,10 +306,22 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ who am I
   const A = "Admin: team";
+  /**
+   * How the provider's console opens for this caller (Me.providerConsole), null when it is not theirs or not there: with
+   * the sign-in they have, when it is in the browser's cookie already or the hand-over takes it (the same test), or with
+   * one of its own.
+   */
+  const providerConsole = async (c: Context<AppEnv>): Promise<Me["providerConsole"] | null> => {
+    const a = c.get("actor");
+    if (!a.platformRole || !newConsoleOn(cfg) || cookieSessionsRefused(cfg)) return null;
+    if (c.get("cookieSession")) return "this-sign-in";
+    const [session] = await sql<{ method: SessionMethod }[]>`SELECT method FROM console_sessions WHERE token_hash = ${sha256(c.get("consoleToken"))}`;
+    return session && confirmWith(session, await signIns(s).account(a.id)).length ? "this-sign-in" : "own-sign-in";
+  };
   route(app, { method: "get", path: "/v1/admin/me", tag: A, summary: "The caller: API key or console user, role, permissions and the console brand", auth: "admin", response: { status: 200, schema: Me } },
     async (c) => {
       const a = c.get("actor");
-      const [orgBrand, theme, signInPage, frame, [t], [u], [g]] = await Promise.all([
+      const [orgBrand, theme, signInPage, frame, [t], [u], [g], provider] = await Promise.all([
         readBrand(sql, a.tenantId),
         readConsoleTheme(sql),
         readSignInPage(sql),
@@ -318,6 +330,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         a.type === "user" ? sql<{ public_name: string | null; name: string | null }[]>`SELECT public_name, name FROM console_users WHERE tenant_id = ${a.tenantId} AND id = ${a.id}` : [],
         sql<{ label: "groups" | "offices" | null; count: number }[]>`
           SELECT (SELECT label FROM team_settings WHERE tenant_id = ${a.tenantId}) AS label, (SELECT count(*)::int FROM teams WHERE tenant_id = ${a.tenantId}) AS count`,
+        providerConsole(c),
       ]);
       return c.json({
         // An operator in the platform organization's own console says so (its platform role: GET /v1/platform/me).
@@ -326,7 +339,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         brand: { ...orgBrand, theme: theme.name, page: signInPageFor(signInPage, a.tenantId), frame },
         teams: { label: g?.label ?? "groups", count: g?.count ?? 0 },
         // Where the new console signs in: the classic one opens the provider's console there for its staff.
-        ...(a.platformRole && newConsoleOn(cfg) && !cookieSessionsRefused(cfg) ? { providerConsole: true as const } : {}),
+        ...(provider ? { providerConsole: provider } : {}),
       });
     });
 

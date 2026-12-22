@@ -4639,10 +4639,12 @@ export const Me = z.object({
   /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
   teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
   /**
-   * The provider's console is at `/console/platform` (1.0.56): only for an operator, where the new console is served. The
-   * classic console takes an operator there after the sign-in, and has it in its menu. Left out for everyone else.
+   * The provider's console is at `/console/platform` (1.0.56): only for an operator, where the new console is served; left
+   * out for everyone else. `this-sign-in`: it goes on with this sign-in, so the classic console takes the operator there
+   * after the sign-in and from its menu. `own-sign-in`: this one cannot be moved there (single sign-on, a passkey as the
+   * only second factor), so the menu opens it in another tab, where it asks for a sign-in of its own.
    */
-  providerConsole: z.literal(true).optional(),
+  providerConsole: z.enum(["this-sign-in", "own-sign-in"]).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

@@ -3,7 +3,7 @@
 // the preview (e2e/preview.js); then the provider's console (CONSOLE_PREVIEW=platform: a server of its own started here,
 // with the real platform API): an operator's first sign-in from their invitation, a customer entered with a code in a
 // tab of its own that survives a reload and ends with the operator's session, an operator who signs in to the classic
-// console and is at the customers with that one sign-in, an operator's own account in the classic console, and a
+// console and is at the customers with that one sign-in (or, when it cannot move, opens them in another tab), an operator's own account in the classic console, and a
 // customer's person, who gets no session there and goes on in the classic console.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -263,28 +263,85 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await expect(customers(page)).toBeVisible();
   });
 
-  test("an operator whose sign-in cannot move stays signed in to the classic console, with the customers in its menu", async ({ page, request }) => {
+  /** As if they had come through the identity provider: a sign-in the hand-over does not take. */
+  const throughSso = (op) =>
+    withTestDatabase((sql) => sql`UPDATE console_sessions SET method = 'sso' WHERE carrier = 'bearer' AND user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
+  /** The entry when that console is another tab's, with a sign-in of its own. */
+  const linkInClassicMenu = (p) => p.locator("nav.nav").getByRole("link", { name: "Customers" });
+  /** Opens the customers from that entry: a tab of its own, which holds nothing of this one's sign-in and cannot reach it. */
+  const customersApart = async (page, context) => {
+    await expect(linkInClassicMenu(page)).toHaveAccessibleDescription("Opens in another tab, with a sign-in of its own.");
+    const opened = context.waitForEvent("page");
+    await linkInClassicMenu(page).click();
+    const apart = await opened;
+    await expect(signInField(apart)).toBeVisible();
+    expect(new URL(apart.url()).pathname).toBe("/console/platform");
+    expect(await readable(page)).toContain("m-ai-a-admin-key=ga_cs_");
+    expect(await readable(apart)).not.toMatch(/m-ai-a-admin-key|ga_c[cs]_/);
+    expect(await apart.evaluate(() => window.opener)).toBeNull();
+    // The classic tab stays as it was.
+    expect(new URL(page.url()).pathname).toBe("/admin/");
+    await expect(title(page)).toHaveText("My account");
+    return apart;
+  };
+
+  test("an operator whose sign-in cannot move stays signed in to the classic console, and opens the customers in another tab", async ({ page, context, request }) => {
     const op = await operator(page, request);
     await signOut(page);
     await expect(signInField(page)).toBeVisible();
     await classicSignIn(page, op, "/admin/#/account");
     await expect(title(page)).toHaveText("My account");
-    // As if they had come through the identity provider.
-    await withTestDatabase((sql) => sql`UPDATE console_sessions SET method = 'sso' WHERE user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
-    allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+    await throughSso(op);
     // The first page an operator has there, Team, asks for the widgets too, which are not theirs.
     allowConsoleError(page, /status of 403 .*\/v1\/admin\/widgets/);
     await page.goto("/admin/#/");
     await page.reload();
     await expect(title(page)).toBeVisible();
-    await expect(inClassicMenu(page)).toBeVisible();
+    await expect(linkInClassicMenu(page)).toBeVisible();
+    await expect(inClassicMenu(page)).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe("/admin/");
-    await inClassicMenu(page).click();
-    await expect(signInField(page)).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe("/console/platform");
-    // Their classic sign-in is still there to go back to.
-    await page.goto("/admin/#/account");
+    await page.locator("details.account > summary").click();
+    await page.locator(".account-menu").getByRole("button", { name: "My account" }).click();
     await expect(title(page)).toHaveText("My account");
+    const apart = await customersApart(page, context);
+    // Each has a sign-in of its own: signed in and out there, this one goes on.
+    await apart.close();
+    await page.reload();
+    await expect(title(page)).toHaveText("My account");
+  });
+
+  test("a sign-in that turns out not to move leaves the classic console as it is, says so, and the customers open in another tab", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    await signOut(page);
+    await expect(signInField(page)).toBeVisible();
+    await classicSignIn(page, op, "/admin/#/account");
+    await expect(title(page)).toHaveText("My account");
+    await expect(inClassicMenu(page)).toBeVisible();
+    const pages = [];
+    page.on("framenavigated", (f) => pages.push(new URL(f.url()).pathname));
+    // Since the menu was drawn: what it knew of this sign-in no longer holds.
+    await throughSso(op);
+    allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+    await inClassicMenu(page).click();
+    const said = page.locator("dialog.shown-error");
+    await expect(said).toContainText("This sign-in cannot move to the provider's console.");
+    await said.getByRole("button", { name: "Close" }).last().click();
+    await expect(inClassicMenu(page)).toHaveCount(0);
+    await customersApart(page, context);
+    expect(pages.filter((p) => p.startsWith("/console"))).toEqual([]);
+  });
+
+  test("a customer's tab says why it ended when someone signed in again in this browser", async ({ page, context, request }) => {
+    const op = await operator(page, request);
+    const tab = await enter(page, op, await managed(request, "Lakeside Theatre"));
+    const again = await context.newPage();
+    await classicSignIn(again, op);
+    await expect(customers(again)).toBeVisible();
+    allowConsoleError(tab, /status of 401/);
+    await tab.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Knowledge" }).click();
+    const over = tab.getByRole("dialog", { name: "The support session has ended" });
+    await expect(over).toContainText("Someone signed in again in this browser");
+    await expect(over).not.toContainText("It ended after a while without use");
   });
 
   const ACCOUNT = "/admin/#/account";

@@ -1,6 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
-import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, PROVIDER_CONSOLE, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
@@ -232,10 +232,19 @@ function render(error) {
     .map(([label, ids]) => [label, ids.filter((id) => VIEWS[id] && allowed(VIEWS[id].perm))])
     .filter(([, ids]) => ids.length)
     .map(([label, ids]) => h("div", { class: "nav-group", role: "group", "aria-label": label ?? undefined }, label ? h("div", { class: "nav-label", "aria-hidden": "true", text: label }) : null, ids.map(item)));
-  // The provider's staff: their customers are in the provider's console, first here as they are first there.
-  const customers = me.providerConsole
-    ? h("div", { class: "nav-group" }, h("button", { class: "nav-item", type: "button", onclick: openProviderConsole }, icon("teams"), h("span", { text: tx("Customers") })))
-    : null;
+  // The provider's staff: their customers are in the provider's console, first here as they are first there. With a
+  // sign-in that cannot move, that console is another tab's, and the entry says so before the click.
+  const customers =
+    me.providerConsole === "own-sign-in"
+      ? h(
+          "a",
+          { class: "nav-item", href: PROVIDER_CONSOLE, target: "_blank", rel: "noopener", "aria-labelledby": "nav-customers", "aria-describedby": "nav-customers-where" },
+          icon("teams"),
+          h("span", {}, h("span", { id: "nav-customers", text: tx("Customers") }), h("span", { id: "nav-customers-where", class: "small muted", style: "display:block", text: tx("Opens in another tab, with a sign-in of its own.") })),
+        )
+      : me.providerConsole
+        ? h("button", { class: "nav-item", type: "button", onclick: openProviderConsole }, icon("teams"), h("span", { text: tx("Customers") }))
+        : null;
   // A key shows its name, a key icon and "Admin key · Owner", so it does not read like a person.
   const isKey = me.type === "api_key";
   // A person by their name (their e-mail address when the account has none; on hover always).
@@ -262,7 +271,7 @@ function render(error) {
         "aside",
         { class: "side", "aria-label": tx("Menu") },
         brand(tx("Admin console")),
-        h("nav", { class: "nav" }, customers, groups),
+        h("nav", { class: "nav" }, customers ? h("div", { class: "nav-group" }, customers) : null, groups),
         h(
           "details",
           { class: "account" },

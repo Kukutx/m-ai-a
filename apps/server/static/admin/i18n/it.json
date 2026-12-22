@@ -260,6 +260,8 @@
 "Conversation history": "Cronologia delle conversazioni",
 "Conversations": "Conversazioni",
 "Customers": "Clienti",
+"This sign-in cannot move to the provider's console. Choose Customers again: that console opens in another tab, with a sign-in of its own.": "Questo accesso non si può spostare nella console del fornitore. Scegli di nuovo Clienti: quella console si apre in un'altra scheda, con un accesso a parte.",
+"Opens in another tab, with a sign-in of its own.": "Si apre in un'altra scheda, con un accesso a parte.",
 "Copied": "Copiato",
 "Text to copy": "Testo da copiare",
 "This browser does not let the page copy: the text is selected, press Ctrl+C (⌘C on a Mac) to copy it.": "Questo browser non permette alla pagina di copiare: il testo è selezionato, premi Ctrl+C (⌘C su Mac) per copiarlo.",
