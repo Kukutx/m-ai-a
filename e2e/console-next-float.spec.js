@@ -264,6 +264,30 @@ test("Escape takes a name away under a still pointer, and it does not come back 
   await expect(tooltip(page)).toHaveText("Documents");
 });
 
+test("a button that was pressed keeps its name away until the pointer has left it", async ({ page }) => {
+  await openGallery(page);
+  const sync = icon(page, "light", "Sync");
+  await sync.scrollIntoViewIfNeeded();
+  const [x, y] = await middle(sync);
+  // Pressed as the name was about to show, and held.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.up();
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(5, 5);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Sync");
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(700);
+  expect(await namesShown(page)).toEqual([]);
+});
+
 test("a menu closed with the pointer gives the focus back without the button's name over the page", async ({ page }) => {
   await openGallery(page);
   await more(page, "light").click();

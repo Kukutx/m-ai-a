@@ -7,14 +7,18 @@ import { cn } from "../../lib/utils"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 import { usePortalContainer } from "../../lib/portal"
 
-/** The tooltips of a page know of each other: which button shows its words now (null: none), and when the last one closed. */
+/** The tooltips of a page know of each other. */
 interface Group {
+  /** Which button shows its words now, and when the last one closed. */
   shown: Element | null
   closedAt: number
+  /** The pointer has not moved since the keyboard showed a name: what comes under it as the page scrolls keeps its own. */
+  rests: boolean
 }
 /** None above: a Tooltip alone (a page mounted by itself, in a test) brings its own. */
 const GroupContext = React.createContext<React.RefObject<Group> | null>(null)
-const newGroup: Group = { shown: null, closedAt: 0 }
+/** How long after the keyboard reached a button the page may scroll to show it (ms): its name goes with it. */
+const SCROLLS = 500
 
 /**
  * m-ai-a: one for the whole page: the first tooltip waits a moment under the pointer, the neighbour of one just left
@@ -25,7 +29,18 @@ function TooltipProvider({
   delayDuration = FLOAT.delay,
   ...props
 }: Omit<React.ComponentProps<typeof TooltipPrimitive.Provider>, "skipDelayDuration" | "disableHoverableContent">) {
-  const groupRef = React.useRef(newGroup)
+  const groupRef = React.useRef<Group>({ shown: null, closedAt: 0, rests: false })
+  React.useEffect(() => {
+    // A browser may tell of a pointer at rest, as the page scrolls under it, as if it had moved: same place, no move.
+    let at = ""
+    const moved = ({ clientX, clientY }: PointerEvent) => {
+      const now = `${clientX},${clientY}`
+      if (now !== at) groupRef.current.rests = false
+      at = now
+    }
+    document.addEventListener("pointermove", moved, { capture: true, passive: true })
+    return () => document.removeEventListener("pointermove", moved, { capture: true })
+  }, [])
   return (
     <GroupContext.Provider value={groupRef}>
       <TooltipPrimitive.Provider data-slot="tooltip-provider" delayDuration={delayDuration} skipDelayDuration={0} {...props} />
@@ -37,10 +52,14 @@ function TooltipProvider({
 interface Pair {
   trigger: React.RefObject<HTMLButtonElement | null>
   content: React.RefObject<HTMLDivElement | null>
-  enter: () => void
+  /** The pointer moved on the button. False: its words do not come for that. */
+  enter: () => boolean
   leave: (event: React.PointerEvent, from: "trigger" | "content") => void
   /** On the words: what can be pressed under them comes first. */
   over: (event: React.PointerEvent) => void
+  /** The keyboard reached the button. */
+  reach: () => void
+  press: (event: React.PointerEvent) => void
   close: () => void
 }
 const PairContext = React.createContext<Pair | null>(null)
@@ -52,7 +71,7 @@ function usePair(): Pair {
 }
 
 /** How each button on the page shows its words, and takes them away. */
-const tooltips = new WeakMap<Element, (open: boolean) => void>()
+const tooltips = new WeakMap<Element, (open: boolean, sure?: boolean) => void>()
 const PRESSED = "a[href], button, input, select, textarea, summary, label, [role=button], [role=link], [role=menuitem], [role=tab], [role=option]"
 
 /**
@@ -60,7 +79,8 @@ const PRESSED = "a[href], button, input, select, textarea, summary, label, [role
  * once anywhere else, so the only name shown is that of the button under the pointer. Radix's own way, an area drawn
  * towards the words, kept them open over a neighbour the pointer had jumped to: a bin named "Documents". Where they
  * cover something that can be pressed (the row above's button), that comes before them: they go, its own words show, and
- * a press there is its.
+ * a press there is its. A button that was pressed keeps its name to itself until the pointer has left it; the one the
+ * keyboard reached shows it through the scroll that brings it into view, whatever comes under a pointer at rest.
  */
 function Tooltip(props: TooltipProps) {
   const shared = React.useContext(GroupContext)
@@ -85,16 +105,30 @@ function SharedTooltip({ open: openProp, defaultOpen = false, onOpenChange, ...p
   const kept = React.useRef(false)
   // The pointer has moved on the button since it came: its words come then, not again after Escape or a press.
   const entered = React.useRef(false)
-  const change = (next: boolean) => {
-    if (!next && kept.current) {
+  const pressed = React.useRef(false)
+  const reachedAt = React.useRef(0)
+  /** The pointer does not bring the words: it pressed the button, or it is at rest while the keyboard shows another's. */
+  const held = () => {
+    const { shown, rests } = groupRef.current
+    return pressed.current || (rests && Boolean(shown?.matches(":focus-visible")))
+  }
+  /** `sure`: a close that is meant (Escape, a press, the focus gone, another's words), not the library's own for a scroll. */
+  const change = (next: boolean, sure = false) => {
+    if (!next && !sure && kept.current) {
       kept.current = false
       return
     }
-    const { shown } = groupRef.current
+    const group = groupRef.current
+    const { shown } = group
+    const keyboard = trigger.current?.matches(":focus-visible")
     if (next) {
-      groupRef.current = { shown: trigger.current, closedAt: 0 }
-      if (shown && shown !== trigger.current) tooltips.get(shown)?.(false)
-    } else if (shown === trigger.current) groupRef.current = { shown: null, closedAt: Date.now() }
+      if (!keyboard && held()) return
+      group.shown = trigger.current
+      if (shown && shown !== trigger.current) tooltips.get(shown)?.(false, true)
+    } else {
+      if (!sure && keyboard && Date.now() - reachedAt.current < SCROLLS) return
+      if (shown === trigger.current) Object.assign(group, { shown: null, closedAt: Date.now() })
+    }
     setOwn(next)
     onOpenChange?.(next)
   }
@@ -102,13 +136,15 @@ function SharedTooltip({ open: openProp, defaultOpen = false, onOpenChange, ...p
     trigger,
     content,
     enter: () => {
-      if (entered.current) return
+      if (held()) return false
+      if (entered.current) return true
       entered.current = true
       const { shown, closedAt } = groupRef.current
       if (!open && (shown?.isConnected || Date.now() - closedAt < FLOAT.skip)) change(true)
+      return true
     },
     leave: (event, from) => {
-      if (from === "trigger") entered.current = false
+      if (from === "trigger") entered.current = pressed.current = false
       if (!open) return
       const to = event.relatedTarget
       const stays =
@@ -122,28 +158,39 @@ function SharedTooltip({ open: openProp, defaultOpen = false, onOpenChange, ...p
       const words = content.current
       // The first thing under them and the box that places them.
       const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => !words?.contains(el) && el !== words?.parentElement)
-      const pressed = under?.closest(PRESSED)
-      if (!pressed || pressed.contains(trigger.current)) return
+      const button = under?.closest(PRESSED)
+      if (!button || button.contains(trigger.current)) return
       // At once: a press may follow in the same moment.
       flushSync(() => {
-        change(false)
-        tooltips.get(pressed)?.(true)
+        change(false, true)
+        tooltips.get(button)?.(true)
       })
     },
-    close: () => change(false),
+    reach: () => {
+      reachedAt.current = Date.now()
+      groupRef.current.rests = true
+    },
+    press: (event) => {
+      pressed.current = event.pointerType !== "touch"
+      change(false, true)
+    },
+    close: () => change(false, true),
   }
   React.useEffect(() => {
     if (trigger.current) tooltips.set(trigger.current, change)
   })
   return (
     <PairContext.Provider value={pair}>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} open={open} onOpenChange={change} disableHoverableContent />
+      <TooltipPrimitive.Root data-slot="tooltip" {...props} open={open} onOpenChange={(next) => change(next)} disableHoverableContent />
     </PairContext.Provider>
   )
 }
 
 function TooltipTrigger({
   onFocus,
+  onBlur,
+  onClick,
+  onPointerDown,
   onPointerMove,
   onPointerLeave,
   ...props
@@ -157,11 +204,25 @@ function TooltipTrigger({
       // button, and its name would come up again over the page.
       onFocus={(event) => {
         onFocus?.(event)
-        if (!event.currentTarget.matches(":focus-visible")) event.preventDefault()
+        if (event.currentTarget.matches(":focus-visible")) pair.reach()
+        else event.preventDefault()
+      }}
+      onBlur={(event) => {
+        onBlur?.(event)
+        pair.close()
+      }}
+      onClick={(event) => {
+        onClick?.(event)
+        pair.close()
+      }}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        pair.press(event)
       }}
       onPointerMove={(event) => {
         onPointerMove?.(event)
-        if (event.pointerType !== "touch") pair.enter()
+        // Radix's own wait does not start either: once over, it would take away the name that shows.
+        if (event.pointerType !== "touch" && !pair.enter()) event.preventDefault()
       }}
       onPointerLeave={(event) => {
         onPointerLeave?.(event)
@@ -179,6 +240,7 @@ function TooltipContent({
   sideOffset = FLOAT.gap,
   collisionPadding = FLOAT.margin,
   style,
+  onEscapeKeyDown,
   onPointerLeave,
   onPointerMove,
   onPointerDown,
@@ -195,6 +257,10 @@ function TooltipContent({
         collisionPadding={collisionPadding}
         // The gap to the button, and its two edges, belong to the words (float-tooltip).
         style={{ ...style, "--float-gap": `${sideOffset + 2}px` } as React.CSSProperties}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event)
+          pair.close()
+        }}
         onPointerLeave={(event) => {
           onPointerLeave?.(event)
           pair.leave(event, "content")
