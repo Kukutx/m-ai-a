@@ -241,6 +241,26 @@ test.describe("on a phone", () => {
     });
   }
 
+  test("the bar at the top is the classic console's: the menu's button, the name and Help in the same places", async ({ page, request }) => {
+    await setFrame(request, false);
+    const places = (bar) =>
+      bar.evaluate((el) => {
+        const [first, ...others] = [...el.querySelectorAll("svg")].map((svg) => svg.getBoundingClientRect());
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)).nextNode();
+        const name = document.createRange();
+        name.selectNodeContents(text);
+        return { menu: first.left, size: first.width, name: name.getBoundingClientRect().left, help: others.at(-1).right, helpSize: others.at(-1).width };
+      });
+    await signIn(page);
+    const app = await places(page.locator("header", { has: page.getByRole("button", { name: "Open the menu" }) }));
+    await page.goto(`${origin}/admin/`);
+    await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), key());
+    await page.reload();
+    await expect(page.locator("section.page:not(.pending) #page-title")).toBeVisible();
+    const classic = await places(page.locator(".mobilebar"));
+    for (const part of Object.keys(classic)) expect(Math.abs(app[part] - classic[part]), `${part}: ${JSON.stringify({ app, classic })}`).toBeLessThanOrEqual(1);
+  });
+
   test("the phone's Back closes the menu, and the page stays", async ({ page, request }) => {
     await setFrame(request, false);
     await watchBack(page);

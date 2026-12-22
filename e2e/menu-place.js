@@ -173,6 +173,8 @@ export async function expectFocusInSight(page, where, { label }) {
       return { name: el.textContent.trim(), whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, card: el.matches("summary, button[aria-haspopup]"), top: Math.round(r.top), y: Math.round(scrollY) };
     });
   await page.evaluate(() => scrollTo(0, 0));
+  // From here on the keyboard is in use.
+  await page.keyboard.press("Tab");
   await focused();
   await page.locator(where.entries).first().evaluate((el) => {
     scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2);

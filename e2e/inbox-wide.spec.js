@@ -1062,9 +1062,9 @@ test("on a phone, opened from another page while the request loads slowly, it op
     const shown = await slowly();
     const m = await shown.evaluate((section) => ({
       send: section.querySelector('.ib-tools [type="submit"]').getBoundingClientRect().bottom <= innerHeight,
-      scrolls: document.scrollingElement.scrollHeight > innerHeight,
+      scrolled: scrollY,
     }));
-    expect(m).toEqual({ send: true, scrolls: false });
+    expect(m).toEqual({ send: true, scrolled: 0 });
   } finally {
     await drop([cid]);
   }

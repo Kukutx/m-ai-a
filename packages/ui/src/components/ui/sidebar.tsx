@@ -295,7 +295,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <MenuIcon />
+      <MenuIcon className="size-4.5" />
       <span className="sr-only">{kitText("Open or close the menu")}</span>
     </Button>
   )
