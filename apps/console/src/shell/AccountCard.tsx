@@ -20,9 +20,9 @@ export function AccountText({ name, role, place }: Who) {
   const line = [role, place].filter(Boolean).join(" · ");
   return (
     <span className="grid min-w-0 flex-1 text-left wrap-anywhere">
-      <span className="text-sm leading-[1.3] font-semibold text-heading">{name}</span>
+      <span className="text-sm leading-(--sidebar-leading) font-semibold text-heading">{name}</span>
       {line ? (
-        <span className="text-xs leading-[1.3] font-normal text-muted-foreground" dir="auto">
+        <span className="text-xs font-normal text-muted-foreground" dir="auto">
           {line}
         </span>
       ) : null}

@@ -4,7 +4,7 @@
  * where it is above its own title (PageHeading).
  */
 import * as React from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { useRouterState } from "@tanstack/react-router";
 import type { Me } from "@m-ai-a/protocol";
 import {
   DropdownMenu,
@@ -32,6 +32,7 @@ import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
 import { KeyRound, LogOut, UserRound } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
+import { EntryLink } from "../links";
 import { useThemeChoice } from "../prefs";
 import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
@@ -41,7 +42,7 @@ import { MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
 import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
-import { GROUPS, currentPageId } from "./nav";
+import { ACCOUNT_PAGE, GROUPS, currentPageId } from "./nav";
 
 const ROLE: Record<Me["role"], string> = {
   owner: msg("Owner"),
@@ -164,7 +165,7 @@ function AppSidebar({ me }: { me: Me }) {
         <MenuPages
           groups={GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => can(p.perm)) }))}
           current={currentPageId(pathname)}
-          link={(p, link) => <Link to="/$pageId" params={{ pageId: p.id }} {...link} />}
+          link={(p, link) => <EntryLink page={p} {...link} />}
         />
       </SidebarContent>
       <SidebarFooter>
@@ -202,10 +203,10 @@ function AccountMenu({ me }: { me: Me }) {
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to="/$pageId" params={{ pageId: "account" }} onClick={() => setOpenMobile(false)}>
+                  <EntryLink page={ACCOUNT_PAGE} onClick={() => setOpenMobile(false)}>
                     <UserRound aria-hidden="true" />
                     {t("My account")}
-                  </Link>
+                  </EntryLink>
                 </DropdownMenuItem>
               </>
             ) : null}

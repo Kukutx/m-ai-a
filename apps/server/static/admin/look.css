@@ -31,6 +31,10 @@
 .side>*{flex:none}
 .side>.side-foot{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-end}
 .side-foot>div{position:sticky;bottom:0}
+/* «Help», and beside it the way back to the new console for who came from there (admin.js). */
+.help-entry{display:flex}
+.help-entry>.nav-item{flex:none;width:auto}
+.help-entry>.help-open{flex:1}
 .side[data-scrolls]{overflow:hidden auto}
 .side[data-more]::after{content:"";flex:none;position:sticky;bottom:0;height:20px;margin-top:-20px;background:linear-gradient(transparent,var(--side-bg));pointer-events:none}
 .side::-webkit-scrollbar{width:6px}

@@ -1,7 +1,7 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
 import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
-import { probe, useSession } from "./lib/session.js";
+import { cookieSession, probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
@@ -242,9 +242,14 @@ function render(error) {
   // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
   const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
   const roleLine = org ? `${role} · ${org}` : role;
-  // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
+  // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW). On the browser's own session,
+  // which both consoles share, it is the way back instead, always in sight beside «Help»: the new console's menu opens this
+  // one for the pages it does not have yet.
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
-  newConsoleOffered().then((offered) => (tryNew.hidden = !offered), () => {});
+  newConsoleOffered().then((offered) => {
+    if (offered && cookieSession()) document.querySelector(".side .help-entry")?.append(h("button", { class: "nav-item", type: "button", title: tx("Back to the new console"), onclick: tryNewConsole }, icon("back"), h("span", { text: tx("New console") })));
+    else tryNew.hidden = !offered;
+  }, () => {});
   const openNav = () => {
     document.body.classList.add("nav-open");
     document.querySelector(".mobilebar .btn")?.setAttribute("aria-expanded", "true");

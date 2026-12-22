@@ -41,6 +41,7 @@ export function consoleCss(): string {
     `  --sidebar-width-icon: ${consoleShape.sidebar.widthIcon};`,
     `  --sidebar-width-mobile: ${consoleShape.sidebar.widthMobile};`,
     `  --sidebar-text: ${consoleShape.sidebar.text};`,
+    `  --sidebar-leading: ${consoleShape.sidebar.leading};`,
     vars(without(defaultShape)),
     "}",
     "",
