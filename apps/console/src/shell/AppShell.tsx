@@ -42,6 +42,7 @@ import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
+import { FrameBand, FrameBarLogo, FrameFooter, cleanFrame, useFrameRoot, type Frame } from "./Frame";
 import { GROUPS, currentPageId } from "./nav";
 
 const ROLE: Record<Me["role"], string> = {
@@ -67,10 +68,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => setThemeName(themeName), [themeName]);
   React.useEffect(() => setBrandAccent(accent, theme), [accent, theme]);
   useTabIcon(me ? brandLogos(me.brand) : []);
+  // The installation's frame (Frame.tsx), while it is on: a band above the box, a footer below it.
+  const rawFrame = me?.brand.frame;
+  const frame = React.useMemo(() => cleanFrame(rawFrame), [rawFrame]);
+  useFrameRoot(frame);
   if (!me) return null;
 
-  return (
-    <SidebarProvider>
+  const shell = (
+    // In the frame the box around it (cf-box) sets the height: the menu and the page fill it, not the whole window.
+    <SidebarProvider className={frame ? "min-h-0 grow" : undefined}>
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow-md focus:not-sr-only focus:fixed focus:top-2 focus:left-1/2 focus:-translate-x-1/2"
@@ -79,13 +85,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       <AppSidebar me={me} />
       <SidebarInset>
-        <PhoneBar me={me} />
+        <PhoneBar me={me} frame={frame} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 outline-none sm:px-6 md:px-8">
           {/* The content's width and its wider rule on wide screens are tokens (consoleShape.page), as the classic's. */}
           <div className="mx-auto w-full max-w-page wide-page:max-w-page-wide">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>
+  );
+  if (!frame) return shell;
+  return (
+    <>
+      <FrameBand frame={frame} name={brandName(me.brand)} subtitle={me.brand.subtitle ?? t("Admin console")} marks={brandLogos(me.brand)} />
+      <div className="cf-box flex flex-col">{shell}</div>
+      <FrameFooter frame={frame} poweredBy={me.brand.page?.poweredByName ?? null} />
+    </>
   );
 }
 
@@ -120,18 +134,22 @@ function Brand({ me, compact = false }: { me: Me; compact?: boolean }) {
   );
 }
 
+// Whole words in a plain string, so Tailwind finds each class (side-menu:hidden right before ${…} it would not).
+const PHONE_BAR = "sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden";
+
 /**
  * On phones, tablets and narrow windows (below the side menu's breakpoint, side-menu:): the bar that opens the menu,
- * with the organisation's mark.
+ * with the organisation's mark. In the frame it is the band: its colour, and the frame's first logo at its end.
  */
-function PhoneBar({ me }: { me: Me }) {
+function PhoneBar({ me, frame }: { me: Me; frame: Frame | null }) {
   const { t } = useI18n();
   return (
     // Opaque: the page scrolls under it, and text behind a see-through bar shows as smears.
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6 side-menu:hidden">
+    <header className={frame ? `${PHONE_BAR} cf-phone-bar` : PHONE_BAR}>
       <SidebarTrigger className="-ml-1" aria-label={t("Open the menu")} />
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Brand me={me} compact />
+      <FrameBarLogo frame={frame} />
     </header>
   );
 }

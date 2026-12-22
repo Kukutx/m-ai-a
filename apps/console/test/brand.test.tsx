@@ -138,7 +138,7 @@ describe("the sign-in screens", () => {
       <I18nProvider initial={lang} catalogs={CATALOGS}>
         <ThemeProvider>
           <QueryClientProvider client={new QueryClient()}>
-            <SignInPreview value={{ brand, returning: false }}>
+            <SignInPreview value={{ brand }}>
               <AuthLayout title="Step">
                 <p>form</p>
               </AuthLayout>
