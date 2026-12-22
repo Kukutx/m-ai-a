@@ -311,6 +311,9 @@ dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
 .dlg-body{--dlg-pad-x:var(--space-5);--dlg-pad-b:var(--space-5);flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-4) var(--dlg-pad-x) var(--dlg-pad-b)}
+/* A field the browser or the console focuses (a refused save) stops with its name above it, not right under the
+   dialog's head with its name hidden; a field already in view below that room stays where it is. */
+.dlg-body{scroll-padding-top:2.25rem}
 fieldset.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:var(--space-3);display:grid;gap:10px}
 fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */

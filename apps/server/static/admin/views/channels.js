@@ -951,9 +951,15 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
-  // Off: «Switch on» turns primary as the required fields are typed (it saves first), quiet again if one is emptied.
+  // Off: «Switch on» turns primary as the required fields are typed (it saves first), quiet again if one is emptied; the
+  // line above names what is still missing now, and goes when nothing is.
   if (switchOn && !c.enabled && !c.secretsUnreadable) {
-    const follow = () => switchOn.classList.toggle("primary", requiredNow().every(filled));
+    const follow = () => {
+      const missing = [...new Set(requiredNow())].filter((n) => !filled(n));
+      switchOn.classList.toggle("primary", !missing.length);
+      missingLine.hidden = !missing.length;
+      if (missing.length) missingLine.textContent = missingText(missing);
+    };
     form.addEventListener("input", follow);
     form.addEventListener("change", follow);
   }

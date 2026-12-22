@@ -590,16 +590,22 @@ test("Channels: «Switch on» in the window follows the choice of how calls are 
     await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
     const dlg = page.locator("dialog[open]");
     const on = dlg.getByRole("button", { name: "Switch on" });
+    // The line above names what is missing now, as the button counts it.
+    const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
+    await expect(line).toContainText("Phone number ID");
     await dlg.locator('input[name="settings.phoneNumberId"]').fill("1234567890");
     await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
-    // With Meta's signature the app secret is still to fill in.
+    // With Meta's signature the app secret is still to fill in, and only it.
     await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
     const how = dlg.locator('select[name="settings.verification"]');
     await how.evaluate((s) => (s.closest("details").open = true));
     await how.selectOption("header");
     await expect(on).toHaveClass(/primary/);
+    await expect(line).toBeHidden();
     await how.selectOption("signature");
     await expect(on).not.toHaveClass(/primary/);
+    await expect(line).toHaveText("To fill in before switching on: App secret");
   } finally {
     await ch.done();
   }
@@ -674,6 +680,34 @@ test("Quick setup: «Create» with no choice says so on a line above the cards; 
     const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
     if (await leave.count()) await leave.click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
+test("A long dialog saved from its end with its first field empty: the field shows with its name, at 1526x790, text 100 and 125 %", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  const cdp = await page.context().newCDPSession(page);
+  for (const text of [16, 20]) {
+    await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
+    for (const [view, open] of [["playbooks", "New playbook"], ["mcp", "Connect MCP server"]]) {
+      await openPage(page, view);
+      await shownPage(page).getByRole("button", { name: open }).click();
+      const dialog = page.locator("dialog[open]");
+      const body = dialog.locator(".dlg-body");
+      await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await dialog.locator(".form-actions button[type=submit]").click();
+      const at = await dialog.evaluate((d) => {
+        const el = document.activeElement;
+        const label = el.labels?.[0] ?? el.closest("label, .field");
+        const name = label.querySelector?.(".fm-label, legend, span") ?? label;
+        return { field: el.name || el.id, gap: Math.round(name.getBoundingClientRect().top - d.querySelector(".dlg-body").getBoundingClientRect().top), scrolled: d.querySelector(".dlg-body").scrollTop };
+      });
+      expect(at.gap, `${view}, text ${text} px: the name of ${at.field} under the dialog's head`).toBeGreaterThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      const leave = page.locator("dialog[open]").getByRole("button", { name: "Leave without saving", exact: true });
+      if (await leave.count()) await leave.click();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+    }
   }
 });
 
