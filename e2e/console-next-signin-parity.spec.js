@@ -148,7 +148,8 @@ const read = (page, parts, which) =>
             {
               box: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
               text: places[2]?.text === false ? null : (el.textContent ?? "").replace(/\s+/g, " ").trim(),
-              look: { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") },
+              look: { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, ""), ...(el.matches("input") ? { color: s.color } : {}) },
+              field: el.matches("input"),
             },
           ];
         }),
@@ -197,7 +198,7 @@ function differences(classic, next) {
       if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
     if (a.text !== null && a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
-    if (a.text !== null && a.text !== "" && JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
+    if (a.text !== null && (a.text !== "" || a.field) && JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
   }
   return out;
 }

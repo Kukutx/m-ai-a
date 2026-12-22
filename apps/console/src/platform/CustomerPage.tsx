@@ -153,7 +153,7 @@ function OverviewTab({ customer: c }: { customer: Customer }) {
       <Halves>
         <ManagementCard customer={c} />
         {list.length ? (
-          <Alert variant="warning">
+          <Alert variant="warning" className="content-start">
             <Info />
             <AlertTitle>{t("Needs a look")}</AlertTitle>
             <AlertDescription>
@@ -389,9 +389,9 @@ function SettingsTab({ customer: c }: { customer: Customer }) {
         <Section title={t("Customer")}>
           <FactList label={t("Customer")} facts={facts} />
         </Section>
+        <LifecycleSection customer={c} />
       </Half>
       <Half>
-        <LifecycleSection customer={c} />
         <Section title={t("Console sign-in")} description={t("The customer's sign-in rule, within the floor this installation sets for everyone.")}>
           <SignInPolicyFacts tenantId={c.id} />
         </Section>
