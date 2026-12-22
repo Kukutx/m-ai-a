@@ -830,6 +830,14 @@ const HandoffAvailability = {
   opensAt: Timestamp.nullable().optional(),
 };
 
+/**
+ * A group request's own contacts (1.0.55): its phone and e-mail, each null when the group has none (then the
+ * assistant's). Sent with every answer for a request to a group that has some, also while someone of it can answer;
+ * a client shows them only when the request is not passed on (`recorded` false) or nobody can answer now (`available`
+ * false), and at the end of a wait that reached its limit. `url` is then the group's page, when it has one.
+ */
+export const HandoffContacts = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
+
 export const HandoffResult = z.object({
   /** Text to show the visitor (configured per assistant). */
   message: z.string(),
@@ -839,11 +847,7 @@ export const HandoffResult = z.object({
   expiresAt: Timestamp.nullable().optional(),
   ...HandoffParts,
   ...HandoffAvailability,
-  /**
-   * The chosen group's own contacts (1.0.55), when it has some and nobody of it can answer now: shown in place of the
-   * assistant's `phone` and `email` (and `url` is its page, when it has one). Absent: the assistant's.
-   */
-  contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+  contacts: HandoffContacts.optional(),
 });
 export type HandoffResult = z.infer<typeof HandoffResult>;
 
@@ -989,7 +993,7 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("handoff.requested"),
-    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability }),
+    data: z.object({ message: z.string(), url: z.string().nullable(), ...HandoffParts, ...HandoffAvailability, contacts: HandoffContacts.optional() }),
   }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;

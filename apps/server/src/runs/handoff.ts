@@ -12,7 +12,7 @@ import { handoffShown, messages as texts, ownVersion, visitorLanguage, type Visi
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause } from "../lib/errors.js";
-import { contactsOfTeam, getTeam, hasTeams, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
+import { contactsOfTeam, hasTeams, heldTeam, hoursForTeam, logTeamEvent, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -94,12 +94,6 @@ export async function teamNow(sql: Tx, tenantId: string, now: Date, team?: TeamR
 
 /** A group the assistant does not offer (1.0.55): nothing is recorded, and the visitor is asked again. */
 export const teamNotOffered = () => conflictBecause("the group chosen is not offered now: choose again", "team_not_offered");
-
-/** A group read under a key-share lock: it cannot be deleted before the request that names it is written. */
-async function heldTeam(tx: Tx, tenantId: string, id: string): Promise<TeamRow | null> {
-  const [held] = await tx`SELECT 1 FROM teams WHERE tenant_id = ${tenantId} AND id = ${id} FOR KEY SHARE`;
-  return held ? getTeam(tx, tenantId, id) : null;
-}
 
 /**
  * The group of the request (1.0.55), read on the locked conversation. An open request: its own (a choice sent with it
