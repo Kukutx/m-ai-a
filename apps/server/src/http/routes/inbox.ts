@@ -433,7 +433,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
         "history (`/teams`) for the next group to read. It waits in that group's queue without a limit (a person handling it leaves it; a limit set " +
-        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
+        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation; on the move's event, while nobody of the new group can answer, " +
+        "also `available` false, `opensAt`, `url` and `contacts`), not that it was handed back. 409 `not_open` without an open request, " +
         "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
         "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
