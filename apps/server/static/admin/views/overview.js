@@ -96,7 +96,7 @@ export async function overview(main) {
         kpi(
           tx("Resolved by the assistant"),
           pct(rate(cur.resolved, cur.engaged)),
-          tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged)),
+          plural(cur.engaged, tx("{0} of 1 conversation with an answer", fmtNumber(cur.resolved)), tx("{0} of {1} conversations with an answer", fmtNumber(cur.resolved), fmtNumber(cur.engaged))),
           delta(rate(cur.resolved, cur.engaged), rate(prev.resolved, prev.engaged), { points: true, better: 1 }),
           `#/insights?days=${days}`,
         ),
@@ -110,11 +110,11 @@ export async function overview(main) {
         kpi(
           tx("Questions without an answer"),
           pct(rate(cur.unanswered, cur.questions)),
-          tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions)),
+          plural(cur.questions, tx("{0} of 1 question without an answer", fmtNumber(cur.unanswered)), tx("{0} of {1} questions without an answer", fmtNumber(cur.unanswered), fmtNumber(cur.questions))),
           delta(rate(cur.unanswered, cur.questions), rate(prev.unanswered, prev.questions), { points: true, better: -1 }),
           `#/insights?days=${days}`,
         ),
-        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("{0} positive · {1} negative", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
+        kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
       h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
@@ -420,7 +420,7 @@ function alertText(a, days) {
     case "alias_missing":
       return {
         title: tx("No model serves the alias \"{0}\": its assistants use the standard models", p.alias),
-        meaning: p.count > 5 ? tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5)) : tx("Used by {0}.", p.assistants),
+        meaning: p.count > 5 ? plural(p.count - 5, tx("Used by {0} and 1 more.", p.assistants), tx("Used by {0} and {1} more.", p.assistants, num(p.count - 5))) : tx("Used by {0}.", p.assistants),
         action: tx("Connect a model for this alias, or give these assistants another alias. Only the private alias keeps the data on your network."),
         link: allowed("config:read") ? ["#/models", tx("AI models")] : null,
       };
@@ -473,7 +473,7 @@ function alertText(a, days) {
         link: allowed("config:read") ? ["#/widgets", tx("Widgets")] : null,
       };
     case "secret_unreadable": {
-      const names = p.count > 5 ? tx("{0} and {1} more", p.names, num(p.count - 5)) : p.names;
+      const names = p.count > 5 ? plural(p.count - 5, tx("{0} and 1 more", p.names), tx("{0} and {1} more", p.names, num(p.count - 5))) : p.names;
       const [title, action, [view, page, perm]] = UNREADABLE[p.kind]?.(names) ?? [tx("Saved keys or secrets cannot be read: {0}", names), tx("Enter them again where they are set"), []];
       return {
         title,

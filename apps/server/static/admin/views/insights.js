@@ -65,8 +65,8 @@ export async function insights(main) {
       ? h("p", {
           class: "muted small",
           style: "margin:-8px 0 16px",
-          // One sentence, so each language can order the counts its own way.
-          text: tx("Resolved: {0} of {1} conversations with an answer. Not resolved: {2} handed to a person, {3} with an answer rated not helpful, {4} whose last question went without an answer (a conversation can count in several).", ...["resolved", "engaged", "handedOff", "downvoted", "noKnowledge"].map((k) => fmtNumber(ins.resolution[k]))),
+          // Each count after its name, so the words read right for one and for many in every language.
+          text: tx("Conversations with an answer: {1}, resolved: {0}. Not resolved (a conversation can count in several): handed to a person {2}, with an answer rated not helpful {3}, whose last question went without an answer {4}.", ...["resolved", "engaged", "handedOff", "downvoted", "noKnowledge"].map((k) => fmtNumber(ins.resolution[k]))),
         })
       : null,
     // Roles that cannot read conversations get the figures, not what visitors wrote.
@@ -108,7 +108,7 @@ function quoteLists(ins, { list, question, act }) {
     gapsCard(ins.knowledgeGaps, { question, act, open: ins.knowledgeGapsOpen }),
     ins.searches?.count
       ? list(
-          tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
+          tx("Searches without results ({0} of {1})", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
           tx("Queries typed in a search box using the search API that matched no knowledge."),
           ins.searches.gaps.map((q) => h("tr", {}, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }))),
           tx("Every search found something."),
