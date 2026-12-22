@@ -45,7 +45,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-more[hidden]{display:none}
 .ib-more>summary{cursor:pointer;padding:5px 10px;border-radius:8px;color:var(--muted);font-size:.8125rem;list-style-position:inside}
 .ib-more>summary:hover{background:var(--hover);color:var(--fg)}
-.ib-more-body{display:grid;gap:8px;padding:6px 10px 10px}
+.ib-more-body{display:grid;gap:8px}
 .ib-more-body .check{align-items:flex-start}
 .ib-more-body .check input{margin-top:3px}
 .ib-foot-link{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px;border-radius:var(--radius-control);color:var(--muted);font-size:.8125rem;text-decoration:none}

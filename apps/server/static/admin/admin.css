@@ -284,8 +284,13 @@ input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 /* input:focus drops the outline: tick boxes and radios get it back for the keyboard. */
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .check{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400}
-/* A tick box or a radio keeps its size beside a long label (a date or a text field in a .check label still fits it). */
-.check>input:is([type=checkbox],[type=radio]){flex:none;margin-block:0}
+/* A tick box or a radio keeps its size beside a long label (a date or a text field in a .check label still fits it), and
+   starts where the texts and fields over it start: the browser's own margins (4 px for a box, 5 px for a radio) go. */
+.check>input:is([type=checkbox],[type=radio]){flex:none;margin:0}
+/* The sites under «Only these sites»: their boxes start where its text starts. The list scrolls, so it keeps 4 px of its
+   own around them for the focus ring. */
+.scope-sites{display:grid;gap:6px;margin:-4px 0 -4px 17px;padding:4px;max-height:288px;overflow:auto}
+@media (pointer:coarse){.scope-sites{margin-left:24px}}
 /* A list's tick box with more than a name (its code, a count, badges): on a phone those go to the next line, not
    past the edge, and the name stays beside its box. */
 label.check.parts{flex-wrap:wrap;row-gap:2px}
@@ -311,6 +316,8 @@ label.check.parts > code{overflow-wrap:anywhere}
 .notice.warn{color:var(--warn);background:var(--warn-soft)}
 .secret{border:1px dashed var(--warn);border-radius:var(--radius-control);padding:12px;margin:12px 0}
 .msg{padding:10px 0;border-bottom:1px solid var(--border)}
+/* The last line of a conversation closes it: no line under it. */
+:is(.msg,.msg-event):last-child{border-bottom:0}
 /* A transcript's line the channel sent by itself (1.0.52): small, centred, between the messages. */
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
 /* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
@@ -323,6 +330,8 @@ dialog{border:1px solid var(--border);border-radius:var(--radius);background:var
 dialog::backdrop{background:var(--overlay)}
 /* Title and Close stay fixed; only the body scrolls. */
 dialog[open]{display:flex;flex-direction:column;padding:0;overflow:hidden}
+/* What a window says first stands as far under its title as the first field of a form does. */
+:is(.dlg-body,.dlg-body>:first-child,.dlg-body>:first-child>:first-child)>p:first-child{margin-top:0}
 dialog>.top{flex:none;margin:0;padding:var(--space-4) var(--space-5) var(--space-3);border-bottom:1px solid var(--border);flex-wrap:nowrap}
 dialog>.top h2{margin:0;min-width:0;overflow-wrap:anywhere}
 dialog>.top>.dlg-close{flex:none}
@@ -332,8 +341,6 @@ fieldset.box legend{font-weight:600;font-size:.8125rem;padding:0 4px}
 /* Several controls under one name, shown like a single field: name on top, no box, so it lines up with the fields beside it. */
 fieldset.field{border:0;padding:0;margin:0;min-width:0;display:grid;gap:5px;align-content:start}
 fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.8125rem}
-/* The hint of a checkbox, under its text. */
-.check-hint{margin:2px 0 0 24px}
 .link-rows{display:grid;gap:8px}.link-rows:empty{display:none}
 .link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr) minmax(9rem,.9fr) auto;gap:8px;align-items:center}
 /* The start-screen links: column headings over the rows, in the rows' own grid (widgets.js keeps the last cell as wide as
@@ -742,7 +749,7 @@ dialog.xwide{width:min(1240px,calc(100vw - 32px))}
 .pv{position:sticky;top:0;display:grid;gap:8px;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
 .pv h3{margin:0}
 .pv .hint{margin:0}
-.pv-log{display:flex;flex-direction:column;gap:8px;min-height:160px;max-height:min(52vh,520px);overflow:auto;padding:2px}
+.pv-log{display:flex;flex-direction:column;gap:8px;min-height:160px;max-height:min(52vh,520px);overflow:auto;margin-inline:-2px;padding:2px}
 .pv-log .bubble{max-width:92%}
 .pv-log .bubble.visitor{align-self:flex-end;background:var(--hover)}
 .pv-log .bubble.ai{align-self:flex-start}
@@ -1091,8 +1098,6 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .label-line:has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
 .label-line>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
 .hint-line>:first-child{flex:1;min-width:0}
-.check-hint+.hint-more,.hint-line>.check-hint{margin-left:0}
-.hint-line:has(>.check-hint){margin-left:24px}
 .one-line:not(.open){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 :is(label,div):focus-within>.hint-line>.one-line,label:focus-within>.hint-line>.one-line{display:block}
 .hint-more{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1px solid var(--border-strong);background:var(--panel);color:var(--muted);font:600 .75rem/1rem var(--font-text);padding:0;cursor:pointer;text-align:center}
@@ -1102,7 +1107,6 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .help-block{margin:0 0 12px}
 .help-block>p{margin:0}
 .help-block>.help-text{margin-top:4px}
-.help-block>p.check-hint{margin:2px 0 0 24px}
 /* A line's «?» follows its text; under a field it stays at the field's right edge. */
 .help-block>.hint-line>:first-child,.hint-line>.check-hint:first-child{flex:0 1 auto}
 .stat .help-block{margin:0}
@@ -1193,7 +1197,6 @@ td.row .btn.row-more>.icon{margin-block:-1px}
 input:hover:not(:focus):not(:disabled):not([readonly]),textarea:hover:not(:focus):not(:disabled):not([readonly]),select:hover:not(:focus):not(:disabled){border-color:var(--muted)}
 label.check{cursor:pointer;border-radius:var(--radius-small)}
 label.check:hover{color:var(--fg)}
-label.check:hover>input{outline:1px solid var(--border-strong);outline-offset:1px}
 .sf-group{transition:border-color .15s}
 .sf-group:focus-within{border-color:var(--border-strong)}
 .sf-tab{transition:background-color .12s,color .12s}

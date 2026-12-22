@@ -56,6 +56,10 @@ test("a save that could not be marked keeps the dialog open with the reason, and
     await signIn(page);
     await openPage(page, "conversations");
     const reply = await openReply(page, question);
+    // Its two buttons stand side by side: one height, one line.
+    const sizes = await reply.locator(".who .btn").evaluateAll((all) => all.map((el) => { const box = el.getBoundingClientRect(); return `${box.top.toFixed(1)} ${box.height.toFixed(1)}`; }));
+    expect(sizes).toHaveLength(2);
+    expect(new Set(sizes).size, sizes.join(" | ")).toBe(1);
     await reply.getByRole("button", { name: "Correct this answer" }).click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await dialog.getByLabel("Save in").selectOption({ label: source.name });

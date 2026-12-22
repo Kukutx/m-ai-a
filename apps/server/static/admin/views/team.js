@@ -87,7 +87,7 @@ function scopeDialog(u, widgets) {
   const all = h("input", { type: "radio", name: "scope", value: "all", checked: !u.widgetScope });
   const some = h("input", { type: "radio", name: "scope", value: "some", checked: !!u.widgetScope });
   const boxes = widgets.map((w) => h("input", { type: "checkbox", value: w.id, checked: !!u.widgetScope?.includes(w.id) }));
-  const list = h("div", { class: "scope-sites", style: "display:grid;gap:6px;margin-left:24px;max-height:280px;overflow:auto" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
+  const list = h("div", { class: "scope-sites" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
   const sync = () => boxes.forEach((b) => (b.disabled = all.checked));
   all.onchange = some.onchange = sync;
   boxes.forEach((b) => b.addEventListener("change", () => b.checked && ((some.checked = true), sync())));

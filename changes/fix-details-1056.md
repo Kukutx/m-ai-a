@@ -29,6 +29,10 @@
   ends and lines without a number).
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
+- **Windows**: the first line stands as far under the title in every window (some had more), «Alerts» and «Unanswered
+  after» of the Inbox start where their title starts, tick boxes and choices start where the text over them starts, a
+  choice under the pointer no longer has a second ring, the two buttons of a reply in a conversation have one height, and
+  who may read a source is said in words where an assistant's sources are chosen (it read «public»).
 - **A fault of the console itself** says so in a plain sentence, with what broke under «Technical details» and in the
   browser's log (it showed the browser's own words, such as «Cannot read properties of undefined»).
 

@@ -253,6 +253,52 @@ test("a fault of the console itself is a plain sentence; what broke, in code, is
   expect(logged.some((line) => line.includes("TypeError"))).toBe(true);
 });
 
+test("in a window the first line, the choices and the boxes under them stand on the lines of the rest, with no second ring under the pointer", async ({ page, request }) => {
+  const undo = await fill(request);
+  try {
+    await page.setViewportSize({ width: 1526, height: 900 });
+    await signIn(page);
+    const dlg = page.locator("dialog[open]");
+    /** The window's first text: how far under the title's part it stands, and how far from where the title starts. */
+    const first = () =>
+      dlg.evaluate((el) => {
+        const top = el.querySelector(":scope>.top");
+        const walk = document.createTreeWalker(el.querySelector(".dlg-body"), NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          if (!walk.currentNode.textContent.trim() || !walk.currentNode.parentElement.checkVisibility()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(walk.currentNode);
+          const box = range.getBoundingClientRect();
+          return { under: box.top - top.getBoundingClientRect().bottom, aside: box.left - top.querySelector("h2").getBoundingClientRect().left };
+        }
+        return null;
+      });
+    const seen = {};
+    for (const [view, name] of [["webhooks", "New webhook"], ["team", "Invite"], ["inbox", "Unanswered after"], ["team", /^Sites of Lines/]]) {
+      await openPage(page, view);
+      await page.locator("section.page:not(.pending)").getByRole("button", { name }).first().click();
+      await expect(dlg).toHaveCount(1);
+      seen[name] = await first();
+      if (view !== "team" || name === "Invite") await dlg.getByRole("button", { name: "Close" }).click();
+    }
+    const under = Object.values(seen).map((x) => x.under);
+    expect(Math.max(...under) - Math.min(...under), JSON.stringify(seen)).toBeLessThan(2.5);
+    for (const [name, x] of Object.entries(seen)) expect(Math.abs(x.aside), name).toBeLessThan(1.1);
+
+    // The sites of a person, still open: a choice starts where the text over it starts, a site's box where the choice's words start.
+    const left = (locator) => locator.evaluate((el) => (el.matches("input") ? el.getBoundingClientRect() : (() => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); })()).left);
+    const title = await left(dlg.locator(".top h2"));
+    const some = dlg.locator("label.check", { hasText: "Only these sites" });
+    expect(Math.abs((await left(some.locator("input"))) - title)).toBeLessThan(1.1);
+    const words = await some.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.lastChild); return r.getBoundingClientRect().left; });
+    expect(Math.abs((await left(dlg.locator(".scope-sites input").first())) - words)).toBeLessThan(1.6);
+    await some.hover();
+    expect(await some.locator("input").evaluate((el) => getComputedStyle(el).outlineStyle), "a second ring around the choice pointed at").toBe("none");
+  } finally {
+    await undo();
+  }
+});
+
 test("every form of Settings saves from the same place: at the end of its card, and reads «No changes» until something changes", async ({ page }) => {
   await signIn(page);
   await openPage(page, "settings");
