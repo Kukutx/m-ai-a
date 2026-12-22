@@ -447,8 +447,10 @@ main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
     .ib-head-lines:not(.open)>.ib-head-meta{flex:none;max-width:50%}
     .ib-head-lines:not(.open)>.ib-head-why{flex:1 1 0;flex-wrap:nowrap}
   }
-  /* The narrowest (a window of 944 px, less the page's scroll bar): the buttons still on two rows, not three. */
+  /* The narrowest (a window of 944 px, less the page's scroll bar): less space at the sides, and the buttons still on two
+     rows, not three. */
   @container ib-pane (max-width:24rem){
+    .ib-conv{--ib-pad:12px}
     .ib-head-top .btn{padding-inline:8px}
     .ib-head:not(:has(.ib-head-lines.open)) .ib-head-meta{display:none}
   }
