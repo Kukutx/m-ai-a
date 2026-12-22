@@ -304,7 +304,7 @@ export const watchBack = (page) =>
   });
 export const goBack = (page) => page.evaluate(() => window.lastWatcher.requestClose());
 
-/** The menu's look, light and dark: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
+/** The menu's look, light, dark and in a contrast theme: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
 export async function menuLook(page, where) {
   const look = {};
   for (const colorScheme of ["light", "dark"]) {
@@ -323,7 +323,16 @@ export async function menuLook(page, where) {
       };
     }, where);
   }
-  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
+  // A contrast theme drops the tints: the page open now is told by the theme's own highlight colour.
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null, forcedColors: "active" });
+  look.contrast = await page.evaluate(async (at) => {
+    await new Promise((done) => setTimeout(done, 400));
+    const entries = [...document.querySelectorAll(at.entries)];
+    const seen = (el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color, getComputedStyle(el.querySelector(at.icon)).color];
+    const current = seen(entries.find((el) => el.getAttribute("aria-current") === "page"));
+    return { current, told: current[0] !== seen(entries[3])[0] };
+  }, where);
+  await page.emulateMedia({ forcedColors: null });
   look.icons = await page.locator(where.entries).evaluateAll(
     (els, icon) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector(`${icon} path`).getAttribute("d"), el.querySelector(icon).getBoundingClientRect().width]),
     where.icon,

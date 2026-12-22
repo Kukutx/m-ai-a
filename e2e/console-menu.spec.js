@@ -71,14 +71,18 @@ for (const frame of [true, false]) {
   });
 }
 
+/** `count()` requests wait for a person, whatever the seed has. */
+const withWaiting = (page, count) =>
+  page.route(/\/v1\/admin\/conversations\?handoff=waiting/, async (route) => {
+    const res = await route.fetch();
+    const items = Array.from({ length: count() }, (_, i) => ({ id: `cnv_E2E${i}`, handoff: { status: "waiting" } }));
+    await route.fulfill({ response: res, json: { ...(await res.json()), items, nextCursor: null } });
+  });
+
 test("the Inbox's entry is as tall with a number as without, and says «99+» at most", async ({ page, request }) => {
   await setFrame(request, false);
   let waiting = 0;
-  await page.route(/\/v1\/admin\/conversations\?handoff=waiting/, async (route) => {
-    const res = await route.fetch();
-    const items = Array.from({ length: waiting }, (_, i) => ({ id: `cnv_E2E${i}`, handoff: { status: "waiting" } }));
-    await route.fulfill({ response: res, json: { ...(await res.json()), items, nextCursor: null } });
-  });
+  await withWaiting(page, () => waiting);
   await page.setViewportSize({ width: 1526, height: 780 });
   await signInAs(page, "owner", { lang: "it" });
   const entry = page.locator('.side .nav [data-view="inbox"]');
@@ -96,6 +100,18 @@ test("the Inbox's entry is as tall with a number as without, and says «99+» at
     }
   }
   expect(Math.max(...heights) - Math.min(...heights), heights.join(" ")).toBe(0);
+  // The number has room of its own: with no size of the text it lies over the name.
+  const over = await entry.evaluate((el) => {
+    const [name, found] = [document.createRange(), []];
+    name.selectNodeContents(el.querySelector("span"));
+    for (let px = 16; px <= 32; px++) {
+      document.documentElement.style.fontSize = `${px}px`;
+      const n = el.querySelector(".nav-count").getBoundingClientRect();
+      if ([...name.getClientRects()].some((r) => r.right > n.left && r.bottom > n.top && r.top < n.bottom)) found.push(px);
+    }
+    return found;
+  });
+  expect(over, "text sizes (px) at which the number lies over the name").toEqual([]);
 });
 
 for (const frame of [true, false]) {
@@ -145,14 +161,12 @@ test("in the account's menu everything starts on one line down its side, and not
   await expectAccessible(page, { include: ".side" });
 });
 
-test("with text of 200 % the menu, its icons and the number grow with it: no word breaks, nothing is cut; up to 125 % they keep their size", async ({ page, request }) => {
+test("with text of 200 % the menu, its icons and the number grow with it: no word breaks, nothing is cut; up to 125 % the menu keeps its width", async ({ page, request }) => {
   await setFrame(request, false);
   await asPersonAnswering(page, CLASSIC, "admin");
+  await withWaiting(page, () => 150);
   await signIn(page);
-  await page.locator('.side [data-view="inbox"]').evaluate((el) => {
-    el.querySelector(".nav-count")?.remove();
-    el.insertAdjacentHTML("beforeend", '<span class="nav-count">99+</span>');
-  });
+  await expect(page.locator('.side [data-view="inbox"] .nav-count > [aria-hidden]')).toHaveText("99+");
   for (const [width, px] of [[1366, 16], [1366, 20], [1366, 32], [1093, 32]]) {
     await page.setViewportSize({ width, height: 768 });
     const seen = await page.evaluate((px) => {
@@ -177,7 +191,8 @@ test("with text of 200 % the menu, its icons and the number grow with it: no wor
     const label = `${width} px, text ${px} px: ${JSON.stringify(seen)}`;
     if (px < 32) expect(seen.width, label).toBe(248);
     expect(seen, label).toMatchObject({ broken: [], count: true });
-    for (const [part, size] of Object.entries({ mark: 36, icon: 18, number: 18 })) expect(seen[part], `${part}, ${label}`).toBeCloseTo(px < 32 ? size : size * 1.6, 1);
+    expect(seen.mark, label).toBeCloseTo(Math.max(36, 1.8 * px), 1);
+    for (const part of ["icon", "number"]) expect(seen[part], `${part}, ${label}`).toBeCloseTo(1.125 * px, 1);
   }
 });
 

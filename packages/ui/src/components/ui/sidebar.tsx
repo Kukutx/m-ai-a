@@ -85,13 +85,19 @@ function SidebarProvider({
     [ref]
   )
   const [openMobile, setOpenMobile] = React.useState(false)
-  // m-ai-a: a phone's Back closes the drawer, where the browser tells the page of it, instead of leaving the page.
+  // m-ai-a: a phone's Back closes the drawer, where the browser tells the page of it, instead of leaving the page. Where it
+  // does not, the page changes and the drawer closes with it.
   React.useEffect(() => {
+    if (!openMobile) return
+    const close = () => setOpenMobile(false)
+    window.addEventListener("popstate", close)
     const { CloseWatcher: Watcher } = window as { CloseWatcher?: new () => { onclose: (() => void) | null; destroy: () => void } }
-    if (!openMobile || !Watcher) return
-    const back = new Watcher()
-    back.onclose = () => setOpenMobile(false)
-    return () => back.destroy()
+    const back = Watcher && new Watcher()
+    if (back) back.onclose = close
+    return () => {
+      window.removeEventListener("popstate", close)
+      back?.destroy()
+    }
   }, [openMobile])
   // m-ai-a: the drawer closes when the side menu takes its place (a tablet turned sideways), so turning the tablet back
   // does not open it by itself.
