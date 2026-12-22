@@ -284,9 +284,10 @@ function render(error) {
     h(
       "div",
       { class: "layout" },
-      h("div", { class: "side-col" }, h(
-        "aside",
-        { class: "side", "aria-label": tx("Menu") },
+      // The landmark is the column: the menu's edge (lib/side.js) stands in it beside the menu.
+      h("aside", { class: "side-col", "aria-label": tx("Menu") }, h(
+        "div",
+        { class: "side" },
         brand(tx("Admin console")),
         h("nav", { class: "nav" }, groups),
         // «Help» (lib/help.js) and the account after the pages, at the menu's foot where there is room to spare (look.css).

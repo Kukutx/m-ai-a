@@ -438,8 +438,12 @@ test("under 901 px the menu is the phone's drawer, whatever was chosen; wider ag
   expect(await width(page)).toBe(RAIL);
   await page.setViewportSize({ width: 900, height: 768 });
   await expect(page.locator(".side")).toBeHidden();
+  // A landmark while it is open, none while it is not.
+  const landmark = page.getByRole("complementary", { name: "Menu" });
+  await expect(landmark).toHaveCount(0);
   await page.locator(".mobilebar .btn").first().click();
   await expect(page.locator(".side")).toBeInViewport();
+  await expect(landmark).toHaveCount(1);
   await expect(button(page)).toBeHidden();
   await expect(page.locator(".side-edge")).toBeHidden();
   await expect(page.locator('.side [data-view="conversations"] > span')).toBeInViewport();

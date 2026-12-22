@@ -915,7 +915,9 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
-  .side-col{display:contents}
+  /* The landmark that holds the drawer: none while it is closed. */
+  .side-col{display:contents;visibility:hidden}
+  .nav-open .side-col{visibility:visible}
   .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);overflow:hidden auto;border-right:1px solid var(--border);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
   .nav-open .side{transform:none;visibility:visible;transition:transform .2s ease}
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
