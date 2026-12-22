@@ -5543,14 +5543,18 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
   });
 
-  it("the AI notice: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {
-    const w = mount(undefined, { privacyUrl: "https://www.comune.example.com/privacy" }, answeredAt(Date.now()));
+  it("the AI notice longer than a line: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {
+    const LONG = "Le risposte sono generate da un sistema automatico e possono contenere errori: per gli atti ufficiali vale il sito.";
+    const w = mount(undefined, { privacyUrl: "https://www.comune.example.com/privacy" }, (path, method, body, init) =>
+      path.endsWith("/config") ? json({ ...config({ privacyUrl: "https://www.comune.example.com/privacy" }), assistant: { ...(config().assistant as Json), disclaimer: LONG } }) : answeredAt(Date.now())(path, method, body, init),
+    );
     w.handle.open();
     await until(() => w.$(".ga-suggestion"));
     const d = w.$(".ga-disclaimer")!;
+    expect(d.classList.contains("ga-foldable")).toBe(true);
     const short = d.querySelector<HTMLButtonElement>(".ga-disclaimer-short")!;
     expect(short.getAttribute("aria-label")).toBe(IT.disclaimerShort);
-    expect(d.querySelector(".ga-disclaimer-text")!.textContent).toBe("Risposte automatiche.");
+    expect(d.querySelector(".ga-disclaimer-text")!.textContent).toBe(LONG);
     expect(d.querySelector(".ga-disclaimer-dot")!.getAttribute("aria-hidden")).toBe("true");
     w.$<HTMLButtonElement>(".ga-suggestion")!.click();
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
@@ -5558,11 +5562,18 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-disclaimer")!.classList.contains("ga-full")).toBe(true);
     expect(w.root.activeElement).toBe(w.$(".ga-disclaimer-text"));
     // Folded by CSS once an answer has its actions, where :has() is understood; the whole text otherwise.
-    expect(STYLES).toContain(".ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}");
+    expect(STYLES).toContain(".ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}");
   });
 
-  it("on touch screens the start's suggestions are one row that scrolls sideways; with a mouse they wrap", () => {
-    expect(STYLES).toMatch(/@media \(pointer:coarse\)\{\s*:host \.ga-start \.ga-suggestions\{[^}]*flex-wrap:nowrap;overflow-x:auto/);
+  it("a notice of one line stays as the site wrote it", async () => {
+    const w = mount(undefined, {}, answeredAt(Date.now()));
+    await ask(w);
+    expect(w.$(".ga-disclaimer-text")!.textContent).toBe("Risposte automatiche.");
+    expect(w.$(".ga-disclaimer")!.classList.contains("ga-foldable")).toBe(false);
+  });
+
+  it("on a short touch screen the start's suggestions are one row that scrolls sideways; with room or a mouse they wrap", () => {
+    expect(STYLES).toMatch(/@media \(pointer:coarse\) and \(max-height:600px\)\{\s*:host \.ga-start \.ga-suggestions\{[^}]*flex-wrap:nowrap;align-items:flex-start;overflow-x:auto/);
     expect(STYLES).toContain(":host .ga-start .ga-suggestions{flex-direction:row;flex-wrap:wrap;");
   });
 });

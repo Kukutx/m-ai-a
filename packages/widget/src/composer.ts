@@ -117,6 +117,9 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
+/** A notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
+export const FOLD_CHARS = 60;
+
 export class Composer {
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
@@ -295,8 +298,9 @@ export class Composer {
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
    * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). In full on the start screen and until
-   * the first answer is complete; then CSS folds it into one short line of the widget's own (1.0.55): «AI answers: check
-   * them · Privacy notice», whose press shows the full text again, with the focus on it. The customer's text is never cut.
+   * the first answer is complete; then CSS folds one longer than a line (FOLD_CHARS) into one short line of the widget's
+   * own (1.0.55): «AI answers: check them · Privacy notice», whose press shows the full text again, with the focus on it.
+   * The customer's text is never cut.
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
@@ -305,6 +309,8 @@ export class Composer {
     const privacy = webUrl(cfg?.theme?.privacyUrl);
     const d = this.disclaimer;
     d.classList.remove("ga-full");
+    // One line already (the widget's own default, a short text): it stays as the site wrote it.
+    d.classList.toggle("ga-foldable", text.length > FOLD_CHARS);
     d.replaceChildren();
     if (text) {
       const full = h("span", { class: "ga-disclaimer-text", tabindex: "-1", text });

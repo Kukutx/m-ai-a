@@ -93,10 +93,11 @@ a.ga-notice:hover{border-color:var(--ga-faint)}
 @media (pointer:coarse){:host .ga-start .ga-suggestion,.ga-followup{min-height:44px}}
 /* Sections under the greeting (the links): compact cards, the heading quiet. */
 .ga-start .ga-section{margin-top:4px}
-/* On touch screens one row that scrolls sideways (1.0.55): the start takes one line and the next question peeks in at the
-   panel's edge, which fades where more are hidden (views/home.ts scrollSides). With a mouse they wrap: no swipe. */
-@media (pointer:coarse){
-  :host .ga-start .ga-suggestions{--ga-to:right;--ga-from:left;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+/* On a short touch screen (a phone turned sideways, 1.0.55) one row that scrolls sideways: the start takes one line and
+   the next question peeks in at the panel's edge, which fades where more are hidden (views/home.ts scrollSides). With
+   room, or with a mouse, they wrap: every question in view, no swipe. */
+@media (pointer:coarse) and (max-height:600px){
+  :host .ga-start .ga-suggestions{--ga-to:right;--ga-from:left;flex-wrap:nowrap;align-items:flex-start;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
     scroll-snap-type:x proximity;scroll-padding-inline:28px;margin-inline-end:-16px;padding-inline-end:16px;padding-block:2px}
   :host .ga-start .ga-suggestions::-webkit-scrollbar{display:none}
   :host .ga-start .ga-suggestion{flex:none;max-width:80%;scroll-snap-align:start}
