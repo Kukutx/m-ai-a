@@ -1,10 +1,12 @@
-// The Inbox in its window (1.0.56), with and without the installation's frame: the page never scrolls, only the list and
-// the conversation do, each with a thin bar that takes nothing from the text; the column of views fits whole, its foot
+// The Inbox in its window (1.0.56), with and without the installation's frame: it stays where it is, and in it only the list
+// and the conversation scroll, each with a thin bar that takes nothing from the text (the page scrolls for a menu taller
+// than the window and for the frame's footer, as every page: menu-place.js); the column of views fits whole, its foot
 // always in sight; on a narrower window the views are a panel that the list's title opens; and nothing moves while a
 // request is opened, a view changed, a control pressed, the window resized or another page left for this one. The frames
 // are recorded: a still picture cannot show that. With the browser's own scroll bars, which take room.
 import { randomBytes } from "node:crypto";
 import { expect, expectAccessible, seed, signInAs, test, withTestDatabase } from "./helpers.js";
+import { expectPageStays } from "./menu-place.js";
 
 test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined, ignoreDefaultArgs: ["--hide-scrollbars"] } });
 test.describe.configure({ mode: "serial" });
@@ -66,12 +68,15 @@ async function inboxAt(page, hash) {
   return shown;
 }
 
-/** What scrolls up and down on the page, the side menu apart. */
+/** What scrolls up and down on the page, and the page itself where the Inbox makes it longer than the menu does. */
 const scrollers = (page) =>
   page.evaluate(() => {
     const root = document.scrollingElement;
     const own = [...document.querySelectorAll("section.page:not(.pending) *")].filter((el) => el.getClientRects().length && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
-    return [...(root.scrollHeight > innerHeight + 1 || root.scrollWidth > innerWidth + 1 ? [`the page: ${root.scrollWidth} x ${root.scrollHeight}`] : []), ...own.map((el) => el.classList[0])];
+    // The console's box: down to the window's bottom, or as tall as the menu. The frame's footer comes after it.
+    const [box, menu] = [".layout", ".side"].map((s) => document.querySelector(s).getBoundingClientRect());
+    const longer = box.bottom + scrollY > Math.max(innerHeight, box.top + scrollY + menu.height) + 2;
+    return [...(longer || root.scrollWidth > innerWidth + 1 ? [`the page: ${root.scrollWidth} x ${root.scrollHeight}`] : []), ...own.map((el) => el.classList[0])];
   });
 
 /** The elements of `selector` that are not whole on screen, or have something over their middle. */
@@ -131,8 +136,8 @@ const NARROW = [
 for (const frame of [false, true]) {
   const how = frame ? "in the installation's frame" : "without the frame";
 
-  test(`${how} the page fits the window and only the list and the conversation scroll`, async ({ page, request }) => {
-    test.setTimeout(120_000);
+  test(`${how} the Inbox fits the window and stays in it, only the list and the conversation scroll, and the footer is under it`, async ({ page, request }) => {
+    test.setTimeout(180_000);
     await api(request)("PATCH", "/settings/console-frame", frame ? FRAME : NO_FRAME);
     await signInAs(page, "admin", { lang: "it" });
     for (const [width, height] of [...LAPTOPS, ...NARROW]) {
@@ -142,14 +147,18 @@ for (const frame of [false, true]) {
         const shown = await inboxAt(page, hash);
         if (hash.includes("&c=")) await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
         await expect.poll(async () => (await scrollers(page)).filter((s) => s !== "ib-list" && s !== "ib-thread"), { message: `${what} ${hash}` }).toEqual([]);
-        // To the window's bottom, less the page's own margin and, in the frame, the box's: the footer, which the other
-        // pages have under the window's height, is not on this one.
+        // To the window's bottom, less the page's own margin.
         const under = await shown.locator(".ib").evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
         expect(under, `${what}: the space under the Inbox`).toBeGreaterThan(8);
-        expect(under, `${what}: the space under the Inbox`).toBeLessThan(frame ? 48 : 24);
+        expect(under, `${what}: the space under the Inbox`).toBeLessThan(24);
+        // The menu and the footer go by with the page; the Inbox, its reply box and its last button stay.
+        const inSight = hash.includes("&c=") ? [".ib-head-top h2", ".ib-input", '.ib-tools [type="submit"]'] : [".ib-search", ".ib-list"];
+        await expectPageStays(page, shown, { inSight, list: ".ib-list", label: `${what} ${hash}` });
         await expect(page.locator(".cf-foot"), what).toHaveCount(frame ? 1 : 0);
-        await expect(page.locator(".cf-foot"), what).toBeHidden();
-        if (hash.includes("&c=")) await expect(shown.locator('.ib-tools [type="submit"]'), what).toBeInViewport({ ratio: 1 });
+        if (!frame) continue;
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        await expect(page.locator(".cf-foot"), what).toBeInViewport({ ratio: 1 });
+        await page.evaluate(() => scrollTo(0, 0));
       }
     }
     // Also with the browser's text at 125 %, on a laptop.
@@ -191,6 +200,29 @@ for (const frame of [false, true]) {
     }
   });
 }
+
+test("in the installation's frame, under the line about a newer console, the Inbox still fits the window and stays in it", async ({ page, request }) => {
+  await api(request)("PATCH", "/settings/console-frame", FRAME);
+  await page.clock.install();
+  let version = null;
+  await page.route("**/readyz", async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    await r.fulfill({ response, json: version ? { ...json, version } : json });
+  });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signInAs(page, "admin", { lang: "it" });
+  const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open[2]}`);
+  await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
+  await expect(page.locator(".cf-version")).toBeVisible();
+  version = "999.0.0";
+  await page.clock.fastForward("05:00");
+  await expect(page.locator("main .update-slot .update")).toBeVisible();
+  const under = () => shown.locator(".ib").evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom));
+  await expect.poll(under, "the space under the Inbox").toBeGreaterThan(8);
+  expect(await under(), "the space under the Inbox").toBeLessThan(24);
+  await expectPageStays(page, shown, { inSight: [".ib-input", '.ib-tools [type="submit"]'], list: ".ib-list", label: "with the line" });
+});
 
 test("the channel chosen stays in the column, marked, also when nothing waits there and the window is low", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 650 });
@@ -251,12 +283,13 @@ test("with the browser's text at 125 % no word of the views is broken, and where
   }
 });
 
-test("going from another page to the Inbox and back moves nothing in the menu", async ({ page, request }) => {
+test("going from another page to the Inbox, to a request and back moves nothing in the menu and in the band", async ({ page, request }) => {
+  test.setTimeout(120_000);
   await api(request)("PATCH", "/settings/console-frame", FRAME);
   await signInAs(page, "admin", { lang: "it" });
-  // (The band's logos stand by the page's scroll bar: that room is every page's or none's, in admin.css.)
-  const MENU = { account: ".side .account", help: ".side .help-open", pages: ".side .nav" };
+  const MENU = { menu: ".side", account: ".side .account", help: ".side .help-open", pages: ".side .nav", band: ".cf-band", logo: ".cf-logos" };
   for (const [width, height] of [
+    [1093, 614],
     [1366, 768],
     [1526, 790],
     [2576, 1290],
@@ -266,12 +299,38 @@ test("going from another page to the Inbox and back moves nothing in the menu", 
     await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route="#/teams"]')).toBeVisible();
     await page.waitForTimeout(300);
     await record(page, MENU);
-    for (const hash of ["#/inbox", "#/replies", "#/inbox", "#/conversations"]) {
+    for (const hash of ["#/inbox", "#/replies", `#/inbox?tab=waiting&c=${made.open[2]}`, "#/conversations"]) {
       await page.goto(`/admin/${hash}`);
       await expect(page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`)).toBeVisible();
     }
     expect(await moved(page), `${width} × ${height}`).toEqual({});
   }
+});
+
+test("while the Inbox is read, the page it was opened from stays where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signInAs(page, "admin", { lang: "it" });
+  await page.goto("/admin/#/teams");
+  await expect(page.locator('section.page:not(.pending):not([aria-busy])[data-route="#/teams"]')).toBeVisible();
+  // Less than the 200 ms after which the Inbox shows as it loads.
+  await page.route("**/v1/admin/conversations?**", async (r) => (await new Promise((go) => setTimeout(go, 120)), r.continue()));
+  await page.evaluate(() => {
+    window.__left = { on: true, drawn: 0, places: new Set() };
+    const frame = () => {
+      const left = document.querySelector('section.page:not(.pending)[data-route="#/teams"] h1');
+      if (left) {
+        window.__left.places.add(left.getBoundingClientRect().top);
+        if (document.querySelector("section.page.pending.ib-page")) window.__left.drawn++;
+      }
+      if (window.__left.on) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.locator('.side .nav [data-view="inbox"]').click();
+  await expect(shownAt(page, "#/inbox").locator(".ib")).toBeVisible();
+  const { drawn, places } = await page.evaluate(() => ((window.__left.on = false), { drawn: window.__left.drawn, places: [...window.__left.places] }));
+  expect(drawn, "frames with the Inbox drawn, hidden, beside the page left").toBeGreaterThan(1);
+  expect(places).toHaveLength(1);
 });
 
 for (const [width, height] of [

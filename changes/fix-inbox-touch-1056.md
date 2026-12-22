@@ -8,9 +8,10 @@
   requests the caller handles, whatever their group, and those of a group where nobody may answer, which already
   alerted everybody; never one of a site the person does not work on. When nobody waits for one's groups, or nobody for
   long enough to be in «Unanswered», the page says so of one's groups and offers «All groups» with their number.
-- **The Inbox fits the window.** With the installation's frame on or off, the page itself no longer scrolls: only the
-  list and the open conversation do, each with a thin bar that takes no room from the text. The installation's footer,
-  which every other page has under the window's height, is not on this one, so the menu's foot is where it is elsewhere.
+- **The Inbox fits the window and stays in it.** With the installation's frame on or off, only the list and the open
+  conversation scroll, each with a thin bar that takes no room from the text. The menu, the frame's band and its footer
+  are where they are on every other page: a menu taller than the window goes by with the page, the footer comes after it,
+  and the reply box stays in sight, also under the line about a newer console.
   In a window up to 760 px high (950 with text at 125 %) the page's title gives its room to the conversation (the menu and
   the list say where one is; screen readers still read it).
 - **The Inbox's column of views always shows whole**, with Available, Alerts, Unanswered after and Quick replies at its
@@ -32,6 +33,7 @@
 
 ### Fixes
 
+- **Opening the Inbox no longer moves the page one leaves.** It went down by 12 px for a moment while the Inbox was read.
 - **An open request in the Inbox no longer shakes.** At some window widths a reason just too long for its line made the
   head of the conversation change height on every frame, and the messages under it with it. «Show all» now keeps its room
   while it is not needed.

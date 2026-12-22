@@ -177,17 +177,6 @@ html[data-console-frame="classic"] .cf-box .side > .brand {
 html[data-console-frame="classic"] .cf-box .side > .nav {
   padding-top: var(--cf-lead);
 }
-/* The Inbox fills the window under the band (computers and tablets; on phones it is as without the frame). */
-@media (min-width: 901px) {
-  html[data-console-frame="classic"] .page.ib-page {
-    height: calc(100dvh - 44px - var(--cf-top));
-  }
-}
-@media (min-width: 901px) and (max-width: 1100px) {
-  html[data-console-frame="classic"] .page.ib-page {
-    height: calc(100dvh - 40px - var(--cf-top));
-  }
-}
 @media (max-width: 900px) {
   html[data-console-frame="classic"] {
     --cf-band-h: 0px;

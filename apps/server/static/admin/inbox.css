@@ -2,29 +2,17 @@
    Calm: what needs a person now stands out, everything else is quiet. Colours come from admin.css's tokens. */
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}
-main:has(>.page.ib-page){padding-bottom:16px}
+main:has(>.page.ib-page:not(.pending)){padding-bottom:16px}
 /* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
-main:has(>.page.ib-page)>.update-slot{max-width:none;padding-bottom:var(--space-3)}
-main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
-/* The Inbox fills the window (1.0.56): on a computer the page itself never scrolls, only the list and the conversation do.
-   The console is a column of the window's height, the installation's band and footer (frame.css) when they are on and the
-   console's box, and each part gives the one inside what it leaves: no height is written down, so a larger text, a line
-   about a newer console or another band moves nothing out of the window. A window too low for that scrolls as any page. */
-.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px - var(--update-h,0px));height:calc(100dvh - 44px - var(--update-h,0px))}
+main:has(>.page.ib-page:not(.pending))>.update-slot{max-width:none;padding-bottom:var(--space-3)}
+main:has(>.page.ib-page:not(.pending))>.update-slot:empty{padding-bottom:0}
+/* The Inbox fills the window (1.0.56), under the installation's band when it is on (--cf-top, frame.css) and the line about
+   a newer console (--update-h, lib/update.js): the list and the conversation scroll in it, each on its own. It is as tall as
+   that, and stays there (look.css), while the menu, taller than the window, goes by with the page as on every page. A window
+   too low for that scrolls as any page. */
+.page.ib-page{--ib-less:calc(var(--ib-top,28px) + 16px);--ib-over:calc(var(--cf-top,0px) + var(--update-h,0px));display:flex;flex-direction:column;
+  height:calc(100vh - var(--ib-less) - var(--ib-over));height:calc(100dvh - var(--ib-less) - var(--ib-over));min-height:calc(24rem - var(--ib-less))}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-@media (min-width:901px){
-  html:has(main>.ib-page:not(.pending)) #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
-  html:has(main>.ib-page:not(.pending)) .layout{flex:1 1 0;min-height:24rem;grid-template-rows:minmax(0,1fr)}
-  html:has(main>.ib-page:not(.pending)) .layout>.side{align-self:stretch;height:auto;min-height:0;max-height:100%}
-  html:has(main>.ib-page:not(.pending)) .layout>div:has(>main){display:flex;flex-direction:column;min-height:0}
-  html:has(main>.ib-page:not(.pending)) main{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
-  html:has(main>.ib-page:not(.pending)) main>.ib-page:not(.pending){flex:1 1 0;min-height:0;height:auto;margin-inline:0}
-  /* The page drawn next, hidden until it is whole, has the place it will take: nothing in it moves when it shows. */
-  html:has(main>.ib-page:not(.pending)) main>.ib-page.pending{bottom:16px;height:auto}
-  /* The installation's footer comes under the window's height on every other page. Here nothing scrolls to it, and in the
-     window it would raise the console's box, so the menu's foot, on this page alone: going in and out moves neither. */
-  html[data-console-frame]:has(main>.ib-page:not(.pending)) .cf-foot{display:none}
-}
 /* Opened by its address or from another page, slowly (admin.js route): once the box is there its place is the one it keeps,
    and the line that says «Loading…» above it goes. */
 .ib-page>.loading:has(+.content>.ib){display:none}
@@ -469,7 +457,7 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
   .ib-list{overflow:visible}
   .ib.has-open .ib-listpane{display:none}
   .ib:not(.has-open) .ib-pane{display:none}
-  .page.ib-page{display:block;height:auto}
+  .page.ib-page{display:block;height:auto;min-height:0}
   /* A request open on a phone (1.0.54): one row stays under the console's bar while the conversation scrolls, as in
      mature inboxes: the way back, the title on one line, the main action. The other buttons, the name, who asks and
      why scroll with the messages (views/inbox.js placeHead); the newest message opens in sight under the row. */
