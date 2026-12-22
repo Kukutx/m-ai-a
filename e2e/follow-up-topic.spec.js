@@ -4,8 +4,9 @@
 // to a recipe.
 import { expect, openPage, seed, signIn, test } from "./helpers.js";
 
+// The quotes-only «nothing found» text of an organization that is not a public administration (1.0.55, the default).
 const NOTHING =
-  "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. Prova a riformulare la domanda oppure rivolgiti all'ufficio competente.";
+  "Non ho trovato nulla su questo argomento nelle fonti che posso consultare. È possibile riformulare la domanda oppure contattare direttamente l'organizzazione.";
 const TAX = "TARI - Tassa sui rifiuti";
 
 // An assistant over two service pages and the given verified answers, its preview open; returns ask(question).
