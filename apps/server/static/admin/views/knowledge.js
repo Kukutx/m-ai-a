@@ -1144,7 +1144,7 @@ function apiSettings(s, currentUrl) {
     bodyFormat: select(BODY_FORMATS, c.bodyFormat ?? "text", "config.bodyFormat"),
     dateOrder: select(DATE_ORDERS, c.dateOrder ?? "dmy", "config.dateOrder"),
     template: h("textarea", { name: "config.template", class: "mono", rows: 3, value: c.template ?? "", placeholder: tx("e.g. {0}", "# {{title}}\n\n{{body}}") }),
-    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news/{{id}}") }),
+    urlTemplate: h("input", { name: "config.urlTemplate", class: "mono", value: c.urlTemplate ?? "", placeholder: "" }),
     pagination: select(PAGINATION, p.type, "config.pagination.type"),
     // Empty: the server sends the parameter by the name its placeholder shows.
     param: h("input", { name: "config.pagination.param", class: "mono", value: p.param ?? "", "data-placeholder": "default" }),
@@ -1251,7 +1251,7 @@ function apiSettings(s, currentUrl) {
       f.dateOrder,
       tx("How a date with the year last is read, e.g. 05/01/2026. ISO dates (2026-01-05) and Unix times are read either way. A date inside other text (Thu, 01/15/2026 - 11:40) is read when it is the only one there."),
     ),
-    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address."))),
+    row(field(tx("Content format"), f.bodyFormat), field(tx("URL template (optional)"), f.urlTemplate, tx("For items without their own address, e.g. {0}", "https://example.com/news/{{id}}"))),
     field(tx("Document template (optional)"), f.template, tx("The document text, with {{field}} placeholders (dotted paths allowed); {{field|url}} reads a field as a link, without HTML. Empty: the title, then the content fields.")),
     field(tx("Pagination"), f.pagination),
     paramField,
@@ -1378,7 +1378,7 @@ function feedSettings(s, currentUrl) {
     "div",
     { class: "ks-more", style: "display:contents" },
     row(field(tx("Language field (optional)"), f.language), field(tx("Language of items without one (optional)"), f.fallback, tx("Empty: the installation's language."))),
-    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page people chose for it."))),
+    row(field(tx("Rank field (optional)"), f.rank, tx("Lower first. Empty: the order of the list.")), field(tx("Page field (optional)"), f.url, tx("The page that should answer the question: the check of the sources notes whether the answer quotes it."))),
     row(field(tx("ID field (optional)"), f.id), field(tx("Next page URL in the response (optional)"), f.nextPath, tx("Empty: one request."))),
   );
   const test = h("div", { class: "ks-test", style: "display:grid;gap:var(--space-3)" }, h("div", { class: "row" }, testBtn), out);
