@@ -174,7 +174,7 @@ test("Settings → Console frame: turned on with a picture and a logo, then off 
   await expect(form.locator(".notice.error")).toContainText("a logo needs its name");
   await form.locator("input[name=bandLogoName]").fill("Example City");
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(form.getByText("Saved.")).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-console-frame", "classic");
   await expect(page.locator("header.cf-band").getByRole("img", { name: "Example City" })).toBeVisible();
   // A band colour white text does not read on: said at once, and refused.
@@ -184,7 +184,7 @@ test("Settings → Console frame: turned on with a picture and a logo, then off 
   await form.locator("input[name=bandColor]").fill("");
   await form.getByRole("checkbox", { name: "Show the frame" }).uncheck();
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(form.getByText("Saved.")).toBeVisible();
+  await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-console-frame");
   await expect(page.locator(".cf-band")).toHaveCount(0);
 });

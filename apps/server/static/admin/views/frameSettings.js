@@ -2,7 +2,7 @@
 // A band on top, the console in a box on a background picture and a footer, for the whole installation; a setting of
 // its own beside the theme (GET/PATCH /settings/console-frame). Off by default. Read-only when the operator sets it.
 import { currentBrand } from "../lib/brand.js";
-import { advanced, check, field, narrow, row, unit } from "../lib/form.js";
+import { advanced, check, field, narrow, row, saveBar, unit } from "../lib/form.js";
 import { tx } from "../lib/i18n.js";
 import { contrast } from "../lib/tokens.js";
 import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, notice, setBrand } from "../lib/ui.js";
@@ -150,7 +150,8 @@ export function frameCard(view) {
             // This console shows the frame as saved at once (its pictures with their new addresses).
             const me = await api("GET", "/me");
             setBrand({ ...currentBrand(), frame: me.brand?.frame ?? null }, "console");
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -169,9 +170,10 @@ export function frameCard(view) {
       narrow(field(tx("Width of the picture"), unit(width, "px"), tx("One repetition; empty: the picture's own width."))),
     ),
     saved,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  // The save state and button in a bar, as every card of Settings.
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   const done = guardUnsaved(form);
   return h(
     "section",
