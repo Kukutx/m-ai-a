@@ -1,6 +1,7 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
 import { route } from "../lib/nav.js";
@@ -191,7 +192,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
-    feedSource: choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? ""),
+    feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
     verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false }),
   };
   f.tone.value = a?.style?.tone ?? "neutral";
@@ -700,6 +701,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             saved?.();
             dlg.close();
             done();
+            toast(a ? tx("Assistant “{0}” saved at {1} (version {2}).", out.name, clock(), out.version) : tx("Assistant “{0}” created.", out.name));
             // Another model alias: offer to run its quality tests again. Then what its widgets still need, when
             // something blocking is open (a new assistant has no widgets yet), unless the person has left this
             // page meanwhile (a link in the offer opens a test run). An offer that cannot load says why first.
@@ -731,6 +733,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
       // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone.
       field(tx("Note (optional)"), f.changeNote),
+      { create: !a },
     ),
   );
   // Tab names, counts and the notes follow the form.
