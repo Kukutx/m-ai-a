@@ -96,24 +96,33 @@ const excluded = (p: { exclude?: string[] | undefined }) => (p.exclude ?? []).fi
 export const coversQuestion = (hit: number, words: number) => words > 0 && hit * 3 > words;
 /**
  * Whether a passage holds enough of the terms (coversQuestion), matched as the keyword search matches them. `credit`:
- * the terms it holds through the search glossary (glossaryCredit), for the glossary's own search.
+ * the terms it holds through the search glossary (glossaryCredit), for the glossary's own search. A word it holds only
+ * in its other number counts only when it holds all the others too: "certificates" is one of the two words of
+ * "certificate of residence", and a page on university certificates does not answer it. `third`: exactly a third is
+ * enough too, when that is two words or more.
  */
-const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => coversQuestion(termsHeld(c, terms, credit), terms.size);
+const coversTerms = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>, third = false) => {
+  const held = termsHeld(c, terms, credit, termMatches);
+  return coversQuestion(held, terms.size) || (third && held > 1 && held * 3 === terms.size) || holdsAll(c, terms, credit);
+};
+/** Whether a passage holds every term, in either number; never when there is none. */
+const holdsAll = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => terms.size > 0 && termsHeld(c, terms, credit) === terms.size;
 /**
  * How many of the terms a passage holds, as coversTerms counts them. A term of several words (a glossary term the
- * question holds, unitKey) is held when all its words are, or through the glossary (`credit`).
+ * question holds, unitKey) is held when all its words are, or through the glossary (`credit`). `holds`: how one word is
+ * held, in either number unless said otherwise.
  */
-const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>) => {
+const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]) => Set<string>, holds = holdsWord) => {
   if (terms.size === 0) return 0;
   const list = searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`);
   const words = new Set(list);
   const credited = credit?.(list);
   let hit = 0;
-  for (const t of terms) if (credited?.has(t) || holdsItself(t, words)) hit++;
+  for (const t of terms) if (credited?.has(t) || holdsItself(t, words, holds)) hit++;
   return hit;
 };
 /** Whether a passage's words hold a term itself, every word of a term of several. */
-const holdsItself = (t: string, words: Set<string>) => t.split(" ").every((w) => holdsWord(w, words));
+const holdsItself = (t: string, words: Set<string>, holds = holdsWord) => t.split(" ").every((w) => holds(w, words));
 
 /**
  * How many of `plain` (the question's words no glossary term matched, folded as the search's terms are) a passage holds
@@ -572,8 +581,7 @@ export async function retrieve(
   const describedP = describedSources(sql, log, p, queryVector, embeddings?.model ?? null);
   /**
    * The vector hits, and whether the similarity threshold left out every passage the question was compared
-   * with: an off-topic question, to which neither its word forms nor its topic words alone may give keyword hits
-   * again. A search that compared
+   * with: an off-topic question, which word forms must not give keyword hits again. A search that compared
    * nothing (no model, the model down, no pgvector, no passage searched with a vector of this model) is not.
    */
   const none = { hits: [] as Candidate[], offTopic: false };
@@ -610,10 +618,11 @@ export async function retrieve(
             LIMIT ${PER_SOURCE_LIMIT})
           SELECT id, document_id, source_id, title, url, heading, content, published_at, modified_at, event_start, event_end, verified, distance FROM nearest
           ORDER BY distance, external_id COLLATE "C", ord, source_id COLLATE "C", id`;
-        // Asked only when the threshold left nothing: whether any passage was compared.
+        // Asked only when the threshold left nothing and the question has word forms: whether any passage was compared.
         const offTopic =
           !hits.length &&
           minSimilarity > 0 &&
+          folds &&
           (
             await tx<{ compared: boolean }[]>`
               SELECT EXISTS (
@@ -648,25 +657,13 @@ export async function retrieve(
   // here a third too when that is two words or more ("I live alone, can I pay less waste tax?": waste, tax)…
   const about = (list: Candidate[], of: SearchTerm[]) => {
     const words = new Set(wordsOnly(of));
-    return list.filter((c) => {
-      const held = termsHeld(c, words);
-      return coversQuestion(held, words.size) || (held > 1 && held * 3 === words.size);
-    });
+    return list.filter((c) => coversTerms(c, words, undefined, true));
   };
   const [byWords, byForms] = [about(keyword, terms), formsFound && about(formsFound, forms)];
   const covering = (words: string[], formWords: string[]) => withWordForms(byWords, words, byForms ?? [], formWords);
-  let own = vector.length && !minSimilarity ? keyword : covering(tokens, queryTokens(p.query, foldLanguage(p.query)));
-  // …and all its words, unless no passage does: a long question in everyday words. Then a passage must hold two of the
-  // words the question is about, or all of them when it has fewer: "May I have a library card for the gym?" is not
-  // answered by any page with a card. Only when nothing was compared by meaning, which tells an off-topic question
-  // better than words do.
-  if (!own.length && !vector.length && !offTopic) {
-    const aboutSubject = (list: Candidate[], of: SearchTerm[]) => {
-      const subject = new Set(wordsOnly(of.filter((t) => t.weight === 1)));
-      return list.filter((c) => termsHeld(c, subject) >= Math.min(2, subject.size));
-    };
-    own = withWordForms(aboutSubject(byWords, terms), wordsOnly(terms), aboutSubject(byForms ?? [], forms), wordsOnly(forms));
-  }
+  // …and all its words. A long question in everyday words finds nothing then, though a page may hold the words it is
+  // about: those alone do not tell that page from another ("How do I get an identity card for my dog?").
+  const own = vector.length && !minSimilarity ? keyword : covering(tokens, queryTokens(p.query, foldLanguage(p.query)));
   add(own, () => true);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;

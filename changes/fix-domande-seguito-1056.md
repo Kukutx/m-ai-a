@@ -6,9 +6,8 @@
   what it asks of it (hours, cost, documents…) half, words without a topic nothing, and a word in the page's title
   twice. A word is also searched in its other number ("orario" and "orari"). In every language; nothing to configure and
   nothing indexed again ([knowledge guide](docs/knowledge.md)).
-  - A long question in everyday words finds its page more often: when no page holds enough of the whole question, a page
-    that holds two of the words it is about, or its only one, is enough. A page that shares only words without a topic
-    with the question is no longer kept.
+  - A page that shares only words without a topic with the question is no longer kept, and neither is one that shares
+    only the plural of one of its words: "certificate of residence" does not find a page on university certificates.
   - A verified answer goes before a page for its question's words only when more than half of its question is asked: "Is
     the old town permit valid for motorbikes?" no longer answers "old town permit" in the page's place.
 

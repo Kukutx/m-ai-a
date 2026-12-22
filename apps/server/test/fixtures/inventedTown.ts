@@ -137,6 +137,31 @@ export const POLITE_PRESENT: readonly (readonly [question: string, key: string])
   ["Hallo, ich möchte bitte wissen, was ich für den Personalausweis brauche", "ausweis_de"],
   ["Hola, quisiera saber qué tengo que hacer para el comedor", "comedor_es"],
 ];
+/**
+ * A page holds the rest of the question, not the word that decides: one that names another matter ("for my dog"), one
+ * the search reads as what is asked ("phone", "document"), or one that is a common word in another language ("bin").
+ */
+export const OTHER_WORD_DECIDES: readonly string[] = [
+  "Buongiorno, vorrei sapere come posso fare la carta d'identità per il mio cane",
+  "Salve, potrei avere informazioni su come chiedere la residenza per il mio gatto?",
+  "Vorrei un certificato di nascita per il mio cavallo, come posso fare?",
+  "Vorrei sapere come fare per avere la multa per il volo in ritardo",
+  "Hello, could you tell me how I can get an identity card for my dog?",
+  "Hi, I would like to know how to get a permit to drive a tractor in the woods",
+  "Hello, please tell me if I can get a refund for my cancelled flight",
+  "Bonjour, je voudrais savoir comment avoir une carte d'identité pour mon chien",
+  "Hallo, können Sie mir bitte sagen, wie ich einen Ausweis für meine Katze bekomme?",
+  "Hola, quisiera saber cómo puedo tener un carnet de biblioteca para mi perro",
+  "Buongiorno, vorrei sapere come posso avere la garanzia sul telefono",
+  "Vorrei sapere come fare per avere il rimborso del telefono, grazie",
+  "Hello, I would like to know how I can get a card for my phone",
+  "Hi, please tell me how I can deposit a document with you",
+  "Bonjour, je voudrais savoir comment avoir une carte de téléphone",
+  "Hello, could you please tell me how I can get a bin permit?",
+  "Hi, I would like to know if I can get a refund for my hat",
+  "Hi, could you please tell me how I can deposit my bin?",
+  "Hello, I would like to know if you have a card for the fare",
+];
 /** Asked in a few words, and nothing answers them. */
 export const SHORT_ABSENT: readonly string[] = [
   "rinnovo passaporto",

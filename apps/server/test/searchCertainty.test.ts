@@ -14,7 +14,7 @@ import { retrieve, type SearchModels } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
 import { quotedPassages } from "../src/models/extractive.js";
 import type { EmbeddingModel } from "../src/models/types.js";
-import { POLITE_ABSENT, POLITE_PRESENT, SHORT_ABSENT, TOWN_PAGES } from "./fixtures/inventedTown.js";
+import { OTHER_WORD_DECIDES, POLITE_ABSENT, POLITE_PRESENT, SHORT_ABSENT, TOWN_PAGES } from "./fixtures/inventedTown.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const log = createLogger(process.env.TEST_LOG ?? "silent");
@@ -78,18 +78,11 @@ describe.skipIf(!DB)("a search that is unsure (postgres)", () => {
     await sql?.end({ timeout: 5 });
   });
 
-  for (const question of POLITE_ABSENT) {
+  for (const question of [...POLITE_ABSENT, ...OTHER_WORD_DECIDES]) {
     it(`quotes nothing for «${question}»`, async () => {
       expect((await town(question)).quoted).toEqual([]);
     });
   }
-
-  it("still answers a polite question by the subject words a page holds: two, or its only one", async () => {
-    for (const key of ["cambio", "ausweis_de", "comedor_es"]) {
-      const [question] = POLITE_PRESENT.find((x) => x[1] === key)!;
-      expect((await town(question)).quoted[0], question).toBe(key);
-    }
-  });
 
   it("finds no page by its words for an off-topic question, unless the page covers the question", async () => {
     const found: string[] = [];
@@ -97,12 +90,12 @@ describe.skipIf(!DB)("a search that is unsure (postgres)", () => {
     expect(found).toEqual(COVERED);
   });
 
-  it("adds no page by its subject words alone beside what the search by meaning found", async () => {
-    const question = "Buongiorno, mi sapete dire se per cortesia posso prenotare una visita guidata del museo?";
-    const near: EmbeddingModel = { ...pages, id: "near", embed: async (texts) => texts.map((t) => (t.includes("Pinacoteca") || t === question ? [1, 0, 0] : [0, 0, 1])) };
-    const find = await site("Museum", [["gallery", "Pinacoteca", "Quadri e sculture del Seicento."], ["ward", "Ospedale", "La visita ai pazienti passa dal vecchio museo."]], near);
-    expect((await find(question)).found).toEqual(["ward"]);
-    expect((await find(question, { embeddings: near, minSimilarity: 0.5 })).found).toEqual(["gallery"]);
+  it("does not take a page for the plural of one word of a short question", async () => {
+    const find = await site("University", [["fees", "Tasse universitarie", "Le tasse si pagano in tre rate."], ["papers", "Certificati universitari", "I certificati di laurea si scaricano dal portale."]], pages);
+    for (const question of ["tassa di soggiorno", "costo tassa di soggiorno"]) expect((await find(question)).found, question).toEqual([]);
+    for (const question of ["tassa di soggiorno", "certificato di residenza", "certificato elettorale"]) expect((await find(question, OFF_TOPIC)).found, question).toEqual([]);
+    // Every word in its other number is the question itself.
+    expect((await find("tassa")).found).toEqual(["fees"]);
   });
 
   it("answers by a third of the words when they are two of the subject", async () => {

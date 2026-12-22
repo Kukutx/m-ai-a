@@ -12,7 +12,6 @@ import { anyTermQuery, byTermsHeld, countingTerms, holdsWord, searchTerms } from
 import { numberForms } from "../src/knowledge/relevance.js";
 import { retrieve } from "../src/knowledge/retrieve.js";
 import { createLogger } from "../src/lib/log.js";
-import type { EmbeddingModel } from "../src/models/types.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const log = createLogger(process.env.TEST_LOG ?? "silent");
@@ -160,30 +159,11 @@ describe.skipIf(!DB)("an office's hours (postgres)", () => {
     }
   }
 
-  it("does not count words without a topic when it tells how much of a question a page covers", async () => {
-    // "posso", "nel", "mio", "come" are no topic: of the five words that are, the page about trees has two.
-    const { tenantId, source } = places.it!;
-    await upsertDocument({ sql, embeddings: null, log, allowPrivate: false }, { id: source, tenant_id: tenantId, access: ["public"] }, { externalId: "trees", title: "Potatura e abbattimento alberi", url: null, content: "L'autorizzazione si chiede all'ufficio ambiente." });
-    expect((await titles("it", "Posso tagliare un albero nel mio giardino? E come chiedo l'autorizzazione?"))[0]).toBe("Potatura e abbattimento alberi");
-  });
-
   it("does not keep a page for the words without a topic it shares with the question", async () => {
     // "serve", "sapere" and "fare" are four of the six words with "giardino", but only one of the three the question is about.
     const { tenantId, source } = places.it!;
     await upsertDocument({ sql, embeddings: null, log, allowPrivate: false }, { id: source, tenant_id: tenantId, access: ["public"] }, { externalId: "garden", title: "Corso di primavera", url: null, content: "Cosa serve sapere e cosa fare in giardino." });
     expect(await titles("it", "Mi serve sapere cosa fare per la recinzione della piscina in giardino")).toEqual([]);
-  });
-
-  it("leaves a question to the search by meaning when that found it off topic", async () => {
-    const { tenantId } = places.it!;
-    const { id } = await createSource(sql, tenantId, { name: "Site with vectors", type: "manual", url: null, access: ["public"], maxPages: 100 });
-    const pages: EmbeddingModel = { id: "pages", model: "order-3", embed: async (texts) => texts.map(() => [1, 0, 0]) };
-    const far: EmbeddingModel = { ...pages, id: "far", embed: async (texts) => texts.map(() => [0, 0, 1]) };
-    await upsertDocument({ sql, embeddings: pages, log, allowPrivate: false }, { id, tenant_id: tenantId, access: ["public"] }, { externalId: "trees", title: "Potatura e abbattimento alberi", url: null, content: "L'autorizzazione si chiede all'ufficio ambiente." });
-    const query = "Posso tagliare un albero nel mio giardino? E come chiedo l'autorizzazione?";
-    const found = async (embeddings: EmbeddingModel | null) => (await retrieve(sql, { embeddings, minSimilarity: 0.5 }, log, { tenantId, sourceIds: [id], access: ["public"], query })).length;
-    expect(await found(far)).toBe(0);
-    expect(await found(null)).toBe(1);
   });
 
   it("still finds nothing for a question about something else", async () => {
