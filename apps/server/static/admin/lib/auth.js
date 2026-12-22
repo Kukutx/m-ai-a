@@ -415,10 +415,10 @@ onSessionEnd(ended);
 onSessionGone(() => ended(null));
 /**
  * A tab without its sign-in looks for the browser's session: when it is looked at again, since someone may have signed in
- * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was typed (drawn afresh when their role or sites changed). For
- * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
- * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
- * purpose stays so until another session than that one is there.
+ * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was
+ * typed (drawn afresh when their role or sites changed). For anyone else the page is loaded again, and whoever stays on it
+ * keeps being asked to sign in: this tab never runs on a session that is not theirs. A tab with a sign-in of its own (an
+ * admin key, say) looks for nothing. One signed out on purpose stays so until another session than that one is there.
  */
 async function backAgain() {
   const before = me;
