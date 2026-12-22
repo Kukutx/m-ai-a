@@ -23,7 +23,7 @@ import { createServices } from "../src/services.js";
 // of an assistant set to the formal form shows the mark only when its texts are read in that form.
 vi.mock("../src/i18n/messages.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/i18n/messages.js")>();
-  const formal = { handoffRecorded: "«Lei» {when}.", handoffUnavailable: "«Lei» nessuno.", handoffRecordedSoon: "«Lei» presto." };
+  const formal = { handoffRecorded: "«Lei» {when}.", handoffUnavailable: "«Lei» nessuno.", handoffRecordedSoon: "«Lei» presto.", availableNow: "«Lei» ora." };
   return { ...real, messages: (...a: Parameters<typeof real.messages>) => (a[1] === "formal" ? { ...real.messages(...a), ...formal } : real.messages(...a)) };
 });
 
@@ -226,6 +226,10 @@ describe.skipIf(!DB)("operator hours (postgres)", () => {
     const current = await admin("GET", `/assistants/${assistantId}`, undefined, 200);
     await admin("PATCH", `/assistants/${assistantId}`, { style: { ...current.style, address: "formal" } }, 200);
     try {
+      // The start screen's line too (the config), with someone online.
+      await setHours(openNow);
+      await admin("GET", "/operator-hours", undefined, 200, agentToken);
+      expect((await config()).languages.it.availability).toBe("«Lei» ora.");
       await setHours(closedNow("message"));
       expect((await handoff(await visitor())).message).toMatch(/^«Lei» .+ alle 9:00\.$/);
       await setHours(closedNow("contact"));

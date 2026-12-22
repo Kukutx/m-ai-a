@@ -45,6 +45,13 @@ describe("operator hours' texts in the assistant's form of address", () => {
     }
   });
 
+  it("Italian in the formal form: a request taken while nobody answers says «sua» and «le» (1.0.55)", () => {
+    expect(messages("it", "formal").handoffRecordedSoon).toBe(
+      "Ho inoltrato la sua richiesta al team. Al momento non c'è nessuno disponibile. Il team le risponderà qui quando qualcuno sarà disponibile.",
+    );
+    expect(messages("it", "informal").handoffRecordedSoon).toBe(messages("it").handoffRecordedSoon);
+  });
+
   it("none given: the language's usual texts, as before", () => {
     const { out, ...reads } = texts();
     expect(reads).toEqual({ formal: 0, informal: 0 });

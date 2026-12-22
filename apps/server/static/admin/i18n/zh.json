@@ -3258,5 +3258,7 @@
 "Group settings": "组的设置",
 "move to another group": "转到其他组",
 "Mascot": "吉祥物",
-"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。"
+"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。",
+"Away": "离开",
+"Whether you are available could not be read. Try again later.": "无法读取你是否可用。请稍后再试。"
 }

@@ -91,6 +91,8 @@ class App {
   private readonly nav = new Nav();
   private readonly chat: ChatController;
   private opened = false;
+  /** The start screen's team row read again (teamClock). */
+  private teamTimer?: ReturnType<typeof setTimeout>;
   private expanded = false;
   private built = false;
   private configPromise: Promise<void> | null = null;
@@ -335,6 +337,7 @@ class App {
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
       document.removeEventListener("visibilitychange", this.onVisibility);
+      clearTimeout(this.teamTimer);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
       this.mediaFull?.removeEventListener?.("change", this.onFull);
@@ -695,6 +698,8 @@ class App {
   private readonly onVisibility = () => {
     if (!this.opened) return;
     this.chat.human.look(!document.hidden);
+    // Back on the page: the start screen's team row read again at once; hidden, it is not read.
+    this.teamClock(true);
     // The page hidden or left with the chat open (another page of the site): the visitor was here until now.
     if (document.hidden) this.markActive(false);
   };
@@ -1299,6 +1304,17 @@ class App {
     this.syncLauncher();
   }
 
+  /**
+   * While the start screen's team row is in view on a visible page (1.0.55): the settings read again at the next whole
+   * minute (`now`: at once), so the row follows who is online and its day stays right; midnight and the hours' opening
+   * and closing fall on a whole minute in any time zone.
+   */
+  private teamClock(now = false) {
+    clearTimeout(this.teamTimer);
+    const shown = () => this.opened && !document.hidden && !!this.body.querySelector(".ga-team:not([hidden])");
+    if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
+  }
+
   /** Handoff button and header subtitle: waiting for a person, a person answering, or the configured subtitle. */
   private syncHandoff() {
     if (!this.built) return;
@@ -1319,6 +1335,7 @@ class App {
     } else this.handoffBtn.removeAttribute("aria-disabled");
     // The start screen's row says the same (1.0.55), from the settings last read.
     syncTeamRows(this.body, this.env, requested);
+    this.teamClock();
     this.syncSubtitle();
     this.syncWait();
     this.composer.syncPlaceholder();

@@ -42,6 +42,8 @@ export default {
   answerReady: "الإجابة جاهزة",
   poweredBy: "مساعد افتراضي",
   talkToHuman: "التحدث إلى موظف",
+  teamLeave: "اترك طلبًا للفريق",
+  teamContacts: "جهات اتصال المكتب",
   approvalNeeded: "هل تسمح بهذه العملية؟",
   allow: "السماح",
   deny: "عدم السماح",

@@ -42,6 +42,8 @@ export default {
   answerReady: "回答已生成",
   poweredBy: "AI 助手",
   talkToHuman: "联系工作人员",
+  teamLeave: "给工作人员留言",
+  teamContacts: "办公室联系方式",
   approvalNeeded: "允许执行此操作吗？",
   allow: "允许",
   deny: "不允许",

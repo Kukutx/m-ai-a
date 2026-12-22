@@ -42,6 +42,8 @@ export default {
   answerReady: "Відповідь готова",
   poweredBy: "Віртуальний асистент",
   talkToHuman: "Поговорити з оператором",
+  teamLeave: "Залишити запит команді",
+  teamContacts: "Контакти офісу",
   approvalNeeded: "Дозволити цю дію?",
   allow: "Дозволити",
   deny: "Не дозволяти",

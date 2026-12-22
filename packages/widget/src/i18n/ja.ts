@@ -42,6 +42,8 @@ export default {
   answerReady: "回答の準備ができました",
   poweredBy: "AIアシスタント",
   talkToHuman: "担当者と話す",
+  teamLeave: "担当者に問い合わせを残す",
+  teamContacts: "窓口の連絡先",
   approvalNeeded: "この操作を許可しますか？",
   allow: "許可する",
   deny: "許可しない",

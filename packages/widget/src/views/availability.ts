@@ -12,21 +12,20 @@ import type { Env } from "../state.js";
 /** The row's class: every row on screen is kept in step by syncTeamRows. */
 const ROW = "ga-team";
 
-/** Whether the row shows: availability known, handoff on, nothing asked yet. */
-function shown(env: Env, requested: boolean) {
-  return requested ? null : availability(env);
-}
-
-/** Its name, its state's text and dot, as the settings last read say; hidden while there is none. */
+/**
+ * Its name, its state's text and dot, as the settings last read say; hidden while there is none (no availability, no
+ * handoff, or a request open). While nobody can answer, named by what a tap does (1.0.55): a request left for the
+ * team, or only the office's contacts (`recorded` false); the handoff's own name while someone can.
+ */
 function fill(row: HTMLElement, env: Env, requested: boolean) {
-  const team = shown(env, requested);
+  const team = requested ? null : availability(env);
   row.hidden = !team;
   if (!team) return;
   row.dataset.open = String(team.open);
-  const name = env.cfg?.handoff?.label || env.t.talkToHuman;
+  const recorded = env.cfg?.handoff?.availability?.recorded;
   const [title, state] = row.querySelectorAll<HTMLElement>(".ga-team-text > *");
-  if (title && title.textContent !== name) title.textContent = name;
-  if (state && state.textContent !== team.text) state.textContent = team.text;
+  title!.textContent = team.open || recorded === undefined ? env.cfg?.handoff?.label || env.t.talkToHuman : recorded ? env.t.teamLeave : env.t.teamContacts;
+  state!.textContent = team.text;
 }
 
 /**

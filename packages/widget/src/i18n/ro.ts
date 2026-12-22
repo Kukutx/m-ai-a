@@ -42,6 +42,8 @@ export default {
   answerReady: "Răspunsul este gata",
   poweredBy: "Asistent virtual",
   talkToHuman: "Vorbiți cu un operator",
+  teamLeave: "Lăsați o solicitare echipei",
+  teamContacts: "Contactele biroului",
   approvalNeeded: "Permiteți această operațiune?",
   allow: "Permiteți",
   deny: "Nu permiteți",

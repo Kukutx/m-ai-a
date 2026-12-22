@@ -42,6 +42,8 @@ export default {
   answerReady: "Réponse prête",
   poweredBy: "Assistant IA",
   talkToHuman: "Parler à une personne",
+  teamLeave: "Laisser une demande à l'équipe",
+  teamContacts: "Contacts du bureau",
   approvalNeeded: "Autoriser cette action ?",
   allow: "Autoriser",
   deny: "Ne pas autoriser",

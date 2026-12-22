@@ -42,6 +42,8 @@ export default {
   answerReady: "Odgovor je pripravljen",
   poweredBy: "Virtualni pomočnik",
   talkToHuman: "Pogovor z operaterjem",
+  teamLeave: "Pustite zahtevo ekipi",
+  teamContacts: "Kontakti urada",
   approvalNeeded: "Ali želite dovoliti to dejanje?",
   allow: "Dovoli",
   deny: "Ne dovoli",

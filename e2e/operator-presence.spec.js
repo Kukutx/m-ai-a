@@ -64,16 +64,26 @@ test("away in the Inbox: visitors are told that nobody is available, until the s
     // Away: said under the switch and kept on the server, so a new page of the console shows it too.
     await available.click();
     await expect(available).not.toBeChecked();
+    // The switch keeps the focus while it saves and after (never disabled meanwhile).
+    await expect(available).toBeFocused();
+    await expect(available).toBeEnabled();
     await expect(page.getByText("Assente: per i visitatori non risulti disponibile. Continui a vedere le richieste e a rispondere.")).toBeVisible();
     await expectAccessible(page, { include: ".ib-rail-foot" });
     await page.reload();
     await expect(page.getByRole("switch", { name: "Disponibile" })).not.toBeChecked();
+    // Said by the name in the account menu, also on the other pages of the console.
+    await expect(page.locator(".who .who-away")).toHaveText("Assente");
+    await page.goto("/admin/#/account");
+    await expect(page.locator(".who .who-away")).toBeVisible();
+    await page.goto("/admin/#/inbox");
     expect(await startScreen(browser, baseURL, w.widget.id)).toEqual({ open: "false", text: "Al momento non c'è nessuno del team disponibile." });
 
     // On again, by keyboard.
     await page.getByRole("switch", { name: "Disponibile" }).focus();
     await page.keyboard.press("Space");
     await expect(page.getByRole("switch", { name: "Disponibile" })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Disponibile" })).toBeFocused();
+    await expect(page.locator(".who .who-away")).toBeHidden();
     await expect(page.locator(".ib-presence-hint").first()).toBeHidden();
     expect(await startScreen(browser, baseURL, w.widget.id)).toEqual({ open: "true", text: "Una persona del team è disponibile ora." });
   } finally {

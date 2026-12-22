@@ -42,6 +42,8 @@ export default {
   answerReady: "Antwort bereit",
   poweredBy: "KI-Assistent",
   talkToHuman: "Mit einer Person sprechen",
+  teamLeave: "Anfrage an das Team hinterlassen",
+  teamContacts: "Kontakte des Büros",
   approvalNeeded: "Diese Aktion erlauben?",
   allow: "Erlauben",
   deny: "Nicht erlauben",

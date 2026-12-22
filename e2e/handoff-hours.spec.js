@@ -93,7 +93,8 @@ test("outside the hours: the start screen and the person button say when the tea
     const row = panel.locator(".ga-team");
     await expect(row).toBeVisible();
     await expect(row).toHaveAttribute("data-open", "false");
-    await expect(row.locator(".ga-team-text > b")).toHaveText("Parla con un operatore");
+    // Named by what a tap does: outside the hours with nothing passed on, the office's contacts.
+    await expect(row.locator(".ga-team-text > b")).toHaveText("Contatti dell'ufficio");
     await expect(row.locator(".ga-team-text > span")).toHaveText(/^Il team torna /);
     // The header's person button too: its dot, and its name and tooltip.
     const person = panel.locator('button[aria-label^="Parla con un operatore. Il team torna"]');

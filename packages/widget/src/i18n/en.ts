@@ -42,6 +42,8 @@ export default {
   answerReady: "Answer ready",
   poweredBy: "AI assistant",
   talkToHuman: "Talk to a person",
+  teamLeave: "Leave a request for the team",
+  teamContacts: "Office contacts",
   approvalNeeded: "Allow this action?",
   allow: "Allow",
   deny: "Don't allow",

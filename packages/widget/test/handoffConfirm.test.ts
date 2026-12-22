@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Asking before passing the visitor to a person, the wait's limit, cancelling and the office's contacts (1.0.47),
 // in the chat UI as the loader mounts it, against a scripted API (no server).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import "../src/app.js";
 import { I } from "../src/dom.js";
 import { languageFile } from "./language-files.js";
@@ -1464,6 +1464,74 @@ describe("operator hours (1.0.49)", () => {
     await until(() => w.person()?.getAttribute("aria-disabled") === "true");
     expect(w.$(".ga-ask")).not.toBeNull();
     expect(row(w)).toBeNull();
+  });
+
+  it("on Home drawn again while a request is open: no row under the way into the chat (1.0.55)", async () => {
+    const tabs = { features: { feedback: true, sources: true, history: true, helpCenter: true } };
+    const question = { id: "msg_u", conversationId: "conv_1", role: "user", content: "Mi serve un certificato", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    const s = server({ config: { ...closed(), ...tabs }, messages: [question] });
+    vi.stubGlobal("localStorage", memoryStorage({ "m-ai-a:wgt_1:conversation": "conv_1" }));
+    const w = tab();
+    await until(() => s.follows.length === 1 && w.$(".ga-ask") && row(w));
+    s.update({ handoffRequestedAt: iso(-1000), handoffWaitingSince: iso(-1000), handoffExpiresAt: iso(179_000) });
+    await until(() => w.person()?.getAttribute("aria-disabled") === "true");
+    // To the conversation and back: Home is drawn again, with the request still open.
+    w.$<HTMLButtonElement>(".ga-ask")!.click();
+    await until(() => !w.$(".ga-ask"));
+    w.$$(".ga-tab")[0]!.click();
+    await until(() => w.$(".ga-ask"));
+    expect(row(w)).toBeNull();
+  });
+
+  it("while nobody can answer, the row is named by what a tap does: a request left, or the office's contacts; the handoff's name while someone can", async () => {
+    const cases: [Json, string][] = [
+      [config({ label: "Scrivi all'URP", availability: { open: false, opensAt: iso(3600_000), recorded: true } }, { availability: BACK }), IT.teamLeave],
+      [config({ label: "Scrivi all'URP", availability: { open: false, opensAt: iso(3600_000), recorded: false } }, { availability: BACK }), IT.teamContacts],
+      [config({ label: "Scrivi all'URP", availability: { open: false, opensAt: null, closesAt: null, recorded: true } }, { availability: BACK }), IT.teamLeave],
+      [config({ label: "Scrivi all'URP", availability: { open: true, closesAt: iso(3600_000), recorded: true } }, { availability: OPEN }), "Scrivi all'URP"],
+    ];
+    for (const [cfg, name] of cases) {
+      server({ config: cfg });
+      const w = tab();
+      await until(() => row(w));
+      expect(row(w)!.name).toBe(name);
+      unmount();
+    }
+    expect([IT.teamLeave, IT.teamContacts]).toEqual(["Lasciare una richiesta al team", "Contatti dell'ufficio"]);
+  });
+
+  it("the row on screen reads the settings again at each whole minute while the page is visible, not while it is hidden (1.0.55)", async () => {
+    // The clock moved so that the next whole minute is near: the read at it comes `ms` after (60.5 s at most).
+    const real = Date.now.bind(Date);
+    let shift = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    onTestFinished(() => clock.mockRestore());
+    const near = (ms: number) => {
+      shift = 60500 - ms - (real() % 60e3);
+    };
+    let cfg = closed();
+    const s = server({ route: (path) => (path.endsWith("/config") ? json(cfg) : undefined) });
+    const reads = () => s.sent.filter((r) => r.path.endsWith("/config")).length;
+    const w = tab();
+    w.handle.open();
+    await until(() => row(w)?.open === "false");
+    // Hidden: the minute passes, nothing is read.
+    near(700);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    const hidden = reads();
+    await tick(1200);
+    expect(reads()).toBe(hidden);
+    // Visible again: read at once. Someone switched Available on meanwhile: the row says so, without an open or a press.
+    cfg = config({ availability: { open: true, closesAt: iso(3600_000) } }, { availability: OPEN });
+    near(900);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await until(() => row(w)?.open === "true", 500);
+    // At the next whole minute (midnight, the hours' opening or closing): read again.
+    cfg = closed();
+    await until(() => row(w)?.open === "false", 2500);
+    expect(reads()).toBe(hidden + 2);
   });
 
   it("the person button: a dot for open or closed and, in its name, the team's availability; as before without hours", async () => {

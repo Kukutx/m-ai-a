@@ -42,6 +42,8 @@ export default {
   answerReady: "Risposta pronta",
   poweredBy: "Assistente virtuale",
   talkToHuman: "Parla con un operatore",
+  teamLeave: "Lasciare una richiesta al team",
+  teamContacts: "Contatti dell'ufficio",
   approvalNeeded: "Vuoi consentire questa operazione?",
   allow: "Consenti",
   deny: "Non consentire",
