@@ -28,6 +28,7 @@ const WRITES: Record<string, string> = {
 /** The GETs not reached with data here, with why. Each is checked to answer an error, and fails once it does not. */
 const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
+  "GET /admin/preview-picture": "answers only as a frame of the console's own page (Sec-Fetch-Dest and Sec-Fetch-Site, not sent here) and reads no database (previewPicture.test.ts)",
 };
 
 /** The GETs not walked: they never read the console's cookie. */
