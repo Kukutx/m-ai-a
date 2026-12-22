@@ -231,12 +231,13 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     expect((await c.admin(tab, "GET", "/me")).status).toBe(401);
   });
 
-  it("ends the operator's session as every other: expired, unused, revoked elsewhere, disabled, removed", async () => {
+  it("ends the operator's session as every other: expired, unused, revoked elsewhere, disabled, another role, removed", async () => {
     const ways: [string, (x: Awaited<ReturnType<typeof signedIn>>) => Promise<unknown>][] = [
       ["expired", ({ who }) => t.sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE user_id = ${who.id}`],
       ["unused", ({ who }) => t.sql`UPDATE console_sessions SET last_seen_at = now() - interval '61 minutes' WHERE user_id = ${who.id}`],
       ["revoked", async ({ who }) => expect((await c.admin(await c.signIn(who), "DELETE", "/me/sessions")).body).toEqual({ ended: 1 })],
       ["disabled", ({ who }) => t.sql.begin((tx) => updateOperator(tx, platformId, who.id, { disabled: true }))],
+      ["given another role", ({ who }) => t.sql.begin((tx) => updateOperator(tx, platformId, who.id, { role: "viewer" }))],
       ["removed", ({ who }) => t.sql.begin((tx) => removeOperator(tx, platformId, who.id))],
     ];
     for (const [how, end] of ways) {
@@ -247,11 +248,6 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
         expect([how, r.status, reasonOf(r), r.headers.get("set-cookie")]).toEqual([how, 401, "session_ended", null]);
       }
     }
-    // Another role holds from the next call, on the same session. (The provider's own organization cannot be suspended.)
-    const x = await signedIn();
-    await t.sql.begin((tx) => updateOperator(tx, platformId, x.who.id, { role: "viewer" }));
-    expect((await provider(x.tab, "POST", "/tenants", { name: "Not a viewer's" })).status).toBe(403);
-    expect((await provider(x.tab, "GET", "/tenants")).status).toBe(200);
   });
 
   it("takes a marked call with a code beside it, once, or with a proof given before; never with neither, on the cookie alone", async () => {

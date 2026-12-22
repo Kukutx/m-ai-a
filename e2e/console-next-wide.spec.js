@@ -19,7 +19,7 @@ async function signIn(page) {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
-/** From the menu, as a person does (a new page load signs out): the drawer below the side menu's breakpoint. */
+/** From the menu, as a person does: the drawer below the side menu's breakpoint. */
 async function openFromMenu(page, id) {
   const drawer = await page.getByRole("button", { name: OPENER }).isVisible();
   if (drawer) await page.getByRole("button", { name: OPENER }).click();

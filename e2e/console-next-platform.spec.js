@@ -5,7 +5,7 @@
 // with text at 125 %. With PLATFORM_SHOTS set to a folder, also on a 4K screen at 150 %, each in light and dark, and
 // each page is photographed there. How we look after each customer («Managed by us» or «Status only») shows on the
 // customers' board and changes with the operator's code; entering a managed customer's console opens a new tab that
-// signs in from the page that opened it, under a banner that says so. A customer's lifecycle: suspending and
+// learns its session from the page that opened it, under a banner that says so (on the real API: console-next-tabs.spec.js). A customer's lifecycle: suspending and
 // scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ const NOT_FOUND = /^(Page not found|Pagina non trovata)$/;
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 
-/** Signs in with the admin key on the page at `path` (a new page load signs out: the credential stays in memory). */
+/** Signs in with the admin key on the page at `path` (a new page load finds the session again: once in each test). */
 async function signIn(page, path = "/console/overview") {
   await page.goto(path);
   const field = await nextKeyField(page);
@@ -63,25 +63,21 @@ test("a customer's person who opens the provider console finds no page, and noth
   expect(platformCalls).toEqual([]);
 });
 
-test("with CONSOLE_PREVIEW=platform, a customer's person who signs in to the new console ends up in the classic one", async ({ page }) => {
-  // The server's answer under platform mode (its own test: consolePlatformMode.test.ts), here for the sign-in's first call.
+test("with CONSOLE_PREVIEW=platform, a customer's session left on this browser is ended, and the classic console opens", async ({ page, context }) => {
+  // The server's answer under platform mode (its own test: consolePlatformMode.test.ts), here for a session made before it.
+  await signIn(page, "/console/");
   allowConsoleError(page, /status of 403 .*\/v1\/admin\/me/);
-  const loggedOut = [];
+  const ended = [];
   await page.route("**/v1/admin/me", (route) =>
-    route.request().headers()["x-m-ai-a-console"] === "1"
+    route.request().headers()["x-m-ai-a-session"]
       ? route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "this console is for the provider's staff", details: { reason: "console_platform_only" } } } })
       : route.fallback(),
   );
-  await page.route("**/v1/admin/logout", (route) => {
-    loggedOut.push(route.request().headers()["authorization"]);
-    return route.fulfill({ status: 204 });
-  });
-  await page.goto("/console/");
-  const field = await nextKeyField(page);
-  await field.fill(key());
-  await field.press("Enter");
+  page.on("request", (r) => r.url().endsWith("/v1/admin/logout") && ended.push(r.headers()["x-m-ai-a-session"]));
+  await page.reload();
   await page.waitForURL(/\/admin\//);
-  expect(loggedOut).toEqual([`Bearer ${key()}`]);
+  expect(ended).toEqual([expect.stringMatching(/^ses_/)]);
+  await expect.poll(async () => (await context.cookies()).map((c) => c.name)).not.toContain("ga_console");
 });
 
 // --- The platform API's answers for an operator (example data only) ---
@@ -222,7 +218,7 @@ const KEYS = [
 ];
 
 /** The token of the support session the test's platform API opens (example only). */
-const SUPPORT_SESSION = "ga_sp_e2e_example";
+const SUPPORT_SESSION = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 /**
  * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
@@ -267,7 +263,7 @@ async function asOperator(page) {
       }
       if (act[2] === "enter" && req.method() === "POST") {
         entered.push(call);
-        return json({ token: SUPPORT_SESSION, expiresAt: at(-4 * HOUR), grant: { ...GRANTS[0], scope: call.body.scope } }, 201);
+        return json({ session: SUPPORT_SESSION, expiresAt: at(-4 * HOUR), grant: { ...GRANTS[0], scope: call.body.scope } }, 201);
       }
       return notFound();
     }
@@ -487,11 +483,11 @@ test.describe("how the provider looks after each customer", () => {
   test("entering a managed customer's console opens a new tab, signed in from the page that opened it, under a banner", async ({ page, context }) => {
     const sent = await asOperator(page);
     // Inside the support session the test's platform API opened, the customer's console answers as it does to the
-    // admin key, and only to that session's token; `/me` names the operator as the server does for a support session
+    // admin key, and only to calls that name that session; `/me` names the operator as the server does for a support session
     // (support/session.ts: the operator's name, no address), and the banner's own answer is the test's.
     await context.route("**/v1/admin/**", async (route) => {
       const req = route.request();
-      if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      if (req.headers()["x-m-ai-a-session"] !== SUPPORT_SESSION) return route.fallback();
       const path = new URL(req.url()).pathname;
       if (path === "/v1/admin/me/support-session") {
         return route.fulfill({
@@ -527,7 +523,7 @@ test.describe("how the provider looks after each customer", () => {
     await shot(tab, "support-tab");
     await expect(dialog).toBeHidden();
     expect(sent.entered).toEqual([{ id: "ten_e2e_1", body: { scope: "write", reason: "Gestione per conto del cliente" }, code: "654321" }]);
-    // The token passed between the two pages only: never in the address.
+    // Its name passed between the two pages only: never in the address.
     expect(tab.url()).not.toContain(SUPPORT_SESSION);
     expect(tab.url()).not.toContain("assistenza");
     // Leaving ends the session and closes the tab.
@@ -546,7 +542,7 @@ test.describe("how the provider looks after each customer", () => {
     let ended = false;
     await context.route("**/v1/admin/**", async (route) => {
       const req = route.request();
-      if (req.headers()["authorization"] !== `Bearer ${SUPPORT_SESSION}`) return route.fallback();
+      if (req.headers()["x-m-ai-a-session"] !== SUPPORT_SESSION) return route.fallback();
       if (ended) return route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "this support session has ended" } } });
       const path = new URL(req.url()).pathname;
       if (path === "/v1/admin/me/support-session") {

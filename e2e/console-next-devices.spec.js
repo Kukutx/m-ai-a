@@ -1,7 +1,7 @@
 // The new console (React, preview at /console/, e2e/preview.js) on tablets, a foldable and a phone with large text: the
 // projects tablet, tablet-landscape, tablet-text, foldable and phone-text in playwright.config.js, on Chromium as CI
-// runs. Signed in once, each page is opened from the menu, as a person does (a new page load signs out: the sign-in
-// stays in memory): the menu opens there (a drawer below the side menu's breakpoint) and leads to the page, nothing is
+// runs. Signed in once, each page is opened from the menu, as a person does: the menu opens there (a drawer below the
+// side menu's breakpoint) and leads to the page, nothing is
 // wider than the screen, no control is beyond its edges, and on a touch screen each control is big enough for a finger;
 // no table has to be scrolled sideways, and the page's title is not squeezed beside its actions.
 import { clearSignInLimits, consolePages, expect, nextKeyField, seed, settled, test as base } from "./helpers.js";

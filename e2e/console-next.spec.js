@@ -39,7 +39,7 @@ async function expectScreenOk(page) {
   expect(serious, "accessibility violations").toEqual([]);
   const sideways = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
-  // The interim sign-in keeps the credential in memory only: nothing in the browser's storage or cookies.
+  // The session is in a cookie no script can read: nothing of it in the browser's storage, nor in document.cookie.
   const stored = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage), document.cookie].join(" "));
   expect(stored).not.toMatch(/[A-Za-z0-9_-]{32,}/);
 }
@@ -154,8 +154,17 @@ for (const size of SIZES) {
         await expect(page).toHaveURL(new RegExp(`/console/${classic.id}$`));
       }
 
-      // A new page load forgets the interim credential: signed out.
+      // A new page load is still signed in. Signed out, from the account menu (in the drawer on a phone), it no longer is.
       await page.goto("/console/widgets");
+      await expect(page.getByRole("heading", { name: T.widgets, level: 1 })).toBeVisible();
+      const signOut = async () => {
+        if (size.name === "phone") await page.getByRole("button", { name: T.openMenu }).click();
+        await page.getByRole("button", { name: /Anna Rossi/ }).click();
+        await page.getByRole("menuitem", { name: T.signOut }).click();
+        await expect(page.getByLabel("E-mail")).toBeVisible();
+      };
+      await signOut();
+      await page.reload();
       await expect(page.getByLabel("E-mail")).toBeVisible();
 
       // Second sign-in, with a recovery code.
@@ -171,11 +180,7 @@ for (const size of SIZES) {
       await page.getByRole("button", { name: T.next }).click();
       await expect(page.getByRole("heading", { name: T.widgets, level: 1 })).toBeVisible();
 
-      // Sign out from the account menu (in the drawer on a phone).
-      if (size.name === "phone") await page.getByRole("button", { name: T.openMenu }).click();
-      await page.getByRole("button", { name: /Anna Rossi/ }).click();
-      await page.getByRole("menuitem", { name: T.signOut }).click();
-      await expect(page.getByLabel("E-mail")).toBeVisible();
+      await signOut();
     });
   });
 }

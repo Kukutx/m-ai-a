@@ -406,8 +406,8 @@ test.describe("Conversations in the new console", () => {
       await page.getByRole("searchbox", { name: "Search titles and visitors" }).fill(visitorId);
       await expect(page).toHaveURL(new RegExp(`/console/conversations\\?q=${visitorId}$`));
       await expect(table.getByRole("row")).toHaveCount(3);
-      // The address opened anew (the development session is in memory: a reload signs in again) shows the same list.
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      // The address opened anew shows the same list, still signed in.
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(table.getByRole("row")).toHaveCount(3);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
       const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
@@ -1066,14 +1066,10 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password } })).status()).toBe(200);
     await insightsWith(page, { gaps: [`When is the pool open ${tag}?`], downvoted: [{ question: `Where is the library ${tag}?`, answer: "In Via Roma [1]." }] });
 
-    // The console keeps its sign-in in the tab's memory: each address opened anew signs in again.
-    const signInAsAnalyst = async (path) => {
-      await page.goto(path);
-      await page.getByLabel("E-mail").fill(email);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByLabel("Password", { exact: true }).press("Enter");
-    };
-    await signInAsAnalyst("/console/insights?days=7");
+    await page.goto("/console/insights?days=7");
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByLabel("Password", { exact: true }).press("Enter");
     await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
     const gapRow = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: `pool open ${tag}` });
     const ratedRow = card(page, "Answers rated not helpful").getByRole("listitem").filter({ hasText: `library ${tag}` });
@@ -1081,7 +1077,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(ratedRow).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Write the answer|Correct this answer)/ })).toHaveCount(0);
 
-    await signInAsAnalyst(`/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await page.getByRole("table", { name: "Conversations" }).getByRole("row").nth(1).getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
     await expect(transcript.getByRole("button", { name: "Details" }).first()).toBeVisible();

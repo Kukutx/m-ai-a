@@ -10,3 +10,14 @@ export const preview = {
   database: database.href,
   state: "preview",
 };
+
+// A third one, the new console for the provider's staff only (CONSOLE_PREVIEW=platform, with the platform API): started
+// by the spec that needs it (console-next-tabs.spec.js), on the port after the preview's.
+const platformDatabase = new URL(mainDatabase);
+platformDatabase.pathname += "_platform";
+export const platform = {
+  port: Number(process.env.E2E_PLATFORM_PORT ?? preview.port + 1),
+  database: platformDatabase.href,
+  state: "platform",
+  token: "platform-token-for-e2e-only-0123456789abcdef",
+};
