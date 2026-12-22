@@ -1,6 +1,6 @@
 // One sign-in design in both consoles (1.0.56): the classic console's page (/admin/) and the new console's (/console/)
 // are drawn with the same settings, and the parts of the page stand in the same place, with the same size, text and
-// look. Sign-in and code step; 1366x768, 1920x1080 and a 390 px phone; light and dark; with the installation's mark,
+// look. Sign-in, code and recovery code step; 1366x768, 1920x1080 and a 390 px phone; light and dark; with the installation's mark,
 // picture and background, and with none. No picture is compared: a part is read by its box and its computed style.
 // SIGN_IN_SHOTS=<folder>: also saves both pages of each case, to look at side by side.
 import { mkdirSync } from "node:fs";
@@ -25,7 +25,11 @@ const NONE = Object.fromEntries(Object.keys(PAGE).map((k) => [k, null]));
 
 const EMAIL = "anna.rossi@example.org";
 
-/** A part's place in each console; `text` false where the two write it differently on purpose (the language menu). */
+/**
+ * A part's place in each console. `text` false: its words are compared in its parts, or are written differently on
+ * purpose (the language menu). `ink`: a link is compared by its words' box, since the new console gives it a taller
+ * area to press around the same words.
+ */
 const COMMON = {
   mark: [".login-logo img", ".signin-mark img"],
   name: [".login-logo-name", ".signin-mark-name"],
@@ -38,7 +42,7 @@ const COMMON = {
   sub: [".login-card > .login-sub", ".signin-sub"],
   foot: [".login-foot", ".signin-foot", { text: false }],
   powered: [".login-powered", ".signin-powered"],
-  language: [".login-lang", '.signin-foot-row [data-slot="button"]', { text: false }],
+  language: [".login-lang", '.signin-foot-row [data-variant="field"]', { text: false }],
   panel: [".login-mascot", ".signin-panel"],
   picture: [".login-mascot img", ".signin-panel img"],
 };
@@ -48,19 +52,20 @@ const STEPS = {
     email: ['.login-card input[name="email"]', "#signin-email"],
     password: ['.login-card input[name="password"]', "#signin-password"],
     show: [".login-reveal", '.signin-body [data-slot="input-group-button"]'],
-    forgot: [".login-forgot button", ".signin-forgot button"],
+    forgot: [".login-forgot button", ".signin-forgot button", { ink: true }],
     submit: ['.login-card form.signin-form button[type="submit"]', '.signin-body form button[type="submit"]'],
     others: [".other-ways > summary", ".signin-other > summary"],
   },
   code: {
     ...COMMON,
-    back: [".login-back", ".signin-back button"],
-    account: [".login-account", "[data-account]"],
+    back: [".login-back", ".signin-back button", { ink: true }],
+    account: [".login-account", ".signin-account"],
     code: ['.login-card input[name="code"]', '.signin-body input[name="code"]'],
     submit: ['.login-card form button[type="submit"]', '.signin-body form button[type="submit"]'],
-    recovery: [".login-links button", "[data-other-code] button"],
+    recovery: [".login-links button", "[data-other-code] button", { ink: true }],
   },
 };
+STEPS.recovery = { ...STEPS.code, code: ['.login-card input[name="recovery"]', '.signin-body input[name="recovery-code"]'] };
 
 /** Within so many px: two renderings of one design round a line's height or a border differently, by no more than this. */
 const NEAR = 3;
@@ -71,11 +76,18 @@ const SIZES = {
   390: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
 };
 
+/** The theme as the server writes it on the classic console's page (tokens.js THEME_ATTRIBUTE); none for the default. */
+const withTheme = (html, theme) => (theme === "m-ai-a" ? html : html.replace(/<html\b/, `<html data-console-theme="${theme}"`));
+
 /** Opens one console's sign-in with the given look, and goes to the step. */
 async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL }) {
   const context = await browser.newContext({ ...SIZES[size], baseURL, colorScheme: scheme, locale: "it-IT" });
   const page = await context.newPage();
   await page.route("**/parity/*.svg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: PICTURES[new URL(route.request().url()).pathname.split("/").pop()] }));
+  await page.route("**/admin/", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: withTheme(await res.text(), theme) });
+  });
   await page.route("**/auth/brand", async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), page: look, theme, language: "it", supportContact: null } });
@@ -89,11 +101,12 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   await page.goto(consolePath);
   const [email, password] = consolePath === "/admin/" ? [page.locator('.login-card input[name="email"]'), page.locator('.login-card input[name="password"]')] : [page.locator("#signin-email"), page.locator("#signin-password")];
   await expect(email).toBeVisible();
-  if (step === "code") {
+  if (step !== "sign-in") {
     await email.fill(EMAIL);
     await password.fill("a quiet bookshelf in the corner");
     await password.press("Enter");
     await expect(page.locator('input[name="code"]')).toBeVisible();
+    if (step === "recovery") await page.getByRole("button", { name: "Usa un codice di recupero" }).click();
   }
   // Fonts and pictures in place, and no ring on the focused field, which each console draws after its own time.
   await page.evaluate(async () => {
@@ -112,7 +125,9 @@ const read = (page, parts, which) =>
       Object.fromEntries(
         Object.entries(parts).map(([part, places]) => {
           const el = document.querySelector(places[which]);
-          const box = el?.getBoundingClientRect();
+          const range = document.createRange();
+          if (el) range.selectNodeContents(el);
+          const box = places[2]?.ink ? range.getBoundingClientRect() : el?.getBoundingClientRect();
           if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return [part, null];
           const s = getComputedStyle(el);
           return [

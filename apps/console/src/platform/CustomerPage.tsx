@@ -247,7 +247,7 @@ function SitesTab({ customer: c }: { customer: Customer }) {
       head: t("Site"),
       cell: (s) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium wrap-anywhere">{s.name}</span>
+          <span className="font-medium break-words">{s.name}</span>
           <span className="text-sm text-muted-foreground">{s.kind === "channel" ? t("Messaging channel") : t("Website")}</span>
         </div>
       ),

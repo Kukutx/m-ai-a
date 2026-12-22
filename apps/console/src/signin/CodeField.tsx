@@ -9,9 +9,10 @@ import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
+import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, KeyRound } from "lucide-react";
 
 /** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
 export function isRecoveryCode(input: string): boolean {
@@ -66,6 +67,22 @@ export function CodeField({
     void onSubmit(totp ? digits : value.trim());
   };
 
+  const field = {
+    ref: inputRef,
+    id,
+    value,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      setValue(e.target.value);
+      setShort(false);
+    },
+    autoCapitalize: "none",
+    spellCheck: false,
+    autoFocus,
+    inputSize: "lg",
+    "aria-invalid": message ? true : undefined,
+    "aria-describedby": `${id}-hint`,
+  } as const;
+
   return (
     <form onSubmit={submit} noValidate>
       <FieldGroup spacing="tight">
@@ -77,27 +94,13 @@ export function CodeField({
         ) : null}
         <Field data-invalid={message ? true : undefined}>
           <FieldLabel variant="strong" htmlFor={id}>{totp ? t("Verification code") : t("Recovery code")}</FieldLabel>
-          <Input
-            ref={inputRef}
-            id={id}
-            name={totp ? "code" : "recovery-code"}
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setShort(false);
-            }}
-            inputMode={totp ? "numeric" : "text"}
-            autoComplete={totp ? "one-time-code" : "off"}
-            autoCapitalize="none"
-            spellCheck={false}
-            autoFocus={autoFocus}
-            placeholder={totp ? "000000" : "xxxx-xxxx-xxxx"}
-            maxLength={totp ? 12 : 40}
-            variant={totp ? "otp" : "code"}
-            inputSize="lg"
-            aria-invalid={message ? true : undefined}
-            aria-describedby={`${id}-hint`}
-          />
+          {totp ? (
+            <Input name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
+          ) : (
+            <InputGroup icon={<KeyRound />}>
+              <Input name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
+            </InputGroup>
+          )}
           <FieldDescription id={`${id}-hint`}>
             {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
           </FieldDescription>

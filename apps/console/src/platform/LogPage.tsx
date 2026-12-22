@@ -126,7 +126,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
       stack: true,
       cell: (e) => (
         <div className="flex min-w-0 flex-col">
-          <span className="wrap-anywhere">{e.actor.name ?? t(ACTOR[e.actor.type])}</span>
+          <span className="break-words">{e.actor.name ?? t(ACTOR[e.actor.type])}</span>
           {e.actor.name ? <span className="text-sm text-muted-foreground">{t(ACTOR[e.actor.type])}</span> : null}
         </div>
       ),
@@ -138,7 +138,7 @@ export function LogList({ tenantId, action, showCustomer = false }: { tenantId?:
             stack: true,
             cell: (e: PlatformLogEntry) =>
               e.tenant ? (
-                <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: e.tenant.id, tab: "overview" }} className="wrap-anywhere text-primary underline-offset-4 hover:underline">
+                <Link to="/platform/customers/$tenantId/$tab" params={{ tenantId: e.tenant.id, tab: "overview" }} className="break-words text-primary underline-offset-4 hover:underline">
                   {e.tenant.name ?? e.tenant.id}
                 </Link>
               ) : (
