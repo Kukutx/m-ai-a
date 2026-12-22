@@ -88,19 +88,19 @@ export const cardFor = (w: CardWords, line: string, team: PublicTeam): Pick<Hand
 });
 
 /**
- * The part of a card that asks which group, `suggested` marked when the visitor's words point to one. `likely`: the groups
- * some word points to come first, the likeliest at the top; the others follow in the organization's order.
+ * The part of a card that asks which group. `fit.team` is marked: only where the visitor chooses although one clearly fits.
+ * `fit.likely`: the groups some word points to come first, the likeliest at the top, unmarked; then the organization's order.
  */
-export const cardAmong = (w: CardWords, teams: PublicTeam[], suggested: string | null | undefined, likely: string[] = []): Pick<HandoffCard, "teams" | "proposedTeamId" | "teamTexts"> => ({
-  teams: [...likely.flatMap((id) => teams.filter((t) => t.id === id)), ...teams.filter((t) => !likely.includes(t.id))],
-  ...(suggested ? { proposedTeamId: suggested } : {}),
+export const cardAmong = (w: CardWords, teams: PublicTeam[], fit: TeamFit = ASK): Pick<HandoffCard, "teams" | "proposedTeamId" | "teamTexts"> => ({
+  teams: [...fit.likely.flatMap((id) => teams.filter((t) => t.id === id)), ...teams.filter((t) => !fit.likely.includes(t.id))],
+  ...(fit.team ? { proposedTeamId: fit.team } : {}),
   teamTexts: messages(w.language, w.address).teamCard,
 });
 
 /** The card for the person button (`ask`): whether they want a person, naming the group, or which group. */
 export function askCard(w: CardWords, teams: PublicTeam[], team: PublicTeam | null, fit: TeamFit): HandoffCard {
   const { question, line, yes, no } = messages(w.language, w.address, w.sector).handoffCard;
-  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, line, team) : cardAmong(w, teams, fit.team ?? fit.suggested, fit.likely)) };
+  return { question, line, yes, no, lang: w.language, ...(team ? cardFor(w, line, team) : cardAmong(w, teams, fit)) };
 }
 
 /** The card to change the group of a request now with `team` (null: the general queue); none without another group to choose. */
@@ -109,5 +109,5 @@ export function changeCard(w: CardWords, teams: PublicTeam[], team: { id: string
   if (!others.length) return undefined;
   const m = messages(w.language, w.address, w.sector);
   const { change, keep } = m.teamAuto;
-  return { label: change, question: change, line: team ? handledBy(w, team.name) : m.handoffCard.line, yes: m.handoffCard.yes, no: keep, lang: w.language, ...cardAmong(w, others, null) };
+  return { label: change, question: change, line: team ? handledBy(w, team.name) : m.handoffCard.line, yes: m.handoffCard.yes, no: keep, lang: w.language, ...cardAmong(w, others) };
 }

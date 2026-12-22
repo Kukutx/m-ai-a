@@ -175,55 +175,6 @@ export async function teamsNow(sql: Tx, tenantId: string, rows: TeamRow[], now =
   return out;
 }
 
-// ---------------------------------------------------------------- the proposal
-
-/** Words that say nothing about a subject, in the languages the server has texts for. */
-const STOP = new Set(
-  (
-    "a ad al alla alle allo agli ai all che chi ci con da dal dalla dei del della delle dello di e ed gli i il in io la le lo mi mia mio nel nella nei " +
-    "non o per più piu poi quale quali se si sono su sul sulla un una uno vorrei voglio volevo posso devo come dove quando cosa ho ha hanno essere fare " +
-    "parlare persona operatore operatrice ufficio uffici servizio servizi informazioni informazione richiesta richieste grazie buongiorno salve ciao comune " +
-    "the an and or of to for in on at with from by is are be can could would like want need please talk speak someone person human operator office team " +
-    "about how what where when which my me i you your it this that help hello thanks " +
-    "el la los las de del y o en con para por un una que quiero hablar oficina le les des du et ou en avec pour par je veux parler bureau der die das und " +
-    "oder mit für ich möchte sprechen büro o os as do da e com para um uma quero falar"
-  ).split(" "),
-);
-
-/** Lower case, without accents and apostrophes. */
-const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/['’`]/g, " ");
-
-/** The words of a text that may name a subject: at least three letters, not a stop word. */
-function subjectWords(s: string): string[] {
-  return (fold(s).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
-}
-
-/** Two words of the same family: equal, or one starting with the other's first five letters («anagrafe», «anagrafica»). */
-const sameFamily = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
-
-/**
- * The group a visitor's words point to (1.0.55), or null when none clearly does: the words of each group's name count
- * twice, those of its sentence and its topics once; a group wins with at least one word and at least twice the next group's score. No
- * guess on a tie or on nothing: the visitor then chooses among the groups with none marked.
- */
-export function proposeTeam(teams: (Pick<TeamRow, "id" | "name" | "description"> & { topics?: string[] })[], texts: string[]): string | null {
-  const said = new Set(texts.flatMap(subjectWords));
-  if (!said.size || !teams.length) return null;
-  const words = [...said];
-  const hits = (list: string[]) => new Set(list.filter((w) => words.some((s) => sameFamily(s, w)))).size;
-  const scored = teams
-    .map((t) => ({ id: t.id, score: 2 * hits(subjectWords(t.name)) + hits(subjectWords([t.description, ...(t.topics ?? [])].join(" "))) }))
-    .sort((a, b) => b.score - a.score);
-  const [first, second] = scored;
-  if (!first || first.score === 0) return null;
-  return !second || first.score >= 2 * second.score ? first.id : null;
-}
-
 // ---------------------------------------------------------------- the log
 
 interface EventRow {
