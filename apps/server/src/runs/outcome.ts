@@ -41,3 +41,7 @@ export const HELD = {
     "Not performed: the answer before this one, to the same question, already used this tool, and this request has other details. This chat cannot ask the user whether they want it as well. " +
     "Tell the user what was done or may have been done, and that they can tell you to do this one too.",
 } as const;
+
+/** An answer's calls as others get them (the export, webhooks): without what the server keeps for itself (the arguments' digest, its line for the visitor). */
+export const callsForOthers = (calls: readonly { name: string; isError: boolean; declined?: true; outcome?: string }[]) =>
+  calls.map(({ name, isError, declined, outcome }) => ({ name, isError, ...(declined ? { declined } : {}), ...(outcome ? { outcome } : {}) }));

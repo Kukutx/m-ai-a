@@ -57,6 +57,7 @@ import { safeFetch } from "../../knowledge/safeFetch.js";
 import { httpProblem, outboundProblem } from "../../lib/outbound.js";
 import { HANDOFF_TOOL, SEARCH_TOOL } from "../../runs/tools.js";
 import { SOURCE_PAGE_TOOL } from "../../runs/pageTools.js";
+import { callsForOthers } from "../../runs/outcome.js";
 import { createTopicReport, getTopicReport, listTopicReports, toTopicReport } from "../../insights/topics.js";
 import { databaseTimeZone, overview } from "../../insights/overview.js";
 import { capacity } from "../../insights/capacity.js";
@@ -684,10 +685,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
                 const list = byConv.get(m.conversation_id) ?? [];
                 // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
                 // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
-                // What the server keeps with a call for its own use (the arguments' digest, say) stays here.
-                const tools = m.tool_calls.map(({ name, isError, declined, outcome }) => ({ name, isError, declined, outcome }));
                 list.push({
-                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools, status: m.status,
+                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: callsForOthers(m.tool_calls), status: m.status,
                   author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
                 });
                 byConv.set(m.conversation_id, list);

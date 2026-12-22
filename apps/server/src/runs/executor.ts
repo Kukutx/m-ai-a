@@ -50,7 +50,7 @@ import {
   type RunTool,
 } from "./tools.js";
 import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
-import { HELD, NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
+import { callsForOthers, HELD, NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import {
@@ -1357,6 +1357,8 @@ export class RunExecutor {
           toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome, ...(title ? { title, args: digestOf(call.input) } : {}) } : {}) });
           underWay.call = null;
           if (r.outcome) await journal();
+          // Stopped, or out of time, while it ran: an action ends then with an outcome of its own, and the answer ends here.
+          signal.throwIfAborted();
           if (r.outcome === "unknown") unknownCalls.add(callKey(call));
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
@@ -1488,7 +1490,7 @@ export class RunExecutor {
         subject: job.subject,
         question: { id: job.userMessage.id, content: job.userMessage.content },
         answer,
-        tools: toolLog,
+        tools: callsForOthers(toolLog),
         sourceCount: foundCount(),
         deploymentId,
         usage: total,

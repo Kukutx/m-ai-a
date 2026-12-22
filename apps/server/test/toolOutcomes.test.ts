@@ -365,8 +365,13 @@ class ScriptedModel implements ChatModel {
     else if (q.startsWith("ask to book") && step === 0) yield call("book_asking");
     else if (q.startsWith("ask to refund") && step === 0) yield call("refund_asking");
     else if (q.startsWith("book, then") && step === 0) yield call("book");
-    else if (q.startsWith("book, then a term")) yield { type: "text", text: "All of it is forbidden." };
-    else if (q.startsWith("book, then refuse")) yield { type: "refusal" };
+    else if (q.startsWith("book, then a term")) {
+      yield { type: "text", text: "It went as you asked. " };
+      yield { type: "text", text: "All of it is forbidden." };
+    } else if (q.startsWith("book, then half")) {
+      yield { type: "text", text: "It went as" };
+      yield { type: "refusal" };
+    } else if (q.startsWith("book, then refuse")) yield { type: "refusal" };
     else if (q.startsWith("book, then nothing")) yield { type: "text", text: "" };
     else if (q.startsWith("fail noting") && step === 0) yield call("book", `N-${++this.noted}`);
     else if (q.startsWith("fail noting") && this.noted === 1) throw new Error("model down");
@@ -778,15 +783,23 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       expect(await completed(await ask(term, "what happened?"))).toContain("[Calls of this answer to other systems. Already done: book.]");
       const refused = await completed(await ask(await visitor(), "book, then refuse"));
       expect(refused).toMatch(new RegExp(`^\\S[^]*\\n\\n${BOOKED}$`));
+      expect(await completed(await ask(await visitor(), "book, then half a refusal"))).toBe(`It went as\n\n${BOOKED}`);
       expect(await completed(await ask(await visitor(), "book, then nothing"))).toBe(BOOKED);
     });
 
     it("adds nothing to an answer the model finished; the next question's model still reads its journal", async () => {
+      const { webhook } = await json(admin("POST", "/webhooks", { url: `${base}/hooks`, events: ["message.completed"] }), 201);
       const v = await visitor();
       const runId = await ask(v, "just book");
       expect(await completed(runId)).toBe('Done: {"ok":"/ok/A-1"}');
       expect((await answer(runId)).tool_calls).toEqual([{ name: "book", title: "book", args: expect.stringMatching(/^[0-9a-f]{64}$/), isError: false, outcome: "done" }]);
-      // The export says what became of the call, not what the server keeps for itself.
+      // The export and webhooks say what became of the call, not what the server keeps for itself.
+      let sent: { payload: { body: string } } | undefined;
+      for (const end = Date.now() + 5000; !sent && Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
+        [sent] = await sql<{ payload: { body: string } }[]>`SELECT payload FROM jobs WHERE type = 'deliver_webhook' AND payload->>'body' LIKE ${`%${runId}%`}`;
+      }
+      expect(JSON.parse(sent!.payload.body).data.tools).toEqual([{ name: "book", isError: false, outcome: "done" }]);
+      await admin("DELETE", `/webhooks/${webhook.id}`);
       const exported = (await (await admin("GET", "/conversations/export?days=1")).text()).split("\n").filter(Boolean).map((l) => JSON.parse(l));
       expect(exported.find((c) => c.id === v.conv).messages.at(-1).tools).toEqual([{ name: "book", isError: false, outcome: "done" }]);
       expect(await completed(await ask(v, "what happened?"))).toBe('Seen: Done: {"ok":"/ok/A-1"}\n\n[Calls of this answer to other systems. Already done: book.]');
