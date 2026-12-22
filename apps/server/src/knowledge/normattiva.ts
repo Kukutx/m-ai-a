@@ -111,23 +111,6 @@ export function parseArticleUrn(ref: string): (LawArticleRequest & { date: strin
   return { act: { kind, number: m[5]!.toLowerCase(), year: Number(m[2]) }, article, annex: m[6] ? Number(m[6]) : null, commi: [], date: `${m[2]}-${m[3]}-${m[4]}` };
 }
 
-/** The act and article a link to the site opens («…/uri-res/N2Ls?urn:nir:stato:legge:1990-08-07;241~art2!vig=…»);
- * article null for the act's link; null for any other address. */
-export function linkedArticle(url: string): { actKey: string; article: string | null } | null {
-  let u = url;
-  try {
-    u = decodeURIComponent(url);
-  } catch {
-    // Not encoded as an address should be: read as written.
-  }
-  if (!/^https?:\/\/(?:www\.)?normattiva\.it\//i.test(u)) return null;
-  const urn = /urn:nir:[^!@\s()[\]]+/i.exec(u)?.[0];
-  if (!urn) return null;
-  const whole = !/~art/i.test(urn);
-  const p = parseArticleUrn(whole ? `${urn}~art1` : urn);
-  return p ? { actKey: actKeyOf(p.act.kind, p.act.number, p.act.year), article: whole ? null : p.article } : null;
-}
-
 /** The article a link to the site opens, as a request (its annex included); null for an act's link or any other address. */
 export function linkedRequest(url: string): LawArticleRequest | null {
   let u = url;
@@ -785,7 +768,6 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     read,
     references: italianLawReferences,
     parseRef: (ref) => parseArticleUrn(ref),
-    linkRef: linkedArticle,
     linkRequest: linkedRequest,
   };
 }

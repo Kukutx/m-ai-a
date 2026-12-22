@@ -134,8 +134,6 @@ export interface LawProvider {
   references(text: string): LawReference[];
   /** An act's key from an article reference the configuration holds (`ref`), or null when it cannot be read. */
   parseRef(ref: string): LawArticleRequest | null;
-  /** The act and article a link to the site opens (article null for the whole act), or null when it opens neither. */
-  linkRef(url: string): { actKey: string; article: string | null } | null;
   /** The article a link to the site opens, as a request to read it again (a follow-up); null for any other link. */
   linkRequest(url: string): LawArticleRequest | null;
 }

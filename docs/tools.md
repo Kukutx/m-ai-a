@@ -200,48 +200,11 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   the answer's `perConversation` and from the day's count (the previews' own) before anything is read.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
-  named by the organization's own pages («decreto 36/2023» without its kind: the decree read, or named by an own page or
-  an official page the sentence cites, with that number and year, never a law; else it is a shape, as «D.M. 37/2008»:
-  the page that names «37/2008» the same way, whose numbers back it); each number it gives (a deadline, an amount, in
-  digits or in Italian words such as «dieci»; a counting word from two to ten too, «servono due testimoni», «in tre
-  rate», «dei due terzi», except when it counts the things it names after an article, «le due parti», «i tre moduli»,
-  the passages it relies on name those things, and no unit or quantity word goes with it; number words of other
-  languages are not read) and each month it names
-  must be in the passages of the articles it names or cites, or in an own page that names that law. A sentence that
-  repeats what an article read says of another article keeps every word that turns or narrows it («non», «mai»,
-  «senza», «solo», «salvo», «entro», «dopo», «sempre», «anche», «fuori», «gratuito» …) only when that article's line
-  says it too, and what may, must or must not be done («può», «è ammesso» / «deve», «obbligatorio» / «è vietato», «non
-  può») or what is optional («facoltativo», never a duty nor a mere permission) only when a clause of that line says
-  the same of the same thing: an active modal by the verb it governs and its object, as the line says that verb of it
-  («può rifiutare l'accesso» stands on «il rifiuto … dell'accesso sono ammessi», «l'accesso può essere rifiutato» or
-  «può rifiutare o limitare l'accesso»; «può limitare il rifiuto» does not), anything else by what it is said of, every one
-  of the heads of its nearest noun phrase and those joined to it, or of what follows it («il rifiuto dell'accesso è
-  ammesso»; never a complement: «l'accesso è ammesso» does not stand on «il rifiuto … dell'accesso sono ammessi», nor
-  «l'accesso e il rifiuto sono ammessi», «il ricorso nonché il rifiuto», «il ricorso, come il rifiuto,»; none when
-  another noun phrase comes earlier in the clause, or in a relative clause, «chi riceve il rifiuto»; a passive modal's
-  subject may follow its participle, «può essere differito il rifiuto», and a noun with no article after the word is
-  one, «è ammesso ricorso»; a noun after a preposition, «avverso il rifiuto», never); each claim with
-  its own subject, in order; a modal of the line permits or obliges its verb, not its subject; a passive modal of the
-  sentence stands only on one of the line with the same verb and subject («va presentata», «va
-  sempre trasmessa», «vanno richiesti», «va, a pena di inammissibilità e decadenza, presentata» are one); a clause
-  that names no subject takes the one of the word or clause right before, its subject after the word included («è
-  consentito il differimento»), or the noun phrase that clause starts with («Il differimento è comunicato … e deve
-  essere notificato»), and none past it. «occorre», «bisogna», «è necessario», «è possibile», «è tenuto a», «ha
-  l'obbligo / la facoltà di» govern an infinitive as «deve», «può» do. What may or must be done is backed only when one
-  clause of the line says the same class, verb and object or subject; whatever the check cannot establish backs
-  nothing: an object pronoun with no object named («può limitarlo», «lo può differire», «lo consente»; «gli può
-  rifiutare l'accesso» is checked by «l'accesso», named right after its verb; every other pronoun, «lo», «ne», «glielo»,
-  «-lo» …, stays unknown even so, «lo può convocare il richiedente» may name its subject) or a «va» whose participle is not
-  found («va avanti fino alla decisione motivata», «va presso l'ufficio») in the line or the sentence, a line with no
-  word for what may be done («nel rispetto dei limiti» backs no «può essere limitato»), an active verb whose object is
-  not found. «non» turns
-  «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
-  whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
-  445/2000», «art. 7 del decreto 37/2008») is checked as the same article with the decree's kind; only a «decreto
-  N/YYYY» with no article that fits no decree read or named by the pages stands by its shape. A sentence that names and cites no law is left as it is, its numbers included; how many such sentences with
-  a number that the pages they cite do not state an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails
-  goes whole, with the list (bulleted or numbered) it introduces; the «taken from normattiva.it» sentence goes when no
-  law is left, unless its own words name or cite an article read (then it is law that stays); the answer then says, in the visitor's language,
+  named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
+  as «dieci»; number words of other languages are not read) and each month it names must be in the passages of the
+  articles it names or cites, or in an own page that names that law. A sentence that names and cites no law is left as
+  it is, its numbers included. A sentence that fails goes whole, with the list (bulleted or numbered) it introduces;
+  the «taken from normattiva.it» sentence goes when no law is left; the answer then says, in the visitor's language,
   that the text of the law it relied on was not found, with the link of the article it named when that was read. The
   same check runs however the run ends: a normal answer, a refusal, a failure half-way or a stop.
 - **What the check proves.** Only that each act, article, number and month a sentence gives appears in what was read.

@@ -25,7 +25,7 @@ import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../
 import { requestHandoff } from "./handoff.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
 import { LAW_TOOL, carriedLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, readEarlierLaw, type EarlierTurn } from "./lawArticles.js";
-import { LawHold, lawChecked, lawUncheckedNumbers, lawUnitVerdict } from "./lawCheck.js";
+import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, filesCharBudget, streamedMarks, toCitation, trimHistory, withAnswerLanguage, withoutCitationMarks } from "./prompt.js";
@@ -1096,8 +1096,6 @@ export class RunExecutor {
       if (lawProvider && !guardrail && !builtin && text.trim()) {
         const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
         if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
-        const unchecked = lawUncheckedNumbers(checked.text, { sources: cited ?? sources, provider: lawProvider });
-        if (unchecked) this.log.info({ run: job.runId, unchecked }, "law check left numbers no law names");
         text = checked.text;
       }
 

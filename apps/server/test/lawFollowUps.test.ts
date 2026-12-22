@@ -15,7 +15,7 @@ import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { Spacing, SpacingBusy, type LawArticleRequest, type LawProvider, type LawRead } from "../src/knowledge/lawTexts.js";
-import { articleFromHtml, italianLawReferences, linkedArticle, linkedRequest, normattivaProvider, parseArticleUrn, type NormattivaFetch } from "../src/knowledge/normattiva.js";
+import { articleFromHtml, italianLawReferences, linkedRequest, normattivaProvider, parseArticleUrn, type NormattivaFetch } from "../src/knowledge/normattiva.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
@@ -92,7 +92,6 @@ function stub(reads: Record<string, LawRead | "hang">): LawProvider {
     },
     references: italianLawReferences,
     parseRef: parseArticleUrn,
-    linkRef: linkedArticle,
     linkRequest: linkedRequest,
   };
 }
