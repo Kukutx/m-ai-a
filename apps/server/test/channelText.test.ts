@@ -205,6 +205,20 @@ describe("WhatsApp adapter", () => {
   });
 });
 
+describe("Channel fields", () => {
+  it("name, in every neededWith and onlyWith, another field of the same adapter and, with a value, one of its choices", () => {
+    for (const a of ADAPTERS)
+      for (const f of a.fields)
+        for (const w of [f.neededWith, f.onlyWith]) {
+          if (!w) continue;
+          const other = a.fields.find((x) => x.name === w.field);
+          expect(other, `${a.id}.${f.name}: ${w.field} is a field of ${a.id}`).toBeDefined();
+          expect(w.field, `${a.id}.${f.name}: another field`).not.toBe(f.name);
+          if (w.value !== undefined) expect(other?.options ?? [], `${a.id}.${f.name}: ${w.value} is a choice of ${w.field}`).toContain(w.value);
+        }
+  });
+});
+
 describe("Telegram adapter", () => {
   const c = conn({ apiBaseUrl: "https://api.telegram.org", groups: false, botUsername: "comune_example_bot", botId: "7000000001" }, { botToken: "123456:ABC", webhookSecret: "s3cret-token" });
 

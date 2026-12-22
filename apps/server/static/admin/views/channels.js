@@ -597,8 +597,12 @@ export function settingRows(adapter, c, write) {
   const savedMarks = new Map();
   // Generated values shown on request, hidden again after a save (it may make them anew).
   const generated = [];
-  // For each address field: the saved secrets that saving clears, as the address stands now (see moved).
+  // For each address field: the saved secrets that saving clears, as the address stands now (see moved), and what it
+  // takes again from a save's answer.
   const clearing = [];
+  const resaved = [];
+  // Fields needed only with another setting's value: [field, control, its label's text, label].
+  const depends = [];
   const row = (f) => {
     const [label, help] = fieldText(f, adapter.id);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
@@ -638,15 +642,27 @@ export function settingRows(adapter, c, write) {
     // An address moved to another origin: the saved secrets sent there are cleared on saving unless typed again (said here first).
     const moved = f.kind === "url" && write ? h("p", { class: "small warn", style: "margin:0", "aria-live": "polite", hidden: true }) : null;
     if (moved) {
-      const saved = originOf(String(value ?? ""));
-      const cleared = adapter.fields.filter((x) => x.kind === "secret" && c?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
+      // As the server reads them: the address saved (its default when saved empty) and the saved secrets sent there,
+      // taken again from each save's answer (markSaved), so a later save is judged against what it replaces.
+      let saved = "";
+      let cleared = [];
+      const fromSaved = (conn) => {
+        saved = originOf(String(conn?.settings?.[f.name] ?? f.default ?? ""));
+        cleared = adapter.fields.filter((x) => x.kind === "secret" && conn?.secrets?.[x.name] && (x.sentTo ? x.sentTo.includes(f.name) : true));
+      };
+      fromSaved(c);
       const movedNow = () => originOf(input.value.trim() || String(f.default ?? "")) !== saved;
+      const say = () => {
+        moved.hidden = !cleared.length || !movedNow();
+        moved.textContent = moved.hidden ? "" : tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
+      };
       // Read by the window: a secret cleared on saving is not counted as there.
       clearing.push(() => (movedNow() ? cleared.map((x) => x.name) : []));
-      input.addEventListener("input", () => {
-        moved.hidden = !cleared.length || !movedNow();
-        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
+      resaved.push((conn) => {
+        fromSaved(conn);
+        say();
       });
+      input.addEventListener("input", say);
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
     // One flat list: a list inside it would be printed as text (a link as its address).
@@ -656,6 +672,8 @@ export function settingRows(adapter, c, write) {
     if (f.kind === "secret" && f.required && !f.onlyWith) input.required = !c?.secrets?.[f.name];
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
+    // Needed by another setting's value: named as required or optional as that setting stands (see needs).
+    if (f.neededWith && shown.firstChild?.nodeType === Node.TEXT_NODE) depends.push([f, input, shown.firstChild, label]);
     return [shown, moved];
   };
   // A field used only with one choice of another (a header for one way of checking calls) shows only with it.
@@ -682,10 +700,20 @@ export function settingRows(adapter, c, write) {
       if (saved) input.required = false;
       input.setAttribute("placeholder", saved ? "••••••••" : "");
     }
+    for (const f of resaved) f(conn);
   };
   /** The saved secrets that saving the form as it stands would clear (an address moved to another origin). */
   const clearedNow = () => clearing.flatMap((f) => f());
-  return { rows, inputs, markSaved, clearedNow };
+  /** Names each field needed only with another setting's value as required or optional, by `needed` (its names now). */
+  const needs = (needed) => {
+    for (const [f, input, text, label] of depends) {
+      const now = needed.includes(f.name);
+      text.data = now ? label : optionalText(f, label);
+      if (now) input.setAttribute("aria-required", "true");
+      else input.removeAttribute("aria-required");
+    }
+  };
+  return { rows, inputs, markSaved, clearedNow, needs };
 }
 
 /**
@@ -696,7 +724,7 @@ export function settingRows(adapter, c, write) {
 function connectionForm(w, c, assistants, adapters, at = null) {
   const write = allowed("config:write");
   const adapter = adapters.find((a) => a.id === c?.provider) ?? adapters[0];
-  const { rows, inputs, markSaved, clearedNow } = settingRows(adapter, c, write);
+  const { rows, inputs, markSaved, clearedNow, needs } = settingRows(adapter, c, write);
   const assistant = h("select", { name: "assistant" }, assistants.map((a) => h("option", { value: a.id, selected: a.id === w.assistantId, text: a.name })));
   const privacy = h("input", { name: "privacyUrl", type: "url", value: w.theme?.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") });
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
@@ -963,12 +991,18 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
-  // Off: «Switch on» turns primary as the required fields are typed (it saves first), quiet again if one is emptied; the
-  // line above names what is still missing now, and goes when nothing is; a field marked as missing loses its mark once
-  // it is no longer. Secrets the server cannot read count as missing until entered again.
-  if (switchOn && !c.enabled) {
+  // A field needed by another setting is named required or optional as that setting stands. Off, also: «Switch on»
+  // turns primary as the required fields are typed (it saves first), quiet again if one is emptied; the line above names
+  // what is still missing now, and goes when nothing is; a field marked as missing loses its mark once it is no longer.
+  // Secrets the server cannot read count as missing until entered again. Once at opening too: what the server makes
+  // itself (a simulator's secret it could not read) is never to type, so a channel lacking only that is ready.
+  if (write) {
+    const off = switchOn && !c.enabled;
     const follow = () => {
-      const missing = requiredNow().filter((n) => !filled(n));
+      const required = requiredNow();
+      needs(required);
+      if (!off) return;
+      const missing = required.filter((n) => !filled(n));
       switchOn.classList.toggle("primary", !missing.length);
       missingLine.hidden = !missing.length;
       // Empty when nothing is missing: the button still points at it (aria-describedby).
@@ -982,6 +1016,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     };
     form.addEventListener("input", follow);
     form.addEventListener("change", follow);
+    follow();
   }
   const dlg = modal(write ? tx("Edit {0}", w.name) : w.name, form, { wide: true });
   // Opened by a row's «Switch on» with fields to fill in: the first of them, marked, as the window's own button shows it.

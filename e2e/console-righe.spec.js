@@ -211,12 +211,16 @@ test("Analytics' top questions: what «Add» does said once under the title, no 
   }
 });
 
-/** A schedule with two special days, one closed and one with a range, as the page reads it (answered here). */
-async function hoursWithSpecialDays(page) {
+/**
+ * A schedule with two special days, one closed and one with a range, as the page reads it (answered here); `more`:
+ * that many closed days after them.
+ */
+async function hoursWithSpecialDays(page, more = 0) {
   const weekly = { mon: [{ from: "09:00", to: "13:00" }, { from: "14:00", to: "17:30" }], tue: [{ from: "09:00", to: "17:00" }], wed: [], thu: [], fri: [], sat: [], sun: [] };
   const exceptions = [
     { date: "2026-12-25", yearly: true, ranges: [], note: "Christmas" },
     { date: "2026-12-31", yearly: false, ranges: [{ from: "09:00", to: "12:00" }], note: "" },
+    ...Array.from({ length: more }, (_, i) => ({ date: `2027-0${i + 1}-15`, yearly: false, ranges: [], note: "" })),
   ];
   await page.route("**/v1/admin/operator-hours", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { hours: { timeZone: "Europe/Rome", weekly, exceptions, outsideHours: "contact", message: null }, status: null } }) : route.fallback()));
 }
@@ -322,27 +326,46 @@ test("Operator hours: a range that overlaps another is refused with its day and 
   await expect(second.locator("xpath=following-sibling::*[1]")).toContainText("overlaps another range");
 });
 
-test("Operator hours: a special day saved without its date says so right under the date, at 1526, 1024 and 390 px", async ({ page }) => {
-  await hoursWithSpecialDays(page);
+test("Operator hours: a special day saved without its date says so right under the date, the date and its message in sight, five days, at 1526, 1024 and 390 px", async ({ page }) => {
+  // Five special days, the last added without its date: on a phone the group is taller than the window, and its name
+  // («Special days») far above the date.
+  await hoursWithSpecialDays(page, 2);
   await page.setViewportSize({ width: 1526, height: 900 });
   await signIn(page);
   await openPage(page, "hours");
   await shownPage(page).getByRole("button", { name: "Add a special day" }).click();
   const date = shownPage(page).locator("input[type=date]").last();
+  await expect(shownPage(page).locator(".hours-special")).toHaveCount(5);
   await expect(date).toHaveValue("");
-  for (const width of [1526, 1024, 390]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const [width, height] of [[1526, 900], [1024, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    // From the page's top, the date out of sight and not focused: the console brings it into view.
+    await date.evaluate((el) => {
+      el.blur();
+      let s = el.parentElement;
+      while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+      (s ?? document.scrollingElement).scrollTop = 0;
+    });
     // The browser refuses the empty date: nothing is sent.
     await shownPage(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(date).toHaveAttribute("aria-invalid", "true");
+    await expect(date).toBeFocused();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const at = await date.evaluate((el) => {
       const msg = document.getElementById(el.dataset.errorId) ?? el.closest(".hours-special").querySelector("[data-field-error]");
       const [d, m] = [el.getBoundingClientRect(), msg.getBoundingClientRect()];
-      return { left: Math.round(m.left - d.left), below: Math.round(m.top - d.bottom) };
+      // The window less what stays over it: the phone's bar at the top, the form's bar at the bottom.
+      const bar = document.querySelector(".mobilebar");
+      const top = bar && getComputedStyle(bar).display !== "none" ? bar.getBoundingClientRect().bottom : 0;
+      const foot = el.closest("form")?.querySelector(".save-bar");
+      const end = foot && getComputedStyle(foot).position === "sticky" ? foot.getBoundingClientRect().top : innerHeight;
+      return { left: Math.round(m.left - d.left), below: Math.round(m.top - d.bottom), top: Math.round(d.top - top), end: Math.round(end - m.bottom) };
     });
     expect(at.left, `${width} px: from the date's left edge`).toBe(0);
     expect(at.below, `${width} px: right under the date`).toBeGreaterThanOrEqual(0);
     expect(at.below, `${width} px: right under the date`).toBeLessThanOrEqual(8);
+    expect(at.top, `${width} px: the date below the window's top`).toBeGreaterThanOrEqual(0);
+    expect(at.end, `${width} px: its message above the window's foot`).toBeGreaterThanOrEqual(0);
   }
 });
 
@@ -695,17 +718,27 @@ test("Channels: what a setting requires is counted as the window is typed: the s
     const on = dlg.getByRole("button", { name: "Switch on" });
     const line = dlg.locator("p.bad", { hasText: "To fill in before switching on" });
     await expect(on).toHaveClass(/primary/);
-    // The line is what the button is described by.
-    await expect(on).toHaveAttribute("aria-describedby", await line.evaluate((p) => p.id));
+    // The line is what the button is described by, empty while nothing is missing.
+    await expect(on).toHaveAttribute("aria-describedby", `missing-${ch.widget.id}`);
+    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    // Its label says whether the app secret is needed, as the line counts it.
+    const appSecret = dlg.locator('input[name="secrets.appSecret"]');
+    const named = () => appSecret.evaluate((el) => el.closest("label").firstChild.data);
+    await expect.poll(named).toBe("App secret (optional)");
+    await expect(appSecret).not.toHaveAttribute("aria-required");
     // Meta's signature chosen: the app secret is needed now.
     const how = dlg.locator('select[name="settings.verification"]');
     await how.evaluate((s) => (s.closest("details").open = true));
     await how.selectOption("signature");
     await expect(on).not.toHaveClass(/primary/);
     await expect(line).toHaveText("To fill in before switching on: App secret");
+    await expect.poll(named).toBe("App secret");
+    await expect(appSecret).toHaveAttribute("aria-required", "true");
     await how.selectOption("header");
     await expect(on).toHaveClass(/primary/);
     await expect(line).toBeHidden();
+    await expect.poll(named).toBe("App secret (optional)");
+    await expect(appSecret).not.toHaveAttribute("aria-required");
     // A template without its language: the language is needed; emptied, no more.
     const template = dlg.locator('input[name="settings.reopenTemplate"]');
     await template.fill("riapri_chat");
@@ -773,6 +806,96 @@ test("Channels: secrets the server cannot read are to enter again; what it makes
     await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token");
     await expect(on).toHaveClass(/primary/);
     await expect(line).toBeHidden();
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a moved provider address names the saved secrets it clears, judged against the address last saved, both ways", async ({ page, request }) => {
+  // Instagram's two hosts, both allowed in production: another origin. Saved with its token and without its app secret,
+  // «Switch on» saves, then stops at the app secret with the window open.
+  const ch = await channelWith(request, "instagram", { settings: { accountId: "17841400000000000" }, secrets: { accessToken: "righe-test-token" } });
+  expect(ch.missing).toEqual(["appSecret"]);
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const line = dlg.locator(`#missing-${ch.widget.id}`);
+    const address = dlg.locator('input[name="settings.apiBaseUrl"]');
+    await address.evaluate((el) => (el.closest("details").open = true));
+    const warn = dlg.locator("p.warn", { hasText: "With this address" });
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    // Before a save: another origin clears the saved token, so it is to enter again; back to the default, kept.
+    await address.fill("https://graph.facebook.com");
+    await expect(warn).toBeVisible();
+    await expect(warn).toContainText("Access token");
+    await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
+    await address.fill("");
+    await expect(warn).toBeHidden();
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    // Saved with the moved address and its token typed again: that address is the saved one now, and the token kept.
+    await address.fill("https://graph.facebook.com");
+    await dlg.locator('input[name="secrets.accessToken"]').fill("righe-test-token-2");
+    await on.click();
+    await expect(dlg.locator('input[name="secrets.appSecret"]')).toHaveAttribute("aria-invalid", "true");
+    await expect(warn).toBeHidden();
+    await expect(line).toHaveText("To fill in before switching on: App secret");
+    await address.fill("https://graph.facebook.com/");
+    await expect(warn).toBeHidden();
+    // The old address typed back moves it again: the server would clear the token just saved, so it says so.
+    await address.fill("https://graph.instagram.com");
+    await expect(warn).toBeVisible();
+    await expect(warn).toContainText("Access token");
+    await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
+    await address.fill("");
+    await expect(warn).toBeVisible();
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a provider address saved empty is its default: not moved, nothing cleared, «Switch on» the main action", async ({ page, request }) => {
+  const ch = await channelWith(request, "whatsapp", { settings: { phoneNumberId: "1234567890", verification: "header", apiBaseUrl: null }, secrets: { accessToken: "righe-test-token" } });
+  expect(ch.missing).toEqual([]);
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    const on = dlg.getByRole("button", { name: "Switch on" });
+    const address = dlg.locator('input[name="settings.apiBaseUrl"]');
+    await address.evaluate((el) => (el.closest("details").open = true));
+    await expect(on).toHaveClass(/primary/);
+    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    await address.fill("https://graph.facebook.com");
+    await expect(dlg.locator("p.warn", { hasText: "With this address" })).toBeHidden();
+    await expect(on).toHaveClass(/primary/);
+  } finally {
+    await ch.done();
+  }
+});
+
+test("Channels: a simulator whose only unreadable secret is the one the server makes: «Switch on» the main action, nothing named or marked", async ({ page, request }) => {
+  const ch = await channelWith(request, "simulator", {});
+  try {
+    await page.route(`**/v1/admin/widgets/${ch.widget.id}/channel`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: { ...json, secretsUnreadable: true, secrets: {}, missing: ["secret"] } });
+    });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await signIn(page);
+    await openPage(page, "channels");
+    await shownPage(page).locator("tr", { hasText: ch.name }).getByRole("button", { name: "Set up" }).click();
+    const dlg = page.locator("dialog[open]");
+    await expect(dlg.getByRole("button", { name: "Switch on" })).toHaveClass(/primary/);
+    await expect(dlg.locator(`#missing-${ch.widget.id}`)).toBeHidden();
+    await expect(dlg.locator("[aria-invalid]")).toHaveCount(0);
   } finally {
     await ch.done();
   }
