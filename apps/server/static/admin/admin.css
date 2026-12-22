@@ -1479,11 +1479,12 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-beside,
   .card>table.stacked:not(.cv-list):first-child>tbody>tr:first-child>.row-name>.row-head{margin-top:calc(-1*var(--space-2))}
   .card>table.stacked:not(.cv-list):last-child>tbody>tr:last-child:not(.open)>.row-name>.row-head{margin-bottom:calc(-1*var(--space-2))}
-  /* Pressed or focused, the head is drawn a little wider than its text, into the card's edge. */
-  button.row-head{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px;cursor:pointer}
-  button.row-head:active{background:var(--hover)}
-  button.row-head:focus-visible{outline-offset:-2px}
-  button.row-head::after{content:"";position:absolute;inset-inline-end:12px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+  /* Pressed or focused, the head is drawn a little wider than its text; it takes no more room for that, so what holds
+     the list (a part of a dialog without an edge of its own) does not scroll sideways. */
+  button.row-head{cursor:pointer}
+  button.row-head:active{background:var(--hover);box-shadow:-6px 0 0 var(--hover),6px 0 0 var(--hover)}
+  button.row-head:focus-visible{outline-offset:2px}
+  button.row-head::after{content:"";position:absolute;inset-inline-end:6px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
   tr.open>td>button.row-head::after{transform:translateY(4px) rotate(-135deg)}
   .row-head-name{min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
   /* The arrow's room is on the name's line only: what is said of the row under it is as wide as the row. */
