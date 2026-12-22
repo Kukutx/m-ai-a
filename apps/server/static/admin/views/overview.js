@@ -5,6 +5,7 @@ import { csvSeparator } from "./answers.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
 import { quickStart } from "./quickstart.js";
+import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 
 export async function overview(main) {
@@ -29,6 +30,8 @@ export async function overview(main) {
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
   const exportFrom = { from: ov.current.from, tz: shownZone };
+  // A new installation asks its language and the organization's name first, once.
+  const first = await firstRunCard();
   const setup = allowed("config:read") ? await setupCard(models).catch(() => null) : null;
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
@@ -74,6 +77,7 @@ export async function overview(main) {
   const can = (perm) => allowed(perm);
   main.append(
     ...present(
+      first,
       h(
         "div",
         { class: "row", style: "margin-bottom:12px" },

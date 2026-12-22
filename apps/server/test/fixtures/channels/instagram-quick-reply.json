@@ -1,0 +1,21 @@
+{
+  "object": "instagram",
+  "entry": [
+    {
+      "id": "17840000000000001",
+      "time": 1502905976963,
+      "messaging": [
+        {
+          "sender": { "id": "1250000000000001" },
+          "recipient": { "id": "17840000000000001" },
+          "timestamp": 1502905976377,
+          "message": {
+            "quick_reply": { "payload": "c_AbCdEfGhIjKl" },
+            "mid": "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOlF1aWNrUmVwbHkwMDAx",
+            "text": "Sì"
+          }
+        }
+      ]
+    }
+  ]
+}

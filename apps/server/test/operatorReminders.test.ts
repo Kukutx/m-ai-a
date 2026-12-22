@@ -288,7 +288,8 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
 
   it("requests nobody can be reminded of never hold up a newer one, in any organization", async () => {
     // Each kind alone fills a round (200): reminded already, opened, waiting since before the person turned it on, on a
-    // site the only person does not work on, and an organization outside its operator hours.
+    // site the only person does not work on, in a group whose member may answer it without the reminder on (alerts go to
+    // that member alone), and an organization outside its operator hours.
     const u = await remindedPerson();
     await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${u.id}`;
     const reminded = await manyWaiting(200, 30);
@@ -301,6 +302,11 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
       SELECT ${u.id}, id, tenant_id, now() FROM conversations WHERE id = ANY(${opened})`;
     await manyWaiting(200, 90);
     await manyWaiting(200, 30, siteB);
+    const member = await t.user("agent");
+    const team = `team_${Date.now()}`;
+    await t.sql`INSERT INTO teams (id, tenant_id, name) VALUES (${team}, ${t.tenantId}, ${team})`;
+    await t.sql`INSERT INTO team_members (tenant_id, team_id, user_id) VALUES (${t.tenantId}, ${team}, ${member.id})`;
+    await t.sql`UPDATE conversations SET team_id = ${team} WHERE id = ANY(${await manyWaiting(200, 30)})`;
     const other = await otherOrg();
     const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
     const closed = days[(new Date().getUTCDay() + 3) % 7]!;

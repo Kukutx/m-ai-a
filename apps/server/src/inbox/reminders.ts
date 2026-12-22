@@ -20,8 +20,9 @@ import type { Sql } from "../db/pool.js";
 import { INBOX_WAITING, operatorHoursOf } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
 import { sendFailure, sendOrError, type Mailer } from "../lib/mail.js";
+import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { hoursStatus } from "../runs/hours.js";
-import { alertRecipients, answersOnSite } from "./alerts.js";
+import { alertedOf, alertRecipients } from "./alerts.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -72,6 +73,7 @@ export interface DueRequest {
   widget_id: string;
   mode: string;
   assignee_id: string | null;
+  team_id: string | null;
   site: string;
   organisation: string;
   /**
@@ -116,10 +118,10 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
   // Due, and someone can still be reminded of it (unreadBy's rule): with the reminder on since before it waited, not
   // held back after a refusal, may answer on that site, not opened nor reminded of it since. Organizations take turns.
   const due = await sql<DueRequest[]>`
-    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, c.queued_at, w.name AS site, t.name AS organisation,
+    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, c.team_id, c.queued_at, w.name AS site, t.name AS organisation,
       row_number() OVER (PARTITION BY c.tenant_id ORDER BY c.queued_at, c.id) AS turn
     FROM (
-      SELECT id, tenant_id, widget_id, mode, assignee_id, date_trunc('milliseconds', GREATEST(handoff_at, handoff_released_at)) AS queued_at
+      SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, date_trunc('milliseconds', GREATEST(handoff_at, handoff_released_at)) AS queued_at
       FROM conversations
       WHERE ${sql.unsafe(INBOX_WAITING)} AND tenant_id = ANY(${open})
     ) c
@@ -134,7 +136,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
         JOIN console_users u ON u.id = r.user_id AND u.tenant_id = r.tenant_id
         LEFT JOIN operator_reads o ON o.user_id = r.user_id AND o.conversation_id = c.id
         WHERE r.tenant_id = c.tenant_id AND r.since < c.queued_at AND ${sql.unsafe(NOT_HELD_BACK)}
-          AND ${answersOnSite(sql, sql`c.widget_id`)}
+          AND ${alertedOf(sql)}
           AND (o.read_at IS NULL OR o.read_at < c.queued_at)
           AND (o.reminded_at IS NULL OR o.reminded_at < c.queued_at))
     ORDER BY turn, c.queued_at, c.id
@@ -154,6 +156,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
 
   let sent = 0;
   let refused = 0;
+  const zones = new Map<string, string>();
   // Those with no recent failure first, so people whose e-mail keeps failing never stop a round before them (and an
   // outage is noticed at the first of them).
   for (const [userId, person] of [...people].sort(([, a], [, b]) => Number(a.failed) - Number(b.failed))) {
@@ -161,10 +164,14 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     const claimed: DueRequest[] = [];
     for (const req of person.requests) if (await claimReminder(sql, userId, req, stamp)) claimed.push(req);
     if (!claimed.length) continue;
+    // Times in the organization's zone, as the console's other e-mails (lib/orgTimeZone.ts).
+    const tenant = claimed[0]!.tenant_id;
+    if (!zones.has(tenant)) zones.set(tenant, await teamTimeZone(sql, tenant));
     const text = mailText(
       {
         kind: "waiting",
         organisation: person.organisation,
+        zone: zones.get(tenant)!,
         requests: claimed.map((r) => ({ site: r.site, since: r.queued_at })),
         url: reminderLink(cfg.PUBLIC_BASE_URL, claimed.length === 1 ? claimed[0]!.id : null),
       },

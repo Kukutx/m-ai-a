@@ -1,3 +1,4 @@
+import { keepErasure, lockAddress } from "../../channels/erasure.js";
 import { FORGET_TOOL, REMEMBER_TOOL } from "../../memory/memories.js";
 import { PLAYBOOK_TOOL } from "../../playbooks/playbooks.js";
 import { LAW_TOOL } from "../../runs/lawArticles.js";
@@ -24,6 +25,8 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleFramePatch,
+  ConsoleFrameView,
   ConsoleThemePatch,
   ConsoleThemeView,
   SignInPagePatch,
@@ -64,6 +67,7 @@ import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../.
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { mascotPictures } from "../../lib/mascotLook.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -78,7 +82,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { AUDIT_SEARCH_WINDOW, listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -376,8 +380,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
 
   // ------------------------------------------------------------------ settings
   const readSettings = async (tenantId: string): Promise<TenantSettings> => {
-    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null }[]>`
-      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours FROM tenants WHERE id = ${tenantId}`;
+    const [t] = await sql<{ retention_days: number | null; daily_token_budget: number | null; weekly_digest: boolean; console_brand: unknown; local_passwords: boolean; inbox_stale_hours: number | null; mail_reply: boolean }[]>`
+      SELECT retention_days, daily_token_budget, weekly_digest, console_brand, local_passwords, inbox_stale_hours, mail_reply FROM tenants WHERE id = ${tenantId}`;
     return {
       retentionDays: t?.retention_days ?? null,
       dailyTokenBudget: t?.daily_token_budget ?? null,
@@ -387,6 +391,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       brand: toBrand(t?.console_brand),
       localPasswords: t?.local_passwords ?? true,
       inboxStaleHours: t?.inbox_stale_hours ?? DEFAULT_STALE_HOURS,
+      mailReply: t?.mail_reply ?? true,
     };
   };
   route(app, { method: "get", path: "/v1/admin/settings", tag: A, summary: "Tenant settings", auth: "admin", response: { status: 200, schema: TenantSettings } },
@@ -407,6 +412,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       if (body.dailyTokenBudget !== undefined) set.daily_token_budget = body.dailyTokenBudget;
       if (body.weeklyDigest !== undefined) set.weekly_digest = body.weeklyDigest;
       if (body.inboxStaleHours !== undefined) set.inbox_stale_hours = body.inboxStaleHours;
+      if (body.mailReply !== undefined) set.mail_reply = body.mailReply;
       const brand = body.brand;
       await sql.begin(async (tx) => {
         if (body.retentionDays !== undefined) {
@@ -518,7 +524,41 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
+  // The frame around both consoles (not the sign-in page): one for the installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-frame", tag: A, summary: "The consoles' frame",
+      description:
+        "A band on top, the content in a box on a background picture and a footer, around both consoles (1.0.55; the sign-in page never shows it); off " +
+        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page. " +
+        "Another organization's frame (saved while it was the only one, or by one since deleted) is answered as the empty frame, with no author.",
+      auth: "admin", response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c) => {
+      const stored = await readConsoleFrame(sql);
+      const editable = await tenantMayChangeVendor(sql, platformApi);
+      if (frameShownTo(stored, tid(c))) return c.json(consoleFrameView(readyFrame(stored), editable, tid(c)));
+      // Nothing of another organization's frame: not its texts, nor its pictures' addresses (which serve them while it is off).
+      return c.json(consoleFrameView(readyFrame({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, updatedByTenant: null }), editable, tid(c)));
+    });
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-frame", tag: A, summary: "Change the consoles' frame",
+      description:
+        "Fields left out stay as they are; `null` clears one. Pictures are PNG, JPEG or WebP `data:` URLs: the background ones up to 512 KB, " +
+        "logos up to 100 KB once decoded (400, `reason`: `image_type`, `image_size`, `image_invalid`). `bandColor` must carry white text at 4.5:1 " +
+        "(`band_contrast`); a logo needs its name (`logo_name`). 403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the frame of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleFrame(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the frame is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(consoleFrameView(readyFrame(saved), true, tid(c)));
+    });
+
   // ----------------------------------------------------------------- audit log
+  // Entries recorded under a former SECRET_KEY are found while it is in SECRET_KEY_PREVIOUS.
+  const subjectKeys = [s.cfg.SECRET_KEY, ...s.cfg.SECRET_KEY_PREVIOUS].map(auditSubjectKey);
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
     cursor: z.string().max(64).optional(),
@@ -540,7 +580,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
-      const page = await listAudit(sql, tid(c), query);
+      const page = await listAudit(sql, tid(c), query, subjectKeys);
       return c.json({ items: page.items.map(toAuditEvent), nextCursor: page.nextCursor });
     });
 
@@ -556,18 +596,31 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "delete", path: "/v1/admin/subjects/{subjectId}", tag: A, summary: "Erase all data of one visitor or user",
       description:
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
-        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too.",
+        "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
+        "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back.",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
       const subjectId = param(c, "subjectId");
       const thread = threadOfSubject(subjectId);
-      const [rows, memories, threads] = await sql.begin(async (tx) => [
-        await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
-        // Its incoming and outgoing rows go with it (cascade).
-        thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
-      ]);
+      const [rows, memories, threads] = await sql.begin(async (tx) => {
+        // A person on a channel (1.0.55): their address is held while they are erased, and stays erased as after the
+        // chat command (channels/erasure.ts): what the provider delivers again does not bring them back.
+        const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
+        if (person) await lockAddress(tx, person.widget_id, person.address);
+        const erased = [
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          // Its incoming and outgoing rows go with it (cascade).
+          thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
+        ] as const;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`;
+        // Its links to the other ids of its tab (1.0.55), either way.
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
+        if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
+        return erased;
+      });
       return c.json({ deletedConversations: rows.length, deletedMemories: memories.length, ...(thread ? { deletedChannelThreads: threads.length } : {}) });
     });
 
