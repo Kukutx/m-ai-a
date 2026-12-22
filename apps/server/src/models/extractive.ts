@@ -1,4 +1,5 @@
 import { messages } from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
 import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { quotablePassages } from "../knowledge/relevance.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "./types.js";
@@ -54,14 +55,14 @@ export class ExtractiveChat implements ChatModel {
           .flatMap((s) => (s.matched ? [{ s, at: s.matched }, ...(s.alsoMatched ? [{ s, at: s.alsoMatched }] : [])] : [{ s, at: s.verified ? { heading: s.title, content: answerPart(s) } : s }]))
           .slice(0, 3);
     const top = alone ? [best] : [...new Set(parts.map((x) => x.s))];
-    const t = messages(req.language);
+    const t = messages(req.language, req.address);
     let text: string;
     if (alone) {
       text = `${answerPart(best)} [${best.index}]`;
     } else if (top.length === 0) {
       text = t.extractiveNothing;
     } else {
-      const quoted = parts.map(({ s, at }) => `**${at.heading ?? s.title}** [${s.index}]\n\n${summarize(at.content, 420)}`);
+      const quoted = parts.map(({ s, at }) => `**${withPageNames(at.heading ?? s.title, req.language)}** [${s.index}]\n\n${summarize(at.content, 420)}`);
       text = `${t.extractiveIntro}\n\n${quoted.join("\n\n")}`;
     }
     // What it cites, as a copy may stand in for a passage under its number.

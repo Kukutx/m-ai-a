@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { isOriginAllowed } from "../src/auth/origin.js";
 import { forwardedClientIp } from "../src/http/middleware.js";
 import { verifyUserToken } from "../src/auth/userToken.js";
-import { chunkText } from "../src/knowledge/chunk.js";
+import { chunkText, pdfPageHeading } from "../src/knowledge/chunk.js";
 import { extractPage, pageTitle, parseSitemap } from "../src/knowledge/html.js";
 import { isPrivateAddress, safeFetch } from "../src/knowledge/safeFetch.js";
 import { queryTokens, searchTokens, stem, termMatches, toTsQuery } from "../src/knowledge/tokenize.js";
@@ -1421,6 +1421,9 @@ describe("answer language", () => {
     const text = await run("it", [both, other, third]);
     expect(text).toContain("**Mensa › Costi** [1]\n\nUn pasto costa 4 euro.\n\n**Mensa › A chi è rivolto** [1]\n\nAi genitori.\n\n**Trasporto** [2]");
     expect(text).not.toContain("Pre scuola");
+    // A PDF page in a quoted heading is named in the run's language.
+    const page = { ...passage, title: "Regolamento", matched: { heading: `Regolamento › ${pdfPageHeading(4)}`, content: "Le domande si presentano entro marzo." } };
+    expect(await run("it", [page])).toContain("**Regolamento › Pagina 4** [1]");
   });
 
   it("quotes a table's rows as sentences, and a verified answer further down without the other ways its question is asked", async () => {
