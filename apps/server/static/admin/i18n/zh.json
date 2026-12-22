@@ -881,6 +881,7 @@
 "I have saved them": "我已保存",
 "The current password or code is wrong.": "当前密码或验证码错误。",
 "You are signed in with an admin key: it has no account of its own.": "你使用管理员密钥登录：该密钥没有自己的账户。",
+"You work here for the provider: your own password and two-step verification are in the provider's console.": "你在这里代表服务商工作：你自己的密码和两步验证在服务商的控制台中管理。",
 "Password and two-step verification": "密码和两步验证",
 "Your organization's sign-in service handles your password and two-step verification.": "你的密码和两步验证由你所在组织的登录服务管理。",
 "Current password": "当前密码",

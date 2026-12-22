@@ -23,16 +23,91 @@ const actions = (page) =>
         }),
     ), PAGE);
 
-/** A webhook, so its list has a row; removed after the test. */
-async function withWebhook(page, run) {
-  const res = await page.request.post("/v1/admin/webhooks", { headers: headers(), data: { url: "https://hooks.example.com/row", events: ["handoff.requested"] } });
-  expect(res.status(), await res.text()).toBe(201);
+/** The admin API, as the seeded key. */
+async function admin(page, method, path, data) {
+  const res = await page.request.fetch(`/v1/admin${path}`, { method, headers: headers(), data });
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+  return res.status() === 204 ? null : res.json();
+}
+
+/** Two webhooks, one with a long address and a description, one switched off; removed after the test. */
+async function withWebhooks(page, run) {
+  const made = [];
   try {
+    const add = async (data) => made.push((await admin(page, "POST", "/webhooks", data)).webhook);
+    await add({ url: "https://hooks.example.com/integrations/citizen-requests/new-request-for-a-person", description: "The requests of the citizens, to the register", events: ["handoff.requested"] });
+    await add({ url: "https://hooks.example.com/b", events: ["handoff.requested", "source.synced"] });
+    await admin(page, "PATCH", `/webhooks/${made[1].id}`, { enabled: false });
     await run();
   } finally {
-    await page.request.delete(`/v1/admin/webhooks/${(await res.json()).id}`, { headers: headers() });
+    for (const { id } of made) await admin(page, "DELETE", `/webhooks/${id}`);
   }
 }
+
+/** A question as long as people write them (200 characters). */
+const QUESTION = "Good morning, I have to renew the electronic identity card of my underage son, who lives abroad: how much is it, which documents do I need and can I book an appointment during the Christmas holidays, please?";
+
+/**
+ * A row of real size in every list a test can fill, removed after it: long names, a long address, two models. Runs `run`
+ * with the pages that have one.
+ */
+async function withLongRows(page, run) {
+  const made = [];
+  const add = async (path, data, id = (x) => x.id) => {
+    const x = await admin(page, "POST", path, data);
+    made.push(`${path}/${id(x)}`);
+    return x;
+  };
+  const tag = Date.now().toString(36);
+  try {
+    const assistant = await add("/assistants", { name: "Assistant of the registry office and of the services to families" });
+    await add("/widgets", { name: "Portal of the online services, with a long name", assistantId: assistant.id, allowedOrigins: ["https://services.municipality.example.org", "https://bookings.municipality.example.org"] }, (x) => x.widget.id);
+    await add("/widgets", { kind: "channel", name: "Messages of the registry office on the phone", assistantId: assistant.id, defaultLocale: "en" }, (x) => x.widget.id);
+    await add("/sources", { name: "Pages of the municipality's website about identity documents", type: "manual", url: null, access: ["public"], maxPages: 1 });
+    await add("/actions", { name: `rows_${tag}`, title: "State of a building permit handed in at the front desk", description: "Finds a permit by its number.", method: "GET", url: "https://api.example.com/permits/state" });
+    await add("/playbooks", { name: `rows-${tag}`, title: "Enrolment in the school canteen and its reductions", description: "When someone asks about the canteen.", instructions: "1. Ask for the school." });
+    await add("/mcp-servers", { name: `rows${tag.slice(-5)}`, title: "Land register and building permits", url: "http://127.0.0.1:9/mcp" });
+    await add("/users", { email: `rows-${tag}@municipality.example.com`, name: "Maria Giovanna Bonaventura of the registry office", role: "agent" });
+    for (const name of ["Office for relations with the public and registry", "Taxes"]) await add("/teams", { name: `${name} ${tag}`, description: "Requests of the front desk", memberIds: [] });
+    for (const title of ["Opening hours of the front desk during the holidays", "What to bring"]) await add("/saved-replies", { title: `${title} ${tag}`, body: "The front desk is open from Monday to Friday.", personal: false });
+    const suite = await add("/evals", { name: `Rows ${tag}`, assistantId: assistant.id });
+    await admin(page, "POST", `/evals/${suite.id}/cases`, { cases: [{ question: QUESTION }, { question: "When is it open?" }] });
+    const at = "2026-12-20T08:00:00Z";
+    const insights = await admin(page, "GET", "/insights?days=7");
+    await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: { ...insights, knowledgeGaps: [{ question: QUESTION, count: 1234, gapKey: "gap-1", lastAskedAt: at, assistantIds: [] }], topQuestions: [{ question: QUESTION, count: 9 }], downvoted: [{ messageId: "m-1", question: QUESTION, answer: QUESTION, comment: QUESTION, createdAt: at, assistantId: null, corrected: null }] } }));
+    const model = (n, name, id, aliases) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, name, provider: "openai-compatible", preset: null, model: id, baseUrl: "https://models.region.example.org/v1", aliases, enabled: true, hasApiKey: true, apiKeyHint: "a1b2", vision: true, inputPricePerMillion: 0.4, outputPricePerMillion: 1.6, createdAt: at });
+    await page.route(/\/v1\/admin\/model-connections(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: [model(1, "Main model", "large-model-5.2-mini", ["standard"]), model(2, "Spare model in the data centre of the organization", "spare-model-4-5-20261001", ["standard", "fast", "private"])] }) : route.fallback()));
+    await withWebhooks(page, () => run(["assistants", "widgets", "channels", "knowledge", "actions", "playbooks", "mcp", "team", "teams", "replies", `evals/${suite.id}`, "insights", "models", "webhooks"]));
+  } finally {
+    for (const path of made.reverse()) await admin(page, "DELETE", path);
+  }
+}
+
+/**
+ * The rows of the page that offer more than one action, in a table or not: whether their actions stand on one line and
+ * are as tall as each other; and how each action of lib/ui.js rowAction is drawn.
+ */
+const actionRows = (page) =>
+  page.evaluate((sel) => {
+    const rows = [];
+    const looks = new Set();
+    let wide = 0;
+    for (const cell of document.querySelectorAll(`${sel} :is(td.row, .row-acts)`)) {
+      const buttons = [...cell.children].map((el) => (el.matches(".menu-box") ? el.querySelector("button") : el)).filter((el) => el?.matches("button, a.btn") && el.checkVisibility());
+      for (const b of buttons.filter((el) => el.matches(".row-act:not(:disabled)"))) {
+        const s = getComputedStyle(b);
+        looks.add(JSON.stringify({ color: s.color, background: s.backgroundColor, border: s.borderTopColor, text: s.fontSize, height: Math.round(b.getBoundingClientRect().height) }));
+      }
+      if (buttons.length < 2) continue;
+      const boxes = buttons.map((b) => b.getBoundingClientRect());
+      const apart = (of) => Math.max(...boxes.map(of)) - Math.min(...boxes.map(of));
+      const name = cell.closest("tr, [data-row]")?.textContent.trim().slice(0, 30);
+      rows.push({ name, oneLine: apart((b) => b.top + b.height / 2) < 1.5, oneHeight: apart((b) => b.height) < 1.5 });
+      const card = cell.closest(".card");
+      wide = Math.max(wide, card ? card.scrollWidth - card.clientWidth : 0);
+    }
+    return { rows, looks: [...looks], wide };
+  }, PAGE);
 
 const LISTS = {
   assistants: ["Edit", "History", "Delete"],
@@ -50,7 +125,7 @@ for (const [width, height, small] of [
 
     test(`a row's actions are ${small ? "icons that say their word on focus and on hover" : "words"}, on one line and as tall as each other`, async ({ page }) => {
       await signIn(page);
-      await withWebhook(page, async () => {
+      await withWebhooks(page, async () => {
         for (const [view, names] of Object.entries(LISTS)) {
           await openPage(page, view);
           const rows = await actions(page);
@@ -93,6 +168,35 @@ for (const [width, height, small] of [
     });
   });
 }
+
+test("every list of every page, with long names and questions: a row's actions stand on one line, as tall as each other, and look the same wherever the row is", async ({ page }) => {
+  test.setTimeout(240_000);
+  await withLongRows(page, async (filled) => {
+    await signIn(page);
+    const pages = await page.evaluate(async () => Object.keys((await import("/admin/lib/pages.js")).VIEWS));
+    expect(pages.length).toBeGreaterThan(15);
+    const [wrong, wide, looks, seen] = [[], [], new Map(), new Set()];
+    for (const view of [...pages, ...filled.filter((v) => !pages.includes(v))]) {
+      await page.evaluate((v) => (location.hash = `#/${v}`), view);
+      await expect(shown(page)).toHaveAttribute("data-route", new RegExp(`^#/${view}(?:[/?]|$)`));
+      await expect(shown(page).locator(".loading")).toHaveCount(0);
+      await expect(page.locator("section.page[aria-busy]")).toHaveCount(0);
+      for (const [width, height] of [[1093, 614], [1366, 768], [1526, 790], [2576, 1300]]) {
+        await page.setViewportSize({ width, height });
+        await page.mouse.move(0, 0);
+        const found = await actionRows(page);
+        if (found.rows.length) seen.add(view);
+        for (const row of found.rows) if (!row.oneLine || !row.oneHeight) wrong.push({ view, width, ...row });
+        if (width >= 1366 && found.wide > 1) wide.push(`${view} at ${width} px: ${found.wide} px`);
+        for (const look of found.looks) looks.set(`${width >= 1440 ? "word" : "icon"} ${look}`, [...(looks.get(`${width >= 1440 ? "word" : "icon"} ${look}`) ?? []), view]);
+      }
+    }
+    expect(filled.filter((view) => !seen.has(view)), "lists without a row to look at").toEqual([]);
+    expect(wrong).toEqual([]);
+    expect(wide, "lists wider than their card").toEqual([]);
+    expect([...looks].map(([look, views]) => `${look}: ${[...new Set(views)].join(", ")}`), "one look for words, one for icons").toHaveLength(2);
+  });
+});
 
 for (const [width, small] of [
   [1366, true],
@@ -163,6 +267,20 @@ test("My account: a passkey's actions are as tall as each other, with words and 
         await expect(button.locator(".icon")).toBeVisible({ visible: small });
         const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height, text: getComputedStyle(b).fontSize }; }));
         expect(next.text, `${width} px`).toBe(box.text);
+        // As the actions of a table's row.
+        const [here, there] = await button.evaluate(async (el) => {
+          const { rowAction } = await import("/admin/lib/ui.js");
+          const cell = Object.assign(document.createElement("td"), { className: "row" });
+          const other = rowAction("edit", "Rename");
+          cell.append(other);
+          el.closest(".card").append(Object.assign(document.createElement("table"), { className: "probe" }));
+          document.querySelector("table.probe").append(cell);
+          const look = (b) => { const s = getComputedStyle(b); return [s.color, s.backgroundColor, s.borderTopColor, s.fontSize, Math.round(b.getBoundingClientRect().height)]; };
+          const looks = [look(el), look(other)];
+          document.querySelector("table.probe").remove();
+          return looks;
+        });
+        expect(here, `${width} px`).toEqual(there);
         expect(next.height, `${width} px`).toBeCloseTo(box.height, 0);
         expect(next.top, `${width} px`).toBeCloseTo(box.top, 0);
       }
