@@ -210,11 +210,14 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   «senza», «solo», «salvo», «entro», «dopo», «sempre», «anche», «fuori», «gratuito» …) only when that article's line
   says it too, and what may, must or must not be done («può», «è ammesso» / «deve», «obbligatorio» / «è vietato», «non
   può») or what is optional («facoltativo», never a duty nor a mere permission) only when a clause of that line says
-  the same of the same thing: the verb a modal governs, or else what the word is said of («il rifiuto dell'accesso è
-  ammesso», its head noun, never a complement: «l'accesso è ammesso» does not stand on «il rifiuto … dell'accesso sono
-  ammessi»). An article of a decree written «decreto N/YYYY» («art. 5 del decreto 445/2000») is checked as the same
-  article with the decree's kind; only a «decreto N/YYYY» that fits no decree read or named by the pages stands by its
-  shape. A sentence that names and cites no law is left as it is, its numbers included; how many such sentences with
+  the same of the same thing: an active modal by the verb it governs, anything else by what it is said of, every one
+  of the heads of its nearest noun phrase and those joined to it, or of what follows it («il rifiuto dell'accesso è
+  ammesso»; never a complement: «l'accesso è ammesso» does not stand on «il rifiuto … dell'accesso sono ammessi», nor
+  «l'accesso e il rifiuto sono ammessi»); a modal of the line permits or obliges its verb, not its subject; «non» turns
+  «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
+  whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
+  445/2000», «art. 7 del decreto 37/2008») is checked as the same article with the decree's kind; only a «decreto
+  N/YYYY» with no article that fits no decree read or named by the pages stands by its shape. A sentence that names and cites no law is left as it is, its numbers included; how many such sentences with
   a number that the pages they cite do not state an answer that relies on a law keeps is logged (`unchecked`, a count, no text). A sentence that fails
   goes whole, with the list (bulleted or numbered) it introduces; the «taken from normattiva.it» sentence goes when no
   law is left, unless its own words name or cite an article read (then it is law that stays); the answer then says, in the visitor's language,

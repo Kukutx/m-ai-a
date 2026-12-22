@@ -872,7 +872,7 @@ export class RunExecutor {
       const lawCarried = lawProvider && lawCarry ? carriedLaw(lawProvider, await lawCarry, { sources, language }) : null;
       if (lawCarried?.passages.length) {
         carriedCount = lawCarried.passages.length;
-        await send("retrieval.completed", { sources: sources.map(toCitation) });
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
       }
       // Paused while the question was prepared (its search, the guardrail check): the model is not called, no answer begun.
       await this.endIfPaused(job);

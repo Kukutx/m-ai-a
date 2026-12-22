@@ -823,6 +823,9 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     for (const read of [art46, READ_10BIS])
       for (const claim of ["l'autocertificazione vale sei mesi", "l'autocertificazione non è ammessa per i cittadini stranieri"])
         for (const kind of ["decreto", "D.P.R."]) gone(`Secondo l'art. 5 del ${kind} 445/2000 ${claim} [1].`, [page, read]);
+    // An article of a decree the reader does not know is never read: «decreto» as «D.M.».
+    const unknown = own(1, "Il D.M. 37/2008 regola gli impianti negli edifici.");
+    for (const kind of ["decreto", "D.M."]) gone(`Secondo l'art. 7 del ${kind} 37/2008 la dichiarazione di conformità non serve per i piccoli lavori [1].`, [unknown, READ_10BIS]);
     // The decree itself, with no article, is the one the page names.
     for (const read of [art46, READ_10BIS]) kept("Per le autocertificazioni si applica il decreto 445/2000 [1].", [page, read]);
   });
@@ -901,6 +904,44 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     const optional = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 è facoltativa.");
     kept("La presentazione delle osservazioni di cui all'art. 10 della legge 241/1990 è facoltativa [9].", [OWN_OFFICE, optional]);
     gone("La presentazione delle osservazioni di cui all'art. 10 della legge 241/1990 è obbligatoria [9].", [OWN_OFFICE, optional]);
+    // A reference's period ends no clause: «art. 25» leaves «è ammesso» its subject, which is not the line's.
+    for (const [text, line] of [
+      ["L'accesso, secondo l'art. 25 della legge 241/1990, è ammesso nei casi previsti dall'art. 24 [7].", ART25],
+      ["L'accesso ai sensi dell'art. 25 della legge 241/1990 è consentito nei casi dell'art. 24 [7].", ART25],
+      ["L'accesso di cui all'art. 25 della legge 241/1990 è ammesso nei casi dell'art. 24 [7].", ART25],
+      ["L'accesso di cui all'art. 10 della legge 241/1990 è facoltativo [9].", optional],
+      ["L'accesso ai documenti, secondo l'art. 25 della legge 241/1990, è consentito nei casi dell'art. 24 [10].", deferred],
+    ] as const)
+      gone(text, [OWN_OFFICE, line]);
+    kept("Il rifiuto dell'accesso, secondo l'art. 25 della legge 241/1990, è ammesso nei casi dell'art. 24 [7].", [OWN_OFFICE, ART25]);
+    // The subject is the nearest noun phrase and those joined to it, and every one must be the line's.
+    const P = "Nei casi previsti dall'art. 24 della legge 241/1990";
+    for (const text of [
+      `${P} l'accesso e il rifiuto sono ammessi [7].`,
+      `${P} il rifiuto e l'accesso sono ammessi [7].`,
+      `${P} sono consentiti il rifiuto e l'accesso [7].`,
+      `${P} è ammesso il rifiuto o l'accesso [7].`,
+      `${P} il rifiuto va motivato e l'accesso è consentito [7].`,
+      "Quando il rifiuto è motivato, l'accesso è consentito nei casi previsti dall'art. 24 della legge 241/1990 [7].",
+      `${P} chi ha ricevuto il rifiuto è ammesso al ricorso [7].`,
+      // A modal of the line permits its verb, not its subject; a passive modal of the sentence is said of its subject.
+      `${P} l'accesso è ammesso [10].`,
+      `${P} l'accesso ai documenti è consentito [10].`,
+      `${P} è consentito l'accesso ai documenti [10].`,
+      `${P} l'esame dei documenti deve essere motivato [7].`,
+    ])
+      gone(text, [OWN_OFFICE, ART25, deferred]);
+    kept(`${P} il rifiuto e il differimento dell'accesso sono ammessi [7].`, [OWN_OFFICE, ART25]);
+    kept(`${P}, se l'interessato insiste, il rifiuto dell'accesso è ammesso [7].`, [OWN_OFFICE, ART25]);
+    kept(`${P} il rifiuto dell'accesso deve essere motivato [7].`, [OWN_OFFICE, ART25]);
+    // «non» turns a duty into what is optional and back.
+    const notOptional = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 non è facoltativa.");
+    const notRequired = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 non è obbligatoria.");
+    const said = (word: string) => `La presentazione delle osservazioni di cui all'art. 10 della legge 241/1990 è ${word} [9].`;
+    gone(said("facoltativa"), [OWN_OFFICE, notOptional]);
+    kept(said("obbligatoria"), [OWN_OFFICE, notOptional]);
+    gone(said("obbligatoria"), [OWN_OFFICE, notRequired]);
+    kept(said("facoltativa"), [OWN_OFFICE, notRequired]);
     // An act named by its shape in an article read: the same.
     const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
     kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);
