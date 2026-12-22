@@ -814,7 +814,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
   .mobilebar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:8px 12px}
   /* What follows the name (the frame's logo, «Help») stands at the bar's end. */
-  .mobilebar .brand{--mark:26px;align-items:center;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
+  .mobilebar .brand{--mark:max(26px,1.3rem);align-items:center;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
   /* A name too long for one line goes on to a second one; what does not fit in two is cut (the menu has it whole). */
   .mobilebar .brand-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;line-height:1.2}
   .brand-preview{grid-template-columns:1fr}

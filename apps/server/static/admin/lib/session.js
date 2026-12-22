@@ -1,6 +1,7 @@
 // The console session in the browser's cookie (CONSOLE_PREVIEW, ADR 0008). The cookie is HttpOnly: this page never sees
 // its token, only the session's public id, which every request names. With the preview off nothing here is used: the
 // console signs in, stores and sends its own credential as before.
+import { fetchRead } from "./busy.js";
 
 /** "new": this browser opens the new console after signing in here (the new console's way back clears it). */
 export const CHOICE_KEY = "m-ai-a-console";
@@ -56,7 +57,7 @@ export async function requestAs(url, init, read) {
   let res = null;
   let data = null;
   try {
-    res = await fetch(url, { ...init, signal });
+    res = await ((init?.method ?? "GET") === "GET" ? fetchRead : fetch)(url, { ...init, signal });
     data = await read(res);
   } catch {
     // No answer, an answer that could not be read, or cancelled.
@@ -73,7 +74,7 @@ export const cookieSession = () => current;
 let methodsAtLoad = null;
 let methodsTaken = false;
 let probing = null;
-const fetchMethods = () => fetch("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+const fetchMethods = () => fetchRead("/auth/methods").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
 /** GET /auth/methods as the page asked for it first: it says whether the preview is on, and the ways to sign in. */
 const firstMethods = () => (methodsAtLoad ??= fetchMethods());
 
@@ -136,7 +137,7 @@ function checkSession() {
 export function probe() {
   probing = (async () => {
     if (!(await previewOn())) return null;
-    const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
+    const res = await fetchRead("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
     const data = res?.ok ? await res.json().catch(() => null) : null;
     useSession(data?.session ?? null);
     return current;
