@@ -1,9 +1,10 @@
 // Who is signed in, what they may open, and the sign-in page (password, single sign-on or admin key).
+import { alertsSignedOut } from "./alerts.js";
 import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
-import { RETURNING_KEY, WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
+import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
 import { changeIdentity, cookieSession, forgetKept, handOver, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, sessionHeaders, signInMethods, useSession } from "./session.js";
 import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere } from "./ui.js";
 
@@ -17,10 +18,6 @@ export async function signedIn() {
   changeIdentity();
   me = null;
   me = await api("GET", "/me");
-  // The sign-in page greets this browser with "Welcome back!" from now on (a flag only: no name, no address).
-  try {
-    localStorage.setItem(RETURNING_KEY, "1");
-  } catch {}
   // This browser chose the new console: what the address asked is done (a sign-in), so the sign-in moves there.
   if (getKey() && prefersNew() && (await newConsoleOffered()) && (await handOver(getKey())).ok) {
     sessionStorage.removeItem(KEY);
@@ -198,6 +195,8 @@ function toSignInPage(error) {
 
 export async function signOut() {
   if (!(await mayLeave())) return;
+  // This browser keeps no push subscription of theirs (the server forgets its computer with the sign-in).
+  await alertsSignedOut();
   const key = getKey();
   // The page's requests still on their way are cancelled before the session ends (they would come back refused).
   changeIdentity();

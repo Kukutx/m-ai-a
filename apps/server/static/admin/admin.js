@@ -7,8 +7,12 @@ import { pageTitle } from "./lib/brand.js";
 import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
-import { KEY, app, brand, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { mountHelp } from "./lib/help.js";
+import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
+import { resumeAlerts } from "./lib/alerts.js";
+import { awayMark } from "./lib/presence.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -54,11 +58,13 @@ async function route() {
   const show = () => {
     if (shown || seq !== routeSeq) return;
     shown = true;
-    const old = [...main.children].filter((child) => child !== page);
+    // The pages before (not the line about a newer console above them, lib/update.js).
+    const old = [...main.children].filter((child) => child !== page && child.matches(".page"));
     page.classList.remove("pending");
     // Only from a page of the very same route (the same conversation, say), and after the new page
     // is visible, so it can take the focus.
     const same = old.filter((child) => child.dataset.route === page.dataset.route);
+    keepUnsaved(same, page);
     keepDrafts(same, page);
     keepFocus(same, page);
     for (const child of old) child.remove();
@@ -79,6 +85,18 @@ async function route() {
       // The session ended during a refresh: keep the page on screen (and what was typed in it).
       clearTimeout(slow);
       page.remove();
+      return;
+    }
+    // A refresh of the same page that fails (a poll, Sync, the server busy for a moment) keeps the page on screen, with
+    // what was typed in it, and says at its top that it could not be updated.
+    const current = changed ? null : [...main.children].find((child) => child !== page && child.matches(".page:not(.pending)") && child.dataset.route === page.dataset.route);
+    if (current) {
+      page.remove();
+      if (seq !== routeSeq) return;
+      current.querySelector("[data-refresh-error]")?.remove();
+      const line = notice(tx("This page could not be updated; it still shows what it showed before. {0}", errorText(err)), true);
+      line.dataset.refreshError = "";
+      current.querySelector(".content")?.prepend(line);
       return;
     }
     content.replaceChildren(notice(errorText(err), true));
@@ -111,6 +129,27 @@ const take = (x) => {
   x?.focus({ preventScroll: true });
   return Boolean(x) && document.activeElement === x;
 };
+
+// A part of a page that names itself with data-keep (the search glossary of Knowledge) and whose form has unsaved
+// changes or is being saved (data-saving) stays as it is: it takes the place of its new copy, with its rows added or
+// removed, its focus and its cursor. Checked when the new page is shown, so a redraw that began before the first change
+// (a poll, Sync) keeps it too. So does a part that shows a later save (data-revision) than its new copy, read before it.
+function keepUnsaved(oldPages, page) {
+  for (const old of oldPages) {
+    for (const part of old.querySelectorAll("[data-keep]")) {
+      const form = part.matches("form") ? part : part.querySelector("form");
+      const next = page.querySelector(`[data-keep="${CSS.escape(part.dataset.keep)}"]`);
+      if (!next) continue;
+      const newer = Number(part.dataset.revision) > Number(next.dataset.revision);
+      if (!form?.dataset.dirty && !form?.dataset.saving && !newer) continue;
+      const focused = part.contains(document.activeElement) ? document.activeElement : null;
+      const cursor = typeof focused?.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+      next.replaceWith(part);
+      focused?.focus({ preventScroll: true });
+      if (cursor) focused.setSelectionRange(...cursor);
+    }
+  }
+}
 
 // Text typed in a text area or text box (the search of Knowledge, which redraws itself while a source syncs) goes
 // to the same field on the new page when that one is empty, with the focus and cursor if it had them. Not text that
@@ -198,8 +237,9 @@ function render(error) {
   // A person by their name (their e-mail address when the account has none; on hover always).
   const who = isKey ? (me.name ?? "—") : (me.name?.trim() || me.email || "—");
   const role = isKey ? `${tx("Admin key")} · ${roleName(me.role)}` : roleName(me.role);
-  // The organization open now (1.0.51), always in view under the person's name.
-  const org = me.tenantName || "";
+  // The organization open now (1.0.51), always in view under the person's name; not the name the installation's first
+  // setup gave it («Default»), which tells nobody anything until the organization is named (the server says which).
+  const org = me.tenantNameFromSetup ? "" : me.tenantName || "";
   const roleLine = org ? `${role} · ${org}` : role;
   // Offered once the server says the new console can take this sign-in (CONSOLE_PREVIEW).
   const tryNew = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: tryNewConsole }, icon("external"), tx("Try the new console"));
@@ -227,7 +267,7 @@ function render(error) {
             // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
             icon("chevron"),
           ),
           h(
@@ -253,16 +293,21 @@ function render(error) {
         "div",
         { style: "min-width:0" },
         h("div", { class: "mobilebar" }, h("button", { class: "btn ghost", type: "button", "aria-label": tx("Menu"), "aria-expanded": "false", onclick: openNav }, icon("menu")), brand()),
-        h("main", { id: "main", tabindex: "-1" }),
+        h("main", { id: "main", tabindex: "-1" }, updateSlot()),
       ),
     ),
   );
+  drawFrame();
   // The bar's height, for what stays in sight under it on a phone (inbox.css: an open request's row). Kept while the bar
   // is hidden (a wider window), so it is right at once when the window narrows again.
   const bar = document.querySelector(".mobilebar");
   if (bar && typeof ResizeObserver === "function")
     new ResizeObserver(() => bar.offsetHeight && document.documentElement.style.setProperty("--mobilebar-h", `${bar.offsetHeight}px`)).observe(bar);
   watchWaiting();
+  // The help panel's buttons and the notice of what changed in the version installed (lib/help.js).
+  mountHelp();
+  // This person's alerts on this computer, registered again with this sign-in when on (1.0.55).
+  void resumeAlerts();
   route();
 }
 
@@ -295,15 +340,10 @@ function organizations() {
   );
 }
 
-let version = null;
-/** The server version, for support requests; read once from the public readiness check. */
+/** The server version the console was opened with, for support requests (lib/update.js reads it once at load). */
 function serverVersion() {
   const line = h("div", { class: "small muted", style: "padding:0 8px" });
-  version ??= fetch("/readyz")
-    .then((r) => r.json())
-    .then((j) => j.version ?? null)
-    .catch(() => null);
-  version.then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
+  consoleVersion().then((v) => v && line.replaceChildren(tx("Server version {0}", v)));
   return line;
 }
 
@@ -327,6 +367,8 @@ document.addEventListener("click", (e) => {
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
 registerShell({ route, render });
+// A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
+watchVersion();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 window.addEventListener("hashchange", async (e) => {

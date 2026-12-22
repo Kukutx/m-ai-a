@@ -1,0 +1,4 @@
+# Findings that are not secrets, one fingerprint each (commit:file:rule:line). Never a rule or a folder.
+# A made-up JWT in a log-masking test (its payload is only sub=1234567890): the commit that brought it, then 1.0.55's squash commit on main.
+9c1c1207827001197c0f8549e13bdad8669351f2:apps/server/test/qaFixes.test.ts:jwt:379
+45f464140c1ee18c3a2acb8e9fa520d0bd48bd7f:apps/server/test/qaFixes.test.ts:jwt:379

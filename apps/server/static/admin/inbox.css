@@ -3,10 +3,14 @@
 .page.ib-page{max-width:none}
 .ib-page .page-head{margin-bottom:12px}
 main:has(>.page.ib-page){padding-bottom:16px}
+/* The line about a newer console (admin.css .update) above the Inbox, whose title has no space of its own above it. */
+main:has(>.page.ib-page)>.update-slot{max-width:none;padding-bottom:var(--space-3)}
+main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 /* The Inbox fills the window under the page's title, whatever the text size makes the title's height: the page is a
-   column of the window's height less main's padding (admin.css), the Inbox takes what the title leaves. */
-.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px);height:calc(100dvh - 44px)}
-@media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px);height:calc(100dvh - 40px)}}
+   column of the window's height less main's padding (admin.css) and the line about a newer console when it shows
+   (--update-h, lib/update.js), the Inbox takes what the title leaves. */
+.page.ib-page{display:flex;flex-direction:column;height:calc(100vh - 44px - var(--update-h,0px));height:calc(100dvh - 44px - var(--update-h,0px))}
+@media (max-width:1100px){.page.ib-page{height:calc(100vh - 40px - var(--update-h,0px));height:calc(100dvh - 40px - var(--update-h,0px))}}
 .ib-page>.content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* 1.0.54: on a wide screen the views and the list grow a little, up to a width that still reads in one glance; the
    conversation takes the rest, its messages and reply box in a column of readable width (see .ib-pane). */
@@ -190,6 +194,8 @@ main:has(>.page.ib-page){padding-bottom:16px}
 .ib-link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .ib-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 .ib-thread{flex:1;min-height:0;overflow-y:auto;padding:16px var(--ib-pad,18px);display:flex;flex-direction:column;gap:10px}
+/* A short conversation sits on the reply box, as in a chat, not under the title with the room left empty below it. */
+.ib-thread>:first-child{margin-top:auto}
 .ib-day{align-self:center;font-size:.75rem;color:var(--muted);padding:2px 0}
 .ib-msg{display:grid;gap:3px;max-width:min(80%,680px)}
 .ib-msg.visitor{align-self:flex-start}
@@ -318,6 +324,20 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .ib-rail-foot{display:flex;flex-wrap:wrap;margin:0 0 0 auto;padding:0 0 0 6px;border:0;border-left:1px solid var(--border)}
   .ib-foot-link{white-space:nowrap}
   .ib-chips.off-rail{display:flex}
+  /* The conversation's column is narrow here too: who asks and where from take its whole width, «Show all» beside
+     the wait (as on a phone, below). */
+  .ib-head-lines{display:contents}
+  .ib-head-info>.ib-head-lines>.ib-head-meta{grid-column:1/-1}
+}
+/* A short tablet screen (944 x 656 at larger text): the bar is one row that scrolls sideways, and with a request open
+   the page's title steps aside as on a phone, so the reply box stays whole in sight. The «More channels» list is placed
+   under its button by views/inbox.js (the row clips what hangs out of it). */
+@media (min-width:901px) and (max-width:1180px) and (max-height:760px){
+  .page:has(.ib.has-open) .page-head{display:none}
+  .ib-rail{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+  .ib-rail>*,.ib-views,.ib-rail-group,.ib-rail-foot{flex:none;flex-wrap:nowrap}
+  .ib-sites>.ib-views>.ib-site{max-width:16rem}
+  .ib-more>.ib-views{position:fixed}
 }
 @media (max-width:900px){
   .ib{display:block;height:auto;min-height:0;border:0;background:none;box-shadow:none;overflow:visible}
@@ -396,3 +416,49 @@ main:has(>.page.ib-page){padding-bottom:16px}
   .rp-tools{grid-column:1;grid-row:auto;flex-wrap:wrap;gap:4px}
   .rp-tools .btn{padding:6px 10px}
 }
+
+/* Groups (1.0.55): a request's group on its row, its latest note and its history in the header or the details; the
+   groups page reuses the quick replies' list. The note is for the people who get the request: the console's notice. */
+.ib-line3 .ib-team{color:var(--fg);background:var(--fill-active)}
+.ib-team-history{grid-column:1/-1;display:grid;gap:6px;margin-top:4px;font-size:.8125rem;min-width:0}
+.ib-team-history:empty{display:none}
+.ib-details .ib-team-history{margin-top:12px}
+.ib-team-note{padding:6px 10px;border-radius:8px;background:var(--code);overflow-wrap:anywhere;white-space:pre-line}
+.ib-team-events>summary{cursor:pointer;color:var(--muted);width:fit-content}
+.ib-team-events ol{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
+.ib-team-events q{display:block;color:var(--muted);overflow-wrap:anywhere}
+.tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
+.tm-status{white-space:normal;max-width:100%}
+@media (max-width:900px){.ib-team-events>summary{padding:10px 0}}
+/* Alerts on this computer (1.0.55): the bell in the list's title row, and the offer above the list until they are on. */
+.ib-listtitle>.btn~.btn{margin-left:0}
+.ib-listtitle>.ib-bell{padding:4px 8px;color:var(--muted)}
+.ib-listtitle>.ib-bell.on{background:none;color:var(--accent)}
+.ib-bell .icon{width:18px;height:18px}
+.ib-alerts-offer{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0}
+.ib-alerts-offer>.alerts-panel{flex:1;min-width:0}
+.ib-alerts-offer>.ib-x{opacity:1;flex:none;width:32px;height:32px}
+@media (max-width:760px){.ib-listtitle>.ib-bell{min-height:44px;min-width:44px;justify-content:center}}
+
+/* Available or away for visitors (1.0.55, lib/presence.js): a switch first in the rail's foot, green while available;
+   while away, one line on what that means. The checkbox drawn as a switch: the track in the muted text colour (3:1 and
+   more on the rail) or the theme's green (--ok), the knob in the panel's colour; the system's colours in forced-colours mode. */
+.ib-presence{display:grid;gap:2px}
+.ib-presence-switch{display:flex;align-items:center;gap:10px;color:var(--fg);cursor:pointer}
+.ib-presence-switch input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:32px;height:18px;margin:0;border-radius:9px;background:var(--muted);cursor:pointer;transition:background-color .15s}
+.ib-presence-switch input::before{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--panel);box-shadow:var(--shadow-md);transition:transform .15s}
+.ib-presence-switch input:checked{background:var(--ok)}
+.ib-presence-switch input:checked::before{transform:translateX(14px)}
+.ib-presence-switch input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ib-presence-switch input:disabled{opacity:.6}
+@media (prefers-reduced-motion:reduce){.ib-presence-switch input,.ib-presence-switch input::before{transition:none}}
+@media (forced-colors:active){
+  .ib-presence-switch input{border:1px solid CanvasText;background:Canvas}
+  .ib-presence-switch input::before{top:1px;left:1px;background:CanvasText;box-shadow:none}
+  .ib-presence-switch input:checked{background:Highlight}
+  .ib-presence-switch input:checked::before{background:HighlightText}
+}
+.ib-presence-hint{padding:0 10px 4px;line-height:1.4}
+.ib-presence-hint[hidden]{display:none}
+@media (max-width:900px){.ib-presence{flex:1 1 100%}.ib-presence-switch{min-height:44px}}
+.ib-presence-hint.error{color:var(--danger)}

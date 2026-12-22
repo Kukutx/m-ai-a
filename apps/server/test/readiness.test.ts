@@ -17,7 +17,7 @@ import { createLogger } from "../src/lib/log.js";
 import { availabilityOf, dayOf, daysUntil } from "../src/models/expiry.js";
 import { AnthropicChat } from "../src/models/anthropic.js";
 import { defaultModelsFile, ModelRegistry } from "../src/models/registry.js";
-import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
+import { applies, checkById, CHECKS, evaluate, fingerprint, MARKING_FROM_TOKENS, setPrivacyReviewMode, type CheckDef, type ReadinessContext } from "../src/readiness/checks.js";
 import { confirmProblem, readinessSource } from "../src/readiness/readiness.js";
 import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
 import type { SourceRow } from "../src/db/store.js";
@@ -116,6 +116,17 @@ describe("readiness checks", () => {
     expect([done.state, done.confirmable, done.confirmation]).toEqual(["confirmed", true, { by: "Anna", at: confirmation.at, note: "no GPU yet", scope: "widget", outdated: false }]);
     // A confirmation of a computed, not confirmable check is ignored.
     expect(item(ready({ retentionDays: null }), "retention", new Map([["retention", confirmation]]))!.state).toBe("todo");
+  });
+
+  it("official websites: said when no model of the assistant can search them, or its data is kept private", () => {
+    // Off: nothing to say.
+    expect(state(ready(), "official_sources")).toBe("absent");
+    expect(state(ready({ officialSearch: "ready" }), "official_sources")).toBe("ok:");
+    const open = item(ready({ officialSearch: "no_search_model" }), "official_sources")!;
+    expect([open.state, open.reason, open.severity, open.params, open.fix]).toEqual(["todo", "no_search_model", "advice", { alias: "standard" }, { page: "assistants", id: "ast_1" }]);
+    expect(state(ready({ officialSearch: "private" }), "official_sources")).toBe("todo:private");
+    // With quotes only the model item says it already.
+    expect(state(ready({ officialSearch: "no_search_model", languageModel: false }), "official_sources")).toBe("absent");
   });
 
   it("privacy notice and retention", () => {
@@ -505,7 +516,15 @@ describe.skipIf(!DB)("readiness API (postgres)", () => {
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 204);
     await admin("POST", `/widgets/${w.id}/readiness/withdraw`, { check: "privacy_review", revision }, 404);
     r = await admin("GET", `/widgets/${w.id}/readiness`);
-    expect([itemOf(r, "privacy_review")!.state, r.ready]).toEqual(["todo", false]);
+    // Advice by default (1.0.55): open, it does not hold the widget back; READINESS_PRIVACY_REVIEW=block makes it so.
+    expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, r.ready]).toEqual(["todo", "advice", true]);
+    setPrivacyReviewMode("block");
+    try {
+      r = await admin("GET", `/widgets/${w.id}/readiness`);
+      expect([itemOf(r, "privacy_review")!.state, itemOf(r, "privacy_review")!.severity, r.ready]).toEqual(["todo", "blocking", false]);
+    } finally {
+      setPrivacyReviewMode("advice");
+    }
 
     // Deleting the widget forgets its confirmations.
     await admin("DELETE", `/widgets/${w.id}`, undefined, 204);

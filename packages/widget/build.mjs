@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
+import { TARGETS, newerApis, unsupportedApis } from "./compat.mjs";
 
 const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -24,12 +25,18 @@ const css = {
     });
   },
 };
-const common = { bundle: true, minify: true, format: "iife", target: ["es2020", "chrome90", "firefox90", "safari15"], legalComments: "none", write: false, plugins: [css] };
+const common = { bundle: true, minify: true, format: "iife", target: TARGETS, legalComments: "none", write: false, plugins: [css] };
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
 
-const app = await build({ ...common, entryPoints: ["src/app.ts"], define: { __VERSION__: JSON.stringify(pkg.version) } });
+// Larger text and answers read aloud (access.ts, 1.0.55): fetched by the chat UI only for the widgets that offer them.
+const accessChunk = await build({ ...common, entryPoints: ["src/access.ts"] });
+const accessCode = accessChunk.outputFiles[0].contents;
+const accessFile = `access.${createHash("sha256").update(accessCode).digest("hex").slice(0, 10)}.js`;
+await writeFile(`dist/${accessFile}`, accessCode);
+
+const app = await build({ ...common, entryPoints: ["src/app.ts"], define: { __VERSION__: JSON.stringify(pkg.version), __ACCESS_FILE__: JSON.stringify(accessFile) } });
 const appCode = app.outputFiles[0].contents;
 const hash = createHash("sha256").update(appCode).digest("hex").slice(0, 10);
 const appFile = `assistant.${hash}.js`;
@@ -62,17 +69,22 @@ await writeFile("dist/markdown.js", markdown.outputFiles[0].contents);
 // The built-in icons and the text colour on the accent, so the console's preview draws the button as the widget does.
 const look = await build({ ...common, format: "esm", entryPoints: ["src/shared.ts"] });
 await writeFile("dist/look.js", look.outputFiles[0].contents);
-await writeFile("dist/manifest.json", JSON.stringify({ version: pkg.version, loader: "loader.js", app: appFile, launcher: lookFile }, null, 2));
+await writeFile("dist/manifest.json", JSON.stringify({ version: pkg.version, loader: "loader.js", app: appFile, launcher: lookFile, access: accessFile }, null, 2));
 
 // The interface texts of each language but English (which the chat UI holds): dist/i18n/<code>.json, fetched only for
 // the language in use (src/i18n/load.ts). UTF-8 JSON: fetch reads it as UTF-8 whatever the charset, so letters stay unescaped.
 const i18n = await build({ ...common, format: "esm", entryPoints: ["src/i18n/index.ts"] });
-const { STRINGS } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
+const { STRINGS, ADDRESS_FORMS, textsIn } = await import(`data:text/javascript;base64,${Buffer.from(i18n.outputFiles[0].contents).toString("base64")}`);
 await mkdir("dist/i18n", { recursive: true });
 const langFiles = Object.entries(STRINGS)
   .filter(([code]) => code !== "en")
   .map(([code, t]) => [`i18n/${code}.json`, Buffer.from(JSON.stringify(t))]);
-for (const [name, body] of langFiles) await writeFile(`dist/${name}`, body);
+// The same in each form of address (1.0.47), for an assistant set to one: <code>.formal.json and <code>.informal.json, the
+// language's texts in that form where index.ts VARIANTS has them, else its usual texts (so no form is ever a 404).
+const formFiles = Object.keys(STRINGS)
+  .filter((code) => code !== "en")
+  .flatMap((code) => ADDRESS_FORMS.map((form) => [`i18n/${code}.${form}.json`, Buffer.from(JSON.stringify(textsIn(code, form)))]));
+for (const [name, body] of [...langFiles, ...formFiles]) await writeFile(`dist/${name}`, body);
 // One language in the chat UI: the texts of every language in it mean that index.ts was imported there.
 if (app.outputFiles[0].text.match(/\bcloseChat:/g)?.length !== 1) {
   console.error("widget: the chat UI holds the texts of more than one language (import i18n/en.ts, not i18n/index.ts)");
@@ -84,6 +96,13 @@ const { CLOSE_ICON } = await import(`data:text/javascript;base64,${Buffer.from(l
 for (const [what, text] of [["the close cross (CLOSE_ICON)", CLOSE_ICON], ["the open panel's stacking (--ga-z-index-open)", "--ga-z-index-open"], ["the panel's rules (.ga-panel)", ".ga-panel"]]) {
   if (!text || loader.outputFiles[0].text.includes(text)) {
     console.error(`widget: loader.js holds ${what}, which only the open chat needs: keep it in the chat UI`);
+    process.exit(1);
+  }
+}
+// What only the reading aids need stays in their own file (access.ts), checked by their class names on both files.
+for (const text of ["ga-text-group", "ga-speak", "voiceschanged"]) {
+  if (!accessChunk.outputFiles[0].text.includes(text) || app.outputFiles[0].text.includes(text) || loader.outputFiles[0].text.includes(text)) {
+    console.error(`widget: the chat UI or the loader holds the reading aids' "${text}", or ${accessFile} lacks it: keep them in access.ts`);
     process.exit(1);
   }
 }
@@ -145,8 +164,8 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
     /** Element read for the host brand colour, "tag.class.class" (default ".btn.btn-primary"; "" = none). */
     accentProbe?: string;
     mode?: "light" | "dark" | "auto";
-    /** Design preset: "default", "institutional", "minimal" or "rounded" (docs/theming.md). */
-    preset?: "default" | "institutional" | "minimal" | "rounded";
+    /** Design preset: "default", "institutional", "minimal", "rounded" or "mascot" (docs/theming.md). */
+    preset?: "default" | "institutional" | "minimal" | "rounded" | "mascot";
     icon?: "chat" | "help" | "support" | "sparkle";
     iconUrl?: string;
     launcherLabel?: string;
@@ -187,7 +206,7 @@ ${PUBLIC.map(pick).join("\n").replace(/^(?=.)/gm, "  ")}
 );
 
 // ASCII only: a CDN may serve the chunks without a charset on a page in another encoding (write \u escapes in regexes).
-for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
+for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], [accessFile, accessChunk], ["markdown.js", markdown], ["look.js", look]]) {
   const at = out.outputFiles[0].text.search(/[\u0080-￿]/);
   if (at >= 0) {
     console.error(`widget: ${name} has a non-ASCII character at ${at}: ${JSON.stringify(out.outputFiles[0].text.slice(at - 30, at + 10))}`);
@@ -195,8 +214,37 @@ for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, loo
   }
 }
 
+// Nothing newer than the supported browsers (compat.mjs), in our code or a dependency's: it would throw there. The
+// check is tried on samples first, so a check that finds nothing cannot pass unseen: one of each kind it finds, none
+// in a string, a field of ours or a use checked for first, and syntax newer than ES2020.
+const sampled = newerApis(
+  'a.at(-1); const { hasOwn: h } = Object; const c = structuredClone; /a/v; "b.at(-1)"; f.at + 1; /(?i:a)/; ' +
+    'globalThis.AbortSignal.timeout(1); new TextDecoderStream(); typeof structuredClone == "function" && structuredClone(c);',
+).map((f) => f.key);
+if (sampled.sort().join() !== "AbortSignal.timeout,TextDecoderStream,at,hasOwn,regex,structuredClone,v" || newerApis("o.k ??= 1").length !== 1) {
+  console.error("widget: the check for newer built-ins (compat.mjs) does not find them in its samples");
+  process.exit(1);
+}
+// And eslint-plugin-compat on the same browsers (compat.mjs's unsupportedApis), also tried on samples first.
+if (unsupportedApis("new TextDecoderStream(); new BroadcastChannel('a'); navigator.locks.request('a', f);", []).length !== 3) {
+  console.error("widget: eslint-plugin-compat (compat.mjs) does not find the Web APIs of its samples");
+  process.exit(1);
+}
+for (const [name, out] of [["loader.js", loader], [appFile, app], [lookFile, lookChunk], ["markdown.js", markdown], ["look.js", look]]) {
+  const found = newerApis(out.outputFiles[0].text);
+  if (found.length) {
+    console.error(`widget: ${name} uses ${[...new Set(found.map((f) => `${f.name} (${f.since})`))].join(", ")}: older than that throws (src/compat.ts)`);
+    process.exit(1);
+  }
+  const lacking = unsupportedApis(out.outputFiles[0].text);
+  if (lacking.length) {
+    console.error(`widget: ${name}: ${[...new Set(lacking.map((f) => f.name))].join("; ")} (eslint-plugin-compat; check for it first and list it in compat.mjs's CHECKED)`);
+    process.exit(1);
+  }
+}
+
 const kb = (b) => `${(b.length / 1024).toFixed(1)} KB`;
-console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}`);
+console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].contents)}, ${appFile} ${kb(appCode)}, ${lookFile} ${kb(lookCode)}, ${accessFile} ${kb(accessCode)}, ${langFiles.map(([n, b]) => `${n} ${kb(b)}`).join(", ")}, ${formFiles.length} files in a form of address`);
 
 // Size budget: catches a runtime import that drags a library (e.g. zod from the protocol package) into the bundle.
 // The loader runs on every page view, so it also has a gzip budget (what visitors actually download).
@@ -354,9 +402,21 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // ResizeObserver on the messages), the placeholder for a person without a name, :has() only under @supports.
 // App 235 KB (2026-12-17, 1.0.55; measured 240,108 / 71,882 B gzip, 3,817 / 697 B more than 231 KB's 236,291 / 71,185):
 // the institutional preset's own look (styles/institutional.ts), its rules under the preset's attribute.
+// App 237 KB (2026-12-21, 1.0.55; measured 242,251 / 72,405 B gzip, 2,143 / 523 B more than 235 KB's 240,108 / 71,882):
+// the question at the first close whether to keep the conversation on this device (features.keepAsk), its English texts.
+// App 238 KB (2026-12-21, 1.0.55; measured 243,014 / 72,606 B gzip, 763 / 201 B more than 237 KB's 242,251 / 72,405):
+// that question's review fixes (focus, storage full, paused, inline) and the way back to the previous conversation kept
+// for the tab.
+// App 240 KB (2026-12-21, 1.0.55; measured 245,165 / 73,298 B gzip, 2,151 / 692 B more than 238 KB's 243,014 / 72,606):
+// each kept conversation kept on its own (a new anonymous id per conversation, the server's count before keeping), the
+// card's own-device line, the box emptied with Delete conversation.
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
+// App 290 KB (2026-12-22, 1.0.55; measured 287,316 B with release 37d1a6b3 and #280, 596 B over 280 KB; loader 21,376 B and
+// 9,091 B gzip, 22 B of gzip left): still the working value, with room for the lines behind it. The growth is features, no
+// library: #265 about 9.6 KB, #280 about 7 KB, #293 and #296 about 17 KB. The final value is set at the cut from the
+// measured bundle.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 302 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

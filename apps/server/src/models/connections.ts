@@ -19,11 +19,13 @@ import { OpenAICompatibleChat } from "./openaiCompatible.js";
 import type { ModelRegistry, TenantDeployment, TenantOrder } from "./registry.js";
 import { ModelError, type ChatModel } from "./types.js";
 import { modelProblem, type ModelProblemCode } from "./problems.js";
+import { targetProblem, type TargetProblem } from "./bedrockRules.js";
 import { ApiError, badRequest, conflictBecause } from "../lib/errors.js";
 import { ErrorCode } from "@m-ai-a/protocol";
 import { maskSecrets } from "../lib/secrets.js";
 import { ANTHROPIC_API_URL, dataLocation } from "./location.js";
-import { regionOf, storedRegion } from "./region.js";
+import { euSettingUntrue, regionOf, serviceName, storedRegion } from "./region.js";
+import { AWS_BEDROCK } from "./endpointRegions.js";
 import { isUnreadable, readSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
 import { PRIVATE_ALIAS } from "./registry.js";
 import { availabilityOf, dayOf } from "./expiry.js";
@@ -92,6 +94,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   hasApiKey: r.api_key_enc !== null,
   apiKeyHint: r.api_key_hint,
   apiKeyUnreadable: isUnreadable(key, r.api_key_enc),
+  ...withReason(savedAddressProblem(r, key)),
   apiKeyVersion: keyVersion(r.api_key_enc),
   aliases: r.aliases,
   vision: r.vision,
@@ -104,7 +107,7 @@ export const toModelConnection = (r: ModelConnectionRow, allowPrivate: boolean, 
   availableUntil: dayOf(r.available_until),
   ...availabilityOf(dayOf(r.available_until), warnDays, new Date(), timeZone),
   outputMarking: r.output_marking ?? null,
-  ...regionOf({ provider: r.provider, baseUrl: r.base_url, model: r.model, region: storedRegion(r.region) }, hostingCountry),
+  ...regionOf({ provider: r.provider, baseUrl: r.base_url, model: r.model, region: savedRegion(r) }, hostingCountry),
   createdAt: iso(r.created_at),
   updatedAt: iso(r.updated_at),
 });
@@ -291,10 +294,20 @@ export async function updateConnection(d: ConnectionDeps, tenantId: string, id: 
     // before): what it needs to make calls, and private only inside this network or with the approval. A row saved
     // before the private rule can still be renamed or turned off.
     const next = { provider: patch.provider ?? c.provider, baseUrl: patch.baseUrl !== undefined ? patch.baseUrl : c.base_url };
-    const problem = targetProblem({ ...next, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
-    if (problem) throw badRequest(problem);
+    const model = patch.model ?? c.model;
+    const problem = targetProblem({ ...next, model, apiKey: patch.apiKey !== undefined ? patch.apiKey : c.api_key_enc ? "stored" : null });
+    if (problem) throw targetError(problem);
     const placement = patch.provider !== undefined || patch.baseUrl !== undefined || apiKey !== undefined || patch.aliases !== undefined || patch.trustedPrivate !== undefined;
     if (placement && privateProblem({ ...next, aliases: patch.aliases ?? c.aliases, trustedPrivate: trusted }, d.allowPrivate)) throw outsidePrivate();
+    // `eu` kept or set where AWS Bedrock's address and model process the data outside the EU by default would be
+    // untrue: checked when the change is about where it runs (a row saved before this rule can still be renamed or
+    // turned off). The region the update keeps, as the statement below computes it.
+    if (patch.provider !== undefined || patch.baseUrl !== undefined || patch.model !== undefined || patch.region !== undefined) {
+      const saved = storedRegion(c.region) ?? null;
+      const asked = patch.region !== undefined ? patch.region : saved;
+      const elsewhere = (patch.baseUrl !== undefined && patch.baseUrl !== c.base_url) || (patch.model !== undefined && patch.model !== c.model);
+      if ((elsewhere && asked === saved ? null : asked) === "eu" && euSettingUntrue({ ...next, model })) throw regionOutsideEu();
+    }
     // A region set by hand is for one address and model: another one goes back to its default, unless the same request
     // sets another region (the console sends every field, the region it showed included).
     const moved = [
@@ -332,12 +345,53 @@ export interface ConnectionTarget {
   region?: Region | null;
 }
 
-/** A problem with the details themselves, found before any call. */
-export function targetProblem(t: Pick<ConnectionTarget, "provider" | "baseUrl" | "apiKey">): string | null {
-  if (t.provider === "openai-compatible" && !t.baseUrl) return "an OpenAI-compatible model needs the server's base URL (for example https://api.openai.com/v1 or http://localhost:11434/v1)";
-  if (t.provider === "anthropic" && !t.apiKey) return "a Claude model needs an Anthropic API key";
-  return null;
+// More than the key: a space or line break anywhere (`Bearer …`), a character outside printable ASCII, a quote, or `=`
+// before the end (`NAME=…`; base64 padding at the end stays).
+const KEY_EXTRA = /[^\x21-\x7e]|["'`]|=(?!=*$)/;
+
+/** A key typed with more than the key (400 `key_format` at `apiKey`): it would be sent and stored as typed. */
+export function keyFormatError(apiKey: string | null | undefined): ApiError | null {
+  if (typeof apiKey !== "string" || !KEY_EXTRA.test(apiKey)) return null;
+  const message = "paste only the key: without spaces or line breaks, quotes, `Bearer ` or a variable's name";
+  return badRequest(message, [{ path: "apiKey", message, code: "custom", reason: "key_format" }]);
 }
+
+/** The address rule of AWS Bedrock that refuses a saved connection with its key now, or null (also when the key cannot be read). */
+export function savedAddressProblem(r: Pick<ModelConnectionRow, "provider" | "base_url" | "model" | "api_key_enc">, key: Buffer): TargetProblem["reason"] | null {
+  let apiKey: string | null = null;
+  if (r.api_key_enc) {
+    try {
+      apiKey = decrypt(key, r.api_key_enc);
+    } catch {
+      return null;
+    }
+  }
+  return targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason ?? null;
+}
+
+/** A saved region, where In the EU set before AWS Bedrock's rule that now refuses it reads as the default for its address. */
+export function savedRegion(r: Pick<ModelConnectionRow, "provider" | "base_url" | "model" | "region">): Region | null {
+  const s = storedRegion(r.region);
+  return s === "eu" && euSettingUntrue({ provider: r.provider, baseUrl: r.base_url, model: r.model }) ? null : s;
+}
+
+const withReason = (reason: TargetProblem["reason"] | null) => (reason ? { addressRefused: reason } : {});
+export { targetProblem, type TargetProblem };
+
+/** A problem with the details as the API answers it: 400, with `reason` at `baseUrl` when the problem has one. */
+export const targetError = (p: TargetProblem): ApiError =>
+  p.reason ? badRequest(p.message, [{ path: "baseUrl", message: p.message, code: "custom", reason: p.reason }]) : badRequest(p.message);
+
+/** The refusal of `eu` where AWS Bedrock may process the data outside the EU (400 `region_outside_eu` at `region`). */
+export const regionOutsideEu = (): ApiError =>
+  badRequest("AWS Bedrock may process the data outside the EU with this address and model", [
+    {
+      path: "region",
+      message: "use an AWS Region in the EU in the address (such as eu-south-1) with the model's eu. inference profile, or choose another region than In the EU",
+      code: "custom",
+      reason: "region_outside_eu",
+    },
+  ]);
 
 /** A probe's details; `keyUnreadable` when the saved key it would use cannot be read. */
 export type ProbeTarget = ConnectionTarget & { keyUnreadable?: boolean };
@@ -410,7 +464,9 @@ export async function testConnection(
   const started = Date.now();
   if (t.keyUnreadable) return { ok: false, reply: "", error: KEY_UNREADABLE, code: SECRET_UNREADABLE, status: null, durationMs: 0 };
   const problem = targetProblem(t);
-  if (problem) return { ok: false, reply: "", error: problem, code: t.provider === "anthropic" ? "auth_failed" : "unreachable", status: null, durationMs: 0 };
+  // The address is at fault (AWS Bedrock's rules): the same 400 as on saving, at baseUrl; nothing is sent.
+  if (problem?.reason) throw targetError(problem);
+  if (problem) return { ok: false, reply: "", error: problem.message, code: problem.code, status: null, durationMs: 0 };
   const model = buildChatModel(t, allowPrivate);
   let reply = "";
   try {
@@ -428,7 +484,7 @@ export async function testConnection(
     }
     return { ok: true, reply: reply.trim().slice(0, 200), error: null, code: null, status: null, durationMs: Date.now() - started };
   } catch (err) {
-    const p = modelProblem(err, allowPrivate);
+    const p = modelProblem(err, allowPrivate, serviceName(t));
     log?.warn({ provider: t.provider, code: p.code, status: p.status, err: logDetail(err) }, "model connection test failed");
     return { ok: false, reply: "", error: p.message, code: p.code, status: p.status, durationMs: Date.now() - started };
   }
@@ -447,7 +503,11 @@ export function connectionError(err: unknown, allowPrivate: boolean, log?: Pick<
 export async function listProviderModels(t: Omit<ProbeTarget, "id" | "model">, allowPrivate: boolean): Promise<string[]> {
   if (t.keyUnreadable) throw new ApiError(ErrorCode.BadRequest, KEY_UNREADABLE, { reason: SECRET_UNREADABLE });
   const problem = targetProblem(t);
-  if (problem) throw new Error(problem);
+  if (problem) throw problem.reason ? targetError(problem) : new ApiError(ErrorCode.BadRequest, problem.message, { reason: problem.code });
+  // Its Messages API has no model list: the admin types the inference profile id.
+  if (t.provider === "anthropic" && serviceName(t) === AWS_BEDROCK) {
+    throw new ApiError(ErrorCode.BadRequest, "AWS Bedrock does not list its models here: type the inference profile id, for example eu.anthropic.claude-haiku-5-5.", { reason: "no_model_list" });
+  }
   const base = (t.baseUrl ?? (t.provider === "anthropic" ? ANTHROPIC_API_URL : "")).replace(/\/$/, "");
   const url = t.provider === "anthropic" ? `${base}/v1/models?limit=1000` : `${base}/models`;
   const headers: Record<string, string> =
@@ -494,6 +554,8 @@ export class ConnectionSync {
   private running: Promise<void> | null = null;
   /** id -> updated_at of the deployments built last time, to rebuild only what changed. */
   private built = new Map<string, { stamp: number; model: ChatModel; target: string }>();
+  /** Connections left out by the address rules, by id and version, logged once. */
+  private refusedLogged = new Set<string>();
 
   constructor(
     private readonly d: ConnectionDeps,
@@ -538,12 +600,19 @@ export class ConnectionSync {
         // A key that cannot be read (logged once): the model is left out until it is entered again.
         if (r.api_key_enc && apiKey === null) continue;
         if (r.provider === "anthropic" && !apiKey) continue;
+        // Saved before AWS Bedrock's address rules (its key elsewhere, over http): left out, and said once per version.
+        const refused = targetProblem({ provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey })?.reason;
+        if (refused) {
+          if (!this.refusedLogged.has(`${r.id}:${stamp}`)) this.log.warn({ connection: r.id, tenantId: r.tenant_id, reason: refused }, "model connection left out: AWS Bedrock's address rules refuse it");
+          this.refusedLogged.add(`${r.id}:${stamp}`);
+          continue;
+        }
         entry = {
           stamp,
           // What its calls go to: a change forgets its failures (ModelRegistry.setTenantDeployments).
           target: createHash("sha256").update(JSON.stringify([r.provider, r.base_url, r.model, apiKey])).digest("base64url"),
           model: buildChatModel(
-            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: storedRegion(r.region) },
+            { id: r.id, provider: r.provider, baseUrl: r.base_url, model: r.model, apiKey, vision: r.vision, contextTokens: r.context_tokens, trustedPrivate: r.trusted_private, region: savedRegion(r) },
             this.d.allowPrivate,
             this.d.firstTokenTimeoutMs,
             this.d.stallTimeoutMs,

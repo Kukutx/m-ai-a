@@ -55,10 +55,16 @@ Answers stream as Server-Sent Events. Proxies in front of the server must not
 buffer responses and must allow long-lived requests (ingress-nginx:
 `proxy-buffering: "off"`, `proxy-read-timeout: "3600"`).
 
+Serve the console over HTTP/2 at the proxy (ingress-nginx and the
+[single-server Caddyfile](../deploy/single-server/Caddyfile) do with HTTPS).
+The console keeps event streams open (the Inbox and the request open); over
+HTTP/1.1 a browser opens only six connections to one server, and with several
+console tabs open its other requests wait.
+
 ### Images of the sign-in page
 
-The sign-in page's logos, picture and background (*Settings → Theme and sign-in
-page*, 1.0.51) are addresses on the console's own server, such as
+The sign-in page's logos, picture and background (*Settings → Sign-in page*,
+1.0.51) are addresses on the console's own server, such as
 `/immagini/logo.png`: the console loads images from there only
 (`img-src 'self'`). The server has no folder for them, so the reverse proxy in
 front of it publishes them on the same name, under a path the server does not
@@ -655,7 +661,17 @@ schedule. No downtime, no lost sessions:
    ask the people who sign in with a password to make new ones in **My
    account** (**Make new recovery codes**) before you remove it.
 4. After the longest session lifetime (`SESSION_TTL_SECONDS`, 12 hours by
-   default), remove `SECRET_KEY_PREVIOUS` and redeploy.
+   default), remove `SECRET_KEY_PREVIOUS` and redeploy. Where messaging
+   channels are in use, keep it until the date `rotateSecrets` prints instead
+   (8 days after the newest channel erasure kept at that moment): a channel
+   person's erasure is remembered for 8 days as a keyed hash that only the key
+   that wrote it matches, and once that key is removed, a message from before
+   the erasure that the provider delivers again can bring the person back as a
+   new thread.
+   The audit log names an erased visitor or user by a hash keyed with
+   `SECRET_KEY`: once the former key is removed, erasures recorded before the
+   rotation are found by action and date, no longer by the person's id
+   (`?targetId=`). Look up the ones you still need to show before removing it.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with
@@ -666,26 +682,76 @@ individually in the console or API if they may have leaked.
 ## Tenants
 
 One installation can serve many tenants (customers, business units or
-environments), fully isolated in every query. With `PLATFORM_ADMIN_TOKEN` set,
-operators manage them over the platform API:
+environments), fully isolated in every query. The provider's staff, the
+**operators**, manage them over the platform API (`/v1/platform`, on with
+`PLATFORM_API=on`, or, unset, when `PLATFORM_ADMIN_TOKEN` is set):
 
 | Call | |
 | --- | --- |
 | `POST /v1/platform/tenants` `{ name, externalId?, metadata?, adminKeyName? }` | Create a tenant; returns its first admin key once. |
 | `GET /v1/platform/tenants?limit=&cursor=&status=&externalId=&q=` | List with 30-day usage: conversations stored, and tokens of the last 30 UTC days from the usage ledger (deleted conversations included). |
 | `GET /v1/platform/tenants/{id}` | One tenant. |
-| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status? }` | Rename, relabel, `suspended` or `active`. |
+| `PATCH /v1/platform/tenants/{id}` `{ name?, externalId?, metadata?, status?, suspensionReason? }` | Rename, relabel, `suspended` (with a reason; an operator confirms it with a code) or `active`. |
 | `POST /v1/platform/tenants/{id}/keys` `{ name }` | Recovery admin key for a tenant locked out of its console. |
-| `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
+| `DELETE /v1/platform/tenants/{id}` `{ confirmName, reason }` | Schedule the deletion of a suspended tenant and all its data, `TENANT_DELETION_DAYS` ahead (a named operator only, who confirms it with a code: never the shared token or a platform key); `DELETE /v1/platform/tenants/{id}/deletion` cancels it. The server deletes it once due, if still suspended (1.0.55). |
+| `PUT /v1/platform/tenants/{id}/token-ceiling` `{ dailyTokenCeiling }` | Tokens a day for the whole tenant, every site together; past it its answers are quotes from its sources until midnight UTC. A soft ceiling: each answer checks it as it starts, so answers already running may go a little past it. `null`: none (1.0.55). |
+| `GET`, `POST /v1/platform/tenants/{id}/recoveries`, `POST /v1/platform/recoveries/{id}/approve`, `/cancel` | Recovery of access when no owner can sign in: a set-password link e-mailed after `TENANT_RECOVERY_WAIT_HOURS`, which the tenant's owners can cancel (1.0.55; [provider console](provider-console.md#a-customers-lifecycle)). |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
 | `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
+| `GET /v1/platform/tenants?health=true`, `GET /v1/platform/tenants/{id}` | `GET /v1/platform/tenants?health=true` adds `health` (TenantHealth) to each organisation of the page; `GET /v1/platform/tenants/{id}` always has it, with `siteList`. Figures only, computed for the page asked: [provider-console.md](provider-console.md#health). |
+| `GET /v1/platform/me` | Who is calling: an operator, a platform key or the token, with role and permissions (1.0.55). |
+| `GET`, `POST /v1/platform/operators`, `PATCH`, `DELETE /v1/platform/operators/{id}` | The operators and their platform roles: invite, change, disable, remove (1.0.55). |
+| `GET`, `POST /v1/platform/keys`, `DELETE /v1/platform/keys/{id}` | Named platform keys for automation, with a role and an expiry (1.0.55). |
+| `GET /v1/platform/log` | The platform log: every operator's, key's and the token's action (1.0.55). |
+| `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
+
+**Operators (1.0.55).** Operators are the people of one reserved organization,
+the *platform organization* (made on first need, named «Platform operators»).
+They sign in to the console like anyone else, with a second factor (an
+authenticator app or a passkey; without one the platform API refuses them),
+and each holds one platform role: `platform_owner`, `operations`, `support`,
+`billing` or `viewer` ([API](api.md#platform-api) lists what each may do). The
+first `platform_owner` is invited with the token:
+
+```sh
+curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
+  -H "Authorization: Bearer $PLATFORM_ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"email":"owner@example.org","role":"platform_owner"}'
+```
+
+They open the invitation (e-mailed, or `invitation.url` in the answer without
+e-mail), set a password and a second factor, and invite the others from then
+on; the token cannot invite once there is a platform owner. An address is an
+operator's or a customer's person's, never both. Operators never reach a
+customer's `/v1/admin`: their own organization's console shows only My
+account, Team, Audit and Settings, and they act on customers through the
+platform API only. A new role, disabling or removing an operator ends their
+sessions at once.
+
+**Platform keys** (`ga_platform_…`) are for automation: one role
+(`operations`, `billing` or `viewer`), 90 days by default (at most 365),
+revoked at once. They open `/v1/platform` only. Prefer them, and operators'
+own sessions, to the shared token: each key and person is named in the logs.
+
+**The shared token** stays for scripts and recovery: it holds what it did
+before 1.0.55 except support access, person search, exports and the managing
+of operators and keys, and it alone issues recovery admin keys. Unset it once
+operators and keys do its work (`PLATFORM_API=on` keeps the API on without
+it); `PLATFORM_API=off` turns the whole API off (`404`) whatever is set.
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
-5 seconds), and its admin keys, MCP keys, console sessions and single sign-on
-stop working until it is reactivated. Scheduled crawls pause. Every platform
-action is written to the tenant's own audit log as the actor
-`platform operator`, so tenants can see what the operator did, with secrets
-redacted like the admin API's entries ([audit log](api.md#audit-log)).
+5 seconds; a visitor's next question is refused at once), and its admin keys,
+MCP keys, console sessions and single sign-on stop working until it is
+reactivated. Its answers in progress end within a few seconds, as a visitor's
+Stop does, and so do its quality-test runs; its queued jobs wait and scheduled
+crawls pause. Jobs already running when it is suspended (a crawl, a topic
+analysis, a suggestion check, a webhook delivery in flight) finish; channel
+messages it received wait, unanswered and unsent, until it is reactivated. Every platform
+action is written to the platform log and, when it is about a customer, to
+that customer's own audit log too: as the operator (actor type `operator`,
+their address, or a platform key's name), or as `platform operator` for the
+token, so tenants can see what the provider did, with secrets redacted like
+the admin API's entries ([audit log](api.md#audit-log)).
 
 `externalId` holds your own customer or billing id (unique), and `metadata`
 up to 30 string labels such as plan or region.
@@ -700,15 +766,25 @@ the end, and from then on every upload is refused with 507; the capacity
 report warns at `CAPACITY_ALERT_STORAGE_PERCENT` (80%) first. Set retention
 days, and raise the cap where a site keeps many files.
 
-Keep the platform token out of tenant hands: it controls every tenant. Put
-the platform API behind your internal network if you can (it lives under
-`/v1/platform/`).
+Keep the platform token and platform keys out of tenant hands: they act on
+every tenant. Put the platform API behind your internal network if you can (it
+lives under `/v1/platform/`). An address that sends 30 wrong credentials in
+15 minutes is refused (`429`) before its next one is checked.
+
+**Rolling back from 1.0.55.** Migration 069 adds the organization kind, the
+platform role, platform keys and two columns of the audit log; an earlier
+server ignores them. Its rules stay in the database: there, an invitation of a
+customer's person with an operator's address fails (`500`), as does suspending
+or deleting the platform organization, which an earlier server lists and
+counts as one more tenant; operators cannot use the platform API (only the
+token works).
 
 ## Console access
 
 People sign in to the console with single sign-on or with a password of the
 console's own ([access.md](access.md)). For the e-mails that passwords need
-(set-password links, forgot password, notices), set `SMTP_URL` and
+(set-password links, forgot password, notices) and the e-mail to the office
+about requests for a person, set `SMTP_URL` and
 `MAIL_FROM` ([configuration](configuration.md#data)); without them, admins copy
 links and hand them over. Behind a reverse proxy, set `TRUST_PROXY`: sign-in
 attempts are held per client address, and without it every person shares the
@@ -784,6 +860,7 @@ services and education).
 | `paused` | advice, not confirmable | the widget is paused (`paused`; `params`: `since`, `by`, `mode`): it answers nobody until it is resumed ([pausing a widget](api.md#pausing-a-widget)); only while it lasts | Widgets → Resume |
 | `model_expiry` | advice; blocking once a date has passed | a model connection that may answer the assistant is near its *Available until* date (`expiring`) or past it (`expired`) | AI models |
 | `output_marking` | advice | a model that may write the assistant's answers (failovers included) marks nothing (`none`), or nobody stated how (`not_stated`); `params.models` lists them, `connected: false` for the server's own. Only while a language model answers and answers may be longer than 200 tokens (the threshold of the AI Act's Code of Practice; they may be up to 4096) | AI models → How answers are marked; the server's own: `outputMarking` in `models.json` or `*_OUTPUT_MARKING` |
+| `official_sources` | advice | the assistant searches official websites (`officialSources` on, with websites listed), but no model of its aliases has a web search (`no_search_model`: today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), or it keeps its data private (`private`), so the tool is not offered and the answers never check those websites; `params.alias`. Only while a language model answers (1.0.54) | Assistants: a model with a web search, or `officialSources.enabled: false` |
 | `quality_tests` | advice | no quality test with questions (`no_suite`), never run (`never_run`), running (`running`), last run not finished (`run_failed`), fewer than `READINESS_EVAL_PASS_PERCENT` of the questions passed (`below`), the assistant had another model alias at the last run (`alias_changed`), the last run did not record which model answered (`model_not_recorded`: runs before 1.0.43), or the model that answers first now is not the one that answered most questions of the last run (`model_changed`: another connection or order, the first one turned off or removed, or calling another provider, address or model; failovers after it do not count) | Quality tests |
 | `assistant_languages` | advice | the assistant's visitor texts in other languages ([texts in other languages](api.md#texts-in-other-languages)): it has versions the chat shows but no language for its main texts (`not_set`), a version in that language, which is not used (`version_in_main`), its main texts are in another language than this widget's and it has no version in the widget's (`no_version_for_widget`: they show under the widget's interface), a version the chat shows lacks texts the main ones have (`missing`, one line per language with `texts`; a version with only texts the server picks by the language visitors write in, such as the handoff message, is not offered as a language of the chat, so it lacks none), or a version the chat shows is in a language the widget has no interface for (`no_interface`: kept, not shown). `params.lines` lists each finding, the first gives `reason`. Only for an assistant with versions, or with main texts in another language than the widget's | Assistants → Texts for visitors |
 | `widget_languages` | advice | the widget's language is "auto" while it or its assistant has versions the chat shows (`auto`: the language of the main texts is unknown), and as above for the widget's own versions (`version_in_main`, `missing`, `no_interface`) | Widgets → Default UI language, Texts for visitors |

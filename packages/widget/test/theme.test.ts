@@ -80,9 +80,12 @@ describe("colour helpers", () => {
 describe("presets", () => {
   it("accepts names and aliases, falls back to default", () => {
     expect(presetName("institutional")).toBe("institutional");
+    expect(presetName("mascot")).toBe("mascot");
     expect(presetName("PA")).toBe("institutional");
     expect(presetName("unknown")).toBe("default");
     expect(presetName("toString")).toBe("default");
+    // Only the presets' own names: none that every object inherits.
+    for (const inherited of ["constructor", "__proto__", "hasOwnProperty", "valueOf"]) expect(presetName(inherited), inherited).toBe("default");
     expect(presetName(undefined)).toBe("default");
   });
 
@@ -122,7 +125,14 @@ describe("presets", () => {
     expect(PRESET_BASE.institutional.tokens).toMatchObject({ "--ga-focus": "#c46a00", "--ga-launcher-pill-radius": "4px" });
   });
 
-  // A source's number is small (11.2 px in the institutional preset), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
+  it("the AI notice is at least 12 px, also with a smaller text size, grows with the visitor's and wraps a long address; the source numbers are .8 of the text (1.0.55)", () => {
+    // 12 px alone too: the text size "small" (.9) and a small browser font would take the scaled one under it.
+    expect(STYLES.match(/\.ga-disclaimer\{[^}]*font-size:([^;}]*)/)?.[1]).toBe("max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88))");
+    expect(STYLES.match(/\.ga-disclaimer\{([^}]*)\}/)?.[1]).toContain("overflow-wrap:anywhere");
+    expect(STYLES.match(/\.ga-cite\{[^}]*font-size:([^;}]*)/)?.[1]).toBe(".8em");
+  });
+
+  // A source's number is small (12.8 px in the institutional preset, 11.2 px before 1.0.55), so it needs 4.5:1 (WCAG 1.4.3): its text colour on
   // its own background, in every preset, light and dark (1.0.54; 3.98:1 in the institutional preset before).
   it("the source numbers reach 4.5:1 in every preset, light and dark", () => {
     const rule = STYLES.match(/\.ga-cite\{([^}]*)\}/)?.[1] ?? "";
@@ -269,6 +279,18 @@ describe("theme resolution", () => {
     expect(resolveTheme({ preset: "institutional", zIndex: 99 }, undefined, false, "#2563eb").zIndex).toBe(99);
     expect(resolveTheme({}, undefined, false, "#2563eb").zIndex).toBe(DEFAULT_Z_INDEX);
     expect(resolveTheme({ zIndex: -5 }, { zIndex: 1.5 }, false, "#2563eb").zIndex).toBe(DEFAULT_Z_INDEX);
+  });
+
+  it("offsets: embed option > saved, each a whole number from 0 to 400, and 0 is a value", () => {
+    const at = (o: Parameters<typeof resolveTheme>[0], saved?: Parameters<typeof resolveTheme>[1]) => {
+      const s = resolveTheme(o, saved, false, "#2563eb");
+      return [s.offsetX, s.offsetY];
+    };
+    expect(at({ offsetX: 0, offsetY: 400 }, { offsetX: 30, offsetY: 40 })).toEqual([0, 400]);
+    expect(at({}, { offsetX: 30, offsetY: 0 })).toEqual([30, 0]);
+    expect(at({ offsetX: 401, offsetY: -1 }, { offsetX: 30, offsetY: 40 })).toEqual([30, 40]);
+    expect(at({ offsetX: 1.5 }, { offsetX: null, offsetY: 2.5 })).toEqual([undefined, undefined]);
+    expect(at({}, undefined)).toEqual([undefined, undefined]);
   });
 
   it("open panel z-index: embed option > saved > preset > default, apart from the button's (chat UI only)", () => {

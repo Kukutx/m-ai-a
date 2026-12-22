@@ -13,6 +13,7 @@ import {
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import type { Env, Nav } from "./state.js";
 
 // ------------------------------------------------------------------ speech
@@ -117,11 +118,25 @@ export interface ComposerDeps {
   chooseFirst(): boolean;
 }
 
+/** The widget's own notice longer than this (about one line of the footer on a phone at 125 % text) folds after the first answer. */
+export const FOLD_CHARS = 60;
+
+/** A text's width in FOLD_CHARS units: a wide character (Chinese, Japanese, Korean, full-width forms) counts as two. */
+export function foldWidth(text: string): number {
+  let n = 0;
+  for (const ch of text) n += ch.charCodeAt(0) >= 0x2e80 ? 2 : 1;
+  return n;
+}
+
 export class Composer {
   readonly footer: HTMLDivElement;
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
+  private rtl = false;
+  /** What the footer notice was last drawn from (syncNotice). */
+  private noticeKey = "";
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -144,10 +159,12 @@ export class Composer {
   filesOff = false;
   /** The send button has the focus. */
   private sendFocused = false;
+  /** The last submit() sent something (see the Enter key). */
+  private sentNow = false;
 
   constructor(private readonly d: ComposerDeps) {
     const { chat } = d;
-    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto" }));
+    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
     this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
@@ -162,22 +179,35 @@ export class Composer {
     this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
     this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
-    this.footer = h(
-      "div",
-      { class: "ga-footer" },
-      this.tray,
-      this.attachHint,
-      d.ack.el,
-      this.dictBar,
-      h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
-      this.count,
-      this.disclaimer,
-    );
+    const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
+    this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Sizes
+    // that change are measured in the next frame, not in the observer: the footer's minimum changed there would resize
+    // an observed box again, a loop the host page's error log would show. A new height of the panel is measured at once
+    // (measureRow, from app.ts).
+    if (typeof ResizeObserver === "function") {
+      let frame = 0;
+      const watch = new ResizeObserver(() => {
+        if (!frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            this.measureRow();
+          });
+      });
+      watch.observe(row);
+      watch.observe(this.footer);
+    }
 
     this.notesBtn.addEventListener("click", () => {
       const open = !this.disclaimer.classList.contains("ga-notes-open");
       this.disclaimer.classList.toggle("ga-notes-open", open);
       this.notesBtn.setAttribute("aria-expanded", String(open));
+      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      if (open) {
+        const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
+        if (below > 0) this.footer.scrollTop += below;
+      }
     });
     this.sendBtn.addEventListener("click", () => {
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
@@ -227,9 +257,37 @@ export class Composer {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        if (!chat.answering) this.submit();
+        if (chat.answering) return;
+        this.sentNow = false;
+        this.submit();
+        if (this.sentNow) this.sent();
       }
     });
+  }
+
+  /** The message box's row and the footer's smallest height, for the footer that scrolls (styles/across.ts). */
+  measureRow() {
+    const row = this.input.parentElement!;
+    const f = getComputedStyle(this.footer);
+    const pad = parseFloat(f.paddingTop) + parseFloat(f.paddingBottom);
+    const high = row.offsetHeight;
+    this.footer.style.setProperty("--ga-row", `${high}px`);
+    this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
+    // No room for a control above the row (about 44px).
+    this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
+  }
+
+  /**
+   * After sending with the keyboard's Enter on a touch screen the on-screen keyboard goes down, as when Send is tapped
+   * (1.0.55): the focus moves to Send (Stop while the answer comes), so the answer is not half hidden. With a mouse and
+   * keyboard the box keeps the focus.
+   */
+  private sent() {
+    if (!window.matchMedia?.("(pointer: coarse)")?.matches) return;
+    // Focusable while it is still off, until the answer starts (see syncSendButton).
+    this.sendFocused = true;
+    this.syncSendButton();
+    this.sendBtn.focus({ preventScroll: true });
   }
 
   /** Files dropped anywhere on the panel. */
@@ -276,30 +334,68 @@ export class Composer {
 
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
-   * on one line, the notice cut short (its whole text is still read out).
+   * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
+   * answers, in the widget's own words when it has them (`theme.humanNotice`, 1.0.55); the notice comes back when the
+   * assistant does (1.0.54). In full on the start screen and until the first answer is complete; then CSS folds the
+   * widget's own notice, where longer than a line (FOLD_CHARS), into one short line (1.0.55): «AI answers: check them ·
+   * Privacy notice», whose press shows the full text again, with the focus on it. A notice the site wrote in the console
+   * is never folded (it may be one it must show).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
-    // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    const person = this.d.chat.human.mode === "human";
+    // Not set in the console: the widget's own line or notice, in the visitor's language.
+    const set = cfg?.assistant.disclaimer?.trim() || "";
+    const text = person ? cfg?.theme?.humanNotice?.trim() || t.personFooter : set || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
-    this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
+    const d = this.disclaimer;
+    // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
+    // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
+    const key = [person, text, privacy, t.privacy, t.newTab, t.disclaimerShort].join("\n");
+    if (key === this.noticeKey) return;
+    this.noticeKey = key;
+    d.classList.remove("ga-full");
+    // Only the widget's own AI notice (none set, or the stock text saved as it is), longer than a line: a text the site
+    // wrote stays whole, a line already stays as it is, and so does the line that a person answers.
+    const own = !!set && set !== t.disclaimerDefault;
+    d.classList.toggle("ga-foldable", !person && !own && foldWidth(text) > FOLD_CHARS);
+    d.replaceChildren();
+    // The AI notice's own class only for that notice, not for the line that a person answers.
+    if (text && person) d.append(h("span", { title: text, text }));
+    else if (text) {
+      const full = h("span", { class: "ga-disclaimer-text", id: "ga-notice-full", tabindex: "-1", title: text, text });
+      // Its words drawn by CSS from its name; it opens the full text, which it names.
+      const short = h("button", { class: "ga-disclaimer-short", type: "button", "aria-label": t.disclaimerShort, "aria-expanded": "false", "aria-controls": "ga-notice-full", html: I.info });
+      short.addEventListener("click", () => {
+        d.classList.add("ga-full");
+        short.setAttribute("aria-expanded", "true");
+        full.focus({ preventScroll: true });
+      });
+      // The text first (the footer's first words, also for those who read the line as text), the short line after it.
+      d.append(full, short);
+    }
     if (privacy) {
-      if (text) this.disclaimer.append(" ");
-      this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
+      if (text) d.append(" ", h("span", { class: "ga-disclaimer-dot", "aria-hidden": "true", text: "\u00b7" }), " ");
+      d.append(link(t, privacy, "inline", {}, t.privacy));
     }
     this.disclaimer.hidden = !text && !privacy;
     this.notesBtn.hidden = this.disclaimer.hidden;
   }
 
-  /** The input's placeholder (and name): dictation, the person handling the chat, or the assistant. */
+  /**
+   * The input's placeholder (and name): dictation, the person handling the chat, an invitation to say what the visitor
+   * needs while their request is left for the team and they have not written since (1.0.54, in its language), or the
+   * assistant.
+   */
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
-    const { human } = this.d.chat;
+    const { human, messages } = this.d.chat;
     const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
-    this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
+    let invite = human.left;
+    for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
+    const [need, l] = invite ? this.d.env.in(human.lang) : [];
+    this.rtl = !this.recognition && !person && !!l && RTL.has(l);
+    this.input.placeholder = this.recognition ? t.listening : person || need?.writeNeed || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }
@@ -312,6 +408,7 @@ export class Composer {
       input.value = input.value.slice(0, QUESTION_MAX_CHARS);
       this.cutNotice();
     }
+    input.dir = this.rtl && !input.value ? "rtl" : "auto";
     this.fit();
     // Near the limit: how much is left.
     const n = input.value.length;
@@ -448,6 +545,8 @@ export class Composer {
     this.tick();
     dict.timer = window.setInterval(() => this.tick(), 500);
     this.d.labels();
+    // An answer read aloud stops: the microphone would hear the device's voice (access.ts).
+    window.__mAiAAccess?.stop();
     try {
       rec.start();
     } catch {
@@ -548,6 +647,11 @@ export class Composer {
     }
   }
 
+  /** Sends what the box holds, as the Send button does: the question that waited for the privacy notice. */
+  sendDraft() {
+    this.submit();
+  }
+
   private submit() {
     const { chat, env } = this.d;
     // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.
@@ -578,6 +682,7 @@ export class Composer {
     this.renderTray();
     this.onInput();
     this.d.clearBanner();
+    this.sentNow = true;
     void chat.send(text, false, images);
   }
 
@@ -761,6 +866,15 @@ export class Composer {
     for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
     this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
     this.renderTray();
+    this.onInput();
+  }
+
+  /** The conversation deleted from this device: the words in the box, dictation, the files and a draft put away go. */
+  discard() {
+    this.stopVoice();
+    this.unhold(false);
+    this.input.value = "";
+    this.clearPending();
     this.onInput();
   }
 

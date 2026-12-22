@@ -174,6 +174,47 @@ describe.skipIf(!DB)("leave-a-contact form (postgres)", () => {
     expect(hooks[1]!.data.contact).toMatchObject({ email: null, phone: "+39 06 1234 5678", message: null });
     expect(hooks[1]!.data.outsideHours).toBeUndefined();
     expect((await admin("GET", `/conversations/${v.conv}`, undefined, 200)).handoffExpiresAt).toBeNull();
+    // The visitor's conversation says a contact was left (1.0.54: the widget shows no wait), never the contact itself.
+    const mine = await json(req("GET", `/v1/conversations/${v.conv}`, { token: v.token }), 200);
+    expect([mine.handoffContactLeft, mine.handoffExpiresAt, JSON.stringify(mine).includes("1234")]).toEqual([true, null, false]);
+  });
+
+  it("asked again after a hand-back, with the contact left before: still no limit, as the widget shows it (1.0.54)", async () => {
+    await setForm(true);
+    await setHours(null);
+    const v = await visitor();
+    await handoff(v);
+    await contact(v, { email: "mario.rossi@example.com" }, 200);
+    // A console sends the assignment it read with a hand-back or a close (1.0.55).
+    const seen = async () => (await admin("GET", `/conversations/${v.conv}`, undefined, 200, agentToken)).assignment;
+    await admin("POST", `/conversations/${v.conv}/assign`, {}, 200, agentToken);
+    await admin("POST", `/conversations/${v.conv}/release`, { resolve: false, ifAssignment: await seen() }, 200, agentToken);
+    const again = await handoff(v);
+    expect(again.expiresAt).toBeNull();
+    const mine = await json(req("GET", `/v1/conversations/${v.conv}`, { token: v.token }), 200);
+    expect([mine.handoffContactLeft, mine.handoffExpiresAt]).toEqual([true, null]);
+    // A new request once it was resolved: the contact is no more, the limit is back.
+    await admin("POST", `/conversations/${v.conv}/release`, { resolve: true, ifAssignment: await seen() }, 200, agentToken);
+    expect((await handoff(v)).expiresAt).not.toBeNull();
+  });
+
+  it("the contact left only for those who may reply to visitors: owner, admin, agent; never an editor or an analyst (1.0.54)", async () => {
+    await setForm(true);
+    await setHours(null);
+    const v = await visitor();
+    await contact(v, { email: "mario.rossi@example.com", phone: "+39 06 1234 5678", message: "Richiamatemi." }, 200);
+    for (const role of ["owner", "admin", "agent", "editor", "analyst"] as const) {
+      const user = await createUser(sql, tenantId, { email: `${role}-contact@comune.example`, name: role, role });
+      const token = (await redeemLoginCode(sql, await createLoginCode(sql, user!.id), 1, { ip: null, userAgent: null }))!.token;
+      const one = await admin("GET", `/conversations/${v.conv}`, undefined, 200, token);
+      const list = (await admin("GET", "/conversations?handoff=waiting", undefined, 200, token)).items.find((c: { id: string }) => c.id === v.conv);
+      const sees = role === "owner" || role === "admin" || role === "agent";
+      for (const c of [one, list]) {
+        expect(c.handoffRequestedAt, role).not.toBeNull();
+        if (sees) expect(c.handoffContact, role).toMatchObject({ email: "mario.rossi@example.com", phone: "+39 06 1234 5678", message: "Richiamatemi." });
+        else expect([c.handoffContact, JSON.stringify(c).includes("mario.rossi")], role).toEqual([undefined, false]);
+      }
+    }
   });
 
   it("is in the visitor's data export (data access requests)", async () => {

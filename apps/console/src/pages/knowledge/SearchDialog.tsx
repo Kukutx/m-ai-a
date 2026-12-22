@@ -16,7 +16,8 @@ import { ErrorNotice } from "../../shell/ErrorNotice";
 import { SelectField, TextField } from "./fields";
 
 interface Found {
-  results: { title: string; url: string | null; snippet: string }[];
+  /** `glossary`: added by the organization's search glossary (1.0.55), as answers get it. */
+  results: { title: string; url: string | null; snippet: string; glossary?: boolean }[];
 }
 
 const FORM = "search";
@@ -97,6 +98,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
                     ) : (
                       <span className="font-medium break-words">{x.title}</span>
                     )}
+                    {x.glossary ? <p className="text-xs text-muted-foreground">{t("Found through the search glossary")}</p> : null}
                     <p className="break-words text-muted-foreground">{x.snippet}</p>
                   </li>
                 ))}

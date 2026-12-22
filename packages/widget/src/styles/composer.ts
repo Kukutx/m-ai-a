@@ -66,13 +66,15 @@ export const COMPOSER = /* css */ `
 .ga-panel.ga-drop .ga-composer{border-color:var(--ga-accent-ui,var(--ga-accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}
 @keyframes ga-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ga-accent-ui,var(--ga-accent)) 25%,transparent)}}
 
-/* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
-   at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
-.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
-.ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
+/* The AI notice in full, the privacy link on its last line, in the faint colour (4.5:1 and more in every preset): at
+   least 12px, also with a smaller text size, and larger with the visitor's text size and the larger text picked in the panel (1.0.55; 10.2px on a computer before, and
+   capped at 11.75px). A long address or word in it wraps, so the footer never pans sideways. */
+.ga-disclaimer{margin:6px -8px 0;font-size:max(12px,calc(12px * var(--ga-text-scale) * var(--ga-reader,1)),calc(var(--ga-fs-xs) * .88));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align);
+  overflow-wrap:anywhere}
+.ga-disclaimer a,.ga-ack-text a,.ga-keep-d a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
-.ga-disclaimer a svg,.ga-ack-text a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
+.ga-disclaimer a svg,.ga-ack-text a svg,.ga-keep-d a svg{display:inline-block;width:.9em;height:.9em;margin-inline-start:2px;vertical-align:-.1em}
 .ga-ack{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);background:var(--ga-surface-2)}
 /* A long text scrolls on its own, so the button stays in the panel on small screens; the padding keeps the focus ring of its links whole. */
 .ga-ack-text{flex:1 1 12em;margin:-4px;padding:4px;font-size:var(--ga-fs-sm);line-height:1.45;overflow-wrap:anywhere;max-height:25vh;overflow:auto}
@@ -80,4 +82,20 @@ export const COMPOSER = /* css */ `
 
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
+/* After the first complete answer (1.0.55), the widget's own notice longer than a line (composer.ts FOLD_CHARS): one short line of the
+   widget's own, «AI answers: check them · Privacy notice»; pressed, the full text again. Where :has() is not understood the full text stays. Size and wrapping follow .ga-disclaimer. */
+.ga-disclaimer-short{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;align-items:center;gap:3px;
+  text-decoration:underline dotted;text-underline-offset:2px;overflow-wrap:inherit;text-align:inherit}
+.ga-disclaimer-short svg{flex:none;width:1.15em;height:1.15em}
+.ga-disclaimer-short::after{content:attr(aria-label)}
+.ga-disclaimer-short,.ga-disclaimer-dot{display:none}
+.ga-disclaimer-text:focus{outline:0}
+@supports selector(:has(a)){
+  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-text{display:none}
+  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-short{display:inline-flex}
+  .ga-panel:has(.ga-msg-assistant .ga-actions) .ga-disclaimer.ga-foldable:not(.ga-full,.ga-notes-open) .ga-disclaimer-dot{display:inline}
+}
+/* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
+   above and the padding below, not over the field. */
+@media (pointer:coarse){.ga-disclaimer-short{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
 `;

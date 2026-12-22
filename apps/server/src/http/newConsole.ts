@@ -1,6 +1,7 @@
 /**
  * The new console (React, preview) at /console/, its permanent path on the server's own address (console design
- * §9.1, browser-session design §2.1). Only when CONSOLE_PREVIEW is on; off, the path does not exist.
+ * §9.1, browser-session design §2.1). Only when CONSOLE_PREVIEW is `true` or `platform`; off, the path does not exist.
+ * With `platform` the page is the same: who may use it is decided when its calls sign in (platform/consoleGate.ts).
  * Files under assets/ carry a hash: cached for good, and a missing one is a 404 (a tab on an older build then
  * offers to reload). Any other path answers the console's page, so an address with an id (which may hold dots)
  * opens the console.
@@ -28,7 +29,7 @@ export function resolveNewConsoleDir(configured: string | undefined): string {
 
 /** `theme`: the installation's console theme, written into the page (consolePage.ts). */
 export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log">, dir: string, theme: () => Promise<string>): void {
-  if (!s.cfg.CONSOLE_PREVIEW) return;
+  if (!s.cfg.CONSOLE_PREVIEW && !s.cfg.CONSOLE_PREVIEW_PLATFORM) return;
   if (!existsSync(join(dir, "index.html"))) s.log.warn({ dir }, "new console not built; run `pnpm build` (/console/ answers 404)");
   const serve = serveDir({
     root: dir,

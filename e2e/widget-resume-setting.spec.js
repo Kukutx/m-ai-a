@@ -1,7 +1,7 @@
 // The widget's «When the chat is opened again» (theme.resumeConversation) in the classic console's widget form: the
-// form shows the value the widget has, and a save keeps it: unset stays unset (the default, a new conversation),
+// form shows the value the widget has, and a save of another change keeps it: unset stays unset (the default, a new conversation),
 // "new", "ask" and "continue" stay as they are.
-import { expect, seed, signIn, test } from "./helpers.js";
+import { expect, openCategory, seed, signIn, test } from "./helpers.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -17,11 +17,15 @@ for (const mode of [undefined, "new", "ask", "continue"]) {
     try {
       await signIn(page);
       await page.goto(`/admin/#/widgets?open=${widget.id}&section=privacy`);
-      const dialog = page.getByRole("dialog", { name: `Edit Resume ${mode ?? "unset"}` });
+      const dialog = page.getByRole("dialog", { name: `Edit widget: Resume ${mode ?? "unset"}` });
       const select = dialog.getByRole("combobox", { name: "When the chat is opened again", exact: true });
       await expect(select).toHaveValue(mode ?? "");
       // The default's name says what it does.
       await expect(select.locator('option[value=""]')).toHaveText("New conversation");
+      // A save needs a change (lib/saving.js): the name, which leaves this setting as it is.
+      await openCategory(page, "General");
+      const name = dialog.getByRole("textbox", { name: /^Name\b/ });
+      await name.fill(`${await name.inputValue()} ·`);
       await dialog.getByRole("button", { name: "Save" }).click();
       // Saved: the form closes (the widget's readiness may open next, as after any save of a widget not yet ready).
       await expect(dialog).toHaveCount(0);

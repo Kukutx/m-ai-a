@@ -1,6 +1,6 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import type { ClientToolDef, PageContext } from "@m-ai-a/protocol";
+import type { ClientToolDef, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
@@ -11,19 +11,23 @@ import { readSecret } from "../lib/storedSecrets.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
+import { cachedSector } from "../lib/sector.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type ToolResult } from "../models/types.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
-import { INVALID_PERIOD, knowledgeSearch, periodOf, type SearchPeriod } from "./answer.js";
+import { INVALID_PERIOD, knowledgeSearch, listTotalsFor, periodOf, type SearchPeriod } from "./answer.js";
+import { addListTotals, withoutListTotals } from "../knowledge/listings.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
-import { requestHandoff } from "./handoff.js";
+import { requestHandoff, teamNow } from "./handoff.js";
+import { listTeams, logTeamEvent, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carriedLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, readEarlierLaw, type EarlierTurn } from "./lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
@@ -42,16 +46,34 @@ import {
   stringifyOutput,
   toolFacts,
   toolVersion,
+  argumentLabels,
   type RunTool,
 } from "./tools.js";
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
+import {
+  addressOf,
+  answerLanguage,
+  handoffForeign,
+  handoffMessage,
+  languageOf,
+  localizedDefault,
+  messages,
+  ownVersion,
+  type FailureCode,
+  type Messages,
+  textLanguage,
+} from "../i18n/messages.js";
+import { withPageNames } from "../i18n/phrases.js";
+import { chooseLanguage } from "../i18n/answerLanguages.js";
+import { answerLanguagesOf } from "../db/store.js";
+import { languageNoteGiven, noteLead, officialTextLines, runLanguage, withoutServerLines } from "./runLanguage.js";
+import { contactNamesIn } from "../i18n/versions.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
-import { unansweredAnswer } from "../insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
   id: string;
@@ -82,6 +104,8 @@ export interface RunJob {
    * declined at once instead of waiting for an answer that cannot come; the stored answer's tool list marks it `declined`.
    */
   textOnly?: boolean | undefined;
+  /** The asker's keys of the limits (ask.ts): a request for a person the assistant makes counts against them too. */
+  limits?: { subject: string; address: string } | undefined;
 }
 
 export interface ExecutorOptions {
@@ -99,6 +123,11 @@ export interface ExecutorOptions {
   officialReader?: OfficialPageReader;
   /** How long the visitor has to answer a question (confirm an action, run a page tool); unset = 2 minutes. */
   inputTimeoutMs?: number;
+  /**
+   * Counts a request for a person the assistant makes without asking first against the limits of the person button's
+   * (per visitor and per address, chat.ts): false once one is reached. Unset: not limited.
+   */
+  handoffAllowed?: (asker: { widgetId: string; subject: string; address: string }) => Promise<boolean>;
 }
 
 /** A place for one run, taken before the run is stored and released when it ends. */
@@ -173,14 +202,48 @@ const INPUT_POLL_MS = 400;
 const CHANGED_MEANWHILE =
   "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
 
+/** What the texts of a run that ended without its executor read of it (see endedRunTexts). */
+export interface EndedRun {
+  question: string | null;
+  /** The page's locale (the run's context). */
+  locale: string | null | undefined;
+  /** The widget's default locale, its answer languages and its assistant's form of address. */
+  default_locale: string | null | undefined;
+  answer_languages?: string[] | null | undefined;
+  address?: string | null | undefined;
+}
+
+/** The server's texts for such a run: in the run's language (within the widget's answer languages) and its assistant's form of address. */
+function endedRunTexts(r: EndedRun) {
+  const policy = answerLanguagesOf({ id: "run", answer_languages: r.answer_languages ?? null, source_language_note: false });
+  return messages(chooseLanguage(policy, [r.question ?? ""], { page: r.locale, session: r.default_locale }).language, addressOf({ style: { address: r.address as never } }));
+}
+
+/**
+ * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
+ * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
+ * (no model asked, or the quoting mode's "nothing found", which cites nothing); none for quotes from the sources (`cited`),
+ * which stay in the sources' language.
+ */
+export function answerTextLanguage(
+  mode: "quotes" | "model" | null,
+  cited: boolean,
+  question: string,
+  language: string,
+  ...locales: (string | null | undefined)[]
+): string | null {
+  if (mode === "quotes") return cited ? null : language;
+  return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
+}
+
 /** The run.failed text for a run whose executor was lost, in the run's language. */
-export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
-  return messages(answerLanguage(question ?? "", locale, defaultLocale)).failed.executor_lost;
+export function lostRunMessage(r: EndedRun): string {
+  return endedRunTexts(r).failed.executor_lost;
 }
 
 /** The run.cancelled text for a question cut off by a pause of the widget, in the run's language. */
-export function pausedRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
-  return messages(answerLanguage(question ?? "", locale, defaultLocale)).paused;
+export function pausedRunMessage(r: EndedRun): string {
+  return endedRunTexts(r).paused;
 }
 
 /** What a past question carried, for the history: images are not sent again; files are in <user_files>. */
@@ -346,7 +409,7 @@ export class RunExecutor {
    * closed as cancelled. Safe on every instance: each run is updated by one of them only.
    */
   async reapStale(staleMs = LOST_AFTER_MS): Promise<number> {
-    const rows = await this.sql<{ id: string; status: string; assistant_message_id: string | null; question: string | null; locale: string | null; default_locale: string | null }[]>`
+    const rows = await this.sql<({ id: string; status: string; assistant_message_id: string | null } & EndedRun)[]>`
       UPDATE runs SET
         status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'failed' END,
         error_code = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'executor_lost' END,
@@ -356,14 +419,16 @@ export class RunExecutor {
         AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})
       RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
         (SELECT content FROM messages WHERE id = user_message_id) AS question,
-        (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale`;
+        (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale,
+        (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
+        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = runs.widget_id) AS address`;
     // One run at a time, each on its own: a failure leaves the others unaffected. A run left without
     // its final event is still ended for the visitor by its stream (status already set above).
     for (const r of rows) {
       try {
         if (r.assistant_message_id) await this.sql`UPDATE messages SET status = ${r.status === "cancelled" ? "cancelled" : "failed"} WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
         if (r.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", {});
-        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(r.question, r.locale, r.default_locale) });
+        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(r) });
       } catch (err) {
         this.log.error({ err, run: r.id }, "failed to record a lost run's end");
       }
@@ -391,9 +456,14 @@ export class RunExecutor {
     onSearch: (q: string, period: SearchPeriod | null) => Promise<string>,
     /** `read_source_page` (with the search): a page of the assistant's own sources, whole. */
     onOpenPage: (input: Record<string, unknown>) => Promise<string>,
-    onHandoff: (reason: string) => Promise<string>,
+    onHandoff: (reason: string, team?: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
+    /** The steps' titles, in the answer's language. */
+    t: Pick<Messages, "searchStep" | "pageStep" | "handoffStep">,
+    /** Whom the organization serves (1.0.55): the handoff tool's wording. */
+    sector: OrganizationSector,
+    groups: TeamRow[] = [],
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
     const tools = new Map<string, RunTool>();
@@ -401,7 +471,7 @@ export class RunExecutor {
     if (a.agentic_search && a.source_ids.length) {
       tools.set(SEARCH_TOOL, {
         def: searchToolDef,
-        title: "Searching the knowledge base",
+        title: t.searchStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => {
@@ -412,7 +482,7 @@ export class RunExecutor {
       // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
       tools.set(SOURCE_PAGE_TOOL, {
         def: sourcePageToolDef,
-        title: "Reading a page",
+        title: t.pageStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => ({ content: await onOpenPage(input), isError: false }),
@@ -420,11 +490,11 @@ export class RunExecutor {
     }
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
-        def: handoffToolFor(confirm),
-        title: "Contacting the team",
+        def: handoffToolFor(confirm, confirm ? groups : [], sector),
+        title: t.handoffStep,
         kind: "builtin",
         confirm: false,
-        run: async (input) => ({ content: await onHandoff(String(input.reason ?? "")), isError: false }),
+        run: async (input) => ({ content: await onHandoff(String(input.reason ?? ""), typeof input.team === "string" ? input.team : undefined), isError: false }),
       });
     }
     if (a.action_ids.length) {
@@ -521,8 +591,17 @@ export class RunExecutor {
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
     const models = job.extractiveOnly ? tenantModels.extractiveOnly() : tenantModels;
-    const language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
-    const t = messages(language);
+    // The question's language until the widget's answer languages and the conversation are read (runLanguage, below).
+    let language = answerLanguage(job.userMessage.content, job.context?.locale, job.locale);
+    const address = addressOf(a);
+    // Whom the organization serves (1.0.55): the wording of the built-in texts and of the model's rules.
+    const sector = await cachedSector(this.sql, job.tenantId);
+    let t = messages(language, address, sector);
+    /** A passage as the visitor's citation, with a PDF's pages named in the answer's language. */
+    const shownCitation = (s: SourcePassage) => {
+      const c = toCitation(s);
+      return { ...c, title: withPageNames(c.title, language) };
+    };
     let slot = false;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     /** Sends the text held back for its source numbers, while it may still go (not after a blocked term). */
@@ -549,30 +628,45 @@ export class RunExecutor {
       signal.throwIfAborted();
       await send("run.started", { modelAlias: a.model_alias });
 
-      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[] }[]>`
+      // National law texts (1.0.54): read when the sources do not answer, when a model of the assistant can use tools.
+      const law = lawSourcesOf(a);
+      const lawOn = law.enabled && models.hasLanguageModel(a.model_alias);
+      // Citations only for law texts: a follow-up reads again the articles the previous answer cited.
+      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"] }[]>`
         SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
-          author_name, attachments
+          author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations
         FROM messages
         WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id} AND status = 'complete'
         ORDER BY created_at DESC, id DESC LIMIT 40`;
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
-      const spoken = { language, found: visitorLanguage(latest, job.context?.locale, job.locale).found };
       // What the models see of what people wrote (the visitor, the team): masked when the assistant masks personal data.
       const visitor = visitorText(
         a,
         job.userMessage.content,
         historyRows.reverse().map((r) => ({
           role: r.role,
-          // Earlier answers lose their citation markers: the numbers belonged to their own search.
-          content: (r.role === "assistant" && !r.author_name ? withoutCitationMarks(r.content) : r.content) + attachedNote(r.attachments ?? []),
+          // Earlier answers lose their citation markers (the numbers belonged to their own search) and the server's lines.
+          content: (r.role === "assistant" && !r.author_name ? withoutCitationMarks(withoutServerLines(r.content)) : r.content) + attachedNote(r.attachments ?? []),
           author_name: r.author_name,
         })),
       );
       // Masked turn by turn, before an answer and a team reply that follow each other are merged.
       const history = trimHistory(visitor.history.map(({ role, content }) => ({ role, content })));
-      // The question's language for the model, when the question shows one (also repeated after tool results).
-      const answerIn = statedLanguage(visitor.question, job.context?.locale, job.locale);
+      // The answer's language, within the widget's answer languages (1.0.47); told to the model after the question and
+      // after tool results: in visitor mode when the question shows one, in list mode always.
+      const spokenIn = await runLanguage(sql, {
+        tenantId: job.tenantId,
+        widgetId: job.widgetId,
+        conversationId: job.conversationId,
+        newestFirst: latest,
+        question: visitor.question,
+        where: { page: job.context?.locale, session: job.locale },
+      });
+      language = spokenIn.choice.language;
+      t = messages(language, address, sector);
+      const spoken = { language, found: spokenIn.choice.found };
+      const answerIn = spokenIn.answerIn;
       const aux = auxAlias(models, a.model_alias);
       const helpers = helperModels(models, a.model_alias, aux);
       // Paused meanwhile: no model call goes on to another deployment after one failed (the run ends instead).
@@ -591,34 +685,94 @@ export class RunExecutor {
       const askFirst = a.handoff.enabled && handoffOf(a.handoff).confirm!;
       const confirm =
         askFirst && !(await sql`SELECT 1 FROM conversations WHERE tenant_id = ${job.tenantId} AND id = ${job.conversationId} AND ${sql.unsafe(VISITOR_WAITING)}`).length;
+      // Nobody of the team can answer now (1.0.54, operator hours): the model offers no person and promises no reply,
+      // and the card says so, with the office's contacts; "closed" when a request would not reach the team either.
+      // Only people who may answer on the conversation's site count (eligible.ts), as for the alerts.
+      const team = a.handoff.enabled ? await teamNow(sql, job.tenantId, new Date(), null, job.widgetId) : null;
+      // Groups (1.0.55), only asking first: the card offers them, each with whether someone of it can answer now; nobody
+      // is away while one of them can.
+      const groups = confirm ? await listTeams(sql, job.tenantId) : [];
+      const groupsNow = groups.length ? await teamsNow(sql, job.tenantId, groups, new Date(), job.widgetId) : null;
+      const someGroupOpen = !!groupsNow && [...groupsNow.values()].some((g) => g.open);
+      const away = someGroupOpen ? null : team && !team.status.open ? (team.recorded ? ("recorded" as const) : ("closed" as const)) : null;
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
-      const propose = async (reason: string | null): Promise<void> => {
+      const propose = async (reason: string | null, modelTeam?: string): Promise<void> => {
         if (offer.proposal || !assistantMsg) return;
         offer.proposal = { reason };
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason });
-        // The card's texts in the visitor's language (a language the server has texts for).
-        const card = messages(spoken.language).handoffCard;
-        await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
+        // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
+        // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
+        // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
+        const card = messages(spoken.language, address, sector).handoffCard;
+        const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
+        // The group the visitor's words point to (1.0.55): the model's choice when it names one, else a clear match of
+        // their words with the groups' names and sentences; none when unsure. Logged, so right proposals can be counted.
+        const named = modelTeam ? groups.find((g) => g.name.trim().toLowerCase() === modelTeam.trim().toLowerCase()) : undefined;
+        const proposedId = groups.length ? (named?.id ?? proposeTeam(groups, [visitor.question, reason ?? "", ...visitor.history.filter((t) => t.role === "user").slice(-3).map((t) => t.content)])) : null;
+        const proposed = proposedId ? groups.find((g) => g.id === proposedId) : undefined;
+        if (proposed) {
+          await logTeamEvent(sql, {
+            tenantId: job.tenantId,
+            conversationId: job.conversationId,
+            kind: "proposed",
+            team: { id: proposed.id, name: proposed.name },
+            messageId: assistantMsg.id,
+            actor: { id: null, name: named ? "assistant" : "words" },
+          });
+        }
+        await send("handoff.proposed", {
+          messageId: assistantMsg.id,
+          question: card.question,
+          line: card.line,
+          yes: card.yes,
+          no: card.no,
+          lang: spoken.language,
+          ...(team && away
+            ? {
+                availability: availabilityText(team.status, team.hours.timeZone, spoken.language, new Date(), addressOf(job.assistant)),
+                away: card.away,
+                leave: card.leave,
+                stay: card.stay,
+                leaveNote: card.leaveNote,
+                contacts: contactNamesIn(a, w?.default_locale, spoken.language),
+              }
+            : {}),
+          ...(groups.length
+            ? {
+                teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })),
+                ...(proposed ? { proposedTeamId: proposed.id } : {}),
+                teamTexts: messages(spoken.language, address).teamCard,
+              }
+            : {}),
+        });
       };
-      const onHandoff = async (reason: string): Promise<string> => {
+      /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
+      let allowed: Promise<boolean> | undefined;
+      const newRequestAllowed = () =>
+        (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
+      const onHandoff = async (reason: string, modelTeam?: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
         // one (none, or it ended meanwhile: cancelled, at the limit, closed) the visitor is offered a person instead.
-        const r = askFirst
-          ? await requestHandoff({ sql, models, log: this.log, bus: this.bus }, { ...asked, onlyOpen: true })
-          : await requestHandoff({ sql, models, log: this.log, bus: this.bus }, asked);
+        // Without asking first, an open request is reminded as when asking first; only a new one counts against the
+        // person button's limits, once per answer. Past them the visitor is offered a person instead, and their «Sì»
+        // meets the same limits.
+        const deps = { sql, models, log: this.log, bus: this.bus };
+        const r =
+          (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
+          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
-          await propose(reason || null);
-          return proposalResult(answerIn);
+          await propose(reason || null, modelTeam);
+          return proposalResult(answerIn, !!away, sector);
         }
         if (!handedOff) {
           handedOff = true;
           await send("handoff.requested", handoffEventData(r));
         }
-        return handoffResult(r, answerIn, handoffForeign(a, spoken, r.message));
+        return handoffResult({ ...r, sector }, answerIn, handoffForeign(a, spoken, r.message));
       };
 
       // A message that only asks for a person is handled at once, as the handoff tool would handle it: no safety check,
@@ -700,6 +854,16 @@ export class RunExecutor {
               return [];
             })
           : null;
+      // A follow-up of an answer that relied on law texts keeps them: those articles are read again (in force today)
+      // while the question is searched, and added to its sources before the answer begins.
+      const lawCarry = lawOn && !termHit
+        ? readEarlierLaw(
+            { provider: lawProviderFor(law.provider), log: this.log },
+            { signal, who: { key: job.tenantId } },
+            earlierLawRequests(lawProviderFor(law.provider), historyRows.filter((r) => !r.author_name), { links: false, question: visitor.question }),
+          )
+        : null;
+      lawCarry?.catch(() => {}); // awaited below; this only avoids an unhandled rejection if the run ends first
 
       const query = a.source_ids.length && !termHit
         ? await timeInto(timings, "rewriteMs", () => contextualQuery(helpers, { alias: aux, question: visitor.question, history, useModel: a.query_rewrite, signal, beforeFailover }))
@@ -717,31 +881,37 @@ export class RunExecutor {
       const turn =
         a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
-              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
+              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log, forModel: models.hasLanguageModel(a.model_alias) }),
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
+      /** Passages of the earlier topic's law carried into this answer: no passages found (source_count, Insights). */
+      let carriedCount = 0;
+      const foundCount = () => Math.max(0, withoutListTotals(sources).length - carriedCount);
+      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
+      // «How many are there?»: the totals of the site's lists, counted now (knowledge/listings.ts).
+      const totals = listTotalsFor(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, a, now);
+      if (turn) await timeInto(timings, "retrievalMs", () => addListTotals(sources, [visitor.question, query], totals));
       const blocked: GuardrailVerdict | null = await guard;
       if (blocked) {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
-        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
-        await send("retrieval.completed", { sources: sources.map(toCitation) });
+        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
       }
 
-      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
       const period = (r: SearchPeriod) =>
         timeInto(timings, "retrievalMs", () => eventsInRange(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, r));
-      const search = knowledgeSearch(sources, retrieveFor, { now, period });
+      const search = knowledgeSearch(sources, retrieveFor, { now, period, totals });
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+          await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
       };
@@ -751,17 +921,17 @@ export class RunExecutor {
       const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
-          await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+          await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t, sector, groups);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
           def: playbookToolDef(playbooks),
-          title: "Reading the playbook",
+          title: t.playbookStep,
           kind: "builtin",
           confirm: false,
           run: async (input) => {
@@ -787,11 +957,12 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             visitor: job.subject,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+              await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -804,8 +975,7 @@ export class RunExecutor {
         });
       }
       // National law texts (1.0.54): the article's text in force, read when the sources do not answer; the answer is checked.
-      const law = lawSourcesOf(a);
-      const lawProvider = !blocked && law.enabled && models.hasLanguageModel(a.model_alias) ? lawProviderFor(law.provider) : null;
+      const lawProvider = !blocked && lawOn ? lawProviderFor(law.provider) : null;
       // What the visitor sees waits from the first sentence the check at the end could take out (set below, with `cited`).
       let lawHold: LawHold | null = null;
       if (lawProvider && !tools.has(LAW_TOOL)) {
@@ -820,10 +990,11 @@ export class RunExecutor {
             signal,
             answerIn,
             language,
+            sector,
             now,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
-              await sql`UPDATE runs SET source_count = ${sources.length} WHERE id = ${job.runId}`;
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
+              await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -837,7 +1008,7 @@ export class RunExecutor {
       }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
-        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
+        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows, title: t.memoryStep });
         memory = mem.facts;
         for (const t of mem.tools) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
       }
@@ -846,6 +1017,12 @@ export class RunExecutor {
       const filesBudget = filesCharBudget(models.contextTokens(a.model_alias));
       const files = blocked ? undefined : filesForModel(a, await filesLoad, filesBudget);
       const images = imagesLoad && !blocked ? await imagesLoad : undefined;
+      /** What the model is told of the law the previous answer relied on, read again ("" for none). */
+      const lawCarried = lawProvider && lawCarry ? carriedLaw(lawProvider, await lawCarry, { sources, language }) : null;
+      if (lawCarried?.passages.length) {
+        carriedCount = lawCarried.passages.length;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+      }
       // Paused while the question was prepared (its search, the guardrail check): the model is not called, no answer begun.
       await this.endIfPaused(job);
       assistantMsg = await this.beginAnswer(job);
@@ -870,10 +1047,13 @@ export class RunExecutor {
             }
           : undefined,
         handoffConfirm: confirm,
+        ...(away ? { handoffAway: away } : {}),
         memory: memory !== undefined,
         style: styleOf(a),
         playbooks,
         masked: placeholders,
+        sector,
+        languages: spokenIn.languages,
       });
       const transcript: ChatTurn[] = [
         ...history,
@@ -889,12 +1069,14 @@ export class RunExecutor {
             filesBudget,
             now,
             answerIn,
-          }),
+          }) + (lawCarried?.note ? `\n\n${lawCarried.note}` : ""),
           ...(images ? { images } : {}),
         },
       ];
 
       let pending = "";
+      /** The «I answer only in …» note went out before the model's first words (see runLanguage). */
+      let noteSent = false;
       let lastFlush = 0;
       /** When the first piece of text was sent. */
       let firstFlush = 0;
@@ -959,6 +1141,8 @@ export class RunExecutor {
           maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
           signal,
           language,
+          sector,
+          ...(address !== "default" ? { address } : {}),
           // The last step keeps the tools defined (the transcript holds tool calls) but lets none be called: the model answers.
           ...(tools.size ? { tools: [...tools.values()].map((t) => t.def), ...(lastStep ? { toolChoice: "none" as const } : {}) } : {}),
           beforeFailover,
@@ -984,6 +1168,11 @@ export class RunExecutor {
             }
             sepSent = true;
             stepText += chunk.text;
+            // A model's answer to a question in a language the widget does not answer in opens with the note (once).
+            if (spokenIn.note && !noteSent && !quotes) {
+              noteSent = true;
+              await send("message.delta", { messageId, text: noteLead(spokenIn.note) });
+            }
             await push(piece);
           } else if (chunk.type === "usage") {
             usage.inputTokens += chunk.inputTokens;
@@ -1023,7 +1212,7 @@ export class RunExecutor {
       else if (answerTerm) {
         // Text already streamed is replaced: message.completed carries the final content.
         pending = "";
-        text = ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal");
+        text = ownVersion(a, "refusalMessage", spoken) ?? localizedDefault(g.refusalMessage, language, "guardrailRefusal", address);
         sources.length = 0;
         await sql`UPDATE runs SET guardrail = 'answer_term', guardrail_detail = ${answerTerm} WHERE id = ${job.runId}`;
         metrics.guardrails.inc({ result: "blocked", rule: "answer_term" });
@@ -1045,7 +1234,17 @@ export class RunExecutor {
       // as markers and without markers that name no citation (message.completed replaces the streamed text).
       const cleaned = citedAnswer(text, cited ?? sources, !(refused || guardrail));
       text = cleaned.text;
-      const citations = cleaned.citations;
+      // A PDF's pages named in the answer's language («Pagina 4»).
+      const citations = cleaned.citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
+      // A model's answer (not a refusal, quotes or an offer alone): the note it opened with, and under it the language
+      // of cited passages in another one (sourceNote).
+      if (!refused && !guardrail && !builtin && text.trim()) {
+        if (noteSent && spokenIn.note) {
+          text = noteLead(spokenIn.note) + text;
+          await languageNoteGiven(sql, job.tenantId, job.conversationId);
+        }
+        text += officialTextLines(spokenIn.policy, { citations, passages: cited ?? sources, answerCode: spokenIn.choice.code, language });
+      }
       if (toolLog.length) await sql`UPDATE messages SET tool_calls = ${sql.json(toolLog)} WHERE id = ${assistantMsg.id}`;
       // Stored with the answer: it only quotes the sources, and why.
       const why = quotedHandoff ? "none" : extractiveReason(job, builtin);
@@ -1059,29 +1258,34 @@ export class RunExecutor {
       const proposalOnly = !!offer.proposal && !text.trim();
       // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
       const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
+      // The lists' totals are added for «how many», whatever the search found: not a passage found for the question.
+      const found = withoutListTotals(sources).length;
       const unanswered = !proposalOnly && unansweredAnswer({
-        passages: sources.length,
-        earlier: Math.min(turn?.earlierOnly ?? 0, sources.length),
+        passages: found,
+        earlier: Math.min((turn?.earlierOnly ?? 0) + carriedCount, found),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
+        courtesy: onlyCourtesy(visitor.question),
       });
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
-      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
+      // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
+      const lang = spokenIn.languages && answerMode === "model" ? language : answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
+      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
+      answered = true;
+      const answer = toMessage(finished);
       await send("message.completed", { message: answer, answerMode });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(text), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });
@@ -1114,7 +1318,7 @@ export class RunExecutor {
         question: { id: job.userMessage.id, content: job.userMessage.content },
         answer,
         tools: toolLog,
-        sourceCount: sources.length,
+        sourceCount: foundCount(),
         deploymentId,
         usage: total,
         guardrail,
@@ -1334,12 +1538,15 @@ export class RunExecutor {
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: "This step could not be put to the user, so it was not done.", isError: true };
       }
+      // A confirmation names the arguments as the tool's schema titles them, for the visitor's card.
+      const labels = kind === "confirmation" ? argumentLabels(tool.def, call.input) : undefined;
       await send("tool.input_required", {
         callId,
         name: call.name,
         title: tool.title,
         kind,
         input: call.input,
+        ...(labels ? { labels } : {}),
         timeoutMs: this.inputTimeoutMs,
       });
       const answer = await this.waitForInput(job.runId, callId, binding, signal);

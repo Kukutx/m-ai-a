@@ -145,9 +145,11 @@ const TITLES = () => ({
   paused: tx("The chat is not paused"),
   model_expiry: tx("End dates of the AI models"),
   output_marking: tx("Answers marked as AI-generated"),
+  official_sources: tx("Official websites can be searched"),
   quality_tests: tx("Quality tests passed"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
+  answer_languages: tx("Languages the widget answers in"),
   suggestions_answered: tx("Suggested questions the sources answer"),
   suggestions_feed: tx("Feed of suggested questions"),
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
@@ -261,6 +263,17 @@ function languageLine(line) {
   }
 }
 
+/** One finding about a widget's answer languages (answer_languages). */
+function answerLine(line) {
+  const name = languageName(line.language ?? "");
+  switch (line.reason) {
+    case "no_texts": return tx("{0}: answers come in this language, but the widget has no texts in it, so these visitors read the greeting and the suggested questions in {1}. Add texts in {0}.", name, languageName(line.main ?? ""));
+    case "no_interface": return tx("{0}: answers come in this language, but the chat has no interface in it, so these visitors see its buttons and messages in another language.", name);
+    case "note_off": return tx("Answers in {0} do not say which language the official text is in when they cite pages in another language: turn on that note in the widget's answer languages.", languageList(line.languages));
+    default: return "";
+  }
+}
+
 /** The language of the main texts and, if any, the other languages with texts. */
 const languagesDone = (main, others) =>
   others?.length ? tx("The main texts are in {0}; texts in other languages: {1}.", languageName(main), new Intl.ListFormat(LANG, { type: "conjunction" }).format(others.map(languageName))) : tx("The main texts are in {0}.", languageName(main));
@@ -277,6 +290,7 @@ function describe(item) {
   const p = item.params ?? {};
   // A line for each finding.
   if ((item.id === "assistant_languages" || item.id === "widget_languages") && Array.isArray(p.lines)) return sentences(...p.lines.map(languageLine));
+  if (item.id === "answer_languages" && Array.isArray(p.lines)) return sentences(...p.lines.map(answerLine));
   const key = `${item.id}:${item.reason ?? (item.state === "ok" ? "ok" : "")}`;
   switch (key) {
     case "allowed_websites:none": return tx("No website is allowed, so the chat appears nowhere. Add the address of each site that shows it.");
@@ -340,6 +354,9 @@ function describe(item) {
     case "output_marking:none": return tx("Some models that may write the answers do not mark them as AI-generated: {0}. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: use models, or a model server, that mark them.", markingList(p.models));
     case "output_marking:not_stated": return tx("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(p.models));
     case "output_marking:ok": return tx("Every model that may write the answers marks them as AI-generated.");
+    case "official_sources:no_search_model": return tx("The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.", p.alias);
+    case "official_sources:private": return tx("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", p.alias);
+    case "official_sources:ok": return tx("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite": return tx("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run": return tx("The test \"{0}\" has never been run.", p.suite);
     case "quality_tests:running": return tx("The test \"{0}\" is running.", p.suite);
@@ -355,6 +372,7 @@ function describe(item) {
     case "quality_tests:ok": return tx("The last runs passed.");
     case "assistant_languages:ok": return languagesDone(p.main, p.languages);
     case "widget_languages:ok": return languagesDone(p.language, p.languages);
+    case "answer_languages:ok": return p.note ? tx("Answers only in {0}; under them the language of the official text is named.", languageList(p.languages)) : tx("Answers only in {0}.", languageList(p.languages));
     case "suggestions_answered:no_answer":
       return sentences(
         tx("The sources do not answer these suggested questions: while an AI model answers they still show, while answers are only quotes they are hidden."),
@@ -567,5 +585,6 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
     box.append(readinessPanel(r, reload));
     body.append(box);
   }
-  modal(open.length > 1 ? tx("Readiness check") : tx("Readiness of {0}", open[0].widgetName), body, { wide: true });
+  // One widget: its name under the title, as in the Sites page's other dialogs.
+  modal(tx("Readiness check"), body, { wide: true, subtitle: open.length > 1 ? null : open[0].widgetName });
 }

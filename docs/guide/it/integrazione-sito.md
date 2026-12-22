@@ -61,7 +61,7 @@ Puoi aggiungere attributi al tag `script`. Un attributo nella pagina prevale sul
 | --- | --- | --- |
 | `data-locale` | Lingua di pulsanti e messaggi della chat; altrimenti si usa la lingua predefinita del widget (quella dei testi scritti nella console), poi quella della pagina (`<html lang>`), poi quella del browser del visitatore (le risposte seguono sempre la lingua in cui scrive il visitatore) | `data-locale="it"` |
 | `data-position` | Lato del pulsante | `data-position="bottom-left"` |
-| `data-preset` | Stile: `default`, `institutional`, `minimal`, `rounded` | `data-preset="institutional"` |
+| `data-preset` | Stile: `default`, `institutional`, `minimal`, `rounded`, `mascot` | `data-preset="institutional"` |
 | `data-accent-color` | Colore principale, oppure `auto` per usare il colore istituzionale del sito | `data-accent-color="#0066cc"` |
 | `data-z-index` | Livello di sovrapposizione del pulsante (vedi [più avanti](#banner-dei-cookie-livello-e-posizione)) | `data-z-index="1000"` |
 | `data-z-index-open` | Livello di sovrapposizione della chat aperta (vedi [più avanti](#banner-dei-cookie-livello-e-posizione)) | `data-z-index-open="2000"` |
@@ -151,7 +151,7 @@ Esempi per Node.js, Python, Go, Java, C#, Ruby e Rust si trovano in [identity](.
 Che cosa vedono i visitatori con **Solo chi ha effettuato l'accesso**:
 
 - se hanno effettuato l'accesso: la chat come sempre;
-- se non l'hanno effettuato: il pulsante compare comunque; aprendolo leggono «Per usare l'assistente accedi al sito.» (o il vostro messaggio) e, se l'amministratore ha indicato la pagina di accesso, un pulsante **Accedi** che la apre nella stessa scheda. Non c'è un campo in cui scrivere.
+- se non l'hanno effettuato: il pulsante compare comunque; aprendolo leggono «Per usare l'assistente occorre accedere al sito.» (o il vostro messaggio) e, se l'amministratore ha indicato la pagina di accesso, un pulsante **Accedi** che la apre nella stessa scheda. Non c'è un campo in cui scrivere.
 
 ## Content Security Policy
 
@@ -163,7 +163,7 @@ connect-src 'self' https://assistente.example.com
 img-src     'self' blob:
 ```
 
-- Se l'icona del widget è il **Logo dell'organizzazione**, aggiungi a `img-src` il server dell'assistente (`img-src 'self' blob: https://assistente.example.com`): il logo arriva da lì. Se l'amministratore ha scelto un'**Immagine da un indirizzo web**, aggiungi invece il dominio di quell'immagine, e quello dell'**Immagine animata**, se impostata. Aggiungi anche il dominio dell'**Immagine dell'intestazione**, dell'**Immagine accanto alle risposte** e dell'**Immagine nel messaggio di benvenuto**, se impostate. Se la policy blocca l'immagine, la chat mostra la sua icona predefinita (se blocca l'immagine animata, resta quella fissa; se blocca l'immagine dell'intestazione, resta l'icona, e le altre due immagini vengono tralasciate).
+- Se l'icona del widget è il **Logo dell'organizzazione**, aggiungi a `img-src` il server dell'assistente (`img-src 'self' blob: https://assistente.example.com`): il logo arriva da lì. Se l'amministratore ha scelto un'**Immagine da un indirizzo web**, aggiungi invece il dominio di quell'immagine, e quello dell'**Immagine animata**, se impostata. Aggiungi anche il dominio dell'**Immagine dell'intestazione**, dell'**Immagine accanto alle risposte** e dell'**Immagine nel messaggio di benvenuto**, se impostate. Con lo stile **Mascotte** (o `data-preset="mascot"`), le immagini fornite dall'installazione arrivano dal server dell'assistente (aggiungilo a `img-src`) o dal dominio impostato dal suo amministratore; un marchio o un'immagine nel colore del sito (un SVG sul server dell'assistente che prende il colore del sito: nell'intestazione, accanto alle risposte o nel messaggio di benvenuto) richiede anche `data:` in `img-src`. Se la policy blocca l'immagine, la chat mostra la sua icona predefinita (se blocca l'immagine animata, resta quella fissa; se blocca l'immagine dell'intestazione, resta l'icona, e le altre due immagini vengono tralasciate).
 - Con i browser attuali non serve nulla in `style-src` per la chat, né `'unsafe-inline'`.
 - Se la policy usa i nonce, metti il nonce sul tag `script` (`nonce="…"`): la chat lo usa per ciò che carica. I browser molto vecchi, privi dei «constructed stylesheets», richiedono quel nonce anche in `style-src`.
 
@@ -209,6 +209,6 @@ Le conversazioni salvate nei browser dei visitatori passano da sole ai nomi nuov
 
 ## Rimozione
 
-Per fermare la chat per un periodo senza toccare il sito (un incidente, una fonte che dà risposte sbagliate), l'amministratore della console può sospendere il widget (**Widget → Sospendi**). Con **Nascondi la chat** il pulsante non compare più nelle pagine caricate da quel momento, entro un minuto (chi aspetta ancora la risposta di una persona lo conserva), e la console del browser (F12) non mostra errori: se il pulsante manca e in F12 non c'è nulla, chiedi se il widget è sospeso. Un vostro pulsante che chiama `MAiA.open()` apre la chat sul messaggio di sospensione. Con **Mostra un avviso** la chat dice «L'assistente è sospeso per il momento. Riprova più tardi.» Lascia il codice nel sito: **Riprendi** riporta la chat entro un minuto ([Sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
+Per fermare la chat per un periodo senza toccare il sito (un incidente, una fonte che dà risposte sbagliate), l'amministratore della console può sospendere il widget (**Widget → Sospendi**). Con **Nascondi la chat** il pulsante non compare più nelle pagine caricate da quel momento, entro un minuto (chi aspetta ancora la risposta di una persona lo conserva), e la console del browser (F12) non mostra errori: se il pulsante manca e in F12 non c'è nulla, chiedi se il widget è sospeso. Un vostro pulsante che chiama `MAiA.open()` apre la chat sul messaggio di sospensione. Con **Mostra un avviso** la chat dice «L'assistente è sospeso per il momento. Riprovare più tardi.» Lascia il codice nel sito: **Riprendi** riporta la chat entro un minuto ([Sospendere la chat](guida-amministratori.md#sospendere-la-chat)).
 
 Per toglierla del tutto, elimina il tag `script` (o la chiamata `ga_widget(...)`). La chat sparisce al successivo caricamento della pagina. Le conversazioni restano nella console finché non scade il periodo di conservazione.

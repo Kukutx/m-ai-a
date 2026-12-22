@@ -1,14 +1,15 @@
 // ------------------------------------------------------------------ operator hours (when people answer requests for a person)
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
-import { allowed } from "../lib/auth.js";
-import { LANG, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, errorNotice, guardUnsaved, h, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
-import { field, narrow } from "../lib/form.js";
+import { allowed, me } from "../lib/auth.js";
+import { LANG, plural, tx } from "../lib/i18n.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { field, narrow, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** As the server: at most this many ranges on a day, and this many special days. */
 const MAX_RANGES = 4;
 const MAX_EXCEPTIONS = 200;
-const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 /** Week day names in the console's language, Monday first (1 January 2024 was a Monday). */
 const dayName = (i) => {
@@ -30,10 +31,14 @@ export function whenText(iso, timeZone, now = new Date()) {
   return tx("{0} at {1}", new Intl.DateTimeFormat(LANG, { timeZone, weekday: "long", day: "numeric", month: "long" }).format(at), time);
 }
 
-/** The saved schedule's state now, as GET says it (null: no schedule, always open). */
-export function statusText(status, timeZone, now = new Date()) {
+/**
+ * The saved schedule's state now, as GET says it (null: no schedule, always open). `visitors` (1.0.55): what visitors
+ * are told now; within the hours with nobody who answers online and available, it says that instead.
+ */
+export function statusText(status, timeZone, now = new Date(), visitors = status) {
   // No schedule: the choice «At any time» above says it already.
   if (!status) return null;
+  if (status.open && visitors && !visitors.open) return tx("Now: within the hours, but no operator is online and available: visitors read that nobody is available right now.");
   if (status.open) {
     if (!status.closesAt) return tx("Now: someone from the team is available.");
     const closes = new Date(status.closesAt);
@@ -63,6 +68,8 @@ export function outsideHoursBanner(view, now = new Date()) {
 /** An end at midnight: the server's "24:00", "00:00" in the form's state (its list shows it as 24:00, timeSelect). */
 const shownEnd = (to) => (to === "24:00" ? "00:00" : to);
 const savedEnd = (to) => (to === "00:00" ? "24:00" : to);
+/** A day's ranges as the API takes them (1.0.55: also a group's own week). */
+export const savedRanges = (list) => list.map((r) => ({ from: r.from, to: savedEnd(r.to) }));
 const copyRanges = (ranges) => ranges.map((r) => ({ from: r.from, to: r.to }));
 /** Minutes since midnight of a time of the form's state; an end at "00:00" is midnight, 1440. */
 const minutesOf = (t, end = false) => (end && t === "00:00" ? 1440 : Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
@@ -249,11 +256,33 @@ export function zoneSelect(value, attrs) {
   return el;
 }
 
-/** The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone. */
-export function stateOf(hours) {
+/**
+ * The time zone most of the organization's assistants answer in (their `style.timeZone`; the first by name on a tie),
+ * null when none sets one: the organization's own zone while it has no operator hours.
+ */
+export function teamZone(assistants) {
+  const counts = new Map();
+  for (const a of Array.isArray(assistants) ? assistants : []) {
+    const zone = typeof a?.style?.timeZone === "string" ? a.style.timeZone.trim() : "";
+    if (zone) counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  return [...counts].sort(([a, n], [b, m]) => m - n || (a < b ? -1 : a > b ? 1 : 0))[0]?.[0] ?? null;
+}
+
+/**
+ * The zone a new schedule starts in: the browser's, unless it reports UTC (a server, a remote desktop or a privacy
+ * setting), then the organization's own (`orgZone`, teamZone), Europe/Rome only when it has none.
+ */
+export const startZone = (viewer, orgZone) => (viewer && viewer !== "UTC" ? viewer : orgZone || "Europe/Rome");
+
+/**
+ * The form's state from a saved schedule, or a starting one: Monday to Friday 9:00–17:00 in the browser's time zone
+ * (startZone, with the organization's own `orgZone`).
+ */
+export function stateOf(hours, orgZone = null) {
   return {
     always: !hours,
-    timeZone: hours?.timeZone ?? (viewerZone() === "UTC" ? "Europe/Rome" : viewerZone()),
+    timeZone: hours?.timeZone ?? startZone(viewerZone(), orgZone),
     weekly: Object.fromEntries(DAY_KEYS.map((d, i) => [d, hours ? (hours.weekly?.[d] ?? []).map((r) => ({ from: r.from, to: shownEnd(r.to) })) : i < 5 ? [{ from: "09:00", to: "17:00" }] : []])),
     exceptions: (hours?.exceptions ?? []).map((e) => ({ date: e.date, yearly: !!e.yearly, ranges: e.ranges.map((r) => ({ from: r.from, to: shownEnd(r.to) })), note: e.note ?? "" })),
     outsideHours: hours?.outsideHours ?? "contact",
@@ -279,35 +308,28 @@ export function inputOf(s) {
   };
 }
 
-export async function hours(main) {
-  const view = await api("GET", "/operator-hours");
-  draw(main, view);
+/**
+ * A range left without its start or end, or with a time typed wrong: said under it (instead of the browser's bubble,
+ * gone in seconds, at the screen's top edge), with the field to fix focused where it can be seen. `what`: the field
+ * the browser found wrong, else the range's first empty one.
+ */
+function markIncomplete(range, what = null, focus = true) {
+  if (!range) return;
+  const typed = range.querySelector(".hours-typed");
+  const el = what ?? typed ?? [...range.querySelectorAll("select")].find((x) => !x.value) ?? range.querySelector("select");
+  const text = el === typed && typed?.validationMessage ? typed.validationMessage : tx("Choose the start and the end of this range.");
+  if (!range.nextElementSibling?.matches("[data-field-error]")) markField(el, text, range);
+  if (!focus) return;
+  const to = el.hidden ? (typed ?? el) : el;
+  to.focus({ preventScroll: true });
+  to.scrollIntoView({ block: "center" });
 }
 
-function draw(main, view, savedNotice = false) {
-  const write = allowed("config:write");
-  const s = stateOf(view.hours);
-  const msg = h("div", {}, savedNotice ? notice(tx("Saved.")) : null);
-  // Adding or removing a range is a change too (no input event): the form is made below, before any click.
-  const changed = () => markUnsaved(form);
-
-  /**
-   * A range left without its start or end, or with a time typed wrong: said under it (instead of the browser's bubble,
-   * gone in seconds, at the screen's top edge), with the field to fix focused where it can be seen. `what`: the field
-   * the browser found wrong, else the range's first empty one.
-   */
-  const markIncomplete = (range, what = null, focus = true) => {
-    if (!range) return;
-    const typed = range.querySelector(".hours-typed");
-    const el = what ?? typed ?? [...range.querySelectorAll("select")].find((x) => !x.value) ?? range.querySelector("select");
-    const text = el === typed && typed?.validationMessage ? typed.validationMessage : tx("Choose the start and the end of this range.");
-    if (!range.nextElementSibling?.matches("[data-field-error]")) markField(el, text, range);
-    if (!focus) return;
-    const to = el.hidden ? (typed ?? el) : el;
-    to.focus({ preventScroll: true });
-    to.scrollIntoView({ block: "center" });
-  };
-
+/**
+ * The week's ranges (operator hours, and a group's own, 1.0.55): `s.weekly` changes in place, `changed` after each
+ * change. `rangesBox` draws one day's ranges (also a special day's).
+ */
+export function weekBox(s, { write, changed }) {
   /** A day's ranges (week day or special day): times, Remove, Add a range; "Closed" when none. */
   const rangesBox = (ranges, name, label) => {
     const box = h("div", { class: "hours-ranges" });
@@ -402,6 +424,27 @@ function draw(main, view, savedNotice = false) {
       : null,
     h("p", { class: "muted small", style: "margin:0", text: tx("To stay open past midnight, end the day at 24:00 and start the next day at 00:00.") }),
   );
+  return { el: days, rangesBox };
+}
+
+export async function hours(main) {
+  const [view, mail] = await Promise.all([api("GET", "/operator-hours"), api("GET", "/handoff-mail")]);
+  // Without hours and with a browser on UTC, a new schedule starts in the organization's own zone (startZone).
+  const orgZone = !view.hours && viewerZone() === "UTC" ? await api("GET", "/assistants").then(teamZone, () => null) : null;
+  // The schedule redraws its own box after a save; the e-mail to the office is a form of its own below it.
+  const box = h("div");
+  main.append(box, mailCard(mail));
+  draw(box, view, null, orgZone);
+}
+
+function draw(main, view, savedAt = null, orgZone = null) {
+  const write = allowed("config:write");
+  const s = stateOf(view.hours, orgZone);
+  const msg = h("div");
+  // Adding or removing a range is a change too (no input event): the form is made below, before any click.
+  const changed = () => markUnsaved(form);
+
+  const { el: days, rangesBox } = weekBox(s, { write, changed });
 
   // Special days (holidays, days with other hours).
   const exceptionList = h("div");
@@ -534,10 +577,18 @@ function draw(main, view, savedNotice = false) {
         busySubmit(e, async () => {
           try {
             const saved = await api("PUT", "/operator-hours", inputOf(s));
+            // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+            if (changedWhileSaving(form)) {
+              done();
+              msg.replaceChildren();
+              bar?.saved();
+              return;
+            }
             done();
-            announce(tx("Saved."));
+            // Drawn again from what the server saved, with «Saved at …» by the button and the message at the bottom.
             main.replaceChildren();
-            draw(main, saved, true);
+            draw(main, saved, new Date(), orgZone);
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -555,9 +606,10 @@ function draw(main, view, savedNotice = false) {
       ),
     ),
     schedule,
-    msg,
-    write ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
+  // Save with its state, in view at the bottom while the week is longer than the window.
+  const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt }) : null;
+  form.append(bar ? bar.el : msg);
   const done = guardUnsaved(form);
   if (!write) readOnly(form);
   // Saving with a range left without its times: each one said under it, the first focused (markIncomplete). Only the
@@ -584,9 +636,125 @@ function draw(main, view, savedNotice = false) {
       "div",
       { class: "card" },
       helpLine(tx("When your team answers requests."), tx("For every assistant with handoff to a person on. The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
-      view.status ? h("p", { class: `notice${view.status.open ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC") }) : null,
+      // With groups (1.0.55): these are the general hours, for the general queue and every group without its own.
+      me?.teams?.count ? h("p", { class: "muted small", text: tx("These are the general hours: for requests in no group, and for groups that do not have their own. A group's own hours are set on its page.") }) : null,
+      view.status
+        ? h("p", { class: `notice${view.status.open && view.visitors?.open !== false ? "" : " warn"}`, role: "status", text: statusText(view.status, view.hours?.timeZone ?? "UTC", new Date(), view.visitors) })
+        : null,
       write ? null : h("p", { class: "muted small", text: tx("Your role can see the operator hours but not change them.") }),
       form,
     ),
   );
+}
+
+// ------------------------------------------------------------------ e-mail to the office (1.0.55)
+// GET and PUT /v1/admin/handoff-mail: the office's addresses get an e-mail when someone waits and nobody has the console
+// open, or leaves a contact, and one reminder; POST .../test sends a test to the saved addresses.
+
+/** The reminder's choices, in minutes; a value saved through the API that is not among them is offered too. */
+const REMINDERS = [5, 10, 15, 30, 60, 120, 240];
+
+/** The addresses typed, one per line or separated by commas or spaces, lower case, each once. */
+export const addressesOf = (text) => [...new Set(text.split(/[\s,;]+/).map((a) => a.trim().toLowerCase()).filter(Boolean))];
+
+/** "After 15 minutes", "After 1 hour", "After 4 hours" (the API takes 5 to 240 minutes). */
+const reminderLabel = (m) => (m === 60 ? tx("After 1 hour") : m % 60 === 0 ? tx("After {0} hours", m / 60) : tx("After {0} minutes", m));
+
+/** With groups (1.0.55): the reminder also alerts the administrators a group's request did not reach. */
+const escalationHint = () =>
+  me?.teams?.count
+    ? me.teams.label === "offices"
+      ? tx("If nobody takes an office's request, administrators outside the office also get an alert on their computer.")
+      : tx("If nobody takes a group's request, administrators outside the group also get an alert on their computer.")
+    : null;
+
+export function mailCard(saved) {
+  const write = allowed("config:write");
+  const card = h("div", { class: "card", id: "handoff-mail" });
+  // `savedAt`: drawn again after its save, «Saved at …» by its button, as every console save says.
+  const drawCard = (view, savedAt = null) => {
+    const msg = h("div");
+    const list = h("textarea", { name: "addresses", rows: 3, dir: "ltr", spellcheck: "false", autocomplete: "off", value: view.addresses.join("\n"), placeholder: tx("e.g. {0}", "ufficio@example.org") });
+    const choices = [...new Set([...REMINDERS, ...(view.reminderMinutes ? [view.reminderMinutes] : [])])].sort((a, b) => a - b);
+    const reminder = h(
+      "select",
+      { name: "reminderMinutes" },
+      choices.map((m) => h("option", { value: String(m), text: reminderLabel(m), selected: view.reminderMinutes === m })),
+      h("option", { value: "", text: tx("No reminder"), selected: view.reminderMinutes === null }),
+    );
+    const test = h("button", {
+      class: "btn",
+      type: "button",
+      text: tx("Send a test e-mail"),
+      disabled: !view.mailConfigured || !view.addresses.length,
+      onclick: async () => {
+        // The test goes to the saved addresses: typed ones are saved first.
+        if (addressesOf(list.value).join(" ") !== view.addresses.join(" ")) {
+          msg.replaceChildren(notice(tx("Save the addresses first: the test goes to the saved ones."), true));
+          return;
+        }
+        test.disabled = true;
+        try {
+          const r = await api("POST", "/handoff-mail/test");
+          msg.replaceChildren(
+            r.failed
+              ? notice(tx("Test e-mail sent to {0} of {1} addresses. The mail server refused the others: whoever runs the server finds why in its log.", r.sent, r.sent + r.failed), true)
+              : notice(plural(r.sent, tx("Test e-mail sent. Check the inbox, and the spam folder."), tx("Test e-mail sent to {0} addresses. Check their inboxes, and the spam folder.", r.sent))),
+          );
+          announce(r.failed ? tx("Some test e-mails were not sent.") : tx("Test e-mail sent."));
+        } catch (err) {
+          msg.replaceChildren(errorNotice(err));
+        } finally {
+          test.disabled = false;
+        }
+      },
+    });
+    const form = h(
+      "form",
+      {
+        onsubmit: (e) =>
+          busySubmit(e, async () => {
+            try {
+              const next = await api("PUT", "/handoff-mail", { addresses: addressesOf(list.value), reminderMinutes: reminder.value ? Number(reminder.value) : null });
+              // Changed while it saved: not drawn again, so what was typed stays, unsaved.
+              if (changedWhileSaving(form)) {
+                done();
+                msg.replaceChildren();
+                bar?.saved();
+                return;
+              }
+              done();
+              drawCard(next, new Date());
+              toast(tx("Saved."));
+            } catch (err) {
+              msg.replaceChildren(errorNotice(err, form));
+            }
+          }),
+      },
+      // Two short fields, one under the other: each one column wide, as the time zone above.
+      narrow(field(tx("Addresses (optional)"), list, tx("One per line. Empty: no e-mail."))),
+      narrow(field(tx("Reminder if nobody takes the request"), reminder, escalationHint())),
+    );
+    // Its own Save with its state, the test beside it; not kept in view (the hours' bar above is).
+    const bar = write ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg, savedAt, sticky: false, extra: view.mailConfigured ? test : null }) : null;
+    form.append(bar ? bar.el : msg);
+    const done = guardUnsaved(form);
+    if (!write) readOnly(form);
+    // replaceChildren() writes a null as the text "null": the warning is left out of the list instead.
+    card.replaceChildren(
+      ...[
+        h("h2", { text: tx("E-mail to the office") }),
+        helpLine(
+          tx("When someone waits for a person and nobody has the console open."),
+          tx("One e-mail when someone starts waiting and nobody who answers has the console open, or when someone leaves a contact; one reminder if nobody takes the request. Requests close together come in one e-mail. It names the channel, the time and a link to the request, never what the person wrote."),
+        ),
+        view.mailConfigured
+          ? null
+          : h("p", { class: "notice warn", role: "status", text: tx("This server does not send e-mail: the addresses are saved, but nothing goes out. Ask whoever runs the server to set up e-mail.") }),
+        form,
+      ].filter(Boolean),
+    );
+  };
+  drawCard(saved);
+  return card;
 }

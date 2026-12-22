@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -194,15 +194,20 @@ const adapterTitle = (a) => ({ telegram: tx("Telegram (Bot API)"), whatsapp: tx(
  * The channel's name alone, for the list to pick it from: an option is not cut on a phone or beside another field
  * (GOV.UK's select guidance: short options, the explanation in the hint); `adapterNote` says what it is under the list.
  */
-const adapterName = (a) => ({ telegram: "Telegram", whatsapp: "WhatsApp", simulator: tx("Simulator") })[a.id] ?? a.title;
+const adapterName = (a) => ({ telegram: "Telegram", whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", simulator: tx("Simulator") })[a.id] ?? a.title;
 const adapterNote = (a) =>
   ({
     telegram: tx("A Telegram bot, through the Bot API."),
     whatsapp: tx("The Meta Cloud API format: Meta's own, or a partner's that uses it."),
+    messenger: tx("The conversations of a Facebook Page, through the Messenger Platform."),
+    instagram: tx("The direct messages of an Instagram professional account."),
     simulator: tx("Try the channel here, with no outside account."),
   })[a?.id] ?? null;
 
-/** Labels and help of the known adapters' fields (the API gives them in English, which shows for any other). */
+/**
+ * Labels and help of the known adapters' fields (the API gives them in English, which shows for any other), by name, or
+ * by `adapter.name` where one adapter's field says something of its own.
+ */
 const FIELD_TEXT = () => ({
   phoneNumberId: [tx("Phone number ID"), tx("The number's ID in WhatsApp Manager (not the phone number itself).")],
   accessToken: [tx("Access token"), tx("A system user's permanent token with whatsapp_business_messaging, or the partner's API key.")],
@@ -224,8 +229,26 @@ const FIELD_TEXT = () => ({
   maxText: [tx("Longest text"), tx("Characters in one message; longer texts are split between paragraphs.")],
   replyWindowHours: [tx("Reply window (hours)"), tx("Replies after this many hours of the person's silence wait for them to write again; 0 = no window.")],
   buttons: [tx("Buttons"), tx("Buttons one message can carry; 0 = options as a numbered list.")],
+  buttonLabelMax: [tx("Longest button label"), tx("Characters in one button's label; options with a longer one go as a numbered list. 0 = no limit.")],
+  maxTextBytes: [tx("Longest text in bytes"), tx("UTF-8 bytes in one message, where a provider counts bytes; 0 = characters only.")],
+  reopen: [tx("Reopen the chat"), tx("Records a message that reopens the chat when a reply waits after the reply window (as a paid template would).")],
+  "whatsapp.typing": [tx("Show \"typing…\""), tx("While an answer is written the person sees the typing sign; WhatsApp then also marks their message read.")],
+  reopenTemplate: [tx("Template that reopens the chat"), tx("Empty: a reply written more than 24 hours after the person's last message waits until they write again. The name of a template approved in WhatsApp Manager, without variables: it is sent once to ask the person to write, and Meta bills it.")],
+  reopenLanguage: [tx("Template language"), tx("The language code of the template's approved translation (it, en_US…).")],
+  pageId: [tx("Page ID"), tx("The Facebook Page's ID (Page → About → Page transparency, or the Meta app's Messenger settings).")],
+  pageAccessToken: [tx("Page access token"), tx("A token of the Page with pages_messaging, from the Meta app's Messenger settings (a system user's token does not expire).")],
+  accountId: [tx("Instagram account ID"), tx("The professional account's Instagram ID (the Meta app's Instagram settings list it with its token).")],
+  "instagram.accessToken": [tx("Access token"), tx("The account's access token with instagram_business_manage_messages (or, through a Facebook Page, the Page's token).")],
+  "messenger.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "instagram.verifyToken": [tx("Verify token"), tx("Paste it with the callback address in the Meta app's webhook settings.")],
+  "messenger.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  "instagram.appSecret": [tx("App secret"), tx("The Meta app's secret: it signs each call (X-Hub-Signature-256).")],
+  handoffWait: [tx("Waiting for a person"), tx("Within the wait limit: after the assistant's limit the person is told the team is busy, with the office's contacts, as on the website. Until someone answers: the request stays in the Inbox, and the person is told the answer comes in this chat.")],
+  dataCommands: [tx("Copy and erasure by chat command"), tx("Off by default. When on, the person can write «export» for a copy of their conversations in this chat from the last 30 days, or «delete my data» to erase them and their contact after confirming.")],
+  exportsPerDay: [tx("Copies a day per person"), tx("With copy and erasure by chat command on: how many copies one person can ask for in 24 hours.")],
 });
-const fieldText = (f) => FIELD_TEXT()[f.name] ?? [f.label, f.help];
+/** A field's label and help in words, for the adapter `adapterId`. */
+const fieldText = (f, adapterId) => FIELD_TEXT()[`${adapterId}.${f.name}`] ?? FIELD_TEXT()[f.name] ?? [f.label, f.help];
 /** The name of a setting that may be left empty, as its label shows it (the known adapters' in words of their own). */
 const OPTIONAL_TEXT = () => ({
   appSecret: tx("App secret (optional)"),
@@ -233,6 +256,8 @@ const OPTIONAL_TEXT = () => ({
   apiVersion: tx("API version (optional)"),
   replyWindowHours: tx("Reply window in hours (optional)"),
   buttons: tx("Buttons (optional)"),
+  reopenTemplate: tx("Template that reopens the chat (optional)"),
+  reopenLanguage: tx("Template language (optional)"),
 });
 const optionalText = (f, label) => OPTIONAL_TEXT()[f.name] ?? `${label} (${tx("optional")})`;
 /** The options of the known adapters' choices in words (another adapter's show as they are). */
@@ -240,6 +265,7 @@ const CHOICE_TEXT = () => ({
   // Short enough not to be cut on a phone: the field's hint says the rest (the signature's header, who uses which).
   verification: { signature: tx("Meta's signature"), header: tx("Verify token in a header") },
   markup: { plain: tx("Plain text"), stars: tx("*Bold* and _italic_"), html: tx("HTML") },
+  handoffWait: { limit: tx("Within the wait limit"), queue: tx("Until someone answers") },
 });
 const choiceText = (f, o) => CHOICE_TEXT()[f.name]?.[o] ?? o;
 /** A field's label by its name (the readiness check lists missing fields by name). */
@@ -557,7 +583,7 @@ export function settingRows(adapter, c, write) {
   // Generated values shown on request, hidden again after a save (it may make them anew).
   const generated = [];
   const row = (f) => {
-    const [label, help] = fieldText(f);
+    const [label, help] = fieldText(f, adapter.id);
     const hint = f.helpUrl ? [help, " ", h("a", { href: f.helpUrl, target: "_blank", rel: "noopener", text: tx("Where to find it") })] : help;
     const value = c?.settings?.[f.name] ?? f.default;
     let input;
@@ -598,7 +624,7 @@ export function settingRows(adapter, c, write) {
       input.addEventListener("input", () => {
         const now = originOf(input.value.trim() || String(f.default ?? ""));
         moved.hidden = !cleared.length || now === saved;
-        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x)[0]).join(", "));
+        moved.textContent = tx("With this address, these saved secrets are cleared unless you enter them again now: {0}.", cleared.map((x) => fieldText(x, adapter.id)[0]).join(", "));
       });
     }
     // Required by the adapter, or by these settings (the server lists what is missing).
@@ -652,6 +678,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const ack = h("input", { name: "privacyAck", type: "checkbox", checked: w.theme?.privacyAck?.enabled === true });
   const sources = h("input", { name: "sources", type: "checkbox", checked: w.features?.sources !== false });
   const leave = h("input", { name: "contactForm", type: "checkbox", checked: w.features?.contactForm === true });
+  const files = h("input", { name: "attachmentsToPerson", type: "checkbox", checked: w.features?.attachmentsToPerson === true });
   const budget = h("input", { name: "budget", type: "number", min: 1, max: MAX_TOKEN_BUDGET, value: w.dailyTokenBudget ?? "", placeholder: tx("installation default"), "data-placeholder": "default" });
   const out = h("div", { "aria-live": "polite" });
   const msg = h("div");
@@ -661,7 +688,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   let clean = () => {};
   // Only for the test message: never an unsaved setting.
   // Needed to send the test (aria-required: it sits in the channel's form, whose saving it must not hold up).
-  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", "+39…") : "", "data-unsaved": "ignore", "aria-required": "true" });
+  const testTo = h("input", { ...NOT_SIGN_IN, name: "testTo", maxlength: 64, placeholder: adapter.id === "whatsapp" ? tx("e.g. {0}", phoneExample(true)) : "", "data-unsaved": "ignore", "aria-required": "true" });
   /** What the connection fields hold now: the settings, and the secrets typed (an empty one keeps the saved value). */
   const values = () => {
     const settings = {};
@@ -684,7 +711,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
   const save = async () => {
     const { settings, secrets } = values();
     const theme = { ...w.theme, privacyUrl: privacy.value.trim() || null, privacyAck: { ...(w.theme?.privacyAck ?? {}), enabled: ack.checked } };
-    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked };
+    const features = { ...w.features, sources: sources.checked, contactForm: leave.checked, attachmentsToPerson: files.checked };
     const next = await savedMeanwhile("PATCH", `/widgets/${w.id}`, { assistantId: assistant.value, dailyTokenBudget: budget.value ? Number(budget.value) : null, theme, features }, base, { ask: tx("Someone else saved this channel meanwhile. Replace their version with yours? To see their changes, close this window and open the channel again."), notSaved: tx("Not saved. To see their changes, close this window and open the channel again.") }, msg);
     if (!next) return null;
     w = next;
@@ -708,7 +735,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     }
   };
   /** What is still to fill in before switching on, by the fields' labels. */
-  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { label: n })[0]).join(", "));
+  const missingText = (missing) => tx("To fill in before switching on: {0}", missing.map((n) => fieldText(adapter.fields.find((f) => f.name === n) ?? { name: n, label: n }, adapter.id)[0]).join(", "));
   const missingLine = h("p", { class: "small bad", hidden: !c?.missing?.length, text: c?.missing?.length ? missingText(c.missing) : "" });
   /** Switching on: saved first; with fields still to fill in, the line says which and the first of them gets the focus. */
   // The state as last saved: one badge and one line of fields to fill in, never the ones of before a save.
@@ -848,6 +875,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
       check(ack, tx("Ask to confirm the privacy notice before the first question"), tx("As on the website: questions wait until the person picks the confirmation.")),
       check(sources, tx("Show sources")),
       check(leave, tx("Let people leave their request to the team"), tx("Outside operator hours, or when nobody joined in time: the team replies in this chat.")),
+      check(files, tx("Photos and documents to the person handling the chat"), tx("While someone of the team handles the conversation, what the person sends reaches them in the Inbox, as files sent from the website.")),
       narrow(field(tx("Daily token budget (optional)"), budget, tx("Past it, answers are passages of the sources, as on the website."))),
     ),
     msg,
