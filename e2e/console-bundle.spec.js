@@ -80,6 +80,8 @@ for (const files of COMBINATIONS) {
     // The page itself, once asked for again.
     let pages = 0;
     let pageBusy = true;
+    const scripts = [];
+    page.on("request", (r) => FILES.script.test(r.url()) && scripts.push(r.url()));
     await page.route((url) => url.pathname === "/admin/", (route) => (pages++ && pageBusy ? route.fulfill(busy) : route.continue()));
     await page.clock.install();
     await page.goto("/admin/", { waitUntil: "commit" });
@@ -87,6 +89,8 @@ for (const files of COMBINATIONS) {
     await until(page, asked, 4);
     await page.clock.runFor(30_000);
     await until(page, asked, 4);
+    // Each try of a module at an address of its own: browsers from before mid-2026 keep one that failed as failed.
+    expect(new Set(scripts).size).toBe(scripts.length);
     await expect(said(page)).toBeVisible();
     await expect(page.locator(".login")).toBeHidden();
     // Still busy: the message stays, and not the host's error page.
@@ -101,6 +105,19 @@ for (const files of COMBINATIONS) {
     await opened(page);
   });
 }
+
+test("script and stylesheet refused three times: the page says so meanwhile, and the console opens by itself", async ({ page }) => {
+  await italian(page);
+  const { asked } = await refuse(page, ["script", "stylesheet"], 3);
+  await page.clock.install();
+  await page.goto("/admin/", { waitUntil: "commit" });
+  await expect(async () => {
+    await page.clock.runFor(500);
+    await expect(said(page)).toBeVisible({ timeout: 200 });
+  }).toPass({ timeout: 25_000, intervals: [50] });
+  await until(page, asked, 4);
+  await opened(page);
+});
 
 test("from the source files too, a stylesheet refused every time never leaves the console without its look and without a word", async ({ page }) => {
   await fromSources(page);

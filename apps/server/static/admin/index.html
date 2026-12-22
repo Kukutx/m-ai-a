@@ -57,7 +57,7 @@
     if (n < WAITS_MS.length) setTimeout(() => {
       const next = document.createElement(t.localName);
       for (const { name, value } of t.attributes) next.setAttribute(name, value);
-      // A module that failed stays failed at its address for as long as the page is open.
+      // Browsers from before mid-2026 keep a module that failed as failed at its address while the page is open.
       if (t.src) next.setAttribute("src", `${t.getAttribute("src").split("?")[0]}?${n + 1}`);
       next.tries = n + 1;
       t.replaceWith(next);
