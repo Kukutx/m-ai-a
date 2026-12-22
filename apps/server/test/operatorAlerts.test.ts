@@ -569,16 +569,9 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const first = await claim();
     await expect(deliverOperatorAlert({ ...deps, sql: refusing("FROM conversations", 1), send }, first)).rejects.toThrow("connection refused");
     expect(to).toEqual([]);
-    // Refused between the two batches of computers, and every time the result of a send is noted: eight were told.
+    // Refused between the two batches of computers: eight were told.
     const second = await claim();
-    const broken = refusing("SET payload", 2);
-    const noNotes = new Proxy(broken, {
-      apply(target, self, args: unknown[]) {
-        if (Array.isArray(args[0]) && (args[0] as string[]).join("?").includes("last_sent_at")) return Promise.reject(new Error("connection refused"));
-        return Reflect.apply(target as never, self, args) as unknown;
-      },
-    });
-    await expect(deliverOperatorAlert({ ...deps, sql: noNotes, send }, second)).rejects.toThrow("connection refused");
+    await expect(deliverOperatorAlert({ ...deps, sql: refusing("SET payload", 2), send }, second)).rejects.toThrow("connection refused");
     expect(to).toHaveLength(8);
     const eight = await sql<{ id: string }[]>`
       SELECT d.id FROM operator_push_devices d WHERE d.user_id = ANY(${people.filter((_, i) => to.includes(`/send/p${i}x27`)).map((p) => p.id)}) ORDER BY d.id`;
@@ -587,12 +580,13 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await endSession(sql, again.token);
     const back = await redeemLoginCode(sql, await createLoginCode(sql, again.id), 1, { ip: null, userAgent: null });
     await register(back!.token, again.subscription);
-    // The next attempt tells the two left, and the one after it nobody.
+    // The next attempt tells the two left, also when the database does not take the note of how each send went; the one
+    // after it nobody.
     const third = await claim();
     // Noted: the ids of the eight, and nothing else of them.
     expect((third.payload.told as string[]).slice().sort()).toEqual(eight.map((d) => d.id));
     expect(Object.keys(third.payload).sort()).toEqual(["at", "conversationId", "entry", "kind", "told"]);
-    expect(await deliverOperatorAlert({ ...deps, send }, third)).toBe(2);
+    expect(await deliverOperatorAlert({ ...deps, sql: refusing("last_sent_at", 1), send }, third)).toBe(2);
     expect(to.slice().sort()).toEqual(people.map((_, i) => `/send/p${i}x27`).sort());
     expect(await deliverOperatorAlert({ ...deps, send }, await claim())).toBe(0);
     expect(to).toHaveLength(10);
