@@ -11,7 +11,7 @@ export default {
   resumeFirst: "Wählen Sie zum Anhängen einer Datei zuerst „{continue}“ oder „{new}“.",
   clearChat: "Gespräch löschen",
   chatCleared: "Gespräch von diesem Gerät gelöscht.",
-  chatClearedHere: "Gespräch von diesem Gerät gelöscht, aber der Server ist nicht erreichbar: Ein anderer Tab, in dem es offen ist, kann es noch anzeigen.",
+  chatClearedHere: "Gespräch von diesem Gerät gelöscht, aber ein anderer Tab, in dem es offen ist, kann es noch anzeigen.",
   history: "Unterhaltungen",
   back: "Zurück",
   placeholder: "Stellen Sie eine Frage…",

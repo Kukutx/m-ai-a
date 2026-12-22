@@ -26,8 +26,8 @@ function parse(raw) {
   return { subject, text };
 }
 
-/** Starts the sink on a free port; every message received goes to `file` (emptied first). */
-export function startMailSink(file) {
+/** Starts the sink on `port` (any free one when 0); every message received goes to `file` (emptied first). */
+export function startMailSink(file, port = 0) {
   writeFileSync(file, "");
   return new Promise((resolve) => {
     const server = createServer((socket) => {
@@ -73,6 +73,6 @@ export function startMailSink(file) {
         }
       });
     });
-    server.listen(0, "127.0.0.1", () => resolve({ port: server.address().port, close: () => server.close() }));
+    server.listen(port, "127.0.0.1", () => resolve({ port: server.address().port, close: () => server.close() }));
   });
 }

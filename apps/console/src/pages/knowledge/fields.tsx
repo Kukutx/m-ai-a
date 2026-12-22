@@ -1,7 +1,8 @@
 /**
- * The fields of the Knowledge page's forms: a label, the control, a hint read with it, and the sentence about a value
- * the server refused, found by the API path the server names ("config.fields.title"), as the classic console marks
- * them. The sentences come from the console's error words, with each field called by its own label.
+ * The fields before the form pattern: a label, the control, a hint read with it, and the sentence about a value the
+ * server refused, found by the API path the server names. Knowledge now draws its fields with shell/formFields.tsx;
+ * this module stays, unchanged, only for the platform's settings page (platform/SettingsPage.tsx), until that page
+ * moves to shell/formFields.tsx. Then it goes.
  */
 import * as React from "react";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@m-ai-a/ui/components/field";
