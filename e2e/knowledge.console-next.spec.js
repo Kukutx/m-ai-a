@@ -294,7 +294,7 @@ test.describe("Knowledge, computer", () => {
     try {
       await openKnowledge(page);
       const row = sourceRow(page, "E2E answers");
-      await row.getByRole("button", { name: "Answers", exact: true }).click();
+      await row.getByRole("button", { name: "Answers: E2E answers", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "E2E answers", exact: true });
       await expect(dialog.getByText("A visitor's words", { exact: true })).toBeVisible();
 
@@ -351,7 +351,7 @@ test.describe("Knowledge, computer", () => {
     allowConsoleError(page, /status of 409/);
     try {
       await openKnowledge(page);
-      await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E answer overtaken").getByRole("button", { name: /^Answers: / }).click();
       const dialog = page.getByRole("dialog", { name: "E2E answer overtaken", exact: true });
       await dialog.getByRole("button", { name: "Edit the answer to When is the e2e desk open?" }).click();
       await dialog.getByLabel("Answer", { exact: true }).fill("From nine to one, Monday to Friday.");
@@ -394,7 +394,7 @@ test.describe("Knowledge, computer", () => {
           CREATE TRIGGER e2e_stop_import BEFORE INSERT ON verified_answers FOR EACH ROW EXECUTE FUNCTION e2e_stop_import();`),
       );
       await openKnowledge(page);
-      await sourceRow(page, "E2E stops midway").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E stops midway").getByRole("button", { name: /^Answers: / }).click();
       const dialog = page.getByRole("dialog", { name: "E2E stops midway", exact: true });
       await dialog.locator('input[type="file"]').setInputFiles(file);
       // 1002 rows take some seconds.
@@ -488,7 +488,7 @@ test.describe("Knowledge, computer", () => {
       order.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent?.trim() || ""));
     }
     expect(order.slice(0, 2)).toEqual(["Test search", "Add knowledge"]);
-    expect(order).toContain("Documents");
+    expect(order).toContain("Documents: Getting started (demo)");
     expect(order).toContain("More actions for Getting started (demo)");
     // A row's menu opens with Enter, its entries with the arrows; Escape gives the focus back to its button.
     const more = sourceRow(page, "Getting started (demo)").getByRole("button", { name: "More actions for Getting started (demo)" });
@@ -506,7 +506,7 @@ test.describe("Knowledge, computer", () => {
       await openKnowledge(page, { credential: await sessionOf(request, "viewer") });
       await expect(page.getByRole("button", { name: "Add knowledge" })).toHaveCount(0);
       await expect(sourceRow(page, "Getting started (demo)").getByRole("button", { name: "Sync" })).toHaveCount(0);
-      await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers", exact: true }).click();
+      await sourceRow(page, "E2E read only").getByRole("button", { name: "Answers: E2E read only", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "E2E read only", exact: true });
       await expect(dialog.getByText("Read-only question?")).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Export CSV" })).toBeEnabled();
@@ -545,12 +545,45 @@ test.describe("Knowledge, phone", () => {
     await expect(dialog).toBeHidden();
   });
 
+  for (const text of [1, 1.25])
+    test(`text at ${text * 100} %: under a document's name its line has the whole row, and its date and time stay together`, async ({ page }) => {
+      if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      await openKnowledge(page, { lang: "it" });
+      await (await openedRow(page, "Getting started (demo)")).getByRole("button", { name: "Altre azioni per Getting started (demo)" }).click();
+      await page.getByRole("menuitem", { name: "Documenti" }).click();
+      const rows = page.getByRole("dialog", { name: "Getting started (demo)", exact: true }).getByRole("list", { name: "Documenti" }).getByRole("listitem");
+      await expect(rows.first()).toBeVisible();
+      const seen = await rows.evaluateAll((all) =>
+        all.map((li) => {
+          const words = [...li.querySelectorAll("span")].find((x) => /aggiornato il/.test(x.textContent) && !x.children.length).firstChild;
+          const lines = (from, to) => {
+            const range = document.createRange();
+            range.setStart(words, from);
+            range.setEnd(words, to);
+            return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          };
+          const date = /[0-9/]+,\s[0-9]{2}:[0-9]{2}/.exec(words.data);
+          const [row, bin, line] = [li, li.querySelector("[data-slot=row-actions]"), words.parentElement.parentElement].map((x) => x.getBoundingClientRect());
+          return { lines: lines(0, words.data.length), date: lines(date.index, date.index + date[0].length), under: line.top >= bin.bottom, share: line.width / row.width };
+        }),
+      );
+      expect(seen.length).toBeGreaterThan(0);
+      for (const x of seen) {
+        expect(x, JSON.stringify(seen)).toMatchObject({ date: 1, under: true, ...(text === 1 ? { lines: 1 } : {}) });
+        expect(x.share, JSON.stringify(seen)).toBeGreaterThan(0.9);
+      }
+    });
+
   test("a verified answer keeps Edit outside its menu, which says every action in words; a larger screen shows them all", async ({ page, request }) => {
     const s = await admin(request, "POST", "/sources", { name: "E2E phone row", type: "answers", url: null, access: ["public"], maxPages: 1 });
     await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
     try {
       await openKnowledge(page);
-      await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+      // On a phone the answers' icon, not clear without its name, is in the menu alone.
+      const row = sourceRow(page, s.name);
+      await expect(row.getByRole("button", { name: /^Answers: / })).toBeHidden();
+      await row.getByRole("button", { name: `More actions for ${s.name}` }).click();
+      await page.getByRole("menuitem", { name: "Answers" }).click();
       const dialog = page.getByRole("dialog", { name: s.name, exact: true });
       const actions = dialog.locator('[data-slot="row-actions"]').getByRole("button");
       const more = dialog.getByRole("button", { name: "More actions for When is the e2e office open?" });
@@ -641,7 +674,8 @@ test.describe("Knowledge, phone", () => {
         await expect(dialog).toBeHidden();
 
         // Documents: a delete refused, then a document's save.
-        await demo.getByRole("button", { name: "Documents" }).click();
+        await more();
+        await page.getByRole("menuitem", { name: "Documents" }).click();
         dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
         await dialog.getByRole("button", { name: /^Delete / }).first().click();
         const confirm = page.getByRole("dialog", { name: "Please confirm" });
@@ -659,7 +693,8 @@ test.describe("Knowledge, phone", () => {
         await expect(dialog).toBeHidden();
 
         // Answers: an import refused, then an answer's save.
-        await (await openedRow(page, s.name)).getByRole("button", { name: "Answers", exact: true }).click();
+        await (await openedRow(page, s.name)).getByRole("button", { name: `More actions for ${s.name}` }).click();
+        await page.getByRole("menuitem", { name: "Answers" }).click();
         dialog = page.getByRole("dialog", { name: s.name, exact: true });
         await dialog.locator("input[type=file]").setInputFiles([{ name: "e2e-answers.csv", mimeType: "text/csv", buffer: Buffer.from("question,answer\nWhere is the office?,In the square.\n") }]);
         await inSight(dialog.getByRole("alert").last(), "answers' import");

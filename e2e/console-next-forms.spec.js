@@ -515,7 +515,7 @@ test("Knowledge's other forms at 1366 px: documents, upload, search, a verified 
   await page.keyboard.press("Escape");
   await expect(search).toBeHidden();
 
-  await row("Forms audit answers").getByRole("button", { name: "Answers", exact: true }).click();
+  await row("Forms audit answers").getByRole("button", { name: "Answers: Forms audit answers", exact: true }).click();
   const answers = page.getByRole("dialog", { name: "Forms audit answers", exact: true });
   await expect(answers.getByRole("heading", { name: "Forms audit answers", exact: true })).toBeFocused();
   await answers.getByRole("button", { name: "Add an answer" }).click();
