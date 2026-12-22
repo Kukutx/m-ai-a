@@ -108,7 +108,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 @media (min-width:90rem){
   .btn.row-act,td.row .btn.row-act{padding:4px 10px}
   .btn.row-act>.icon,.btn.row-act::after{display:none}
-  .btn.row-act>.row-act-name:last-child{position:static;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
+  .btn.row-act>.row-act-name:last-child{position:static;z-index:auto;padding:0;background:none;color:inherit;font-size:inherit;opacity:1}
   .btn.row-act>.row-act-short{display:inline}
 }
 

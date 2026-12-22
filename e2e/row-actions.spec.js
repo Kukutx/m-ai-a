@@ -141,6 +141,32 @@ for (const [width, small] of [
     for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: small, word: !small, drawn: true });
   });
 
+test("in a long dialog on a large screen, an action's word passes under the dialog's foot with its button", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signIn(page);
+  await openPage(page, "webhooks");
+  await shown(page).getByRole("button", { name: "New webhook" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New webhook" });
+  const over = await dialog.evaluate(async (dlg) => {
+    const { rowAction } = await import("/admin/lib/ui.js");
+    const foot = dlg.querySelector(".form-actions");
+    for (let i = 0; i < 60; i++) foot.before(Object.assign(document.createElement("p"), { className: "row" }));
+    dlg.querySelectorAll("form>p.row").forEach((p, i) => p.append(rowAction("plus", `Add row ${i}`)));
+    const body = dlg.querySelector(".dlg-body");
+    body.scrollTo(0, 0);
+    const middle = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    // The first word below the dialog's edge, scrolled to the middle of the foot. It takes no pointer; here it must, to
+    // tell what is drawn on top.
+    const word = [...dlg.querySelectorAll(".row-act-name")].find((w) => middle(w).y > foot.getBoundingClientRect().bottom);
+    body.scrollBy(0, middle(word).y - middle(foot).y);
+    word.style.pointerEvents = "auto";
+    const at = middle(word);
+    return { apart: Math.round(Math.abs(at.y - middle(foot).y)), top: document.elementFromPoint(at.x, at.y)?.closest(".form-actions, .row-act")?.className };
+  });
+  expect(over.apart).toBeLessThan(2);
+  expect(over.top).toMatch(/form-actions/);
+});
+
 test.describe("with the keyboard on a small laptop", () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
