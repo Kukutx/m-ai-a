@@ -75,10 +75,13 @@ describe("nothing changes while nothing new is set", () => {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
-    // 1.0.55: «how many» from a total a source states (a list's own count, the site's lists' totals).
+    // 1.0.55: «how many» from a total a source states (a list's own count, the site's lists' totals); a page's count line
+    // counts that page only.
     const howMany =
       "\n- When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
-      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.";
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one. " +
+      "A line that says how many items a page lists (\"This page lists 11 items\", in any language) counts that page only: give the number as what that page lists, never as how many there are in all, " +
+      "and when the user asks for a total, add that the site may list more elsewhere (other pages, filters or years).";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
