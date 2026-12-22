@@ -26,7 +26,7 @@ import {
 } from "../lib/languages.js";
 import { showsAssistantTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
-import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, row, setHint } from "../lib/form.js";
 import { sourcesSection } from "./assistantSources.js";
 
 /**
@@ -204,7 +204,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     length: h("select", {}, [["short", tx("Short")], ["medium", tx("Medium")], ["detailed", tx("Detailed")]].map(([v, t]) => h("option", { value: v, text: t }))),
     address: h("select", {}, Object.entries(ADDRESSES()).map(([v, t]) => h("option", { value: v, text: t }))),
     timeZone: zoneSelect(a?.style?.timeZone ?? "", {}, { empty: tx("The visitor's time zone") }),
-    quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null, serverDefaults?.quotesMinRelevance)),
+    quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
     feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
@@ -216,6 +216,8 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // The visitor texts as the form first showed them: left so, the stored text is sent back as it is.
   const opened = { handoff: f.handoffMessage.value, refusal: f.refusalMessage.value };
   const offered = offeredTeams(a, teams, f.handoffConfirm, teamsKnown);
+  // The floor of answers without a model; its hint follows the choice (quotesFloorHint).
+  let floorField = null;
   // Named by their place in the API's body, so a refused save marks the field at fault.
   const PATHS = {
     name: "name", instructions: "instructions", modelAlias: "modelAlias", greeting: "greeting", suggestions: "suggestions", placeholder: "placeholder", disclaimer: "disclaimer", mainLanguage: "mainLanguage",
@@ -597,7 +599,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
             null,
             null,
             narrow(
-              field(
+              floorField = field(
                 tx("Answers without an AI model"),
                 f.quotesMinRelevance,
                 tx("How closely a passage must match the question to be quoted."),
@@ -696,6 +698,9 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       ],
     },
   ];
+  const syncFloor = () => setHint(floorField, quotesFloorHint(f.quotesMinRelevance.value, serverDefaults?.quotesMinRelevance));
+  f.quotesMinRelevance.addEventListener("change", syncFloor);
+  syncFloor();
   const cats = sections({
     start: section,
     items: items.map((item) => ({ ...item, fullHelp: true })),
@@ -765,9 +770,10 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       notes,
       msg,
       canWrite ? h("button", { class: "btn primary", type: "submit", text: a ? tx("Save") : tx("Create") }) : null,
-      // «(optional)» in the label, as every optional field; short, so it keeps one line in the save bar on a phone. Not on
-      // a new assistant: nothing has changed yet (its history starts with «Created»).
-      a ? field(tx("Note (optional)"), f.changeNote, tx("What changed and why: shown in the history.")) : null,
+      // The label says what the note is for, with «(optional)» as every optional field; no hint, which would widen the
+      // label's column and narrow the box. Not on a new assistant: nothing has changed yet (its history starts with
+      // «Created»).
+      a ? field(tx("Note for the history (optional)"), f.changeNote) : null,
       { create: !a },
     ),
   );
@@ -966,6 +972,7 @@ const CONFIG_LABELS = {
   memory: tx("Memory"), playbookIds: tx("Playbooks"), style: tx("Tone, length and time zone"),
   mainLanguage: tx("Language of the main texts"), texts: tx("Texts in other languages"),
   suggestionSources: tx("Suggested questions: also show"),
+  lawSources: tx("National laws"), officialSources: tx("Official websites"),
 };
 /** Labels of the changes in the version list: the server names a part of a field on its own when the field's label does not cover it. */
 const CHANGE_LABELS = { ...CONFIG_LABELS, "style.quotesMinRelevance": tx("Answers without an AI model") };
@@ -1101,6 +1108,20 @@ const offeredText = (v, refs) =>
 
 /** The settings grouped in one field of the configuration: each part's label and how its value reads. */
 const CONFIG_PARTS = (refs = null) => ({
+  // Knowledge: the laws read on Normattiva and the official websites searched (views/assistantSources.js).
+  lawSources: {
+    enabled: [tx("Read the laws on Normattiva"), yesNo],
+    provider: [tx("Database of laws"), (v) => (v === "normattiva" ? "Normattiva" : shownValue(v))],
+    articles: [tx("Articles for common questions (optional)"), (v) => (Array.isArray(v) && v.length ? v.map((x) => (x.topic ? `${x.topic}: ${x.ref}` : x.ref)).join("\n") : "—")],
+    perConversation: [tx("Articles read per conversation, at most"), shownValue],
+    perDay: [tx("Articles read per day, at most"), shownValue],
+  },
+  officialSources: {
+    enabled: [tx("Search the official websites"), yesNo],
+    domains: [tx("Websites"), listValue],
+    perConversation: [tx("Searches per conversation, at most"), shownValue],
+    perDay: [tx("Searches per day, at most"), shownValue],
+  },
   handoff: {
     enabled: [tx("Offer “Talk to a person”"), yesNo],
     message: [tx("Message shown to the person"), visitorValue("handoff")],
@@ -1144,21 +1165,29 @@ const QUOTES_FLOORS = () => [
   [0.5, tx("Strict")],
 ];
 
+/**
+ * The hint under the floor: with the server's setting chosen and readable (`server`, as quotesFloorOptions), what it is
+ * now and that the assistant follows it; else what the floor does.
+ */
+function quotesFloorHint(value, server) {
+  return value === "" && typeof server === "number"
+    ? tx("The server's setting, now {0}: if it changes, this assistant follows it.", quotesFloorText(server))
+    : tx("How closely a passage must match the question to be quoted.");
+}
+
 /** The floor as the console names it; another value set through the API shows as a number. */
 function quotesFloorText(v) {
   return QUOTES_FLOORS().find(([x]) => x === v)?.[1] ?? tx("Custom: {0}", fmtNumber(v));
 }
 
 /**
- * The floors to choose from, the saved one kept. The server's setting says what it is where the console can read it
- * (`server`: settings' serverDefaults, for roles that manage Settings, from 1.0.56), as the token budget shows the limit
- * that applies (GitHub's «Default (main)»); else its name alone.
+ * The floors to choose from, the saved one kept. The server's setting is named short, to show whole on a phone; what it
+ * is now is in the hint under the field (quotesFloorHint).
  */
-function quotesFloorOptions(current, server = undefined) {
+function quotesFloorOptions(current) {
   const known = QUOTES_FLOORS().some(([x]) => x === current);
   const list = known ? QUOTES_FLOORS() : [...QUOTES_FLOORS(), [current, quotesFloorText(current)]];
-  const named = (v, text) => (v === null && typeof server === "number" ? tx("Server setting ({0})", quotesFloorText(server)) : text);
-  return list.map(([v, text]) => h("option", { value: v === null ? "" : String(v), text: named(v, text), selected: v === current }));
+  return list.map(([v, text]) => h("option", { value: v === null ? "" : String(v), text, selected: v === current }));
 }
 
 /** A config value as readable text: ids become names, lists one per line. */

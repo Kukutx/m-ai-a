@@ -233,22 +233,39 @@ test(`the widget list at 1366 px (${lang}): each row's actions on one line, the 
   }
 });
 
-// A phone with larger text (390 px wide at 125 %), as in console-revisions.spec.js.
-test.describe("the assistant editor on a phone with larger text", () => {
-  test.use({ viewport: { width: 312, height: 675 } });
-
-  test("the change note says what to write in its hint, its label on one line; after an answer the test chat's field and buttons are above the save bar", async ({ page }) => {
+// The change note in the save bar: its label says what it is for, with no hint or placeholder, on one line from a tablet
+// up, and the box keeps its width beside Save (a hint widened the label's column and narrowed the box).
+for (const [width, height] of [
+  [768, 1024],
+  [1366, 768],
+]) {
+  test(`the change note's label is on one line and its box wide at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await signIn(page);
     await page.goto("/admin/#/assistants");
     await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
-    // What to write is in its hint, not a placeholder that goes as one types (#260, point 8).
-    const note = dialog.getByRole("textbox", { name: "Note (optional)", exact: true });
+    const note = dialog.getByRole("textbox", { name: "Note for the history (optional)", exact: true });
     await expect(note).not.toHaveAttribute("placeholder");
-    await expect(note).toHaveAccessibleDescription("What changed and why: shown in the history.");
-    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Note (optional)" });
-    expect(await label.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+    await expect(note).toHaveAccessibleDescription("");
+    const label = dialog.locator(".sf-foot .fm-label", { hasText: "Note for the history (optional)" });
+    const name = label.locator(".fm-name, span").first();
+    expect(await name.evaluate((el) => el.getClientRects().length === 1 && el.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+    expect((await note.boundingBox()).width).toBeGreaterThanOrEqual(300);
+  });
+}
+
+// A phone with larger text (390 px wide at 125 %), as in console-revisions.spec.js.
+test.describe("the assistant editor on a phone with larger text", () => {
+  test.use({ viewport: { width: 312, height: 675 } });
+
+  test("after an answer the test chat's field and buttons are above the save bar", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/admin/#/assistants");
+    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+    await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
+    const dialog = page.locator("dialog[open]");
     const peek = dialog.getByRole("button", { name: "Try it", exact: true });
     if (await peek.isVisible()) await peek.click();
     const question = dialog.getByPlaceholder("Ask a question…");
@@ -505,7 +522,7 @@ test("the hints of «Who can use the assistant» and «Font» describe the optio
   }
 });
 
-// The assistant's settings left to the server say what that is, its time zone is picked from a list, and a source's
+// The assistant's settings left to the server say what that is now, its time zone is picked from a list, and a source's
 // access reads in the console's words (#260, points 6 and «also seen»).
 test("the assistant editor: the server's quote floor named, the time zone from a list, a source's access in words", async ({ page, request }) => {
   const source = await made(request, "sources", { name: `Pubblica e2e ${Date.now() % 100000}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
@@ -514,8 +531,13 @@ test("the assistant editor: the server's quote floor named, the time zone from a
     await openPage(page, "assistants");
     await page.locator("main tr").getByRole("button", { name: "Edit" }).first().click();
     const dialog = page.locator("dialog[open]");
-    // The e2e server's own floor is its default, 0.25: Lenient.
-    await expect(dialog.locator('select[name="style.quotesMinRelevance"] option[value=""]')).toHaveText("Server setting (Lenient)");
+    // The option is short, to show whole on a phone; the hint says what the server's floor is now (the e2e server's
+    // default, 0.25: Lenient) and that the assistant follows it. Another choice: what the floor does.
+    const floor = dialog.locator('select[name="style.quotesMinRelevance"]');
+    await expect(floor.locator('option[value=""]')).toHaveText("Server setting");
+    await expect(floor).toHaveAccessibleDescription(/^The server's setting, now Lenient: if it changes, this assistant follows it\./);
+    await floor.selectOption("0.5");
+    await expect(floor).toHaveAccessibleDescription(/^How closely a passage must match the question to be quoted\./);
     const zone = dialog.locator('[name="style.timeZone"]');
     expect(await zone.evaluate((el) => el.tagName)).toBe("SELECT");
     await expect(zone.locator('option[value=""]')).toHaveText("The visitor's time zone");
@@ -763,7 +785,6 @@ for (const width of [312, 768, 1366, 1600])
 // A paused widget says so in its row; Pause asks before anything stops (an icon beside «⋯» is easily pressed by
 // mistake on a phone); after Pause or Resume the keyboard stays on the toggle (#260, point 3).
 test("a widget paused from its row: asked first, marked in the row, the keyboard on the toggle", async ({ page, request }) => {
-  await page.setViewportSize({ width: 768, height: 900 });
   const name = `Row pause e2e ${Date.now() % 100000}`;
   const w = await made(request, "widgets", { assistantId: (await anyAssistant(request)).id, name, allowedOrigins: [] });
   const state = async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).paused ?? null;
@@ -885,9 +906,17 @@ test("the groups an assistant offers: none on an older server or without groups 
   let teams = OFFICES;
   const sent = await mockedGroups(page.context(), a.id, { teams: () => teams, saved: () => saved });
   allowConsoleError(page, /status of 400/);
+  // A save needs a change (lib/saving.js: «No changes» otherwise): the handoff message, refused by the mock; then the
+  // window is left without saving.
+  const save = async (dialog, n) => {
+    await dialog.locator('[name="handoff.message"]').fill(`Richiesta inoltrata, prova ${n}.`);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => sent.length).toBe(n);
+  };
   const close = async (dialog) => {
     await dialog.getByRole("button", { name: "Close" }).first().click();
-    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
   };
   try {
     await signIn(page);
@@ -895,8 +924,7 @@ test("the groups an assistant offers: none on an older server or without groups 
     let dialog = await handoffOf(page, a.name);
     await expect(dialog.getByRole("checkbox", { name: "Ask for confirmation before handing over to a person", exact: true })).toBeChecked();
     await expect(dialog.locator(".team-offer")).toBeHidden();
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => sent.length).toBe(1);
+    await save(dialog, 1);
     expect(Object.hasOwn(sent[0].handoff, "teamIds")).toBe(false);
     await close(dialog);
     // No groups: none shown, the saved value sent as it is.
@@ -904,8 +932,7 @@ test("the groups an assistant offers: none on an older server or without groups 
     teams = { label: "groups", teams: [] };
     dialog = await handoffOf(page, a.name);
     await expect(dialog.locator(".team-offer")).toBeHidden();
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => sent.length).toBe(2);
+    await save(dialog, 2);
     expect(sent[1].handoff.teamIds).toBeNull();
   } finally {
     await removed(request, `assistants/${a.id}`);

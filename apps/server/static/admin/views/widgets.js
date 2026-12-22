@@ -6,7 +6,7 @@ import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowAction, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast, toastText } from "../lib/saving.js";
-import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
+import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences, widgetFixPlace } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
 import { otherSiteImage, pictureFrame } from "../lib/previewPicture.js";
@@ -657,10 +657,6 @@ function privacyAckEditor(initial) {
   };
 }
 
-/**
- * One row per start-screen link (label, address, optional description, icon); other keys of a saved link are kept.
- * A version's links (`language`) are named under texts.<language>.links and have their own hint.
- */
 /** A repeating row's remove button («×», named by `label`), under a blank name so it lines up with the row's fields. */
 function removeCell(label, run) {
   return h(
@@ -671,6 +667,10 @@ function removeCell(label, run) {
   );
 }
 
+/**
+ * One row per start-screen link (label, address, optional description, icon); other keys of a saved link are kept.
+ * A version's links (`language`) are named under texts.<language>.links and have their own hint.
+ */
 function linksEditor(initial, { language = null, hint = tx("Up to 6, e.g. your help center or contact form.") } = {}) {
   const prefix = language ? `texts.${language}.links` : "theme.links";
   const rows = h("div", { class: "link-rows" });
@@ -1675,7 +1675,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
   const pauseSlot = h("div");
-  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
+  // An item of the readiness check opened from Embed, fixed in this form: its category and field shown here, the check
+  // closed, nothing typed lost (showField is set once the form is built).
+  let showField = () => {};
+  const fixHere = (item) => {
+    const place = item.fix?.id === w?.id ? widgetFixPlace(item) : null;
+    const label = place && cats.label(place.section);
+    return label ? { text: tx("Open {0}", label), go: () => (place.field ? showField(place.field) : cats.select(place.section, true)) } : null;
+  };
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere });
   const form = h(
     "form",
     {
@@ -1848,7 +1856,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // A field a link names (the readiness check's, lib/readiness.js WIDGET_FIELDS): its category and language shown, the
   // field in view with the focus. Any other name in the address is ignored.
   const LINKED_FIELDS = ["origins", "privacyUrl"];
-  const showField = (name) => {
+  showField = (name) => {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
@@ -1863,7 +1871,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section, fixHere }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).
@@ -2128,7 +2136,7 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
       intro: tx("The code to paste on the pages of an allowed website, and what may still be missing."),
       content: [embed],
       // Read when the category is first shown.
-      onShow: () => w && embedCode(w, embed),
+      onShow: () => w && embedCode(w, embed, fixHere),
     },
   ];
   const cats = sections({
@@ -2145,8 +2153,22 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
   return cats;
 }
 
+/**
+ * The readiness check opened from the editor's Embed: an item fixed in this form links to its category and field there
+ * (`fixHere`), closing the check; other items link to their pages.
+ */
+function readinessHere(w, fixHere) {
+  let dlg = null;
+  const inPlace = fixHere && ((item) => {
+    const local = fixHere(item);
+    // After the check's own close (the focus back on its button), so the field keeps the focus.
+    return local && { ...local, go: () => (dlg.addEventListener("close", local.go, { once: true }), dlg.close()) };
+  });
+  dlg = modal(tx("Readiness check"), readinessBox(w.id, { here: "widgets", inPlace }), { wide: true, subtitle: w.name });
+}
+
 /** The widget's code to embed, with Copy, the readiness check and the attributes for developers. */
-async function embedCode(w, box) {
+async function embedCode(w, box, fixHere = null) {
   box.replaceChildren(h("p", { class: "muted", text: tx("Loading…") }));
   try {
     const { html } = await api("GET", `/widgets/${w.id}/snippet`);
@@ -2156,7 +2178,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id, { here: "widgets" }), { wide: true, subtitle: w.name }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => readinessHere(w, fixHere) })),
       ),
       disclosure(
         tx("For developers"),

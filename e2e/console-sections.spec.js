@@ -171,7 +171,7 @@ test("the assistant editor: categories with the test chat beside them, a change 
     await dialog.getByLabel("Answer length").selectOption(length);
     await category(dialog, "Human handoff").click();
     await dialog.getByLabel("Maximum wait (minutes)").fill("7");
-    await dialog.getByLabel("Note (optional)").fill("categories e2e");
+    await dialog.getByLabel("Note for the history (optional)").fill("categories e2e");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     const after = await api(request, "GET", `/assistants/${first.id}`);

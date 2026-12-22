@@ -210,3 +210,6 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
    room and one on a phone; a long list scrolls inside the card. */
 .team-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr));gap:6px 16px;max-height:16rem;overflow-y:auto;padding-inline-start:28px}
 .team-picks[hidden]{display:none}
+/* What Save answers in the editors' footer (lib/sections.js answerRoom), as formActions' answer in other dialogs: its own
+   line, at most about a third of the dialog, then it scrolls; the field it speaks of stays in sight above it. */
+.sf-foot>.form-answer{flex:1 1 100%;min-width:0;max-height:calc(33dvh - 2rem);overflow:auto;overflow-wrap:anywhere}

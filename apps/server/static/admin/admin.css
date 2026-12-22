@@ -316,7 +316,7 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
    the remove button), Label and Address on the larger tracks; narrower, a block per link (the editor's block at the end). */
 .link-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,1.2fr) minmax(9rem,.8fr) auto;gap:8px;align-items:start}
 .link-head{align-items:end;font-size:.8125rem;font-weight:600;color:var(--fg)}
-.ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}.ack-row>button{grid-row:1;grid-column:3}.ack-row>[data-field-error]{grid-column:2}.ack-row>input+[data-field-error]{grid-row:2;grid-column:1/-1}
+.ack-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:8px;align-items:start}
 .ack-details{display:grid;gap:8px;margin:4px 0 0 26px}
 /* Visitor texts per language: a tab per language (styled as the Inbox's), the list of languages to add, notes above Save. */
 .lang-bar,.lang-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -819,7 +819,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
   .card{padding:var(--space-4)}
   .two{grid-template-columns:1fr}
   td.row{white-space:normal}
-  .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-row>textarea,.ack-row>[data-field-error]{grid-column:1}.ack-row>button{grid-column:2;grid-row:1}
+  .ack-row{grid-template-columns:minmax(0,1fr) auto}
   .ack-details{margin-left:0}
 }
 /* Phones, and an upright tablet at a larger text size (1.0.54): tables marked "stacked" become a list of cards, each value
