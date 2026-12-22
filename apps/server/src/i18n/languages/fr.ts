@@ -133,4 +133,5 @@ export default {
     suggestions: ["Comment intégrer l'assistant à un site ?", "Comment fonctionnent les utilisateurs connectés ?", "Quels modèles d'IA sont pris en charge ?"],
     disclaimer: "Les réponses de l'IA peuvent contenir des erreurs. Vérifiez les informations importantes.",
   },
+  seedNames: { organization: "Mon organisation", widget: "Widget de démonstration", source: "Prise en main (démonstration)" },
 } satisfies ServerLanguage;

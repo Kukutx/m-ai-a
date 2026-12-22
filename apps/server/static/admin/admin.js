@@ -11,6 +11,7 @@ import { mountHelp } from "./lib/help.js";
 import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
+import { awayMark } from "./lib/presence.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -230,7 +231,7 @@ function render(error) {
             // Both lines are cut at the card's edge: the whole of them in its tip, the e-mail beside a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine })),
+            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
             icon("chevron"),
           ),
           h(

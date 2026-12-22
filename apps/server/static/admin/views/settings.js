@@ -8,6 +8,7 @@ import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCards } from "./appearanceSettings.js";
+import { installationCard, readInstallation } from "./installationSettings.js";
 import { frameCard } from "./frameSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
@@ -21,12 +22,14 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor, theme, signInPage, frame] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, installed, frame] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
     api("GET", "/settings/console-theme"),
     api("GET", "/settings/sign-in-page"),
+    // The installation's language and the organization's name (none from an older server).
+    readInstallation(),
     api("GET", "/settings/console-frame"),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
@@ -68,6 +71,7 @@ export async function settings(main) {
     "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
+  const mailReply = h("input", { type: "checkbox", checked: st.mailReply !== false });
   const msg = h("div");
   const dataForm = h(
     "form",
@@ -81,6 +85,7 @@ export async function settings(main) {
               ...(owner ? { retentionDays: retention.value ? Number(retention.value) : null } : {}),
               dailyTokenBudget: budget.value ? Number(budget.value) : null,
               weeklyDigest: digest.checked,
+              mailReply: mailReply.checked,
             });
             saved();
             msg.replaceChildren();
@@ -113,6 +118,12 @@ export async function settings(main) {
       tx("Every week, sends the main questions to your webhooks."),
       tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
     ),
+    check(
+      mailReply,
+      tx("Replies by e-mail"),
+      tx("Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name."),
+      tx("Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read."),
+    ),
   );
   // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
   const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
@@ -124,6 +135,8 @@ export async function settings(main) {
     brandCard(st.brand),
     ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
+    // append() would write null as the text "null".
+    ...(installed ? [installationCard(installed)] : []),
     frameCard(frame),
     keysCard(keys),
     eraseCard(),

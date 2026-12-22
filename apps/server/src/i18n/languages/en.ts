@@ -132,4 +132,5 @@ export default {
     suggestions: ["How do I embed the assistant?", "How do signed-in users work?", "Which AI models are supported?"],
     disclaimer: "AI answers can be wrong. Check important information.",
   },
+  seedNames: { organization: "My organization", widget: "Demo widget", source: "Getting started (demo)" },
 } satisfies ServerLanguage;
