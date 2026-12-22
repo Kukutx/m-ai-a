@@ -78,7 +78,7 @@ stays formal and plain.
 Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change or with its page; and the time), `formActions(primary, { msg })` and `rowDetails(name)` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`; a phone row's «Details»).
 
 In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its icon on every screen, its word as
-its name for screen readers and, for the eyes, over it on hover and on keyboard focus (`lib/tip.js`). The names of the
+its name for screen readers and, for the eyes, over it on hover, on keyboard focus and under a finger that stays on it (`lib/tip.js`). The names of the
 icons are `ICONS`' in the same file: the same action has the same icon on every page. What deletes, removes or revokes
 passes `danger: true` (red once pointed at) and asks first. An action no icon says by itself goes behind `rowMenu`'s «⋯»
 with its word, or keeps its word as a plain `btn`. Every row of a list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in

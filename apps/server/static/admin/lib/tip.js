@@ -1,13 +1,17 @@
 // ------------------------------------------------------------------ the name over a button that is only an icon
 // One for the whole console, as Base UI's and Radix's tooltips behave: it waits a moment under the pointer, shows at once
 // on the button beside it and on keyboard focus, and goes with Escape, a press, a scroll or once the pointer has left both
-// the button and it (WCAG 1.4.13). In the top layer, so a table that scrolls or a dialog never cuts it. It repeats the
-// button's accessible name for the eyes (aria-hidden); a finger never sees it, so no word may be only here.
+// the button and it (WCAG 1.4.13). A finger that stays on the button shows it too, as on Android, and letting go then does
+// not press the button. In the top layer, so a table that scrolls or a dialog never cuts it. It repeats the button's
+// accessible name for the eyes (aria-hidden).
 
 /** Before the first one shows; within `NEXT` of the last one the next shows at once; `LEAVE`: time to reach it. */
 const WAIT = 400;
 const NEXT = 400;
 const LEAVE = 120;
+/** A finger: how long it stays before the name shows (Android's long press), and how long the name stays once it is lifted. */
+const HOLD = 500;
+const LINGER = 1500;
 /** The room between it and its button, and from the window's edges. */
 const GAP = 6;
 const EDGE = 8;
@@ -19,6 +23,8 @@ let owner = null;
 let timer = 0;
 let watch = 0;
 let closedAt = Number.NEGATIVE_INFINITY;
+/** The button a finger is held on whose name shows: its press is not carried out. */
+let held = null;
 
 /** What the tip of `el` says. The browser's own tip (`title`) gives way to it, and stays the name where there is no other. */
 function textOf(el) {
@@ -97,8 +103,48 @@ export function startTips() {
     { passive: true },
   );
   document.documentElement.addEventListener("pointerleave", () => (owner ? later(hide, LEAVE) : clearTimeout(timer)));
-  document.addEventListener("pointerdown", hide, { capture: true, passive: true });
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      hide();
+      held = null;
+      const el = e.pointerType === "touch" && e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
+      if (el && !el.disabled && textOf(el))
+        later(() => {
+          show(el);
+          held = owner;
+        }, HOLD);
+    },
+    { capture: true, passive: true },
+  );
+  document.addEventListener(
+    "pointerup",
+    (e) => {
+      if (e.pointerType !== "touch") return;
+      if (!held) return clearTimeout(timer);
+      later(hide, LINGER);
+      // The press follows at once, on some browsers never: a later one (the keyboard's) is a press like any other.
+      setTimeout(() => (held = null), 400);
+    },
+    { capture: true, passive: true },
+  );
+  // The finger moved on to scroll.
+  document.addEventListener("pointercancel", hide, { capture: true, passive: true });
+  document.addEventListener(
+    "click",
+    (e) => {
+      const on = held;
+      held = null;
+      if (!on || !(e.target instanceof Node) || !on.contains(e.target)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  // The browser's own menu of a long press (it would cancel the press and cover the name).
+  document.addEventListener("contextmenu", (e) => e.pointerType === "touch" && e.target instanceof Element && e.target.closest(WITH_TIP) && e.preventDefault(), { capture: true });
   document.addEventListener("focusin", (e) => {
+    if (held) return;
     const el = e.target instanceof Element ? e.target.closest(WITH_TIP) : null;
     if (el?.matches(":focus-visible")) show(el);
     else if (owner && !owner.matches(":hover")) hide();
