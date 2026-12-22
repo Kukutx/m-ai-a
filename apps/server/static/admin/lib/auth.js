@@ -99,6 +99,14 @@ const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.valu
  * other way set up, the key form is the page. On a new installation (no account has a password yet and
  * there is no single sign-on) the key comes first and the password form is folded.
  */
+/**
+ * Whether this browser lacks something the console's pages are drawn with (the guides name the first versions with all of
+ * it, «Signing in to the console»): asked of the browser itself, never read from its name.
+ */
+const tooOld = () =>
+  !("popover" in HTMLElement.prototype) ||
+  !["selector(:has(a))", "(container-type:inline-size)", "(grid-template-rows:subgrid)", "(color:color-mix(in srgb,red,blue))"].every((need) => globalThis.CSS?.supports?.(need) ?? true);
+
 export function loginView(error) {
   signInBrand();
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
@@ -142,7 +150,8 @@ export function loginView(error) {
     });
   };
   load();
-  return signInCard(null, lead, msg, methods, others);
+  const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
+  return signInCard(null, lead, old, msg, methods, others);
 }
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */

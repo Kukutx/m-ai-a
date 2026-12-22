@@ -366,10 +366,11 @@ function closeNav(focusTo) {
 }
 
 // Whether the pointer or the keys lead, for the focus ring (admin.css): a key that moves or acts brings the ring back; one
-// that does neither (Shift, a screenshot's keys) leaves it as it is.
+// that does neither (Shift, a screenshot's keys) leaves it as it is. A letter chooses in a list, which may ask to confirm.
 const KEYS_THAT_MOVE = /^(Tab|Enter|Escape| |Arrow\w+|Home|End|Page(Up|Down)|F6)$/;
+const leads = (e) => KEYS_THAT_MOVE.test(e.key) || (e.key?.length === 1 && !e.ctrlKey && !e.metaKey && !!e.target.matches?.("select"));
 addEventListener("pointerdown", () => document.documentElement.toggleAttribute("data-pointer", true), true);
-addEventListener("keydown", (e) => KEYS_THAT_MOVE.test(e.key) && document.documentElement.toggleAttribute("data-pointer", false), true);
+addEventListener("keydown", (e) => leads(e) && document.documentElement.toggleAttribute("data-pointer", false), true);
 
 // Escape or a click elsewhere closes the menu drawer and the account menu.
 document.addEventListener("keydown", (e) => {

@@ -120,10 +120,17 @@ export async function auditLog(main) {
     );
   };
 
+  /** From a change of the filter until the entries it finds are there. */
+  let renewing = false;
   /** Loads the first page again (reset) or the next one; an answer to an older request is dropped. */
   const load = async (reset) => {
+    // The next entries of a list whose filter just changed would come under the old ones.
+    if (!reset && renewing) return;
     const mine = ++seq;
-    if (reset) cursor = null;
+    if (reset) {
+      renewing = true;
+      cursor = null;
+    }
     const p = query();
     if (cursor && !reset) p.set("cursor", cursor);
     card.setAttribute("aria-busy", "true");
@@ -150,13 +157,17 @@ export async function auditLog(main) {
     } catch (err) {
       if (mine === seq) status.replaceChildren(errorNotice(err));
     } finally {
-      if (mine === seq) card.removeAttribute("aria-busy");
+      if (mine === seq) {
+        card.removeAttribute("aria-busy");
+        renewing = false;
+      }
     }
   };
   more.onclick = (e) => busy(e.currentTarget, () => load(false));
   let t = null;
   const later = () => {
     clearTimeout(t);
+    renewing = true;
     t = setTimeout(() => void load(true), 300);
   };
   filter.oninput = later;

@@ -121,13 +121,25 @@ const HIDDEN_STYLE = "position:absolute;width:1px;height:1px;margin:-1px;padding
 /** Text only screen readers read, such as the name of a column of buttons. */
 export const srOnly = (text) => h("span", { style: HIDDEN_STYLE, text });
 /**
- * The names in a table's cell: up to three in full; of a longer list the first two and how many more («+10»), which the
- * pointer and a screen reader get by name, so a row stays a row. `draw` makes the text shown (such as `address`).
+ * The names in a table's cell: up to three in full; of a longer list the first two and a button with how many more
+ * («+10»), which shows them all and back, so a row stays a row. `draw` makes the text shown (such as `address`); each
+ * name keeps its own direction.
  */
 export function fewNames(names, draw = (text) => text) {
-  const shown = names.length > 3 ? names.slice(0, 2) : names;
-  const rest = names.slice(shown.length).join(", ");
-  return [draw(shown.join(", ")), ...(rest ? [" ", h("span", { class: "muted", title: rest, "aria-hidden": "true", text: `+${names.length - shown.length}` }), srOnly(`, ${rest}`)] : [])];
+  const list = (some) => some.flatMap((name, i) => [...(i ? [", "] : []), h("bdi", {}, draw(name))]);
+  if (names.length <= 3) return list(names);
+  const cell = h("span", {});
+  const more = h("button", { class: "more-names", type: "button", onclick: () => show(more.getAttribute("aria-expanded") !== "true") });
+  const show = (all) => {
+    more.setAttribute("aria-expanded", String(all));
+    more.title = all ? "" : names.slice(2).join(", ");
+    more.replaceChildren(...(all ? [tx("Show less")] : [`+${names.length - 2}`, srOnly(` ${tx("Show all")}`)]));
+    const focused = document.activeElement === more;
+    cell.replaceChildren(...list(all ? names : names.slice(0, 2)), " ", more);
+    if (focused) more.focus({ preventScroll: true });
+  };
+  show(false);
+  return [cell];
 }
 /** The days a page's figures cover, as one control: `pick(days, event)` when one is pressed; `show(days)` marks it once
  * the page has its figures. */

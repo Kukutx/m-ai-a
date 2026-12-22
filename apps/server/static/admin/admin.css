@@ -99,7 +99,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
 /* A value longer than its list ends in «…» before the arrow. */
-select{text-overflow:ellipsis}
+select{text-overflow:ellipsis;max-width:100%}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
 .account-menu .btn{justify-content:flex-start;padding:6px 8px}
 .account-menu .support{border-top:1px solid var(--border);padding:8px 8px 0;font-size:.75rem}
@@ -250,12 +250,12 @@ tr:last-child>:is(td,tbody th){border-bottom:0}
 .btn:disabled{opacity:.5;cursor:default}
 /* Working, still enabled (it keeps the focus, see opener in ui.js): dimmed a little, with the progress cursor. */
 .btn[aria-busy="true"]:not(:disabled){opacity:.7;cursor:progress}
-form{display:grid;gap:var(--space-4)}
+form{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
 /* A form's message slot while it is empty takes no row (and no gap; a live region stays, so what comes is read), and a
    hint's block that ends its group adds no space under it: the form's gap is the only space between two fields (1.0.54). */
 form>div:empty:not([aria-live]):not([role]){display:none}
 .help-block:last-child{margin-bottom:0}
-label{display:grid;gap:5px;font-weight:550;font-size:.8125rem;align-content:start}
+label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-weight:550;font-size:.8125rem;align-content:start}
 /* a setting with one value for now, in a field's place: read as text, level with the fields next to it */
 .static-value{font-weight:400;padding:calc(5px + var(--control-border)) 0}
 /* Classes that set display (label, .btn, .row…) would otherwise show hidden elements. */
@@ -285,7 +285,8 @@ input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--accent)}
 input[type=checkbox]:focus,input[type=radio]:focus{box-shadow:none}
 /* input:focus drops the outline: tick boxes and radios get it back for the keyboard. */
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.check{display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400}
+.check{display:flex;flex-direction:row;align-items:center;gap:8px;max-width:100%;font-weight:400}
+.check>select{min-width:0}
 /* A tick box or a radio keeps its size beside a long label (a date or a text field in a .check label still fits it), and
    starts where the texts and fields over it start: the browser's own margins (4 px for a box, 5 px for a radio) go. */
 .check>input:is([type=checkbox],[type=radio]){flex:none;margin:0}
@@ -1322,6 +1323,10 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 .link-btn:hover{text-decoration-thickness:2px}
 .link-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 @media (pointer:coarse){.link-btn{min-height:44px;padding-inline:4px}}
+/* How many more names a cell has (ui.js fewNames): as tall as the text, so its row stays as high as the others. */
+.more-names{position:relative;font:inherit;color:var(--accent);background:none;border:0;padding:0 2px;cursor:pointer}
+.more-names:hover{text-decoration:underline;text-underline-offset:3px}
+@media (pointer:coarse){.more-names::after{content:"";position:absolute;inset:-12px -10px}}
 .correct-slot{display:inline-flex}
 .gaps-done{margin-top:var(--space-4);border-top:1px solid var(--border);padding-top:var(--space-3)}
 .gaps-done>summary{list-style:none;cursor:pointer;font-weight:600;padding:6px 0;width:max-content;max-width:100%}
@@ -1340,7 +1345,11 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 }
 .topics-table td ul{margin:4px 0 0;padding-inline-start:1.25em}
 /* The filters of a page on a phone, one under the other: all as wide as the page. */
-@media (max-width:600px){.source-filters>select{flex:1 1 auto;max-width:none!important}}
+@media (max-width:600px){
+  .source-filters>select{flex:1 1 auto;max-width:100%!important}
+  /* A long action on two lines rather than wider than the page (large text). */
+  .btn:not(.icon-btn,.row-act,.menu-btn){white-space:normal}
+}
 /* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
    shows once «Details» opens it, on its own line under the name whatever its length. Wider screens show every column and no button. */
 .row-details{display:none}

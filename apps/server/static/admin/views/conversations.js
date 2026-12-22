@@ -75,16 +75,17 @@ export async function conversations(main) {
   const src = await sources();
   const go = (change) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: f.q, ...change })) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries({ site: f.site, assistant: f.assistant, q: search.value.trim(), ...change })) if (v) p.set(k, v);
     location.hash = `#/conversations${p.size ? `?${p}` : ""}`;
   };
   const search = h("input", { type: "search", value: f.q, placeholder: tx("Search titles and people"), "aria-label": tx("Search titles and people") });
   let typing;
   search.addEventListener("input", () => {
     clearTimeout(typing);
-    typing = setTimeout(() => go({ q: search.value.trim() }), 500);
+    // Not once this page has gone: who went elsewhere meanwhile is not brought back.
+    typing = setTimeout(() => search.isConnected && go({}), 500);
   });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({ q: search.value.trim() })));
+  search.addEventListener("keydown", (e) => e.key === "Enter" && (clearTimeout(typing), go({})));
   const period = h("select", { "aria-label": tx("Last activity"), onchange: () => filter() }, PERIODS().map(([v, t]) => h("option", { value: v, text: t })));
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const emptyCell = h("td", { colspan: 5, class: "muted" });

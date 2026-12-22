@@ -42,15 +42,21 @@ const ownerInPerson = () => me?.type === "user" && me?.role === "owner";
  */
 export function supportCard() {
   const card = h("div", { class: "card", id: "support-access", hidden: true });
+  /** The rule's form as last drawn: kept, with its focus, while it holds changes not saved. */
+  let policy = null;
   // Never rejects: a failure, an answer this card cannot read included, shows on the card.
   const load = async () => {
     try {
       const [view, history] = await Promise.all([api("GET", "/support"), api("GET", "/support/grants?limit=20")]);
       if (!view.available && !history.items.length && !view.management.setAt) return card.remove();
       // replaceChildren() would print a left-out part (null) as text.
-      const parts = present(draw(view, history.items, load));
+      const kept = policy?.dataset.dirty ? policy : null;
+      policy = view.available ? (kept ?? policyForm(view, load)) : null;
+      const parts = present(draw(view, history.items, load, policy));
+      const focused = kept?.contains(document.activeElement) ? document.activeElement : null;
       card.hidden = false;
       card.replaceChildren(...parts);
+      focused?.focus({ preventScroll: true });
     } catch (err) {
       card.hidden = false;
       card.replaceChildren(h("h2", { text: tx("What the provider can see and when") }), errorNotice(err));
@@ -60,7 +66,7 @@ export function supportCard() {
   return card;
 }
 
-function draw(v, history, reload) {
+function draw(v, history, reload, policy) {
   // The provider's legal name, or null: without it each sentence has its own wording, since «the provider» does not fit
   // every place a name does (it. «da {0}» against «dal fornitore»).
   const legal = v.provider.legalName || null;
@@ -72,7 +78,7 @@ function draw(v, history, reload) {
       tx("Sites: their names, kinds and readiness. Figures: usage in tokens, sources that fail, people waiting for an answer, when the assistant and the console were last used, how many users there are and how many owners have not set up two-step verification. Never conversations, visitors' data, knowledge or e-mail addresses: for those, the provider asks for support access and an owner decides."),
     ),
     managementBlock(v.management, legal, reload),
-    live ? policyForm(v, reload) : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
+    live ? policy : h("p", { class: "muted small", text: tx("Support access does not reach this organization now: the history stays here.") }),
     live && v.pending.length ? h("h3", { text: tx("Requests waiting") }) : null,
     ...(live ? v.pending.map((g) => pendingBlock(g, reload)) : []),
     live ? h("h3", { text: tx("Support access in progress") }) : null,
@@ -164,8 +170,11 @@ function policyForm(v, reload) {
     { name: "mode", disabled: !decide },
     Object.entries(MODE_NAME()).map(([k, t]) => h("option", { value: k, text: t, selected: v.policy.mode === k })),
   );
-  const months = h("input", { type: "number", name: "standingMonths", min: 1, max: 12, step: 1, value: 3, required: true, disabled: !decide });
-  const monthsField = field(tx("Months"), months);
+  // Approved in advance already: empty, so a number written there is a change to save, also the same as before (it counts
+  // from today).
+  const inForce = v.policy.mode === "standing_configuration" && !!v.policy.standingUntil;
+  const months = h("input", { type: "number", name: "standingMonths", min: 1, max: 12, step: 1, value: inForce ? "" : 3, required: true, disabled: !decide });
+  const monthsField = field(tx("Months"), months, inForce ? tx("Approved in advance until {0}. A new number of months counts from today.", fmtDate(v.policy.standingUntil)) : null);
   const showMonths = () => {
     monthsField.hidden = mode.value !== "standing_configuration";
     months.disabled = !decide || monthsField.hidden;
@@ -173,7 +182,6 @@ function policyForm(v, reload) {
   mode.addEventListener("change", showMonths);
   showMonths();
   const msg = h("div");
-  const until = v.policy.mode === "standing_configuration" && v.policy.standingUntil ? h("p", { class: "muted small", text: tx("Approved in advance until {0}.", fmtDate(v.policy.standingUntil)) }) : null;
   const form = h(
     "form",
     {
@@ -197,7 +205,6 @@ function policyForm(v, reload) {
       tx("Approved in advance: the provider reads the configuration and the figures without asking, for the months you choose, and you get an e-mail each time. Conversations and changes always wait for an owner."),
     ),
     monthsField,
-    until,
   );
   const bar = decide ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
   if (bar) form.append(bar.el);

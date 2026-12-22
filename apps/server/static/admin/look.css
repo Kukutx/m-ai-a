@@ -105,7 +105,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 /* As tall as the words beside it, as «⋯» (admin.css .row-more). */
 .btn.row-act::after{content:"\200b"}
 .btn.row-act>.icon{margin-block:-1px}
-.row-act-name{position:absolute;inset-inline-end:0;bottom:calc(100% + 2px);z-index:3;padding:2px 8px;border-radius:var(--radius-small);background:var(--fg);color:var(--panel);font-size:var(--text-xs);white-space:nowrap;opacity:0;pointer-events:none}
+.row-act-name{position:absolute;inset-inline-end:0;bottom:calc(100% + 2px);z-index:3;padding:2px 8px;border-radius:var(--radius-small);background:var(--fg);color:var(--panel);font-size:var(--text-xs);width:max-content;max-width:min(20rem,calc(100vw - 6rem));white-space:normal;opacity:0;pointer-events:none}
 .row-act-short{display:none}
 .row-act-start>.row-act-name{inset-inline:0 auto}
 .row-act:focus-visible:not(.row-act-quiet)>.row-act-name{opacity:1}
@@ -129,7 +129,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 
 /* ---------------------------------------------------------------- Overview */
 /* The period as one control (lib/ui.js periodPick): the three buttons side by side, the current one tinted. */
-.period{display:inline-flex;flex:none;margin-inline-end:var(--space-2)}
+.period{display:inline-flex;flex-wrap:wrap;max-width:100%;margin-inline-end:var(--space-2)}
 .period>.btn{border-radius:0;box-shadow:none;margin-inline-start:calc(-1 * var(--control-border))}
 .period>.btn:first-child{border-start-start-radius:var(--radius-control);border-end-start-radius:var(--radius-control);margin-inline-start:0}
 .period>.btn:last-child{border-start-end-radius:var(--radius-control);border-end-end-radius:var(--radius-control)}
