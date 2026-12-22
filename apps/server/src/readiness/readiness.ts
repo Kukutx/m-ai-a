@@ -536,13 +536,15 @@ const WIDGET_TEXTS = [
 
 /**
  * The widget's versions, each with the main texts it has none of: those set, the sign-in message only for signed-in
- * visitors, the texts of the question at the first close only while visitors are asked.
+ * visitors, the texts of the question at the first close only while visitors are asked (the line on replacing the
+ * conversation kept before also after Keep in the menu, so while they can keep one).
  */
 export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
   const texts = widgetTextsOf(w);
   const t = w.theme;
   const f = w.features as Partial<WidgetRow["features"]> | undefined;
-  const asks = f?.storage === "session" && f.keep === true && f.keepAsk === true;
+  const keeps = f?.storage === "session" && f.keep === true;
+  const asks = keeps && f.keepAsk === true;
   const main: Record<(typeof WIDGET_TEXTS)[number], boolean> = {
     launcherLabel: filled(t.launcherLabel),
     teaser: filled(t.teaser),
@@ -558,7 +560,7 @@ export function widgetVersions(w: WidgetRow): Record<string, ReadinessVersion> {
     keepAskText: asks && filled(t.keepAskText),
     keepAskYes: asks && filled(t.keepAskYes),
     keepAskNo: asks && filled(t.keepAskNo),
-    keepAskReplaces: asks && filled(t.keepAskReplaces),
+    keepAskReplaces: keeps && filled(t.keepAskReplaces),
   };
   return Object.fromEntries(
     Object.keys(texts)

@@ -522,6 +522,25 @@ export const TeamLabel = z.enum(["groups", "offices"]);
 export type TeamLabel = z.infer<typeof TeamLabel>;
 
 /**
+ * Who chooses a request's group (1.0.56): `visitor` (the default, and every organization's before 1.0.56), on the card that
+ * lists the groups; `auto`, the server, by the topics and the sentence of each group: the request goes to the group that
+ * clearly fits what the visitor wrote, they read which one and may change it while nobody has taken it. When no group fits
+ * clearly, or two do, the visitor is asked as with `visitor`.
+ */
+export const TeamChoice = z.enum(["visitor", "auto"]);
+export type TeamChoice = z.infer<typeof TeamChoice>;
+
+/** The most topics on one group (1.0.56), and the longest. */
+export const MAX_TEAM_TOPICS = 100;
+export const TEAM_TOPIC_MAX = 60;
+
+/** A group's topics: each on one line, one of each (any letter case, the first kept). */
+export const TeamTopics = z
+  .array(VisibleLine().min(1).max(TEAM_TOPIC_MAX))
+  .max(MAX_TEAM_TOPICS)
+  .transform((list) => list.filter((t, i) => list.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i));
+
+/**
  * A group's own hours (1.0.55): its week and its exceptions, as operator hours have them (same checks). What a request
  * outside them gets (`outsideHours`, `message`) stays the organization's. Null on the group: the organization's hours.
  */
@@ -556,6 +575,8 @@ export const Team = z.object({
   name: z.string(),
   /** One sentence on what it handles: the assistant proposes a group from it, and visitors never see it. */
   description: z.string(),
+  /** The topics it handles (1.0.56), as an administrator wrote them («identity card»): with `auto`, a request about one goes to it. */
+  topics: z.array(z.string()),
   hours: TeamHours.nullable(),
   contacts: TeamContacts.nullable(),
   /** Console users in it (those who may reply to visitors). */
@@ -564,24 +585,39 @@ export const Team = z.object({
   revision: z.number().int(),
   updatedAt: Timestamp,
   status: TeamStatus,
+  /**
+   * Only in the list (GET /v1/admin/teams, 1.0.56): the requests first sent to it in the list's `days`, by the visitor's
+   * choice or automatically, and how many of them `stayed`: moved neither by the visitor nor by a person.
+   */
+  requests: z.object({ sent: z.number().int(), stayed: z.number().int() }).optional(),
 });
 export type Team = z.infer<typeof Team>;
 
 /**
- * GET /v1/admin/teams: the word for groups and the groups, in their order; `people`, for those who may change groups,
- * who may be a member (the people of the organization who may reply to visitors, enabled), by the name the console shows.
+ * GET /v1/admin/teams: the word for groups, who chooses one (`choice`, 1.0.56) and the groups, in their order; `people`, for
+ * those who may change groups, who may be a member (the people of the organization who may reply to visitors, enabled), by
+ * the name the console shows; `days` (1.0.56): the days each group's `requests` are counted over (`?days=`, 30 by default).
  */
-export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team), people: z.array(z.object({ id: Id, name: z.string() })).optional() });
+export const TeamList = z.object({
+  label: TeamLabel,
+  choice: TeamChoice,
+  days: z.number().int(),
+  teams: z.array(Team),
+  people: z.array(z.object({ id: Id, name: z.string() })).optional(),
+});
 export type TeamList = z.infer<typeof TeamList>;
 
 /**
  * POST /v1/admin/teams and PUT /v1/admin/teams/{id}: a group, whole. A name already used (any letter case) is refused
- * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`.
+ * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`; a
+ * topic that names no subject («information»), so no request could be told by it, with 400 `team_topic` (1.0.56).
  */
 export const TeamInput = z
   .object({
     name: VisibleLine().min(1).max(60),
     description: z.string().trim().max(200).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).default(""),
+    /** The topics it handles (1.0.56), none needed. Omitted on create: none; on update: unchanged. */
+    topics: TeamTopics.optional(),
     hours: TeamHours.nullable().default(null),
     /** All three empty is the same as null: the assistant's contacts. */
     contacts: TeamContacts.nullable().default(null),
@@ -590,8 +626,10 @@ export const TeamInput = z
   .extend(EditRevision);
 export type TeamInput = z.infer<typeof TeamInput>;
 
-/** PUT /v1/admin/team-settings: the word for groups. */
-export const TeamSettingsInput = z.object({ label: TeamLabel });
+/** PUT /v1/admin/team-settings: the word for groups and who chooses one (1.0.56); a field left out is unchanged, one is needed. */
+export const TeamSettingsInput = z
+  .object({ label: TeamLabel.optional(), choice: TeamChoice.optional() })
+  .refine((v) => v.label !== undefined || v.choice !== undefined, "give label or choice");
 export type TeamSettingsInput = z.infer<typeof TeamSettingsInput>;
 
 /** PUT /v1/admin/teams/order: the groups' ids, first to last (others keep their place after them). */
@@ -599,13 +637,14 @@ export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
 
 /**
  * What happened to a request's group (1.0.55), oldest first: `proposed`, the assistant proposed `team` on a card;
- * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal;
- * `transferred`, a person (`actor`) moved it from `from` to `team` (null: the general queue) with `note`. Names are as
- * they were then.
+ * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal, or (1.0.56,
+ * with `from`) changed to it the group their request had gone to by itself; `assigned` (1.0.56), the request went to `team` by
+ * itself (`auto`), `note` being the topic that showed it, if one did; `transferred`, a person (`actor`) moved it from `from` to
+ * `team` (null: the general queue) with `note`. Names are as they were then.
  */
 export const TeamEvent = z.object({
   id: Id,
-  kind: z.enum(["proposed", "chosen", "transferred"]),
+  kind: z.enum(["proposed", "chosen", "assigned", "transferred"]),
   team: z.object({ id: Id, name: z.string() }).nullable(),
   from: z.object({ id: Id, name: z.string() }).nullable(),
   /** With `chosen`: the group proposed then, if any. */
@@ -1605,7 +1644,8 @@ export const Widget = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the chat's menu lets visitors keep the conversation on their device for
-     * `keepDays`, so it reopens after the browser is closed; only the conversations they chose. Absent = false.
+     * `keepDays`, so it reopens after the browser is closed; only the conversation they chose, one at a time, each under
+     * an anonymous id of its own. Absent = false.
      */
     keep: z.boolean().optional(),
     /** Absent = KEEP_DAYS_DEFAULT (7). */
@@ -2768,7 +2808,8 @@ export type ModelConnectionInput = z.infer<typeof ModelConnectionInput>;
  * out, no check, as before. Otherwise 409 `conflict` and nothing is saved:
  * - `expectedProvider` and `expectedBaseUrl` (as read; null for the provider's own API): where its calls go. Another
  *   one gives `details: { reason: "destination_changed", provider, baseUrl }`, the current ones; so a new `apiKey`
- *   never lands on a server it was not given for.
+ *   never lands on a server it was not given for. A change of `apiKey` that leaves them out is held to where the calls
+ *   went when the request arrived (1.0.56).
  * - `expectedApiKeyVersion` (`apiKeyVersion` as read, null for none): its key. Another key, or none, gives
  *   `details: { reason: "key_changed" }`.
  * - `expectedTrustedPrivate` (`trustedPrivate` as read): with `trustedPrivate: true`, the approval it was read with.
@@ -4514,6 +4555,8 @@ export type OwnerAction = z.infer<typeof OwnerAction>;
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(320));
 
+/** The platform roles, from most to least privileged (platform.ts says what each may do). */
+export const PLATFORM_ROLES = ["platform_owner", "operations", "support", "billing", "viewer"] as const;
 export const ConsoleUser = z.object({
   id: Id,
   email: z.string(),
@@ -4542,6 +4585,11 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * Only for the platform organization's people (1.0.56): the platform role they hold, which `role` does not say (it is
+   * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
+   */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -4636,6 +4684,8 @@ export const Me = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   role: Role,
+  /** Only for an operator of the platform organization (1.0.56): their platform role; `role` is always `viewer` for them. */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
   permissions: z.array(Permission),
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */

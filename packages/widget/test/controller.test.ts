@@ -2,7 +2,7 @@
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
-import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
+import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS, TAB_ASK_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS, type Strings } from "../src/i18n/index.js";
 import type { ToolRegistration } from "../src/shared.js";
@@ -193,6 +193,43 @@ function setup(o: Setup = {}) {
 }
 
 const events = (s: ReturnType<typeof setup>, name: string) => s.emitted.filter(([e]) => e === name).map(([, d]) => d);
+
+describe("what another tab said of a conversation (1.0.56)", () => {
+  it("goes when the visitor opens another one: back in it, the server's answer says how it stands", async () => {
+    const s = setup();
+    await s.chat.load("conv_1");
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBeTruthy();
+    // The same one read again: not left.
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBeTruthy();
+    await s.chat.load("conv_2");
+    await s.chat.load("conv_1");
+    expect(s.chat.human.elsewhere).toBeNull();
+    // A new chat too; what is said of the one left is not about this one.
+    s.chat.human.heard("conv_1");
+    s.chat.reset();
+    expect(s.chat.human.elsewhere).toBeNull();
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBeNull();
+    s.chat.destroy();
+  });
+
+  it("goes when the conversation is put aside behind the question whether to continue: the server is asked nothing meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ stored: "conv_1" });
+      s.chat.human.heard("conv_1");
+      expect(s.chat.human.elsewhere).toBeTruthy();
+      s.chat.putAside();
+      await vi.advanceTimersByTimeAsync(TAB_ASK_MS + 1000);
+      expect(s.client.getConversation).not.toHaveBeenCalled();
+      s.chat.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("held behind the question whether to continue (1.0.50)", () => {
   type Pending = Parameters<ReturnType<typeof setup>["chat"]["preupload"]>[0];
@@ -1205,6 +1242,8 @@ describe("a person on the team", () => {
     expect(s.chat.messages[1]!.handoff).toEqual({ message: "Passing you to a colleague.", url: null });
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "assistant", message: "Passing you to a colleague.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
+    // The other tabs hear of it too: no request of this page told them (1.0.56).
+    expect(s.view.asks.mock.calls).toEqual([["conv_1"]]);
     expect(s.client.followConversation).toHaveBeenCalledOnce();
   });
 
@@ -1245,7 +1284,7 @@ describe("a person on the team", () => {
   it("the visitor asks for a person", async () => {
     const s = setup();
     await s.chat.human.request();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
     expect(s.chat.messages).toMatchObject([{ role: "notice", handoff: { message: "A person will answer here.", url: null } }]);
     expect(events(s, "handoff")).toEqual([{ conversationId: "conv_1", trigger: "visitor", message: "A person will answer here.", url: null }]);
     expect(s.chat.human.pending).toBe(true);
@@ -1262,7 +1301,7 @@ describe("a person on the team", () => {
     created.resolve(conv());
     await Promise.all([asking, sending]);
     expect(s.client.createConversation).toHaveBeenCalledOnce();
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
     expect(s.client.createRun.mock.calls[0]![0]).toBe("conv_1");
     expect(s.chat.conversationId).toBe("conv_1");
   });
@@ -1287,7 +1326,7 @@ describe("a person on the team", () => {
     await expect(s.chat.human.request()).rejects.toThrow();
     await s.chat.human.request();
     expect(s.client.createConversation).toHaveBeenCalledTimes(2);
-    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined);
+    expect(s.client.handoff).toHaveBeenCalledWith("conv_1", undefined, undefined, undefined, undefined);
   });
 
   it("a person joins, answers, and hands the conversation back", async () => {
