@@ -713,19 +713,19 @@ test("the assistant's saved toast stays above the readiness check of its widget"
   }
 });
 
-// One set of actions in every row and at every width (GitHub's and Linear's rows): the main action first, then the
-// frequent harmless ones (Embed, Pause or Resume, History), each its icon below 90rem and its word from there (ui.js
-// rowAction, as in every list of the console), each named by its word; then «⋯» with the test page and, after a line,
-// what breaks what a site uses, Delete only there, in words (#260, point 7; rows of 1.0.56: icons on small screens,
-// nothing made tighter).
+// One set of actions in every row and at every width, as in every list of the console (GitHub's and Linear's rows): both
+// lists begin with Edit; then Embed and Pause or Resume (Widgets) or History (Assistants), each its icon below 90rem and
+// its word from there (ui.js rowAction), named by its word; what deletes keeps its word: Delete in the assistant's row,
+// and in the widget's «⋯» after the test page and a line, with Rotate secret (#260, point 7; rows of 1.0.56: icons on
+// small screens, nothing made tighter).
 for (const width of [312, 768, 1366, 1600])
-  test(`the widget and assistant lists at ${width} px: one set of actions, icons below 90rem, Delete in «⋯»`, async ({ page }) => {
+  test(`the widget and assistant lists at ${width} px: one set of actions, icons below 90rem, Delete in words`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const words = width >= 1440;
     await signIn(page);
-    for (const [view, inRow, inMenu, lines] of [
-      ["widgets", ["Edit", "Embed", /^(Pause|Resume)$/], ["Try", "Rotate secret", "Delete"], 1],
-      ["assistants", ["Edit", "History"], ["Delete"], 0],
+    for (const [view, inRow, inMenu] of [
+      ["widgets", ["Edit", "Embed", /^(Pause|Resume)$/], ["Try", "Rotate secret", "Delete"]],
+      ["assistants", ["Edit", "History", "Delete"], null],
     ]) {
       await page.goto(`/admin/#/${view}`);
       await expect(page.locator(`section.page:not(.pending)[data-route^="#/${view}"] .loading`)).toHaveCount(0);
@@ -736,11 +736,16 @@ for (const width of [312, 768, 1366, 1600])
         const tops = await cell.evaluate((td) => [...new Set([...td.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().top)))]);
         expect(tops, `${view}: actions on one line`).toHaveLength(1);
         const buttons = cell.getByRole("button");
-        await expect(buttons).toHaveCount(inRow.length + 1);
-        for (const [i, name] of inRow.entries()) await expect(buttons.nth(i)).toHaveAccessibleName(name);
-        for (let i = 0; i < inRow.length; i++) {
-          const icon = await buttons.nth(i).locator(".icon").evaluate((s) => s.getClientRects().length > 0);
-          expect(icon, `${view}: action ${i} as ${words ? "a word" : "an icon"}`).toBe(!words);
+        await expect(buttons).toHaveCount(inRow.length + (inMenu ? 1 : 0));
+        for (const [i, name] of inRow.entries()) {
+          await expect(buttons.nth(i)).toHaveAccessibleName(name);
+          // An icon below 90rem, its word from there; what deletes always its word.
+          const icon = await buttons.nth(i).evaluate((b) => [...b.querySelectorAll(".icon")].some((s) => s.getClientRects().length > 0));
+          expect(icon, `${view}: ${name} as ${name !== "Delete" && !words ? "an icon" : "a word"}`).toBe(name !== "Delete" && !words);
+        }
+        if (!inMenu) {
+          await expect(cell.getByRole("button", { name: /^More actions for / })).toHaveCount(0);
+          continue;
         }
         const trigger = buttons.last();
         await expect(trigger).toHaveAccessibleName(/^More actions for /);
@@ -748,7 +753,7 @@ for (const width of [312, 768, 1366, 1600])
         const menu = page.locator(".row-menu:popover-open");
         await expect(menu.getByRole("menuitem").first()).toBeVisible();
         expect((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim()), view).toEqual(inMenu);
-        await expect(menu.getByRole("separator")).toHaveCount(lines);
+        await expect(menu.getByRole("separator")).toHaveCount(1);
         await page.keyboard.press("Escape");
         await expect(trigger).toBeFocused();
       }

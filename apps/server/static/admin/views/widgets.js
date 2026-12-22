@@ -49,7 +49,7 @@ export async function widgets(main) {
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
-    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w), false, true) : null;
+    const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
     // In the widget's language, else the console's: the test page itself is in English.
     const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
@@ -154,29 +154,25 @@ async function backToToggle(id) {
  * Pause or Resume (config:write), each asked first; acts at once, apart from the widget's form (the API keeps the pause
  * out of PATCH). `done(widget)`: the widget as it is after the change. `addTexts()`: opens where its notice is written,
  * after "Pause and add a notice" in the pause dialog of a widget whose main texts have none (it pauses first). `inForm`:
- * in the widget's form, where Resume points to its fields rather than to Edit.
+ * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
  */
-function pauseButton(w, done, addTexts = null, inForm = false, inRow = false) {
-  // In a list's row: its word on a large screen, its icon on a smaller one (ui.js rowAction).
-  const button = (glyph, text, onclick) =>
-    inRow ? rowAction(glyph, text, { "data-focus-key": "pause", onclick }) : h("button", { class: "btn", type: "button", "data-focus-key": "pause", text, onclick });
+function pauseButton(w, done, addTexts = null, inForm = false) {
+  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
-    // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
-    return button(
-      "play",
-      tx("Resume"),
-      safely(async () => {
+    return button("play", tx("Resume"), {
+      // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
+      "data-focus-key": "pause",
+      onclick: safely(async () => {
         const question = ask(tx("Resume \"{0}\"? Visitors can ask the assistant again at once; pages show the chat again within a minute."), w.name);
         // A notice stays once resumed (see noticeAfterResume): shown under the question, so a "closed" notice is not forgotten.
         if (!(await confirmAction(question, tx("Resume"), { danger: false, details: noticeAfterResume(w, inForm) }))) return;
         done(await api("POST", `/widgets/${w.id}/resume`));
       }),
-    );
+    });
   }
-  return button(
-    "pause",
-    tx("Pause"),
-    safely(async () => {
+  return button("pause", tx("Pause"), {
+    "data-focus-key": "pause",
+    onclick: safely(async () => {
       const mode = await pauseDialog(w, Boolean(addTexts));
       if (!mode) return;
       // Paused at once, with the notice mode: visitors read that the chat is paused until the notice is saved.
@@ -184,7 +180,7 @@ function pauseButton(w, done, addTexts = null, inForm = false, inRow = false) {
       await done(paused);
       if (mode === ADD_TEXTS) addTexts();
     }),
-  );
+  });
 }
 
 /** What the pause dialog resolves with for "Pause and add a notice": the notice mode, then the form's Notice field. */

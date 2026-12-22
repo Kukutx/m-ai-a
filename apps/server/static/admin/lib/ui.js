@@ -279,6 +279,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
@@ -1416,13 +1418,14 @@ export function rowMenu(label, items) {
 /**
  * One action of a list's row (1.0.56): its word on a large screen, its icon (ICONS) on a phone and a small laptop
  * (look.css .row-act). The word is always the button's name; over the icon it shows on hover and on keyboard focus, until
- * Escape. What deletes or revokes keeps its word (a plain `btn danger`, or an item of rowMenu). `props` as h()'s:
- * onclick, disabled, data-…
+ * Escape. `short`: a shorter word to show on a large screen (a part of `text`, so who speaks what they read reaches it);
+ * `text` is then the name there too, on hover and on focus. What deletes or revokes keeps its word (a plain `btn danger`,
+ * or an item of rowMenu). `props` as h()'s: onclick, disabled, data-…
  */
-export function rowAction(glyph, text, { class: cls = "", ...props } = {}) {
+export function rowAction(glyph, text, { class: cls = "", short = null, ...props } = {}) {
   const name = h("span", { class: "row-act-name", text });
-  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name);
-  // The browser's own tip, as on «⋯»; none where the word is in view.
+  const button = h("button", { type: "button", ...props, class: `btn row-act ${cls}`.trim() }, icon(glyph), name, short ? h("span", { class: "row-act-short", "aria-hidden": "true", text: short }) : null);
+  // The browser's own tip, as on «⋯»; none where the whole text is in view.
   button.addEventListener("pointerenter", () => (button.title = getComputedStyle(name).position === "absolute" ? name.textContent : ""));
   button.addEventListener("keydown", (e) => e.key === "Escape" && button.classList.add("row-act-quiet"));
   // On focus the word opens towards the middle of the window, so it is never cut at its edge.

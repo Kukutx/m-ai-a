@@ -1,6 +1,6 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, rowMenu, unmarkField } from "../lib/ui.js";
+import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { zoneSelect } from "../lib/timezones.js";
@@ -69,9 +69,9 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first (Edit, or
-   * View for who may only read), then History, each its word on a large screen and its icon on a smaller one with its
-   * name on hover and focus (ui.js rowAction), then «⋯» with what deletes, in words.
+   * A row's actions, as in every list of the console: Edit (or View for who may only read) and History, each its word on
+   * a large screen and its icon on a smaller one with its name on hover and focus (ui.js rowAction), then Delete with its
+   * word, for an Owner.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -85,14 +85,13 @@ export async function assistants(main) {
         showError(errorText(err));
       }
     };
-    const del = canDelete ? { label: tx("Delete"), danger: true, run: (trigger) => busy(trigger, remove) } : null;
     return h(
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
       rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
       rowAction("audit", tx("History"), { onclick: history }),
-      rowMenu(tx("More actions for {0}", a.name), [del]),
+      canDelete ? h("button", { class: "btn danger", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };
   main.append(
