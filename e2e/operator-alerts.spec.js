@@ -522,12 +522,17 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   await expect(again).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
   await expect(again).toHaveCount(0);
+  // The server ends the open request's stream at its next event, as the sign-in it was opened with is over; opened again,
+  // it is refused.
+  const refused = page.waitForResponse((r) => r.url().endsWith(`/v1/admin/conversations/${v.id}/events`) && r.status() === 401, { timeout: 15_000 });
+  expect(await writes(page, v, "C'è qualcuno?")).toBe(201);
+  await refused;
   await page.waitForTimeout(20_000);
   expect(await page.evaluate(() => window.__asked)).toBe(1);
   await expect(shown.locator(".ib-thread")).toBeVisible();
 
   // The person does something in the page: it asks again. Signed in, the page is not drawn anew, for the reply in it, and
-  // the request open goes on live.
+  // the request open goes on live, with what was written meanwhile.
   await shown.locator(".ib-thread").click();
   await expect(again).toBeVisible({ timeout: 15_000 });
   await again.locator('input[autocomplete="current-password"]').fill(PW);
@@ -537,6 +542,7 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   await again.locator("button[type=submit]:visible").click();
   await expect(again).toHaveCount(0);
   await resumed;
+  await expect(shown.locator(".ib-thread .ib-msg.visitor", { hasText: "C'è qualcuno?" })).toBeVisible({ timeout: 2000 });
   // Handed to a key first (a helpdesk's: it has no computer, so no alert leaves this test's server).
   expect((await request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Giulia", force: true } })).status()).toBe(200);
   expect(await writes(page, v, "Sono ancora qui")).toBe(201);
