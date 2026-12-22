@@ -403,6 +403,34 @@ const EnvSchema = z.object({
    */
   HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
   /**
+   * Whether the server asks, at most once a day, whether a newer version of the product is published, so the console's
+   * Overview can tell owners and admins (1.0.55). Off by default: it is a daily connection to the release host, which
+   * sees the server's address; whoever runs the server turns it on.
+   */
+  UPDATE_CHECK: bool.default(false),
+  /**
+   * Where the newest published version is read: JSON with `tag_name` (a GitHub release, the default) or `version`. The
+   * request carries nothing but a User-Agent with the running version.
+   */
+  UPDATE_CHECK_URL: z.string().url().default("https://api.github.com/repos/Kukutx/m-ai-a/releases/latest"),
+  /**
+   * The notes for customers of the versions after this one (their «Novità per i clienti»): a novita.md, with `{tag}` and
+   * `{version}` replaced by the newest version's.
+   */
+  UPDATE_NOTES_URL: z.string().default("https://raw.githubusercontent.com/Kukutx/m-ai-a/{tag}/docs/guide/it/novita.md"),
+  /**
+   * The command that updates this installation, shown with the new version, `{version}` replaced by it: each way of
+   * installing sets its own (deploy/single-server sets its `upgrade.sh`). Unset: the console points to the guide.
+   */
+  UPDATE_COMMAND: z.string().trim().min(1).max(500).optional(),
+  /**
+   * Whether whoever runs the server allows its organisation's owners and admins to turn on «Aggiorna automaticamente di
+   * notte» (1.0.55): the host's update script runs only then. Off by default: it is the host's decision, not theirs.
+   */
+  NIGHT_UPDATE: bool.default(false),
+  /** The nightly update installs a version only once it has been published this many days (0: at once). */
+  NIGHT_UPDATE_MIN_AGE_DAYS: z.coerce.number().int().min(0).max(60).default(2),
+  /**
    * The installation's mascot (1.0.55), which a widget with the mascot design shows where it sets no picture of its
    * own: the still picture on the button, its moving version (played once when a page opens), the mark in the header,
    * the mark beside the answers, the character above the greeting. Each optional; unset = that place shows the

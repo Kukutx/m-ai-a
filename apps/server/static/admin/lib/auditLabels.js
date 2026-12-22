@@ -12,6 +12,7 @@ export const RESOURCES = {
   readiness: tx("Check before going live"), "saved-replies": tx("Quick reply"),
   settings: tx("Settings"), "sign-in-page": tx("Sign-in page"), sources: tx("Knowledge source"), sso: tx("Single sign-on"), subjects: tx("Visitor data"),
   tenant: tx("Organization"), users: tx("Console user"), vendor: tx("Vendor details"), webhooks: tx("Webhook"), widgets: tx("Widget"),
+  updates: tx("Updates"),
   // The provider's own entries (1.0.55): support access, its operators and keys.
   support: tx("Support access"), operators: tx("Provider operator"), "platform-keys": tx("Platform key"),
 };

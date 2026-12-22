@@ -1,0 +1,9 @@
+/* A newer version on the Overview (lib/updates.js): what changes, and the command that updates the installation. */
+.update-card{border-left:3px solid var(--accent)}
+.update-card h2{margin:0 0 var(--space-1)}
+.update-card>p{margin:var(--space-1) 0}
+.update-command .row{flex-wrap:nowrap;align-items:flex-start;gap:var(--space-2)}
+.update-command pre{flex:1 1 auto;min-width:0;margin:0;padding:var(--space-2) var(--space-3);overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--hover)}
+.update-command pre code{white-space:pre-wrap;overflow-wrap:break-word}
+.update-command .btn{min-height:2.75rem}
+@media (max-width:600px){.update-command .row{flex-wrap:wrap}}

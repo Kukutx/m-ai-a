@@ -86,6 +86,7 @@ Solo se l'assistenza tecnica li ha configurati:
 | Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine) |
 | Sistema di single sign-on | Gli accessi del personale alla console |
 | Archivio dei backup fuori sede | Copie complete del database |
+| Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
 | Tracciamento (monitoraggio) | Identificativi, nomi dei modelli, tempi; nessun testo dei messaggi |
 | Server di posta (`SMTP_URL`) | Le e-mail della console al personale, l'e-mail all'ufficio sulle richieste di un operatore (senza testo del visitatore) e, dove l'organizzazione risponde per e-mail (**Impostazioni → Risposta per e-mail**, attiva per impostazione predefinita), l'indirizzo e-mail del visitatore e la risposta scritta per lui |
 
