@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ my account
 // The signed-in person's own sign-in: password, second factor, recovery codes and sessions; their alerts on this computer.
-import { me } from "../lib/auth.js";
+import { isPerson, me } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
@@ -24,12 +24,13 @@ const errorBox = (err, form) => {
 const passwordInput = (autocomplete, name) => h("input", { type: "password", name, autocomplete, required: true, maxlength: 1024, spellcheck: "false", autocapitalize: "off" });
 
 export async function account(main) {
-  if (me?.type !== "user") {
+  if (!isPerson()) {
     main.append(h("div", { class: "card" }, notice(tx("You are signed in with an admin key: it has no account of its own."))));
     return;
   }
   const [sec] = await Promise.all([api("GET", "/me/security"), adoptBrowserName()]);
-  main.append(visitorNameCard());
+  // The provider's staff answer no visitor.
+  if (me.type === "user") main.append(visitorNameCard());
   // Alerts on this computer (1.0.55), for people who answer requests.
   if (answers()) main.append(h("div", { class: "card" }, h("h2", { text: tx("Alerts on this computer") }), alertsPanel()));
   // The e-mail reminder is the person's, wherever they sign in (shown only where the server sends e-mail).
@@ -125,9 +126,9 @@ function passwordCard(sec) {
 
 function factorCard(sec) {
   const missing = sec.secondFactorRequired && !sec.secondFactors.length;
-  // Owners and admins keep their last factor: no Remove for it.
+  // Owners and admins keep their last factor: no Remove for it. Nor for the provider's staff: the provider's console asks for one.
   const factorCount = (sec.totp ? 1 : 0) + sec.passkeys.length;
-  const keepLast = sec.secondFactorRequired && factorCount === 1;
+  const keepLast = (sec.secondFactorRequired || me.type === "operator") && factorCount === 1;
   const showCodes = (codes, dlg) => {
     const body = dlg.querySelector(".dlg-body");
     body.replaceChildren(recoveryCodesPanel(codes, me.email, () => (dlg.close(), route())));

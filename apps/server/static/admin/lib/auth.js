@@ -12,6 +12,8 @@ export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
 /** Owner-only actions (retention, deleting assistants and widgets, admin keys); admin keys count as owners. */
 export const isOwner = () => me?.role === "owner";
+/** A person, with an account of their own: the provider's staff (`operator`) too; not an admin key or a support session. */
+export const isPerson = (who = me) => who?.type === "user" || who?.type === "operator";
 
 /** The provider's console: the customers. */
 const PROVIDER_CONSOLE = "/console/platform";
@@ -422,7 +424,7 @@ function signInAgain() {
   asking = true;
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
-  const withPassword = before.type === "user" && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
+  const withPassword = isPerson(before) && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
   const done = () => resumed(before, dlg);
   const body = h("div");
   // The steps after the password (a second factor, its setup) show in this dialog, not on the page.

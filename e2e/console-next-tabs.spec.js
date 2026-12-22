@@ -3,13 +3,13 @@
 // the preview (e2e/preview.js); then the provider's console (CONSOLE_PREVIEW=platform: a server of its own started here,
 // with the real platform API): an operator's first sign-in from their invitation, a customer entered with a code in a
 // tab of its own that survives a reload and ends with the operator's session, an operator who signs in to the classic
-// console and is at the customers with that one sign-in, and a customer's person, who gets no session there and goes on in
-// the classic console.
+// console and is at the customers with that one sign-in, an operator's own account in the classic console, and a
+// customer's person, who gets no session there and goes on in the classic console.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test, withTestDatabase } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test, title, withTestDatabase } from "./helpers.js";
 import { platform, preview } from "./preview.js";
 
 const PW = "a quiet bookshelf in the corner";
@@ -31,25 +31,25 @@ test.describe("a session of the browser, with an admin key", () => {
     const field = await nextKeyField(page);
     await field.fill(seed(preview.state).adminKey);
     await field.press("Enter");
-    const title = (p) => p.getByRole("heading", { name: "Widgets", level: 1 });
-    await expect(title(page)).toBeVisible();
+    const widgets = (p) => p.getByRole("heading", { name: "Widgets", level: 1 });
+    await expect(widgets(page)).toBeVisible();
 
     const cookie = await consoleCookie(context);
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict", path: "/", expires: -1 });
     expect(await readable(page)).not.toMatch(/ga_admin_|ga_c[cs]_|[A-Za-z0-9_-]{32,}/);
 
     await page.reload();
-    await expect(title(page)).toBeVisible();
+    await expect(widgets(page)).toBeVisible();
     const second = await context.newPage();
     await second.goto("/console/widgets");
-    await expect(title(second)).toBeVisible();
+    await expect(widgets(second)).toBeVisible();
 
     await second.getByRole("button", { name: /^Admin key|^First key/i }).last().click();
     await second.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(second.locator("#signin-key")).toBeAttached();
     // The other tab, not touched: its pages are gone too.
     await expect(page.locator("#signin-key")).toBeAttached();
-    await expect(title(page)).toHaveCount(0);
+    await expect(widgets(page)).toHaveCount(0);
     expect(await consoleCookie(context)).toBeUndefined();
     await page.reload();
     await expect(page.locator("#signin-key")).toBeAttached();
@@ -256,9 +256,9 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await signOut(page);
     await expect(signInField(page)).toBeVisible();
     await classicSignIn(page, op, "/admin/#/account");
-    await expect(page.locator("#page-title")).toHaveText("My account");
+    await expect(title(page)).toHaveText("My account");
     await page.reload();
-    await expect(page.locator("#page-title")).toHaveText("My account");
+    await expect(title(page)).toHaveText("My account");
     await inClassicMenu(page).click();
     await expect(customers(page)).toBeVisible();
   });
@@ -268,13 +268,15 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await signOut(page);
     await expect(signInField(page)).toBeVisible();
     await classicSignIn(page, op, "/admin/#/account");
-    await expect(page.locator("#page-title")).toHaveText("My account");
+    await expect(title(page)).toHaveText("My account");
     // As if they had come through the identity provider.
     await withTestDatabase((sql) => sql`UPDATE console_sessions SET method = 'sso' WHERE user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
     allowConsoleError(page, /status of 409 .*\/auth\/console-session\/handover/);
+    // The first page an operator has there, Team, asks for the widgets too, which are not theirs.
+    allowConsoleError(page, /status of 403 .*\/v1\/admin\/widgets/);
     await page.goto("/admin/#/");
     await page.reload();
-    await expect(page.locator("#page-title")).toBeVisible();
+    await expect(title(page)).toBeVisible();
     await expect(inClassicMenu(page)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/admin/");
     await inClassicMenu(page).click();
@@ -282,7 +284,113 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     expect(new URL(page.url()).pathname).toBe("/console/platform");
     // Their classic sign-in is still there to go back to.
     await page.goto("/admin/#/account");
-    await expect(page.locator("#page-title")).toHaveText("My account");
+    await expect(title(page)).toHaveText("My account");
+  });
+
+  const ACCOUNT = "/admin/#/account";
+  /** A card of the classic console's page on screen, by its heading. */
+  const card = (p, name) => p.locator("section.page:not(.pending) .card").filter({ has: p.getByRole("heading", { name, exact: true }) });
+  const accountInMenu = async (p) => {
+    await p.locator("details.account > summary").click();
+    await expect(p.locator(".account-menu").getByRole("button", { name: "Sign out" })).toBeVisible();
+    return p.locator(".account-menu").getByRole("button", { name: "My account" });
+  };
+  const codeFor = (secret) => new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret.replace(/\s/g, "")) }).generate();
+
+  test("an operator changes their password, recovery codes and authenticator app in My account, ends their other sessions, and signs in again there", async ({ page, context, request }) => {
+    test.slow();
+    const op = await operator(page, request);
+    await page.getByRole("button", { name: /Olga Neri/ }).first().click();
+    const opened = context.waitForEvent("page");
+    await page.getByRole("menuitem", { name: "My account" }).click();
+    const account = await opened;
+    await classicSignIn(account, op, ACCOUNT);
+    await expect(title(account)).toHaveText("My account");
+    await expect(account.getByText("You are signed in with an admin key")).toHaveCount(0);
+    // They answer no visitor; and the provider's console asks for a second factor, so the only one has no Remove.
+    await expect(card(account, "Your name in replies")).toHaveCount(0);
+    await expect(card(account, "Two-step verification").getByRole("button", { name: "Replace" })).toBeVisible();
+    await expect(card(account, "Two-step verification").getByRole("button", { name: "Remove" })).toHaveCount(0);
+    await expect(await accountInMenu(account)).toBeVisible();
+    await account.reload();
+
+    // The other session is the new console's, in the browser's cookie.
+    await card(account, "Sessions").getByRole("button", { name: "Sign out other sessions" }).click();
+    await expect(card(account, "Sessions").getByRole("button", { name: "Sign out other sessions" })).toHaveCount(0);
+    await page.reload();
+    await expect(signInField(page)).toBeVisible();
+
+    const next = `${PW}, and a lamp`;
+    const password = card(account, "Password");
+    await password.locator('input[name="current"]').fill(PW);
+    await password.locator('input[name="password"]').fill(next);
+    await password.locator('input[name="again"]').fill(next);
+    await password.getByRole("button", { name: "Change password" }).click();
+    await expect(password.getByText("Password changed. Your other sessions were signed out.")).toBeVisible();
+
+    const dialog = account.locator("dialog[open]");
+    const stepUp = async (button) => {
+      await card(account, "Two-step verification").getByRole("button", { name: button }).click();
+      await dialog.locator('input[name="current"]').fill(next);
+      await dialog.getByRole("button", { name: "Continue" }).click();
+    };
+    await stepUp("Make new recovery codes");
+    await expect(dialog.locator("ol.codes li")).toHaveCount(10);
+    await dialog.getByLabel("I have saved them").check();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await stepUp("Replace");
+    const secret = ((await dialog.locator("code.key").textContent()) ?? "").replace(/\s/g, "");
+    expect(secret).not.toBe(op.secret);
+    await dialog.locator('input[name="code"]').fill(codeFor(secret));
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Their session ends from elsewhere: "Sign in again" asks for the password and a code, not for an admin key.
+    await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${op.email})`, platform.database);
+    await account.locator('.nav [data-view="settings"]').click();
+    const again = account.getByRole("dialog", { name: "Sign in again" });
+    await again.locator('input[autocomplete="current-password"]').fill(next);
+    await again.locator('input[autocomplete="current-password"]').press("Enter");
+    await again.locator('input[name="code"]').fill(await freshCode({ email: op.email, secret }));
+    await again.getByRole("button", { name: "Verify and sign in" }).click();
+    await expect(again).toHaveCount(0);
+    await account.goto(ACCOUNT);
+    await expect(card(account, "Sessions")).toBeVisible();
+  });
+
+  test("My account of the others is as before: an admin key has none, a customer's owner has all of it", async ({ page, request }) => {
+    const { adminKey } = await byToken(request, "POST", "/tenants", { name: "Hilltop Town" });
+    /** The classic console on a credential it already has, as after a reload of its tab. */
+    const classicWith = async (credential) => {
+      await page.goto("/admin/");
+      await page.evaluate((k) => sessionStorage.setItem("m-ai-a-admin-key", k), credential);
+      await page.goto(ACCOUNT);
+      await page.reload();
+      await expect(title(page)).toHaveText("My account");
+    };
+    await classicWith(adminKey);
+    await expect(page.getByText("You are signed in with an admin key: it has no account of its own.")).toBeVisible();
+    await expect(card(page, "Sessions")).toHaveCount(0);
+    await expect(await accountInMenu(page)).toHaveCount(0);
+
+    const email = `owner-${Date.now()}@example.com`;
+    const headers = { authorization: `Bearer ${adminKey}` };
+    const { id } = await (await request.post("/v1/admin/users", { headers, data: { email, name: "Pia Verdi", role: "owner" } })).json();
+    const { url } = await (await request.post(`/v1/admin/users/${id}/password-link`, { headers, data: { purpose: "invite", send: false } })).json();
+    const step = async (path, data) => {
+      const res = await request.post(path, { headers: { origin }, data });
+      expect(res.status(), await res.text()).toBe(200);
+      return res.json();
+    };
+    const link = await step("/auth/password-link", { token: new URL(url.replace("#/set-password", "set-password")).searchParams.get("token"), password: PW });
+    const { secret } = await step("/auth/setup/totp", { pending: link.pending });
+    const { token } = await step("/auth/setup/totp/confirm", { pending: link.pending, code: codeFor(secret) });
+    await classicWith(token);
+    for (const name of ["Your name in replies", "Password", "Two-step verification", "Sessions"]) await expect(card(page, name)).toBeVisible();
+    await expect(await accountInMenu(page)).toBeVisible();
+    await expect(inClassicMenu(page)).toHaveCount(0);
   });
 
   test("a customer's person gets no session there, and goes on in the classic console with the same password", async ({ page, context, request }) => {
@@ -307,7 +415,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.getByRole("button", { name: /^(Sign in|Accedi)$/ }).first().click();
     await expect(page.locator(".login")).toHaveCount(0);
     // They stay there, and nothing in its menu speaks of the provider's customers.
-    await expect(page.locator("#page-title")).toBeVisible();
+    await expect(title(page)).toBeVisible();
     await expect(inClassicMenu(page)).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe("/admin/");
     expect(await consoleCookie(context)).toBeUndefined();

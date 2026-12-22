@@ -20,7 +20,7 @@ import { encrypt } from "../src/lib/crypto.js";
 import { createOperator, removeOperator, updateOperator } from "../src/platform/operators.js";
 import { ensurePlatformOrganization } from "../src/platform/organization.js";
 import { consoleApp, type ConsoleApp } from "./fixtures/consoleApp.js";
-import { COOKIE_NAME, cookieClient, cookieOf, PW, type Someone, type Tab } from "./fixtures/consoleCookie.js";
+import { codeOf, COOKIE_NAME, cookieClient, cookieOf, PW, type Someone, type Tab } from "./fixtures/consoleCookie.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SHARED_TOKEN = "platform-token-0123456789abcdefghijklmnop";
@@ -284,6 +284,35 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
     const now = cookieOf(r)!;
     expect(reasonOf(await c.admin({ cookie: now, id: entered.body.session }, "GET", "/me"))).toBe("support_ended");
     expect(reasonOf(await c.admin({ cookie: now, id: tab.id }, "GET", "/me"))).toBe("session_changed");
+  });
+
+  it("lets an operator change their own sign-in from either console: password, recovery codes, authenticator app, other sessions", async () => {
+    for (const from of ["classic", "new"]) {
+      const who = await c.operator(platformId, "support");
+      const other = await classicSignIn(who);
+      const mine: { token: string } | { tab: Tab } = from === "classic" ? { token: await classicSignIn(who) } : { tab: await c.signIn(who) };
+      const ask = (method: string, path: string, body?: unknown) => ("tab" in mine ? c.admin(mine.tab, method, path, body) : t.call(mine.token, method, path, body));
+      const code = () => c.freshCode(who.id, who.secret);
+
+      expect([from, (await ask("GET", "/me/security")).body.sessions.length]).toEqual([from, 2]);
+      expect((await ask("DELETE", "/me/sessions")).body).toEqual({ ended: 1 });
+      expect((await t.call(other, "GET", "/me")).status).toBe(401);
+
+      const next = `${PW}, ${from}`;
+      const wrong = await ask("PUT", "/me/password", { current: "not the password at all", password: next, code: await code() });
+      expect([wrong.status, reasonOf(wrong)]).toEqual([403, "step_up"]);
+      expect((await ask("PUT", "/me/password", { current: PW, password: next, code: await code() })).status).toBe(204);
+      expect(reasonOf(await t.auth("/auth/password", { email: who.email, password: PW }, { ip: c.ip() }))).toBe("sign_in_failed");
+      expect((await t.auth("/auth/password", { email: who.email, password: next }, { ip: c.ip() })).body.next).toBe("second-factor");
+
+      expect((await ask("POST", "/me/recovery-codes", { code: await code() })).body.codes).toHaveLength(10);
+      const setup = await ask("POST", "/me/totp", { code: await code() });
+      expect(setup.status).toBe(200);
+      expect((await ask("POST", "/me/totp/confirm", { code: codeOf(setup.body.secret) })).status).toBe(200);
+      expect((await ask("GET", "/me")).body.type).toBe("operator");
+    }
+    // An admin key has no account.
+    expect(reasonOf(await t.call(t.adminKey, "GET", "/me/security"))).toBe("not_a_user");
   });
 
   it("gives no cookie and no session to a customer's person: refused at the end, with nothing of theirs used up", async () => {

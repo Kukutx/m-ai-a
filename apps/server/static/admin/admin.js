@@ -1,6 +1,6 @@
 // m-ai-a admin console: the shell (menu, header, account menu) and the router.
 // Plain ES modules, no build step; talks only to /v1/admin/*. Pages live in views/, shared code in lib/.
-import { allowed, askToSignInAgain, finishSso, loginView, me, newConsoleOffered, openProviderConsole, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
+import { allowed, askToSignInAgain, finishSso, isPerson, loginView, me, newConsoleOffered, openProviderConsole, sessionEnded, signedIn, signOut, tryNewConsole } from "./lib/auth.js";
 import { probe, useSession } from "./lib/session.js";
 import { knownOrganizations, learnOrganizationName, organizationName, setPasswordView, signInTo } from "./lib/signin.js";
 import { pageTitle } from "./lib/brand.js";
@@ -280,7 +280,7 @@ function render(error) {
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),
-            me.type === "user"
+            isPerson()
               ? h("button", { class: "btn ghost", type: "button", onclick: () => (document.querySelector("details.account")?.removeAttribute("open"), (location.hash = "#/account")) }, icon("account"), tx("My account"))
               : null,
             tryNew,
