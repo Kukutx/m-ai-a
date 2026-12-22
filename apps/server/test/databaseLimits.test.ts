@@ -373,12 +373,12 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
   });
 
   it("a slow answer of the busy pool lets in as many of those who wait as it has connections, first come first served", async () => {
-    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.6)`));
+    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.8)`));
     const before = sleeping(2);
     await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0 }));
     const started: number[] = [];
-    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 2300).then((room) => room && started.push(i)));
-    const after = sleeping(4);
+    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 2000).then((room) => room && started.push(i)));
+    const after = sleeping(2);
     await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 5000, interval: 5 });
     expect(started).toEqual([0, 1]);
     await Promise.all([before, after, ...waiting]);
@@ -405,10 +405,11 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
 
   it("holds nobody back while a pool much smaller than the traffic works on a database 120 ms away", async () => {
     const u = new URL(DB!);
+    const [host, port] = [u.hostname, Number(u.port || 5432)];
     const sockets = new Set<Socket>();
     // The database behind a delay of 60 ms each way.
     const far = createServer((a) => {
-      const b = connect(Number(u.port || 5432), u.hostname);
+      const b = connect(port, host);
       for (const [from, to] of [[a, b], [b, a]] as const) {
         sockets.add(from);
         from.on("data", (d) => setTimeout(() => to.write(d), 60));
