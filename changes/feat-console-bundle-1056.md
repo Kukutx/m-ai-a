@@ -15,16 +15,21 @@
   11 requests and 383 KB, the next one from 81 and 40 KB to 4 and 1.6 KB. On shared hosting, which
   takes few requests at once, a few people opening the console together could get an error `508` and a blank page. A tab
   open during an upgrade goes on with the console it loaded, says that a newer version is available, and its **Reload**
-  asks first about unsaved changes. A built server that finds no bundle serves the source files and says so in a warning
-  at start; `CONSOLE_BUNDLE=false` asks for them.
+  asks first about unsaved changes. A built server that finds no bundle, or one with a file missing or damaged, serves
+  the source files and says so in a warning at start that names the file; `CONSOLE_BUNDLE=false` asks for them.
 - **A server too busy for a moment no longer leaves the console blank, without its look or with a page in error.** A
-  script or a stylesheet the host refused (`503`, `508`, a connection lost) is asked for again up to three times, by code
-  written in the page itself, which the host cannot refuse apart from the page. From the second refusal the page says
-  «The server is very busy and the page did not load completely.» in the reader's language, with **Try again**, until
-  everything is there. A page's data is asked for again up to three times too; after that the page says «The server is
-  busy. Try again in a moment.», with **Try again**. What saves or changes something is never sent twice: its form says
-  the same sentence and keeps what was typed. The page's Content-Security-Policy allows the scripts written in it by
-  their hashes; `script-src` still has no `'unsafe-inline'`.
+  script or a stylesheet that did not come whole (the host refused it with `503` or `508`, the connection was lost, the
+  file was cut on its way) is asked for again up to three times, by code written in the page itself, which the host
+  cannot refuse apart from the page. A file cut on its way is recognised in every browser by the hash its tag carries
+  (`integrity`): a proxy may compress the console's script and stylesheet but not rewrite them (one that does needs
+  `CONSOLE_BUNDLE=false`). From the second refusal the page says «The server is very busy and the page did not load
+  completely.» in the reader's language, with **Try again**, until both are there; from the keyboard the button keeps
+  the focus, and a try that fails is said again to screen readers. The translation, the sign-in page's name and look and
+  a page's data are asked for again up to three times too, also when the connection was lost. Without its translation
+  the console opens in English; without its data a page says «The server is busy. Try again in a moment.», with **Try
+  again**, or that the server cannot be reached. What saves or changes something is never sent twice: its form says so
+  and keeps what was typed. The page's Content-Security-Policy allows the scripts written in it by their hashes;
+  `script-src` still has no `'unsafe-inline'`.
 
 ## Per i clienti
 
@@ -38,6 +43,6 @@
 
 - **La console si apre più in fretta.** Al primo accesso il browser scarica 8 file della console invece di 83 (in tutto
   circa 380 KB invece di circa 2,2 MB), e li conserva fino alla versione successiva.
-- **Se il server è occupato, la console riprova da sola.** Prima poteva restare una pagina bianca; ora la console
-  riprova fino a tre volte e, se non basta, dice che il server è occupato e mostra il pulsante «Riprova». Un salvataggio
+- **Se il server è occupato o la connessione cade, la console riprova da sola.** Prima poteva restare una pagina bianca;
+  ora la console riprova fino a tre volte e, se non basta, lo dice e mostra il pulsante «Riprova». Un salvataggio
   non viene mai inviato due volte: se il server non lo accetta, la console lo dice e quanto scritto resta nel modulo.

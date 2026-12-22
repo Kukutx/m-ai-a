@@ -192,13 +192,14 @@ test("after Sign out, a refresh that was waiting does not draw a page over the s
 test("when the ways to sign in cannot be loaded, it says so and offers to try again", async ({ page }) => {
   allowConsoleError(page, /auth\/methods|ERR_FAILED/);
   await english(page);
-  let calls = 0;
-  // The first answer fails; the next one offers passwords (as once someone has one).
+  let up = false;
+  // No answer, also when the page asks again by itself; then one that offers passwords (as once someone has one).
   await page.route("**/auth/methods", (route) =>
-    calls++ === 0 ? route.abort() : route.fulfill({ json: { sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: false }, keyFirst: false } }),
+    !up ? route.abort() : route.fulfill({ json: { sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: false }, keyFirst: false } }),
   );
   await page.goto("/admin/");
-  await expect(page.getByText("The ways to sign in could not be loaded. Check the connection and try again.")).toBeVisible();
+  await expect(page.getByText("The ways to sign in could not be loaded. Check the connection and try again.")).toBeVisible({ timeout: 15_000 });
+  up = true;
   // The key stays where it usually is: folded.
   await expect(page.locator('.login input[name="adminKey"]')).toBeHidden();
   await page.getByRole("button", { name: "Try again" }).click();
