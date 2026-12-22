@@ -68,6 +68,22 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * A short page given whole by the search (retrieve.ts WHOLE_PAGE_MAX), its content the whole page, or the two passages
+   * matched in it when the whole did not fit: the passage the search matched in it, which an answer that only quotes
+   * quotes and the card previews. One passage of its document.
+   */
+  matched?: { heading: string | null; content: string } | undefined;
+  /**
+   * Of such a page: the next passage the search matched in it, when it matched more than one. An answer that only quotes
+   * quotes both, as it did when the page's two best passages were given apart.
+   */
+  alsoMatched?: { heading: string | null; content: string } | undefined;
+  /**
+   * Of such a page: what a later search in this answer leaves out for it, its chunk and either its document (given whole)
+   * or the other passage given with it.
+   */
+  given?: string[] | undefined;
+  /**
    * From an official website outside the organisation's own sources (1.0.50, the official-sites search): its host.
    * Not in the index: read when the question was asked.
    */

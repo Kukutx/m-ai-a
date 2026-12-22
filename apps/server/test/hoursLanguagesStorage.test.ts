@@ -57,7 +57,7 @@ afterEach(() => {
 const week = { timeZone: "Europe/Rome", weekly: { mon: [{ from: "09:00", to: "13:00" }] } };
 
 describe("nothing changes while nothing new is set", () => {
-  it("writes every prompt byte for byte as 1.0.46, apart from the citation, event and verified answer instructions", () => {
+  it("writes every prompt byte for byte as 1.0.46, apart from the citation, event, unread-page and verified answer instructions", () => {
     const digest = (t: string) => createHash("sha256").update(t).digest("hex");
     const now: Record<string, string> = {};
     const search = " When the user asks which events there are, or how many, on a date or in a period, call it with `from` and `to` worked out from the current date: list only events whose dates fall in that period, and give how many there are from the count it returns, never one of your own or one no result states.";
@@ -68,11 +68,17 @@ describe("nothing changes while nothing new is set", () => {
     // 1.0.53: source numbers are their index attribute's, never the model's own.
     const index = { now: "with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12]", was: "with their number in square brackets right after the sentence they support, for example [1] or [2][3]" };
     const asGiven = " Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them).";
+    // 1.0.55: never send the user to a page for what was not read on it (a rule of its own; these cases have no page tool).
+    const unread = "\n- Never send the user to a page for something you have not read on it (such as \"the documents needed are on the service's page\" when what you have of that page does not list them): when what you have read does not answer, say so in one sentence and give the office's contacts from the sources, or a person to ask.";
     // 1.0.55: a verified answer is said in the user's language and cited, and never named to the user.
     const verified = {
       now: "base your answer on it: say what it says in the user's language, keep its facts, figures and steps unchanged, follow it over any other source that disagrees, and cite it as any other source. Never tell the user that it is a verified, checked or approved answer, and never refer to it as one (for example \"according to the verified answer\").",
       was: "base your answer on it, keep its facts, figures and steps unchanged, and follow it over any other source that disagrees.",
     };
+    // 1.0.55: «how many» from a total a source states (a list's own count, the site's lists' totals).
+    const howMany =
+      "\n- When the user asks how many there are of something, give the total a source states: a list's own count (\"12 of 129 results\" means 129) or the count in the site's lists' totals. " +
+      "Count items yourself only when you have the whole list, and never say that there is no total when a source states one.";
     for (const [name, p] of promptCases(AnswerStyle.parse)) {
       if (p.system) {
         const prompt = buildSystemPrompt(p.system);
@@ -82,9 +88,11 @@ describe("nothing changes while nothing new is set", () => {
         expect(prompt, name).toContain(plain);
         expect(prompt, name).toContain(index.now);
         expect(prompt, name).toContain(asGiven);
+        expect(prompt, name).toContain(unread);
         expect(prompt, name).toContain(verified.now);
-        // Keep checking every byte outside the three additions for dated events, the two on source numbers and the one on verified answers.
-        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(verified.now, verified.was));
+        expect(prompt, name).toContain(howMany);
+        // Keep checking every byte outside the additions for dated events, the two on source numbers, the unread page, verified answers and totals.
+        now[name] = digest(prompt.replace(search, "").replace(dates, "").replace(order, "by a date").replace(plain, "").replace(index.now, index.was).replace(asGiven, "").replace(unread, "").replace(verified.now, verified.was).replace(howMany, ""));
       } else now[name] = digest(buildUserTurn(p.user!));
     }
     expect(Object.keys(now).length).toBeGreaterThan(400);

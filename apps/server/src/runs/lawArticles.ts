@@ -123,7 +123,7 @@ export async function takeDayReads(sql: Tx, tenantId: string, assistantId: strin
 export function lawNote(language: string | null | undefined, provider: Pick<LawProvider, "site" | "authority">): string {
   return (
     `These passages are the text in force of national laws, read from ${provider.site}. ` +
-    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} ${provider.site} and {link} the article's link (its url) as a Markdown link; ` +
+    `Before what you take from them, say once, in these words: «${messages(language).officialNotOnSite}», with {source} ${provider.site} and {link} a Markdown link to the article (its url) whose text names the act and the article as the passage's title gives them, never the address; ` +
     "name the act, the article and its heading as the passage's title gives them, with the date its line gives (in force since, or the date the text was taken), and cite the passage as usual. " +
     `Say once, briefly, that the official text is the one ${provider.authority}. ` +
     "Answer only from the commi given: no number, deadline or amount that they do not state. Never cite an act or an article that you have not read with this tool or found in the sources. " +

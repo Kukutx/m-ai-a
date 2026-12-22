@@ -535,9 +535,19 @@ function lawContext(o: CheckInput) {
     return cited.filter((s) => s.law && key(s.law.article) === key(r.article!) && words.every((w) => fold(`${s.title} ${s.heading ?? ""}`).split(/[^a-z]+/).includes(w)));
   };
 
+  // The official pages read (not laws): a link to one carries the page's name, which may name a law («Accesso
+  // documentale - Legge 241/1990») without the sentence stating it.
+  const pageKey = (u: string) => u.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+  const officialPages = new Set(o.sources.flatMap((s) => (s.official && !s.law && s.url ? [pageKey(s.url)] : [])));
+  /** The text with the names of the official pages it links blanked, its length kept. */
+  const unlinked = (text: string) =>
+    officialPages.size ? text.replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => (officialPages.has(pageKey(url)) ? `[${" ".repeat(label.length)}${m.slice(label.length + 1)}` : m)) : text;
+
   /** "law": a sentence that relies on a law and passes; "fails": it names a law not read, or a number or month its passages do not state; "plain": it names no law. */
-  const judge = (text: string): "law" | "fails" | "plain" => {
-    // Addresses are blanked: a link to an article («…~art43!vig=2026-12-17») is not a reference nor a number.
+  const judge = (sentence: string): "law" | "fails" | "plain" => {
+    // The names of the official pages it links are no claims; addresses are blanked: a link to an article
+    // («…~art43!vig=2026-12-17») is not a reference nor a number.
+    const text = unlinked(sentence);
     const bare = withoutLinks(text);
     // What it cites: its [n] marks, and the websites' pages whose address it links («[testo del D.P.R.](https://…)»).
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
@@ -623,7 +633,7 @@ function lawContext(o: CheckInput) {
   /** The link of an article a sentence names or cites that was read, for the notice when the sentence goes. */
   const linkFor = (text: string): string | null => {
     const marks = new Set([...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
-    const named = o.provider.references(withoutLinks(text)).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
+    const named = o.provider.references(withoutLinks(unlinked(text))).flatMap((r) => (r.unknownAct ? [] : read.filter((x) => sameArticle(r, x))));
     return (named[0] ?? read.find((x) => marks.has(x.index)))?.link ?? null;
   };
   /**
@@ -635,7 +645,7 @@ function lawContext(o: CheckInput) {
   const verdict = (unit: string): "law" | "plain" | "fails" | "site" => {
     const v = judge(unit);
     if (v === "fails" || !attributionLine(unit, o.provider.site)) return v;
-    const words = unit.replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length)).replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length));
+    const words = unlinked(unit).replace(/(?<=\])\([^)]*\)/g, (m) => " ".repeat(m.length)).replace(/https?:\/\/\S+/g, (m) => " ".repeat(m.length));
     return judge(words) === "law" ? "law" : "site";
   };
   return { judge, linkFor, verdict };

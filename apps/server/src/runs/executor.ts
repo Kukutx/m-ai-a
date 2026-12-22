@@ -16,7 +16,8 @@ import { ModelError, type ChatTurn, type SourcePassage, type ToolCall, type Tool
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, suggestFollowUps, turnPassages } from "./assist.js";
 import { filesForModel, forModel, pageForModel, placeholdersGiven, visitorText, type ModelText } from "./visitorText.js";
-import { INVALID_PERIOD, knowledgeSearch, periodOf, type SearchPeriod } from "./answer.js";
+import { INVALID_PERIOD, knowledgeSearch, listTotalsFor, periodOf, type SearchPeriod } from "./answer.js";
+import { addListTotals, withoutListTotals } from "../knowledge/listings.js";
 import { AnswerWatch, checkQuestion, TermMatcher, type GuardrailVerdict } from "./guardrails.js";
 import { listMemories, memorySession, touchMemories } from "../memory/memories.js";
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
@@ -47,11 +48,11 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
+import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode, type Messages } from "../i18n/messages.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
-import { unansweredAnswer } from "../insights/unanswered.js";
+import { onlyCourtesy, unansweredAnswer } from "../insights/unanswered.js";
 
 export interface RunSubject {
   id: string;
@@ -394,6 +395,8 @@ export class RunExecutor {
     onHandoff: (reason: string) => Promise<string>,
     /** The tool offers a person (the card) instead of handing over (1.0.47). */
     confirm: boolean,
+    /** The steps' titles, in the answer's language. */
+    t: Pick<Messages, "searchStep" | "pageStep" | "handoffStep">,
   ): Promise<Map<string, RunTool>> {
     const a = job.assistant;
     const tools = new Map<string, RunTool>();
@@ -401,7 +404,7 @@ export class RunExecutor {
     if (a.agentic_search && a.source_ids.length) {
       tools.set(SEARCH_TOOL, {
         def: searchToolDef,
-        title: "Searching the knowledge base",
+        title: t.searchStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => {
@@ -412,7 +415,7 @@ export class RunExecutor {
       // A whole page, when the passages found are a slice of a longer one (a listing, a long table, fees).
       tools.set(SOURCE_PAGE_TOOL, {
         def: sourcePageToolDef,
-        title: "Reading a page",
+        title: t.pageStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => ({ content: await onOpenPage(input), isError: false }),
@@ -421,7 +424,7 @@ export class RunExecutor {
     if (a.handoff.enabled) {
       tools.set(HANDOFF_TOOL, {
         def: handoffToolFor(confirm),
-        title: "Contacting the team",
+        title: t.handoffStep,
         kind: "builtin",
         confirm: false,
         run: async (input) => ({ content: await onHandoff(String(input.reason ?? "")), isError: false }),
@@ -740,24 +743,27 @@ export class RunExecutor {
       passages = sources;
       /** Passages of the earlier topic's law carried into this answer: no passages found (source_count, Insights). */
       let carriedCount = 0;
-      const foundCount = () => Math.max(0, sources.length - carriedCount);
+      const foundCount = () => Math.max(0, withoutListTotals(sources).length - carriedCount);
+      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
+      // «How many are there?»: the totals of the site's lists, counted now (knowledge/listings.ts).
+      const totals = listTotalsFor(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, a, now);
+      if (turn) await timeInto(timings, "retrievalMs", () => addListTotals(sources, [visitor.question, query], totals));
       const blocked: GuardrailVerdict | null = await guard;
       if (blocked) {
         sources.length = 0;
         await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = 0, guardrail = ${blocked.kind}, guardrail_detail = ${blocked.detail} WHERE id = ${job.runId}`;
       } else {
-        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${sources.length} WHERE id = ${job.runId}`;
-        await send("retrieval.completed", { sources: sources.map(toCitation) });
+        await sql`UPDATE runs SET retrieval_query = ${searched}, source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
       }
 
-      const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
       const period = (r: SearchPeriod) =>
         timeInto(timings, "retrievalMs", () => eventsInRange(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, r));
-      const search = knowledgeSearch(sources, retrieveFor, { now, period });
+      const search = knowledgeSearch(sources, retrieveFor, { now, period, totals });
       const onSearch = async (q: string, asked: SearchPeriod | null): Promise<string> => {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
           await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
@@ -768,17 +774,17 @@ export class RunExecutor {
       const onOpenPage = async (input: Record<string, unknown>): Promise<string> => {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
-          await send("retrieval.completed", { sources: sources.map(toCitation) });
+          await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
           await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
       };
-      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm);
+      const tools = blocked ? new Map<string, RunTool>() : await this.buildTools(job, models, onSearch, onOpenPage, onHandoff, confirm, t);
       const playbooks = playbooksLoad && !blocked ? await playbooksLoad : [];
       if (playbooks.length && !tools.has(PLAYBOOK_TOOL)) {
         tools.set(PLAYBOOK_TOOL, {
           def: playbookToolDef(playbooks),
-          title: "Reading the playbook",
+          title: t.playbookStep,
           kind: "builtin",
           confirm: false,
           run: async (input) => {
@@ -807,7 +813,7 @@ export class RunExecutor {
             now,
             visitor: job.subject,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
               await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
@@ -838,7 +844,7 @@ export class RunExecutor {
             language,
             now,
             onFresh: async () => {
-              await send("retrieval.completed", { sources: sources.map(toCitation) });
+              await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
               await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
@@ -853,7 +859,7 @@ export class RunExecutor {
       }
       let memory: ModelText[] | undefined;
       if (memoryRows && !blocked) {
-        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows });
+        const mem = memorySession(sql, { tenantId: job.tenantId, subjectId: job.subject.id, conversationId: job.conversationId, redact: a.redact_pii, rows: await memoryRows, title: t.memoryStep });
         memory = mem.facts;
         for (const t of mem.tools) if (!tools.has(t.def.name)) tools.set(t.def.name, t);
       }
@@ -1083,15 +1089,18 @@ export class RunExecutor {
       const proposalOnly = !!offer.proposal && !text.trim();
       // By the tools this answer had: a tool of an integration that took a built-in's name is not that built-in.
       const used = toolFacts(toolLog.map((x) => (tools.get(x.name)?.kind === "builtin" ? x.name : `external:${x.name}`)));
+      // The lists' totals are added for «how many», whatever the search found: not a passage found for the question.
+      const found = withoutListTotals(sources).length;
       const unanswered = !proposalOnly && unansweredAnswer({
-        passages: sources.length,
-        earlier: Math.min((turn?.earlierOnly ?? 0) + carriedCount, sources.length),
+        passages: found,
+        earlier: Math.min((turn?.earlierOnly ?? 0) + carriedCount, found),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
         grounded: a.grounded_only,
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
+        courtesy: onlyCourtesy(visitor.question),
       });
       const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
@@ -1105,7 +1114,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources: withoutListTotals(sources), signal, beforeFailover }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });
