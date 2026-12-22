@@ -6,7 +6,7 @@ import { expect, seed, test } from "./helpers.js";
 // something else (History) does not count, so a new tab starts a new one, or asks. New tabs, not reloads: a reload of a
 // tab that had the chat open shows it as it was (its sessionStorage says so).
 
-const QUESTION = "Vuoi continuare la conversazione precedente?";
+const QUESTION = "Continuare la conversazione precedente?";
 
 async function openChat(page, widgetId) {
   await page.goto(`/demo?widget=${widgetId}&locale=it`);

@@ -12,6 +12,7 @@ import { siteOrigin } from "../lib/addresses.js";
 import { installation, installationLanguage, interfaceLanguages, languageBar, languageName, saveNotes, versionField, versionNotes, versionTexts, versionValue } from "../lib/languages.js";
 import { showsAssistantTexts, showsWidgetTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
+import { answerLanguagesField, mainLanguage } from "../lib/answerLanguages.js";
 
 export async function widgets(main) {
   const canWrite = allowed("config:write");
@@ -137,7 +138,7 @@ export async function widgets(main) {
   const check = list.find((w) => w.id === hashParam("readiness"));
   if (open || check) history.replaceState(null, "", "#/widgets");
   if (open) opener(async (e, signal) => (await edit(open, signal, section))?.showField(fieldName), forms)();
-  else if (check) modal(tx("Readiness of {0}", check.name), readinessBox(check.id), { wide: true });
+  else if (check) modal(tx("Readiness check"), readinessBox(check.id), { wide: true, subtitle: check.name });
 }
 
 /**
@@ -270,7 +271,7 @@ function pauseDialog(w, canAdd = false) {
           id,
         );
     const dlg = modal(
-      w.paused ? tx("Change what visitors see") : tx("Pause {0}", w.name),
+      w.paused ? tx("Change what visitors see") : tx("Pause the widget"),
       h(
         "div",
         { class: "confirm" },
@@ -278,6 +279,7 @@ function pauseDialog(w, canAdd = false) {
         h("fieldset", { class: "field" }, h("legend", { text: tx("What visitors see") }), h("div", { class: "choices" }, options)),
         h("div", { class: "row end", style: "margin-top:18px" }, cancel, act),
       ),
+      { subtitle: w.name },
     );
     if (intro) dlg.setAttribute("aria-describedby", id);
     dlg.classList.add("narrow");
@@ -410,7 +412,7 @@ async function showSnippet(w, signal) {
   const { html } = await readItem(`/widgets/${w.id}/snippet`, ...gone(w));
   if (signal?.aborted) return;
   modal(
-    tx("Embed {0}", w.name),
+    tx("Embed"),
     h(
       "div",
       {},
@@ -428,6 +430,7 @@ async function showSnippet(w, signal) {
         ),
       ),
     ),
+    { subtitle: w.name },
   );
 }
 
@@ -1115,6 +1118,29 @@ function widgetLook(f, t, assistantsList, mascot = null) {
   };
 }
 
+/**
+ * The texts of the question at the first close (1.0.55), in the widget's language, folded: most keep the built-in ones.
+ * Their versions in other languages are under the texts for visitors.
+ */
+function keepAskTexts(f) {
+  const fold = h(
+    "details",
+    { class: "fm-more" },
+    h("summary", {}, h("span", { text: tx("Texts of the question") })),
+    h(
+      "div",
+      { class: "fm-more-body" },
+      field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
+      field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
+      h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
+    ),
+  );
+  fold.addEventListener("invalid", () => (fold.open = true), true);
+  return fold;
+}
+
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 
@@ -1142,6 +1168,10 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       });
     };
     const signedIn = () => f.access.value === "signed-in";
+    // The question at the first close (1.0.55): its texts matter only while visitors are asked.
+    const asks = () => f.storage.value === "session" && f.keep.checked && f.keepAsk.checked;
+    const askText = (key, label, max, area = false) =>
+      text(key, label, f[key], { max, area, builtIn: BUILT_IN(), counts: () => asks() && !!f[key].value.trim() });
     const fields = {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
@@ -1152,8 +1182,14 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       notice: text("notice", tx("Notice"), f.notice, { max: 200 }),
       noticeUrl: text("noticeUrl", tx("Notice link (optional)"), f.noticeUrl, { address: true }),
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
+      humanNotice: text("humanNotice", tx("Line while a person answers"), f.humanNotice, { max: 200, builtIn: BUILT_IN() }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
+      keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
+      keepAskText: askText("keepAskText", tx("Line under the question"), 300, true),
+      keepAskYes: askText("keepAskYes", tx("Yes button"), 40),
+      keepAskNo: askText("keepAskNo", tx("No button"), 40),
+      keepAskReplaces: askText("keepAskReplaces", tx("Line when it replaces the conversation kept before"), 140),
     };
     // Links: the version's list replaces the main one; empty, the main links are shown.
     const linkHint = h("span", {});
@@ -1170,6 +1206,15 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       },
     };
     const signIn = row(fields.signInUrl.el, fields.signInMessage.el);
+    const keepAsk = h(
+      "fieldset",
+      { class: "fm-group" },
+      h("legend", { text: tx("Question at the first close") }),
+      fields.keepAskQuestion.el,
+      fields.keepAskText.el,
+      row(fields.keepAskYes.el, fields.keepAskNo.el),
+      fields.keepAskReplaces.el,
+    );
     return {
       el: [
         row(fields.launcherLabel.el, fields.teaser.el),
@@ -1178,8 +1223,10 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         row(fields.suggestionsTitle.el, fields.linksTitle.el),
         row(fields.notice.el, fields.noticeUrl.el),
         fields.privacyUrl.el,
+        fields.humanNotice.el,
         linkList.el,
         signIn,
+        keepAsk,
       ],
       missing: () => Object.values(fields).filter((x) => x.missing()).length,
       onScreen: () => showsWidgetTexts(versionValue(s, fields)),
@@ -1187,6 +1234,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         for (const x of Object.values(fields)) x.refresh(lang);
         // As in the main texts: the sign-in texts matter only for a widget for signed-in people.
         signIn.hidden = !signedIn();
+        keepAsk.hidden = !asks();
       },
       value: () => versionValue(s, fields),
     };
@@ -1316,6 +1364,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
+    // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
+    humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
     links: linksEditor(t.links ?? []),
     privacyAck: privacyAckEditor(t.privacyAck),
     // A new widget speaks the installation's language (the API's default stays "auto").
@@ -1335,6 +1385,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
+    keepAsk: h("input", { type: "checkbox", checked: w?.features.keepAsk === true }),
+    // Its texts (1.0.55); empty: the built-in ones, in the visitor's language (the placeholders).
+    keepAskQuestion: h("input", { value: t.keepAskQuestion ?? "", maxlength: 140, placeholder: tx("Keep this conversation on this device for {n} days?") }),
+    keepAskText: h("textarea", { value: t.keepAskText ?? "", maxlength: 300, rows: 2, placeholder: tx("Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.") }),
+    keepAskYes: h("input", { value: t.keepAskYes ?? "", maxlength: 40, placeholder: tx("Yes, keep it") }),
+    keepAskNo: h("input", { value: t.keepAskNo ?? "", maxlength: 40, placeholder: tx("No") }),
+    keepAskReplaces: h("input", { value: t.keepAskReplaces ?? "", maxlength: 140, placeholder: tx("It replaces the conversation kept here before.") }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
@@ -1423,14 +1480,35 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     narrow(keepDaysField),
   );
+  // The question at the first close (1.0.55): only with keeping on. With "Ask whether to continue" too, a visitor who
+  // closed without choosing is asked a second time at the next open: said under it, not refused.
+  const askTwice = note(tx("With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open."));
+  const askTexts = keepAskTexts(f);
+  const keepAskBox = h(
+    "div",
+    { style: "display:grid;gap:var(--space-4);min-width:0" },
+    tick(
+      f.keepAsk,
+      tx("Ask when the chat is closed"),
+      tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+    ),
+    askTwice,
+    askTexts,
+  );
+  keepBox.append(keepAskBox);
   const syncKeep = () => {
     keepBox.hidden = f.storage.value !== "session";
-    keepDaysField.hidden = !f.keep.checked;
+    keepDaysField.hidden = keepAskBox.hidden = !f.keep.checked;
+    askTexts.hidden = !f.keepAsk.checked;
+    askTwice.hidden = !f.keepAsk.checked || f.resumeConversation.value !== "ask";
     // A hidden field never blocks saving.
     f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
   };
   f.storage.addEventListener("change", syncKeep);
   f.keep.addEventListener("change", syncKeep);
+  f.keepAsk.addEventListener("change", syncKeep);
+  f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
@@ -1441,9 +1519,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
+  // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
+  // language field's, else the installation's); none is guessed when the installation's is unknown.
+  const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => mainLanguage(f.locale.value, installationLanguage()));
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm", "largerText", "readAloud"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1455,6 +1536,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   // The visitor texts of the start screen and header in the widget's language, then a tab per other language.
   const texts = widgetTexts(f, w, assistantsList, [
     narrow(field(tx("Default UI language"), f.locale, tx("The chat's language when the site does not set one, and the language of the texts below."))),
+    answerLanguages.el,
     field(tx("Subtitle (optional)"), f.subtitle, tx("A line under the chat title, e.g. the name of your organization.")),
     field(tx("Second message after the greeting (optional)"), f.intro, tx("Short, e.g. what the assistant can help with.")),
     // The built-in headings are the placeholders; when they show is said once for both.
@@ -1466,6 +1548,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
+    field(
+      tx("Line while a person answers (optional)"),
+      f.humanNotice,
+      tx("Under the input box while someone from the team handles the conversation. Empty: the built-in line."),
+      tx("For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back."),
+    ),
     f.privacyAck.el,
     f.links.el,
   ], () => look.refresh());
@@ -1477,7 +1565,10 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   look.previewIn({ code: previewCode, text: (key) => texts.bar.versions().get(previewCode())?.value()[key] });
   texts.bar.el.addEventListener("input", () => look.refresh());
-  f.locale.addEventListener("change", () => look.refresh());
+  f.locale.addEventListener("change", () => {
+    look.refresh();
+    answerLanguages.refresh();
+  });
   // The texts in other languages as the form opened them. Left so, a save does not send them: versions someone else
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = w && JSON.stringify(versionTexts(texts.bar.versions()));
@@ -1560,10 +1651,17 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             notice: textOrNull(f.notice),
             noticeUrl: textOrNull(f.noticeUrl),
             privacyUrl: textOrNull(f.privacyUrl),
+            humanNotice: textOrNull(f.humanNotice),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
+            keepAskQuestion: textOrNull(f.keepAskQuestion),
+            keepAskText: textOrNull(f.keepAskText),
+            keepAskYes: textOrNull(f.keepAskYes),
+            keepAskNo: textOrNull(f.keepAskNo),
+            keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
+          answerLanguages: answerLanguages.value(),
           texts: versionTexts(texts.bar.versions()),
           dailyTokenBudget: f.budget.value ? Number(f.budget.value) : null,
           access: f.access.value,
@@ -1578,6 +1676,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keep: f.keep.checked,
             // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
             keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
+            keepAsk: f.keepAsk.checked,
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             attachmentsToPerson: f.attachmentsToPerson.checked,
@@ -1653,7 +1752,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     const control = LINKED_FIELDS.includes(name) ? f[name] : null;
     if (control instanceof HTMLElement && cats.reveal(control)) texts.bar.reveal(control);
   };
-  const dlg = modal(w ? (canWrite ? tx("Edit {0}", w.name) : w.name) : tx("New widget"), form, { full: true });
+  const dlg = modal(w ? (canWrite ? tx("Edit widget") : tx("Widget")) : tx("New widget"), form, { full: true, subtitle: w?.name ?? null });
   return { showNotice, showField };
 }
 
@@ -1972,7 +2071,7 @@ async function embedCode(w, box) {
         null,
         h("p", { text: tx("Paste before </body> on any page of an allowed website:") }),
         h("pre", { text: html }),
-        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness of {0}", w.name), readinessBox(w.id), { wide: true }) })),
+        h("div", { class: "row" }, copyButton(html), h("button", { type: "button", class: "btn", text: tx("Readiness check"), onclick: () => modal(tx("Readiness check"), readinessBox(w.id), { wide: true, subtitle: w.name }) })),
       ),
       disclosure(
         tx("For developers"),

@@ -1,0 +1,3 @@
+# Findings checked by hand and accepted: commit:file:rule:line (gitleaks git . reads this file).
+# The public sample JSON Web Token (payload {"sub":"1234567890"}) of the log-masking test, not a credential.
+9c1c1207827001197c0f8549e13bdad8669351f2:apps/server/test/qaFixes.test.ts:jwt:379

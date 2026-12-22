@@ -78,7 +78,8 @@ test("Operator hours: times in the 24-hour clock with midnight as 24:00, and the
   await zone.selectOption("America/New_York");
   // Midnight goes back as the server's 24:00, the time between quarters as it was.
   await times.nth(2).selectOption("15:00");
-  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  // The hours' own Save (the e-mail to the office has its own form below).
+  await shownPage(page).locator("form").first().getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].hours.timeZone).toBe("America/New_York");
   expect(saved[0].hours.weekly.mon).toEqual([{ from: "08:50", to: "13:00" }, { from: "15:00", to: "24:00" }]);
@@ -151,7 +152,7 @@ test("Operator hours: a time to the minute, the next range proposed, and a range
   await start.selectOption("Other time…");
   const wrong = day(1).getByRole("textbox", { name: "Tuesday, range 3: from" });
   await wrong.fill("25:70");
-  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await shownPage(page).locator("form").first().getByRole("button", { name: "Save" }).click();
   const error = day(1).locator("[data-field-error]");
   await expect(error).toHaveText("Type a time from 00:00 to 23:59, for example 08:55.");
   await expect(wrong).toBeFocused();
@@ -163,7 +164,7 @@ test("Operator hours: a time to the minute, the next range proposed, and a range
   await wrong.fill("19:05");
   await wrong.press("Enter");
   await expect(error).toHaveCount(0);
-  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await shownPage(page).locator("form").first().getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0].hours.weekly.tue).toEqual([{ from: "09:00", to: "17:00" }, { from: "17:00", to: "18:55" }, { from: "19:05", to: "21:00" }]);
   expect(saved[0].hours.weekly.wed).toEqual([{ from: "09:00", to: "13:00" }]);
@@ -181,7 +182,7 @@ test("Operator hours: a schedule left half-done does not stop saving «At any ti
   await start.selectOption("Other time…");
   await shownPage(page).getByRole("textbox", { name: "Tuesday, range 1: from" }).fill("25:70");
   await shownPage(page).getByRole("radio", { name: /At any time/ }).check();
-  await shownPage(page).getByRole("button", { name: "Save" }).click();
+  await shownPage(page).locator("form").first().getByRole("button", { name: "Save" }).click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0]).toEqual({ hours: null });
 });

@@ -8,13 +8,50 @@ export interface ToolChip {
   state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
 }
 
-/** The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language. */
+/**
+ * The texts of the card that asks whether the visitor wants a person (1.0.47), in the visitor's language; while nobody
+ * from the team can answer (1.0.54), that line and what the card offers instead, and from a run the office's contacts'
+ * names in that language (see the run event handoff.proposed).
+ */
 export interface ProposalTexts {
   question: string;
   line: string;
   yes: string;
   no: string;
   lang?: string;
+  availability?: string;
+  away?: string;
+  leave?: string;
+  stay?: string;
+  leaveNote?: string;
+  contacts?: ContactNames;
+  /** The groups the visitor may write to (1.0.55), the one proposed, and the card's words for them. */
+  teams?: TeamChoice[];
+  proposedTeamId?: string | null;
+  teamTexts?: TeamWords;
+}
+
+/** A group on the card (1.0.55): `open`, whether someone of it can answer now. */
+export interface TeamChoice {
+  id: string;
+  name: string;
+  open: boolean;
+}
+
+/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue. */
+export interface TeamWords {
+  pick: string;
+  suggested: string;
+  unavailable: string;
+  any: string;
+}
+
+/** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */
+export interface ContactNames {
+  page: string;
+  call: string;
+  mail: string;
+  newTab: string;
 }
 
 /**
@@ -28,8 +65,11 @@ export interface Proposal {
   focus?: boolean;
   /** Opened with a pointer: keeps screen-reader/Esc focus without drawing a card outline. */
   quiet?: boolean;
-  said?: "y" | "n" | undefined;
+  /** `l`: Yes to the card while nobody from the team could answer (1.0.54), the request left for the team. */
+  said?: "y" | "n" | "l" | undefined;
   texts?: ProposalTexts;
+  /** The group chosen on it is no longer offered (1.0.55): the person button's card again, with the groups of now, says so. */
+  gone?: boolean;
 }
 
 export interface ViewMessage {
@@ -50,7 +90,8 @@ export interface ViewMessage {
   retryFiles?: PendingFile[];
   suggestions: string[];
   tools: ToolChip[];
-  confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; busy: boolean } | null;
+  /** A step waiting for the visitor's approval; `labels`: its arguments as the tool's schema titles them (1.0.55). */
+  confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; labels?: Record<string, string> | undefined; busy: boolean } | null;
   handoff: Handoff | null;
   /** The language an answer is written in, as the server stored it (Message.lang, 1.0.55); absent: the panel's. */
   lang?: string | undefined;
@@ -87,16 +128,31 @@ export interface Handoff {
   lead?: { text: string; lang: string };
   /** Not passed on to the team (outside operator hours, 1.0.49): the message is followed by the office's contacts. */
   recorded?: boolean;
+  /** Passed on while nobody from the team could answer (1.0.54): the leave-a-contact form follows, when on. */
+  available?: boolean;
+  /**
+   * The chosen group's phone and e-mail (1.0.55), while nobody of it can answer: shown in place of the assistant's, each
+   * one it lacks the assistant's (`url` is its page already).
+   */
+  contacts?: { phone: string | null; email: string | null };
+  /** The group chosen on the card that asked (1.0.55; null: none): a contact left under it goes there too. Absent: no card with groups. */
+  team?: string | null;
 }
 
-/** The handoff as the server sent it: only the parts it has. */
-export const handoffOf = (r: Handoff): Handoff => ({
+/** The handoff as the server sent it: only the parts it has; `team`, the group it was asked for on a card with groups. */
+export const handoffOf = (r: Handoff, team?: string | null): Handoff => ({
   message: r.message,
   url: r.url,
   ...(r.lang ? { lang: r.lang } : {}),
   ...(r.lead ? { lead: r.lead } : {}),
   ...(r.recorded === false ? { recorded: false } : {}),
+  ...(r.available === false ? { available: false } : {}),
+  ...(r.contacts ? { contacts: { phone: r.contacts.phone ?? null, email: r.contacts.email ?? null } } : {}),
+  ...(team !== undefined ? { team } : {}),
 });
+
+/** The visitor's language in a request's notice (1.0.54): its line before a text in another language, else its text's. */
+export const langOf = (ho?: Handoff | null) => ho?.lead?.lang ?? ho?.lang;
 
 /** A text shown or read out, with its language when the server gave one. */
 export interface Part {

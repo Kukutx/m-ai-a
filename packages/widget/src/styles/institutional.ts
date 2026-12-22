@@ -57,6 +57,7 @@ ${P} .ga-start .ga-suggestion,${P} .ga-followup{min-height:auto;font-weight:400;
 /* conversation: answers in full-width boxes (data-ga-messages=boxed), a person's replies as the assistant's, no discs */
 ${P} .ga-msg-icon{background:none;box-shadow:none}
 ${P} .ga-msg-person .ga-content{background:var(--ga-surface)}
+${P} .ga-msg-person .ga-table{--ga-table-cover:var(--ga-surface)}
 
 /* composer: a field with the preset's small corners, square buttons */
 ${P} .ga-footer{padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px))}
