@@ -12,11 +12,11 @@ const FIGURES = { conversations: 1234, engaged: 980, resolved: 742, handoffs: 57
 /** The health report of the same installation: who answered in three ways, and every line a figure can have. */
 const HEALTH = { answers: 2217, failed: 14, byKind: { cloud: 1986, local: 0, extractive: 217, other: 14 }, failovers: 31, extractiveNoModel: 12, extractiveBudget: 205, helperFailovers: 8, p50FirstTokenMs: 1240, p95FirstTokenMs: 4870 };
 
-async function overview(page, now = {}) {
+async function overview(page, now = {}, health = {}) {
   await page.route(/\/v1\/admin\/capacity\?/, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...HEALTH } } });
+    await route.fulfill({ response: res, json: { ...body, current: { ...body.current, ...HEALTH, ...health } } });
   });
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
     const res = await route.fetch();
@@ -107,23 +107,27 @@ test("several are said as several", async ({ page }) => {
   });
 });
 
-// The second size is where the number is wider than the room its icon leaves it.
-for (const [width, text] of [[1366, 16], [1478, 20]]) {
-  test(`a number of millions stays whole and inside its tile, and the tile does not scroll: ${width} px, text at ${text} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 768 });
+for (const text of [16, 20]) {
+  test(`a number of millions stays whole and inside its tile at any width, and no tile scrolls: text at ${text} px`, async ({ page }) => {
+    test.slow(); // over a hundred widths
+    await page.setViewportSize({ width: 1366, height: 768 });
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
-    await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 });
+    await overview(page, { conversations: 1_234_567, handoffs: 112_345, questions: 2_345_678 }, { answers: 2_217_345 });
     await page.evaluate(() => document.fonts.ready);
-    const tile = page.locator(FIGURE).first();
-    await expect(tile.locator(".v")).toHaveText("1.234.567");
-    const seen = await tile.evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el.querySelector(".v"));
-      const [box, ...more] = [...range.getClientRects()];
-      const own = el.getBoundingClientRect();
-      return { lines: 1 + more.length, inside: box.right <= own.right, scrolls: !["visible", "clip"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth };
-    });
-    expect(seen).toEqual({ lines: 1, inside: true, scrolls: false });
+    await expect(page.locator(FIGURE).first().locator(".v")).toHaveText("1.234.567");
+    const wrong = [];
+    for (let width = 360; width <= 1700; width += 10) {
+      await page.setViewportSize({ width, height: 768 });
+      const seen = await page.locator(TILES).evaluateAll((tiles) => tiles.flatMap((tile) => {
+        const range = document.createRange();
+        range.selectNodeContents(tile.querySelector(".v"));
+        const [box, ...more] = range.getClientRects();
+        const name = tile.querySelector(".v").textContent;
+        return [more.length && `${name} is broken`, box.right > tile.getBoundingClientRect().right - 1 && `${name} leaves its tile`, getComputedStyle(tile).overflowX !== "visible" && `${name}: its tile scrolls`].filter(Boolean);
+      }));
+      if (seen.length) wrong.push(`${width} px: ${seen.join(", ")}`);
+    }
+    expect(wrong).toEqual([]);
   });
 }
 

@@ -155,23 +155,24 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 }
 /* Overview's figures (overview.js figures()): a name, a number and what it means, each on the same line in every tile of a
    row however long the name is (1.0.56). Their steps are in rem, so a larger text size counts as a narrower page and
-   no word is cut: the five at the top from 11 or 12 rem each beside their icons, those of «Health and forecast», which
+   no word is cut and a number of millions stays in its tile: the five at the top from 11rem each beside their icons, those of «Health and forecast», which
    are explained in sentences, from 15rem. The rows are even, as above: 3 + 2, 3 + 3, 4 + 3. */
 .figures{container:figures/inline-size;margin-bottom:var(--space-4)}
 .figures>.grid{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
 .figures>.grid>.kpi{container-type:normal;display:grid;grid-template:subgrid/minmax(0,1fr);grid-row:span 3;align-content:start;min-width:0;overflow:visible}
-/* A number of millions is never broken: it goes on under the icon, in the tile's own free space. */
+/* A number of millions is never broken: it goes on under the icon, in the tile's own free space, and the tile, which is a
+   card, does not scroll for it. */
 .figures .v{white-space:nowrap}
 /* The five at the top compare themselves with the time before: that line level too. */
 .figures>.grid:has(>a.kpi)>.kpi{grid-row:span 4}
 .figures .delta{margin-top:0}
 .figure-more{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
-@container figures (min-width:33.875rem){
+@container figures (min-width:35rem){
   .figures>.grid:has(>a.kpi){grid-template-columns:repeat(6,minmax(0,1fr))}
   .figures>.grid:has(>a.kpi)>.kpi{grid-column:span 2}
   .figures>.grid:has(>a.kpi)>.kpi:nth-child(n+4){grid-column:span 3}
 }
-@container figures (min-width:57.125rem){
+@container figures (min-width:59rem){
   .figures>.grid:has(>a.kpi){grid-template-columns:repeat(5,minmax(0,1fr))}
   .figures>.grid:has(>a.kpi)>.kpi:nth-child(n){grid-column:auto}
 }
