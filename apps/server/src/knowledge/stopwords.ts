@@ -293,7 +293,15 @@ export const PHRASE_OPENERS: readonly string[] = [
  */
 export const CONDITION_PREPOSITIONS: readonly string[] = ["con", "with", "mit", "avec", "com", "senza", "without", "sin", "sans", "ohne", "sem"];
 
-/** Relative "who" pronouns, by language: after a preposition they open a qualifier ("per chi ha l'ISEE basso", "for those who work"); French "qui" is not Italian "qui" (here). */
+/**
+ * Privative nouns with their preposition, by language, that open a condition like "sin" ("¿Y a falta de tarjeta
+ * sanitaria?"): those that are also a kind word ("¿Qué hace falta?"), so they would not count as the follow-up's own words.
+ */
+export const PRIVATIVE_PHRASES: Readonly<Record<string, readonly string[]>> = {
+  es: ["falta de"],
+};
+
+/** Relative "who" pronouns, by language: not as the first word they open a qualifier ("e chi non ha la carta", "per chi ha l'ISEE basso", "for those who work"); French "qui" is not Italian "qui" (here). */
 export const QUALIFIER_PRONOUNS: Readonly<Record<string, readonly string[]>> = {
   it: ["chi"],
   en: ["who", "whom"],

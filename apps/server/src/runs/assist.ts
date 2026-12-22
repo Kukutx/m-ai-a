@@ -9,6 +9,7 @@ import {
   BEFORE_PRONOUN,
   CONDITION_PREPOSITIONS,
   CONDITIONAL_CONJUNCTIONS,
+  PRIVATIVE_PHRASES,
   GENERIC_SUBJECT_WORDS,
   GROUP_WORDS,
   INTERROGATIVE_DETERMINERS,
@@ -232,7 +233,8 @@ function askedIn(question: string, conversation: string | null = null): Asked {
   let condition = false;
   // Only "and", articles and prepositions besides its subject ("E per il passaporto?", "And passports?").
   let bare = true;
-  for (const token of searchTokens(question)) {
+  const said = searchTokens(question);
+  for (const [i, token] of said.entries()) {
     const plain = stripAccents(token);
     const last = before;
     const lastWasSubject = afterSubject;
@@ -240,17 +242,22 @@ function askedIn(question: string, conversation: string | null = null): Asked {
     afterSubject = false;
     const askedBefore = afterAsking;
     afterAsking = ASKING.has(plain);
-    // A condition on the earlier request: a comitative or privative preposition, a conditional conjunction
-    // ("¿Y sin cita previa?", "E se non ho lo SPID?"), up to "and" or a question word.
-    if (CONDITION.has(plain) || inLanguage(CONDITIONAL_CONJUNCTIONS, language).includes(plain)) {
+    // A condition on the earlier request: a comitative or privative preposition or noun, a conditional conjunction
+    // ("¿Y sin cita previa?", "¿Y a falta de cita?", "E se non ho lo SPID?"), up to "and" or a question word.
+    if (
+      CONDITION.has(plain) ||
+      inLanguage(CONDITIONAL_CONJUNCTIONS, language).includes(plain) ||
+      inLanguage(PRIVATIVE_PHRASES, language).includes(`${plain} ${stripAccents(said[i + 1] ?? "")}`)
+    ) {
       condition = true;
       bare = false;
       phrase = null;
       continue;
     }
     if (AND.has(plain)) condition = false;
-    // "who" after a preposition opens a qualifier ("E per chi ha l'ISEE basso?", "And for those who work?").
-    if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && ANY_OPENER.has(last)) {
+    // "who" not as the first word opens a qualifier ("E chi non ha la carta?", "E per chi ha l'ISEE basso?", "And
+    // for those who work?"); as the first word it asks ("Chi può chiederla?").
+    if (inLanguage(QUALIFIER_PRONOUNS, language).includes(plain) && last !== "") {
       condition = true;
       bare = false;
       phrase = null;
@@ -405,15 +412,15 @@ const aboutWord = (w: string, language: string | null) => (x: SourcePassage) =>
 const titledWord = (w: string, language: string | null) => (x: SourcePassage) => searchTokens(aboutText(x)).some((d) => sameWord(w, d, language) || pluralOf(w, d));
 /**
  * Whether a page's title or heading, whole or by its head ("Sportello TARI", "TARI - Tassa sui rifiuti"), is about a word
- * the follow-up names: it has the word, and at least half of its own subject words are the follow-up's. A heading that
- * lists other things or is a path ("Vedi anche: IMU e rimborsi", "Documenti › Passaporto e carta d'identità") is not.
+ * the follow-up names: it has the word, and at least half of its own subject words are the follow-up's. With a head part
+ * only the head counts: a heading that lists other things or is a path ("Vedi anche: IMU", "Documenti › Passaporto") is not.
  */
 const headAbout = (w: string, language: string | null, mine: string[]) => (x: SourcePassage) =>
   x.verified
     ? titledWord(w, language)(x)
     : [x.title, x.heading ?? ""].some((t) => {
-        const head = t.split(/\s[-–—|]\s|\s?:\s|\s?\(/)[0]!.trim();
-        return [t, head].some((part) => {
+        const head = t.split(/\s[-–—|›>»/]\s|\s?:\s|\s?\(/)[0]!.trim();
+        return (head !== t.trim() ? [head] : [t]).some((part) => {
           if (!searchTokens(part).some((d) => sameWord(w, d, language) || pluralOf(w, d))) return false;
           const own = ownSubject(askedIn(part).subject);
           return 2 * own.filter((o) => mine.some((k) => sameWord(o, k, language))).length >= own.length;
