@@ -1244,10 +1244,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await beforeErasing([press("+391113", ended.yes), press("+391113", ended.no)], () => sql`DELETE FROM channel_threads WHERE id = ${ended.t.id}`);
     expect([await conversationsOf(ended.t.id), await erasuresOf(ended.t.id)]).toEqual([1, 0]);
 
-    // The Yes is the last word: also when the No, given before it, is delivered after it.
+    // The Yes is the last word, and the only one answered (the line for the No goes with the chat): also when the No,
+    // given before it, is delivered after it.
     const after = await askToErase(w, "+391114");
     await play(w, [press("+391114", after.no), press("+391114", after.yes)]);
-    expect(await since("+391114", 2)).toEqual([T.more.eraseKept, T.more.erased]);
+    expect(await since("+391114", 1)).toEqual([T.more.erased]);
     const delayed = await askToErase(w, "+391115");
     await beforeErasing([press("+391115", delayed.yes)], () => play(w, [press("+391115", delayed.no, { sentAt: new Date(Date.now() - 60_000).toISOString() })]));
     expect(await since("+391115", 1)).toEqual([T.more.erased]);
@@ -1255,7 +1256,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await play(w, [press("+391114", after.no)]);
     await sleep(600);
     await s.channels!.idle();
-    expect(sentTo(w, "+391114")).toHaveLength(4);
+    expect(sentTo(w, "+391114")).toHaveLength(3);
     for (const [address, { t }] of [["+391114", after], ["+391115", delayed]] as const) {
       expect(await threadOf(w, address)).toBeUndefined();
       expect([await conversationsOf(t.id), await erasuresOf(t.id)]).toEqual([0, 1]);
