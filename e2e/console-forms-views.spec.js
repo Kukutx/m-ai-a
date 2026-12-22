@@ -1280,8 +1280,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Avviso dopo e2e ${Date.now() % 100000}` });
   const gone = await own.widget({ name: `Eliminato dopo e2e ${Date.now() % 100000}` });
-  // The read of the deleted widget answers 404, which the page says in words.
-  allowConsoleError(page, /status of 404/);
+  // The read of the deleted widget answers 404, which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 404 \\(Not Found\\) \\S+/v1/admin/widgets/${gone.id}$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");
@@ -1306,8 +1306,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
 test("Pause on a widget paused meanwhile and resumed while asked does not pause it again", async ({ page, request }) => {
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Ripreso intanto e2e ${Date.now() % 100000}` });
-  // The change refused because it was resumed (409 not_paused), which the page says in words.
-  allowConsoleError(page, /status of 409/);
+  // The change refused because it was resumed (409 not_paused), which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 409 \\(Conflict\\) \\S+/v1/admin/widgets/${w.id}/pause$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");
