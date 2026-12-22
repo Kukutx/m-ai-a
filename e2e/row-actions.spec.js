@@ -1,23 +1,34 @@
-// What can be done with a row of a list (1.0.56, lib/ui.js rowAction): a word on a large screen, an icon on a small laptop
-// (on a phone: row-actions-phone.spec.js), always with the word as its name; what deletes keeps its word. The row looks
-// the same whether it is pointed at or not.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+// What can be done with a row of a list (1.0.56, lib/ui.js rowAction): an icon on every screen (on a phone:
+// row-actions-phone.spec.js), what deletes too, always with its word as its name; the word shows over it under the pointer
+// and on keyboard focus (lib/tip.js; how it looks and behaves: float-look.spec.js). The row looks the same whether it is
+// pointed at or not.
+import { expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const shown = (page) => page.locator(PAGE);
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
-/** Each action of the rows shown: its name, whether its word and its icon are seen, its box. */
+/** Each action of the rows shown: its name, whether its icon and any word are seen, its box. */
 const actions = (page) =>
   page.evaluate((sel) =>
     [...document.querySelectorAll(`${sel} tbody>tr>td.row`)].map((cell) =>
       [...cell.querySelectorAll("button")]
         .filter((b) => b.checkVisibility() && !b.closest(".row-menu"))
         .map((b) => {
-          const word = b.querySelector(".row-act-name") ?? b;
-          const style = getComputedStyle(word);
+          const word = b.querySelector(".row-act-name");
+          const svg = b.querySelector(".icon");
           const box = b.getBoundingClientRect();
-          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: [...b.querySelectorAll(".icon path")].every((path) => path.getAttribute("d")), width: box.width, height: box.height, top: box.top };
+          return {
+            name: b.getAttribute("aria-label") ?? b.textContent,
+            menu: b.matches(".row-more"),
+            icon: !!svg?.checkVisibility(),
+            drawn: !!svg?.querySelector("path,circle,rect,line,polyline")?.getBoundingClientRect().width,
+            // In its box for a screen reader, one pixel for the eyes.
+            word: word ? word.getBoundingClientRect().width > 1 : !b.matches(".row-more"),
+            top: box.top + box.height / 2,
+            width: box.width,
+            height: box.height,
+          };
         }),
     ), PAGE);
 
@@ -102,7 +113,13 @@ const actionRows = (page) =>
       const ruled = cell.matches(".keep-line, .row-acts") || buttons.some((b) => b.matches(".row-act"));
       rows.push({ name, ruled, oneLine: apart((b) => b.top + b.height / 2) < 1.5, oneHeight: apart((b) => b.height) < 1.5 });
     }
-    return { rows, looks: [...looks] };
+    // In a table, a card or a form: the drawing in the middle of its button.
+    const off = [...document.querySelectorAll(`${sel} :is(.row-act, .row-more)`)].filter((b) => b.checkVisibility()).flatMap((b) => {
+      const [r, g] = [b, b.querySelector(".icon")].map((el) => el.getBoundingClientRect());
+      const apart = [g.left + g.width / 2 - r.left - r.width / 2, g.top + g.height / 2 - r.top - r.height / 2].map((v) => Math.round(v * 10) / 10);
+      return apart.some((v) => Math.abs(v) > 1) ? [`${b.getAttribute("aria-label") ?? b.textContent}: ${apart}`] : [];
+    });
+    return { rows, looks: [...looks], off };
   }, PAGE);
 
 /**
@@ -122,19 +139,20 @@ const beyondCard = (page) =>
 
 const LISTS = {
   assistants: ["Edit", "History", "Delete"],
-  widgets: ["Embed", "Edit", "Pause"],
+  // Both lists begin with Edit (1.0.56).
+  widgets: ["Edit", "Embed", "Pause"],
   webhooks: ["Edit", "Send test", "Deliveries", "Delete"],
 };
 
-for (const [width, height, small] of [
-  [1366, 768, true],
-  [1526, 790, false],
-  [2576, 1300, false],
+for (const [width, height] of [
+  [1366, 768],
+  [1526, 790],
+  [2576, 1300],
 ]) {
   test.describe(`${width} px`, () => {
     test.use({ viewport: { width, height } });
 
-    test(`a row's actions are ${small ? "icons that say their word on focus and on hover" : "words"}, on one line and as tall as each other`, async ({ page }) => {
+    test("a row's actions are icons named by their word, on one line and as tall as each other", async ({ page }) => {
       await signIn(page);
       await withWebhooks(page, async () => {
         for (const [view, names] of Object.entries(LISTS)) {
@@ -146,8 +164,7 @@ for (const [width, height, small] of [
             // A widget another test left paused offers the way back.
             expect(own.map((a) => a.name.replace("Resume", "Pause")), view).toEqual(names);
             for (const a of own) {
-              const keepsWord = a.name === "Delete";
-              expect({ name: a.name, word: a.word, icon: a.icon }, view).toEqual({ name: a.name, word: keepsWord || !small, icon: small && !keepsWord });
+              expect({ name: a.name, icon: a.icon, word: a.word }, view).toEqual({ name: a.name, icon: true, word: false });
               expect(a.drawn, `${view} ${a.name}: its icon has a drawing`).toBe(true);
               expect(a.width, `${view} ${a.name}`).toBeGreaterThanOrEqual(32);
             }
@@ -174,8 +191,9 @@ for (const [width, height, small] of [
       await page.waitForTimeout(300);
       const now = await look();
       expect(now.filter((l, i) => l !== still[i])).toHaveLength(1);
-      // The word on hover: the browser's tip, over the icon only.
-      await expect(edit).toHaveAttribute("title", small ? "Edit" : "");
+      // Its word, over it: the console's own, never the browser's beside it.
+      await expect(page.locator(".tip:popover-open")).toHaveText("Edit");
+      await expect(edit).not.toHaveAttribute("title");
     });
   });
 }
@@ -185,6 +203,7 @@ test("every list of every page, with long names and questions: a row's actions s
   const cdp = await page.context().newCDPSession(page);
   const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
   await withLongRows(page, async (filled) => {
+    await fromSources(page);
     await signIn(page);
     const pages = await page.evaluate(async () => Object.keys((await import("/admin/lib/pages.js")).VIEWS));
     expect(pages.length).toBeGreaterThan(15);
@@ -200,7 +219,8 @@ test("every list of every page, with long names and questions: a row's actions s
         const found = await actionRows(page);
         if (found.rows.length) seen.add(view);
         for (const row of found.rows) if ((row.ruled && !row.oneLine) || !row.oneHeight) wrong.push({ view, width, ...row });
-        for (const look of found.looks) looks.set(`${width >= 1440 ? "word" : "icon"} ${look}`, [...(looks.get(`${width >= 1440 ? "word" : "icon"} ${look}`) ?? []), view]);
+        for (const at of found.off) wrong.push({ view, width, offCentre: at });
+        for (const look of found.looks) looks.set(look, [...(looks.get(look) ?? []), view]);
       }
       // One line is worth no column: with large text in a small window the actions wrap.
       if (!seen.has(view)) continue;
@@ -209,7 +229,8 @@ test("every list of every page, with long names and questions: a row's actions s
         for (const [width, height] of [[1366, 768], [1093, 614], [768, 1024]]) {
           await page.setViewportSize({ width, height });
           const { asIs, free } = await beyondCard(page);
-          if (asIs > Math.max(1, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
+          // Up to 4 px lie in the padding of the column before the actions, over no text.
+          if (asIs > Math.max(4, free)) wide.push(`${view} at ${width} px, text at ${text} px: ${asIs} px, ${free} px with the actions free to wrap`);
         }
       }
       await textSize(16);
@@ -217,43 +238,12 @@ test("every list of every page, with long names and questions: a row's actions s
     expect(filled.filter((view) => !seen.has(view)), "lists without a row to look at").toEqual([]);
     expect(wrong).toEqual([]);
     expect(wide, "lists wider than their card for their actions").toEqual([]);
-    expect([...looks].map(([look, views]) => `${look}: ${[...new Set(views)].join(", ")}`), "one look for words, one for icons").toHaveLength(2);
+    expect([...looks].map(([look, views]) => `${look}: ${[...new Set(views)].join(", ")}`), "one look on every page and at every width").toHaveLength(1);
   });
 });
 
-for (const [width, small] of [
-  [1366, true],
-  [1526, false],
-])
-  test(`an action with a shorter word is named by its whole text at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 790 });
-    await signIn(page);
-    await openPage(page, "assistants");
-    await page.evaluate(async (sel) => {
-      const { rowAction } = await import("/admin/lib/ui.js");
-      document.querySelector(`${sel} td.row`).prepend(rowAction("upload", "Upload files", { short: "Upload" }));
-    }, PAGE);
-    const button = shown(page).getByRole("button", { name: "Upload files", exact: true });
-    const [name, short] = [button.locator(".row-act-name"), button.locator(".row-act-short")];
-    await expect(short).toBeVisible({ visible: !small });
-    await expect(button.locator(".icon")).toBeVisible({ visible: small });
-    await expect(name).toHaveCSS("opacity", "0");
-    const [box, beside] = [await button.boundingBox(), await shown(page).locator("tbody>tr").first().getByRole("button", { name: "Edit", exact: true }).boundingBox()];
-    expect(Math.abs(box.height - beside.height)).toBeLessThan(1);
-    expect(Math.abs(box.y - beside.y)).toBeLessThan(1);
-    await button.hover();
-    await expect(button).toHaveAttribute("title", "Upload files");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await button.focus();
-    await expect(name).toHaveCSS("opacity", "1");
-  });
-
-for (const [width, small] of [
-  [1366, true],
-  [1526, false],
-])
-  test(`Insights: every question's actions have their icon and their word at ${width} px`, async ({ page }) => {
+for (const width of [1366, 1526])
+  test(`Insights: every question's actions have their icon and their name at ${width} px`, async ({ page }) => {
     const insights = await (await page.request.get("/v1/admin/insights?days=7", { headers: headers() })).json();
     const at = "2026-12-20T08:00:00Z";
     await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: {
@@ -267,10 +257,10 @@ for (const [width, small] of [
     await openPage(page, "insights");
     const rows = (await actions(page)).filter((row) => row.length);
     expect(rows.map((row) => row.map((a) => a.name))).toEqual([["Write the answer", "Add to a test set"], ["Correct this answer"], ["Add to suggested questions"]]);
-    for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: small, word: !small, drawn: true });
+    for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: true, word: false, drawn: true });
   });
 
-test("My account: a passkey's actions are as tall as each other, with words and with icons", async ({ page }) => {
+test("My account: a passkey's actions are as tall as each other and look as those of a table's row", async ({ page }) => {
   const at = "2026-12-20T08:00:00Z";
   // An account that signs in with a password and has two passkeys, so that Remove is offered.
   await page.route("**/v1/admin/me/security", async (route) => {
@@ -278,16 +268,17 @@ test("My account: a passkey's actions are as tall as each other, with words and 
     const passkeys = ["Laptop", "Phone"].map((name) => ({ id: name.toLowerCase(), name, createdAt: at, lastUsedAt: null }));
     await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true, secondFactors: ["passkey"], recoveryCodesLeft: 8, passkeys } });
   });
+  await fromSources(page);
   const id = await signInAs(page, "agent");
   try {
     await page.evaluate(() => (location.hash = "#/account"));
-    const rename = shown(page).locator(".row-act");
+    const rename = shown(page).locator(".row-act:not(.danger)");
     await expect(rename).toHaveCount(2);
-    for (const [width, small] of [[1526, false], [1366, true]]) {
+    for (const width of [1526, 1366]) {
       await page.setViewportSize({ width, height: 790 });
       for (const button of await rename.all()) {
         await expect(button).toHaveAccessibleName("Rename");
-        await expect(button.locator(".icon")).toBeVisible({ visible: small });
+        await expect(button.locator(".icon")).toBeVisible();
         const [box, next] = await button.evaluate((el) => [el, el.nextElementSibling].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, height: r.height, text: getComputedStyle(b).fontSize }; }));
         expect(next.text, `${width} px`).toBe(box.text);
         // As the actions of a table's row.
@@ -311,58 +302,6 @@ test("My account: a passkey's actions are as tall as each other, with words and 
   } finally {
     await page.request.delete(`/v1/admin/users/${id}`, { headers: headers() });
   }
-});
-
-test("in a long dialog on a large screen, an action's word passes under the dialog's foot with its button", async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await signIn(page);
-  await openPage(page, "webhooks");
-  await shown(page).getByRole("button", { name: "New webhook" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New webhook" });
-  const over = await dialog.evaluate(async (dlg) => {
-    const { rowAction } = await import("/admin/lib/ui.js");
-    const foot = dlg.querySelector(".form-actions");
-    for (let i = 0; i < 60; i++) foot.before(Object.assign(document.createElement("p"), { className: "row" }));
-    dlg.querySelectorAll("form>p.row").forEach((p, i) => p.append(rowAction("plus", `Add row ${i}`)));
-    const body = dlg.querySelector(".dlg-body");
-    body.scrollTo(0, 0);
-    const middle = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-    // The first word below the dialog's edge, scrolled to the middle of the foot. It takes no pointer; here it must, to
-    // tell what is drawn on top.
-    const word = [...dlg.querySelectorAll(".row-act-name")].find((w) => middle(w).y > foot.getBoundingClientRect().bottom);
-    body.scrollBy(0, middle(word).y - middle(foot).y);
-    word.style.pointerEvents = "auto";
-    const at = middle(word);
-    return { apart: Math.round(Math.abs(at.y - middle(foot).y)), top: document.elementFromPoint(at.x, at.y)?.closest(".form-actions, .row-act")?.className };
-  });
-  expect(over.apart).toBeLessThan(2);
-  expect(over.top).toMatch(/form-actions/);
-});
-
-test.describe("with the keyboard on a small laptop", () => {
-  test.use({ viewport: { width: 1366, height: 768 } });
-
-  test("an icon shows its word over it while it has the focus, whole and inside the window, until Escape", async ({ page }) => {
-    await signIn(page);
-    await openPage(page, "assistants");
-    const row = shown(page).locator("tbody>tr").first();
-    const edit = row.getByRole("button", { name: "Edit", exact: true });
-    const word = edit.locator(".row-act-name");
-    await expect(word).toHaveCSS("opacity", "0");
-    await row.getByRole("button", { name: "History", exact: true }).focus();
-    await page.keyboard.press("Shift+Tab");
-    await expect(edit).toBeFocused();
-    await expect(word).toHaveCSS("opacity", "1");
-    const [w, b] = [await word.boundingBox(), await edit.boundingBox()];
-    expect(w.y + w.height).toBeLessThanOrEqual(b.y + 1);
-    expect(w.x).toBeGreaterThan(0);
-    expect(w.x + w.width).toBeLessThanOrEqual(1366);
-    // Nothing drawn over it: not cut by its cell, its card or the row above.
-    expect(await word.evaluate((el) => { el.style.pointerEvents = "auto"; const r = el.getBoundingClientRect(); const hit = [0.1, 0.5, 0.9].map((x) => document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2) === el); el.style.pointerEvents = ""; return hit; })).toEqual([true, true, true]);
-    await page.keyboard.press("Escape");
-    await expect(word).toHaveCSS("opacity", "0");
-    await expect(edit).toBeFocused();
-  });
 });
 
 for (const [width, height] of [

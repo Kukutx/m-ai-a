@@ -28,7 +28,7 @@ const OFF = { ...Object.fromEntries(Object.keys(ON).map((k) => [k, null])), enab
 const OPENER = /^(Open the menu|Apri il menu)$/;
 const SIGN_OUT = /^(Sign out|Esci)$/;
 /** The account card of a sign-in with a key: the key's name, then what it is and its role. */
-const KEY_ACCOUNT = /(Admin key|Chiave di amministrazione) ·/;
+const KEY_ACCOUNT = /(Key|Chiave) ·/;
 
 async function setFrame(request, data) {
   const res = await request.fetch(`${origin}/v1/admin/settings/console-frame`, { method: "PATCH", headers: { authorization: `Bearer ${key()}`, origin }, data });

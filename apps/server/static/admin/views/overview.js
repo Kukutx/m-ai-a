@@ -1,6 +1,7 @@
+import { registering } from "../lib/alerts.js";
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
+import { api, busy, downloadFile, errorNotice, fmtBytes, fmtDuration, fmtNumber, h, hashParam, headRow, opener, periodPick, present, showError, technicalDetails, viewerZone, helpLine } from "../lib/ui.js";
 import { csvSeparator } from "./answers.js";
 import { channelOffText, fmtDay, pauseText, sentences } from "../lib/readiness.js";
 import { aliasName } from "./models.js";
@@ -8,6 +9,7 @@ import { quickStart } from "./quickstart.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
+import { connectProblem } from "./mcp.js";
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
@@ -27,6 +29,8 @@ export async function overview(main) {
   };
   // A zone the server does not know (an alias, a newer one): days in UTC, as before.
   const unknownZone = (err) => err?.status === 400 && (err.details ?? []).some((d) => d.reason === "time_zone");
+  // Whether anybody gets alerts waits for this computer, while it registers for them with a new sign-in; the page does not.
+  const joining = registering();
   const [ov, usage, models, cap] = zone && /^[A-Za-z]/.test(zone) && zone !== "UTC"
     ? await load(zone).catch((err) => (unknownZone(err) ? load("UTC") : Promise.reject(err)))
     : await load("UTC");
@@ -38,12 +42,13 @@ export async function overview(main) {
   const update = await updateCard().catch(() => null);
   // Widgets with a blocking readiness item open, and MCP servers in use with new or changed tools that wait for a person
   // (none listed when they cannot be read), asked for together.
-  const [notReady, toApprove] = allowed("config:read")
+  const [notReady, servers] = allowed("config:read")
     ? await Promise.all([
         api("GET", `/readiness?tz=${encodeURIComponent(viewerZone())}`).then((r) => r.items.filter((w) => !w.ready), () => []),
-        api("GET", "/mcp-servers").then((list) => list.filter((x) => x.enabled && x.pendingTools > 0), () => []),
+        api("GET", "/mcp-servers").catch(() => []),
       ])
     : [[], []];
+  const toApprove = servers.filter((x) => x.enabled && x.pendingTools > 0);
   const { current: cur, previous: prev } = ov;
   const rate = (n, d) => (d ? n / d : null);
   const pct = (r) => (r === null ? "—" : new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 }).format(r));
@@ -78,13 +83,29 @@ export async function overview(main) {
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
   const can = (perm) => allowed(perm);
+  const attention = (nobodyAlerted) => attentionCard({ ...ov.attention, nobodyAlerted }, days, notReady, toApprove);
+  let unheard = !!ov.attention.nobodyAlerted && !joining;
+  let needs = attention(unheard);
+  /** Read again once this computer is registered, or could not be; and again while it still tries. */
+  const readAlerted = async () => {
+    const still = registering();
+    const now = await api("GET", `/overview?days=${days}&tz=${encodeURIComponent(shownZone)}`).catch(() => null);
+    if (!now || !needs.isConnected) return;
+    if (!!now.attention.nobodyAlerted !== unheard) {
+      const before = needs;
+      needs = attention((unheard = !unheard));
+      before.replaceWith(needs);
+    }
+    if (unheard) void still?.then(readAlerted);
+  };
+  if (ov.attention.nobodyAlerted) void joining?.then(readAlerted);
   main.append(
     ...present(
       first,
       h(
         "div",
         { class: "row", style: "margin-bottom:12px" },
-        ...[7, 30, 90].map((d) => h("button", { class: `btn${d === days ? " primary" : ""}`, text: tx("{0} days", d), onclick: () => (location.hash = `#/overview?days=${d}`) })),
+        periodPick(days, (d) => (location.hash = `#/overview?days=${d}`)).el,
         exportButton(tx("Download the figures of these {0} days as a spreadsheet (CSV), one row per day: conversations, questions, tokens and estimated cost.", days), () => ({ ...exportFrom, bucket: "day", by: "organisation" })),
       ),
       update,
@@ -114,7 +135,7 @@ export async function overview(main) {
         ),
         kpi(tx("Helpful ratings"), pct(sat(cur)), tx("Helpful: {0} · not helpful: {1}", fmtNumber(cur.feedbackUp), fmtNumber(cur.feedbackDown)), delta(sat(cur), sat(prev), { points: true, better: 1 }), `#/insights?days=${days}`),
       ),
-      h("div", { class: "split" }, dailyChart(ov.daily), attentionCard(ov.attention, days, notReady, toApprove)),
+      h("div", { class: "split" }, dailyChart(ov.daily), needs),
       cap?.error ? healthError(cap.error) : cap ? healthSection(cap, days) : null,
       usageDetails(usage, models, days, exportFrom),
     ),
@@ -153,20 +174,20 @@ function dailyChart(daily) {
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
     return el;
   };
-  const max = Math.max(1, ...daily.map((d) => d.conversations));
+  const { step, most } = chartScale(Math.max(1, ...daily.map((d) => d.conversations)));
   const W = 600;
   const H = 140;
-  const top = 4;
   const slot = W / daily.length;
   const bar = Math.max(2, Math.min(28, slot - 4));
   const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(LANG, { day: "numeric", month: "short" });
   const tip = h("div", { class: "chart-tip", hidden: true });
-  const wrap = h("div", { class: "chart-wrap" });
+  const plot = h("div", { class: "chart-plot" });
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "chart", role: "group", "aria-label": tx("Conversations per day") });
-  svg.append(s("line", { x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5, class: "axis", "vector-effect": "non-scaling-stroke" }));
+  const marks = Array.from({ length: most / step + 1 }, (_, i) => i * step);
+  for (const n of marks) svg.append(s("line", { x1: 0, x2: W, y1: H * (1 - n / most), y2: H * (1 - n / most), class: "axis", "vector-effect": "non-scaling-stroke" }));
   daily.forEach((d, i) => {
     const x = i * slot + (slot - bar) / 2;
-    const hgt = (d.conversations / max) * (H - top);
+    const hgt = (d.conversations / most) * H;
     const lines = [[tx("Conversations"), d.conversations], [tx("Resolved by the assistant"), d.resolved], [tx("Handed to a person"), d.handoffs]];
     const g = s("g", { class: "col", tabindex: 0, role: "img", "aria-label": `${day(d.date)}: ${lines.map(([k, v]) => `${k} ${v}`).join(", ")}` });
     g.append(s("rect", { x: i * slot, y: 0, width: slot, height: H, class: "hit" }));
@@ -174,7 +195,7 @@ function dailyChart(daily) {
     const show = () => {
       tip.replaceChildren(h("strong", { text: day(d.date) }), ...lines.map(([k, v]) => h("div", {}, `${k}: `, h("b", { text: String(v) }))));
       tip.hidden = false;
-      const room = wrap.clientWidth;
+      const room = plot.clientWidth;
       const center = ((i + 0.5) / daily.length) * room;
       tip.style.left = `${Math.max(0, Math.min(room - tip.offsetWidth, center - tip.offsetWidth / 2))}px`;
     };
@@ -184,9 +205,27 @@ function dailyChart(daily) {
     g.addEventListener("blur", () => (tip.hidden = true));
     svg.append(g);
   });
-  wrap.append(h("div", { class: "chart-max", text: String(max) }), svg, tip, h("div", { class: "chart-ticks" }, h("span", { text: day(daily[0].date) }), h("span", { text: day(daily.at(-1).date) })));
+  plot.append(svg, tip);
+  // Under the bars, each date below its own: every day of a week, about six over a longer period.
+  const every = daily.length > 10 ? Math.ceil(daily.length / 6) : 1;
+  const ticks = daily.map((d, i) => (i % every === Math.floor(every / 2) ? h("span", { style: `left:${((i + 0.5) / daily.length) * 100}%`, text: day(d.date) }) : null));
+  // The scale and the dates are for the eye: each column says its day and its figures.
+  const wrap = h(
+    "div",
+    { class: "chart-wrap" },
+    h("div", { class: "chart-scale", "aria-hidden": "true" }, marks.map((n) => h("span", { text: fmtNumber(n) }))),
+    plot,
+    h("div", { class: "chart-ticks", "aria-hidden": "true" }, ticks),
+  );
   const total = daily.reduce((n, d) => n + d.conversations, 0);
   return h("div", { class: "card" }, h("h2", { text: tx("Conversations per day") }), total ? wrap : h("p", { class: "muted", text: tx("No conversations in this period yet.") }));
+}
+
+/** The chart's scale: whole numbers in steps of 1, 2, 5, 10, 20… and at most four of them up to the highest day. */
+export function chartScale(max) {
+  let step = 1;
+  for (let i = 0; max / step > 4; i++) step = [2, 5, 10][i % 3] * 10 ** Math.floor(i / 3);
+  return { step, most: Math.ceil(max / step) * step };
 }
 
 /** A bar from the baseline up, rounded only at its data end. */
@@ -196,7 +235,7 @@ function roundedTop(x, base, w, hgt, r) {
 }
 
 function attentionCard(a, days, notReady = [], toApprove = []) {
-  const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? h("div", { class: "small muted clamp", text: detail }) : null);
+  const item = (n, text, href, detail) => h("li", {}, h("span", { class: "badge warn", text: String(n) }), " ", href ? h("a", { href, text }) : h("span", { text }), detail ? (typeof detail === "string" ? h("div", { class: "small muted clamp", text: detail }) : h("div", { class: "small muted" }, detail)) : null);
   const rows = [
     a.waitingHandoffs && allowed("conversations:read") ? item(a.waitingHandoffs, plural(a.waitingHandoffs, tx("visitor waiting for a person"), tx("visitors waiting for a person")), "#/inbox") : null,
     // The questions and answers themselves are in Insights only for roles that read conversations: others get the count.
@@ -211,8 +250,13 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
         : item(a.downvoted, plural(a.downvoted, tx("answer rated not helpful"), tx("answers rated not helpful")))
       : null,
     a.failedAnswers ? item(a.failedAnswers, plural(a.failedAnswers, tx("answer failed with an error"), tx("answers failed with an error")), allowed("conversations:read") ? "#/conversations" : null) : null,
-    ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
-    ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
+    a.nobodyAlerted
+      ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
+      : null,
+    // In the person's words, as the pages they lead to and «Health and forecast» say it; the server's own text (English,
+    // for whoever runs the server) is on those pages under «Technical details», never here.
+    ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", tx("Open Knowledge and sync it again; if it fails again, check that the site or API is reachable."))),
+    ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", connectProblem({ lastError: x.error, lastErrorCode: x.code, lastErrorStatus: x.status }).why)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
     ...toApprove.map((x) =>
       item(

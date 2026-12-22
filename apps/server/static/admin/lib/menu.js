@@ -9,6 +9,8 @@
 // The phone's drawer scrolls by itself, with a shade while there is more of it below (data-more).
 /** The page rests, where the browser does not say so (scrollend): ms without a scroll. */
 const REST = 200;
+/** An entry the keyboard reached while the page moved is looked at again until this long after: ms. */
+const SETTLED = 350;
 /** The blank under the account card. */
 const BLANK = 8;
 
@@ -36,6 +38,7 @@ export function mountMenu() {
   stop = new AbortController();
   const on = (target, type, what) => target.addEventListener(type, what, { passive: true, signal: stop.signal });
   let [rest, last, pace, moves, timer] = [0, scrollY, 0, false, 0];
+  let [reached, settled] = [null, 0];
 
   const put = (at) => {
     if (Math.abs(at - rest) < 0.5) return;
@@ -76,18 +79,39 @@ export function mountMenu() {
     clearTimeout(timer);
     timer = setTimeout(note, REST, 0);
   });
-  on(window, "scrollend", () => note(0));
-  // The keyboard on an entry while the page still moves: the browser brings it in sight from the place noted last, which may
-  // be short of the menu's own.
+  on(window, "scrollend", () => {
+    note(0);
+    inSight();
+  });
+  // The keyboard on an entry while the page still moves (End, the wheel): the page stops where it is, and the entry comes
+  // whole in sight. The browser may have moved the page on meanwhile: looked at again as it comes to rest.
+  const inSight = () => {
+    if (!reached || document.activeElement !== reached) return;
+    const { top, bottom } = reached.getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) return;
+    note(0);
+    reached.scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
   on(menu, "focusin", ({ target }) => {
     if (!moves || !target.matches(":focus-visible")) return;
+    scrollTo({ top: scrollY, behavior: "instant" });
     note(0);
-    target.scrollIntoView({ block: "nearest" });
+    target.scrollIntoView({ block: "nearest", behavior: "instant" });
+    reached = target;
+    clearTimeout(settled);
+    settled = setTimeout(() => {
+      inSight();
+      reached = null;
+    }, SETTLED);
   });
+  // The person moves the page on themselves: it goes where they take it.
+  const letGo = () => void (reached = null);
+  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, letGo);
+  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || letGo());
   on(window, "resize", measure);
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);
   for (const part of [menu, ...menu.children]) sizes.observe(part);
-  stop.signal.addEventListener("abort", () => (sizes.disconnect(), clearTimeout(timer)));
+  stop.signal.addEventListener("abort", () => (sizes.disconnect(), clearTimeout(timer), clearTimeout(settled)));
   measure();
 }

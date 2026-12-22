@@ -1,4 +1,5 @@
 // ------------------------------------------------------------------ team and sign-in
+import { registering } from "../lib/alerts.js";
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
@@ -88,7 +89,7 @@ function scopeDialog(u, widgets) {
   const all = h("input", { type: "radio", name: "scope", value: "all", checked: !u.widgetScope });
   const some = h("input", { type: "radio", name: "scope", value: "some", checked: !!u.widgetScope });
   const boxes = widgets.map((w) => h("input", { type: "checkbox", value: w.id, checked: !!u.widgetScope?.includes(w.id) }));
-  const list = h("div", { class: "scope-sites", style: "display:grid;gap:6px;margin-left:24px;max-height:280px;overflow:auto" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
+  const list = h("div", { class: "scope-sites" }, widgets.map((w, i) => h("label", { class: "check" }, boxes[i], h("span", { dir: "auto", text: w.name }))));
   const sync = () => boxes.forEach((b) => (b.disabled = all.checked));
   all.onchange = some.onchange = sync;
   boxes.forEach((b) => b.addEventListener("change", () => b.checked && ((some.checked = true), sync())));
@@ -134,6 +135,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
+        glyph: "shield",
         label: tx("Reset verification"),
         run: async () => {
           const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
@@ -146,6 +148,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     : null;
   const unlock = u.signInHeld
     ? {
+        glyph: "unlock",
         label: tx("Unlock"),
         run: async () => {
           await api("POST", `/users/${u.id}/unlock`);
@@ -155,6 +158,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
       }
     : null;
   const toggle = {
+    glyph: "power",
     label: u.disabled ? tx("Enable") : tx("Disable"),
     run: async () => {
       // Nothing tells the person (no e-mail): the one who disables them does.
@@ -166,6 +170,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     },
   };
   const remove = {
+    glyph: "trash",
     label: tx("Remove"),
     danger: true,
     run: async () => {
@@ -177,12 +182,28 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   };
   const main = unlock ?? (u.disabled ? toggle : link);
   // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
-  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
+  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
   return [
     // Unlock and Enable keep their word: short, and what the person needs now.
-    !main ? null : main.glyph ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
+    !main ? null : main === link ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
     rowMenu(tx("More actions for {0}", who), items),
   ];
+}
+
+/**
+ * Whether alerts reach a person with the console closed (1.0.56), for who may answer requests and has signed in. With
+ * `joining`, their computer registering now, it is not said before that ends, and read again then.
+ */
+function alertsLine(u, joining) {
+  if (u.alertsOn === undefined) return null;
+  const line = h("div", { class: "small muted", style: "min-width:8em" });
+  const say = (on) => (line.textContent = on ? tx("Alerts with the console closed: on") : tx("Alerts with the console closed: off"));
+  if (!joining) say(u.alertsOn);
+  else
+    void joining
+      .then(() => api("GET", "/users"))
+      .then((users) => say(users.find((x) => x.id === u.id)?.alertsOn), () => {});
+  return line;
 }
 
 async function backToRow(id) {
@@ -191,6 +212,8 @@ async function backToRow(id) {
 }
 
 export async function team(main) {
+  // This computer registering for alerts with a new sign-in: the line of the person signed in waits for it.
+  const joining = registering();
   const [users, sso, methods, settings, widgets] = await Promise.all([
     api("GET", "/users"),
     api("GET", "/sso"),
@@ -238,7 +261,7 @@ export async function team(main) {
       h(
         "tr",
         { "data-user": u.id, tabindex: "-1" },
-        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto", text: who }), h("div", { class: "small muted" }, address(u.email)), self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
+        h("td", { "data-label": tx("Person") }, h("strong", { dir: "auto" }, u.name ?? address(u.email)), u.name ? h("div", { class: "small muted" }, address(u.email)) : null, self ? h("span", { class: "badge", text: tx("you") }) : null, rowDetails(who)),
         h(
           "td",
           { "data-label": tx("Role") },
@@ -257,6 +280,7 @@ export async function team(main) {
           { "data-label": tx("Status") },
           u.disabled ? h("span", { class: "badge bad", text: tx("disabled") }) : u.lastLoginAt ? h("span", { class: "badge ok", text: tx("active") }) : h("span", { class: "badge warn", text: tx("invited") }),
           u.signInHeld ? [h("span", { class: "badge warn", text: tx("sign-in held") }), h("div", { class: "small muted", text: tx("Unlock lets them try again at once.") })] : null,
+          alertsLine(u, self && !u.alertsOn ? joining : null),
         ),
         h(
           "td",
@@ -526,11 +550,15 @@ function ssoCard(sso, { passwords }) {
   if (!owner) readOnly(form);
   return h(
     "div",
-    { class: "card" },
-    h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
-    helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
-    helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    { class: "card card-split" },
+    h(
+      "div",
+      {},
+      h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
+      helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), "muted"),
+      helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
+      h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    ),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );

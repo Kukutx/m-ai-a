@@ -92,6 +92,23 @@ test("the full-screen chat covers accessibility and cookie buttons, and closes f
   await expect(launcher).toHaveAttribute("aria-expanded", "false");
 });
 
+test("a question sent with the phone keyboard's Enter: the focus moves to Send without a second ring beside the box's, and a key brings its ring back", async ({ page }) => {
+  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.getByRole("button", { name: "Virtual assistant" }).click();
+  const panel = page.locator(".ga-panel");
+  await expect(panel).toHaveClass(/ga-open/);
+  await send(page, "Which documents do I need?");
+  const button = panel.locator(".ga-send");
+  await expect(button).toBeFocused();
+  const ring = () => button.evaluate((b) => (b.matches(":focus-visible") ? getComputedStyle(b).outlineStyle : "not focused"));
+  expect(await ring()).toBe("none");
+  // The answer over, Send again and not Stop: still none.
+  await expect(panel.locator(".ga-msg-assistant .ga-actions").last()).toBeAttached();
+  expect(await ring()).toBe("none");
+  await page.keyboard.press("Shift");
+  expect(await ring()).toBe("solid");
+});
+
 test("the language menu on a phone: inside the screen, and the choice applies at once", async ({ page, request }) => {
   const { widget, remove } = await bilingualWidget(request);
   try {

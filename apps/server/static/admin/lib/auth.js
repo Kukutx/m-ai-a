@@ -17,9 +17,11 @@ export const isPerson = (who = me) => who?.type === "user" || who?.type === "ope
 
 /** The provider's console: the customers. `me.providerConsole` says whether it goes on with this sign-in or asks for its own. */
 export const PROVIDER_CONSOLE = "/console/platform";
-/** Whether an address (its #/…) names a page of this console that this person may open. */
+/** The page an address (its #/…) names, "" when it names none. */
+const pageIn = (address) => address.replace(/^#\//, "").split(/[/?]/)[0];
+/** Whether an address names a page of this console that this person may open. */
 const namesPage = (address) => {
-  const page = address.replace(/^#\//, "").split(/[/?]/)[0];
+  const page = pageIn(address);
   return Object.hasOwn(VIEWS, page) && allowed(VIEWS[page].perm);
 };
 
@@ -42,7 +44,9 @@ export async function signedIn(address = location.hash) {
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   // They asked for this page and not for the customers ("My account" of the provider's console opens it so): it opens.
   if (me.providerConsole && namesPage(address) && location.hash !== address) location.hash = address;
-  if (!namesPage(location.hash)) location.hash = `#/${first ? first[0] : "overview"}`;
+  // An address without a page's name keeps what follows (the days: #/?days=30), as route() does (admin.js).
+  const rest = pageIn(location.hash) ? "" : location.hash.replace(/^#?\/?/, "");
+  if (!namesPage(location.hash)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
   render();
 }
 
@@ -114,6 +118,15 @@ const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.valu
  * other way set up, the key form is the page. On a new installation (no account has a password yet and
  * there is no single sign-on) the key comes first and the password form is folded.
  */
+/**
+ * Whether this browser lacks something the console's pages are drawn with (the guides name the first versions with all of
+ * it, «Signing in to the console»): asked of the browser itself, never read from its name.
+ */
+const tooOld = () =>
+  !("popover" in HTMLElement.prototype) ||
+  !("CSSPropertyRule" in globalThis) ||
+  !["selector(:has(a))", "(container-type:inline-size)", "(grid-template-rows:subgrid)", "(color:color-mix(in srgb,red,blue))"].every((need) => globalThis.CSS?.supports?.(need) ?? true);
+
 export function loginView(error) {
   signInBrand();
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
@@ -157,7 +170,8 @@ export function loginView(error) {
     });
   };
   load();
-  return (signInPage = signInCard(null, lead, msg, methods, others));
+  const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
+  return (signInPage = signInCard(null, lead, old, msg, methods, others));
 }
 /** The sign-in page shown last: on screen (isConnected) until a step after it, a set-password link or the console takes its place. */
 let signInPage = null;

@@ -29,7 +29,16 @@ export interface Mailer {
   readonly configured: boolean;
   /** Rejects when the server refuses the message, or does not confirm it within SEND_DEADLINE_MS (see mailOutcome). */
   send(m: MailMessage): Promise<void>;
+  /** Whether the mail server answers and takes the sign-in, as last seen (1.0.56); see mailWorks. Without it: as `configured`. */
+  works?(): boolean;
 }
+
+/**
+ * Whether an e-mail sent now would leave this server, as far as is known (1.0.56): mail is set up, and the last e-mail
+ * did not fail for the mail server's fault, nor did the last look at it. Nobody waits for the mail server: a look goes
+ * on in the background, sends nothing, and is for whoever asks next; until one ends, the mail server works.
+ */
+export const mailWorks = (mailer: Mailer): boolean => mailer.configured && (mailer.works?.() ?? true);
 
 /**
  * What a failed send means: `refused` when the mail server surely did not take the message (it answered with a refusal, or
@@ -54,6 +63,11 @@ const NO_MAIL: Mailer = {
 export const SMTP_TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 } as const;
 /** How long one send may take in all: past it the send is given up on, its outcome uncertain (a reply by e-mail waits for it). */
 export const SEND_DEADLINE_MS = 45_000;
+/** How long what was seen of the mail server holds (`works`) before it is looked at again. */
+export const WORKS_HOLDS_MS = 5 * 60_000;
+
+/** What the mailer needs of nodemailer's transport; `verify` connects and signs in, without sending anything. */
+type Transport = Pick<Transporter, "sendMail"> & { verify?: () => Promise<unknown> };
 
 /**
  * `transport`: for tests (nodemailer's stream transport); by default SMTP to SMTP_URL, made with `opts.createTransport`
@@ -61,8 +75,8 @@ export const SEND_DEADLINE_MS = 45_000;
  */
 export function createMailer(
   cfg: Pick<Config, "SMTP_URL" | "MAIL_FROM">,
-  transport?: Pick<Transporter, "sendMail">,
-  opts: { createTransport?: (o: Record<string, unknown>) => Pick<Transporter, "sendMail">; deadlineMs?: number } = {},
+  transport?: Transport,
+  opts: { createTransport?: (o: Record<string, unknown>) => Transport; deadlineMs?: number } = {},
 ): Mailer {
   if (!cfg.SMTP_URL || !cfg.MAIL_FROM) return NO_MAIL;
   const mailFrom = cfg.MAIL_FROM;
@@ -70,6 +84,10 @@ export function createMailer(
   const smtp = transport ?? (opts.createTransport ?? createTransport)({ url: cfg.SMTP_URL, ...SMTP_TIMEOUTS });
   const address = fromAddress(mailFrom);
   const deadline = opts.deadlineMs ?? SEND_DEADLINE_MS;
+  // Whether the mail server works, as last seen: by an e-mail or by a look.
+  const seen = { works: true, at: -Infinity };
+  const note = (works: boolean) => void Object.assign(seen, { works, at: Date.now() });
+  let looking = false;
   return {
     configured: true,
     send: async (m) => {
@@ -89,9 +107,21 @@ export function createMailer(
           }),
           late,
         ]);
+        note(true);
+      } catch (err) {
+        // The address or the message refused says nothing against the server.
+        if (sendFailure(err, m.to) === "server") note(false);
+        throw err;
       } finally {
         clearTimeout(timer);
       }
+    },
+    works: () => {
+      if (smtp.verify && !looking && Date.now() - seen.at > WORKS_HOLDS_MS) {
+        looking = true;
+        void smtp.verify().then(() => note(true), () => note(false)).finally(() => (looking = false));
+      }
+      return seen.works;
     },
   };
 }
