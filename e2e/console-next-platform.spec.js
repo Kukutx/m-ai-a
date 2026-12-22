@@ -447,7 +447,8 @@ test.describe("how the provider looks after each customer", () => {
     await expect(page.getByRole("link", { name: "Comune di esempio", exact: true })).toHaveCount(0);
     // The list says it too.
     await page.getByRole("radio", { name: "Elenco" }).click();
-    await expect(page.getByRole("row").filter({ hasText: "Unione dei comuni di esempio" })).toContainText("Solo stato");
+    // In its row, or in the line under it when the columns do not all fit.
+    await expect(page.getByRole("table", { name: "Clienti" })).toContainText(/Unione dei comuni di esempio[^:]*Solo stato/);
   });
 
   test("an operator changes it: opening the customer's console to us asks for a code, closing it does not", async ({ page }) => {

@@ -113,13 +113,15 @@ export function DataTable<T>({
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));
   const short = (c: Column<T>) => c !== first && !c.stack;
+  /** In a `fill` table, the room after a column: its share of what the content leaves. */
+  const room = (c: Column<T>) => (spare && c !== beside.at(-1) ? { marginInlineEnd: spare } : undefined);
   /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width, or at a few words where
    *  there is less room (narrower than that, a column leaves the table instead). */
   const content = (c: Column<T>, r: T) => {
-    if (short(c)) return <div className="whitespace-nowrap">{c.cell(r)}</div>;
-    if (c !== first) return <div className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96")}>{c.cell(r)}</div>;
+    if (short(c)) return <div style={room(c)} className="whitespace-nowrap">{c.cell(r)}</div>;
+    if (c !== first) return <div style={room(c)} className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96")}>{c.cell(r)}</div>;
     return (
-      <div data-slot="row-name" style={name ? { minWidth: name } : undefined} className={name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96"}>
+      <div data-slot="row-name" style={{ minWidth: name || undefined, ...room(c) }} className={name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96"}>
         {c.cell(r)}
       </div>
     );
@@ -133,16 +135,14 @@ export function DataTable<T>({
       </ul>
       <div className="hidden @lg/rows:block">
         <div className={cn("rounded-lg border bg-card", !fill && "w-fit max-w-full")}>
-          <Table
-            aria-label={label}
-            style={spare ? ({ "--spare": `${spare}px` } as React.CSSProperties) : undefined}
-            className={fill && spare !== null ? "[&_:is(th,td):not(:last-child)]:pe-[calc(0.75rem+var(--spare,0px))]" : "w-auto"}
-          >
+          <Table aria-label={label} className={fill && spare !== null ? undefined : "w-auto"}>
             <TableHeader>
               <TableRow>
                 {beside.map((c) => (
                   <TableHead key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
-                    {short(c) ? <span className={c.corner ? "sr-only" : "whitespace-nowrap"}>{c.head}</span> : c.head}
+                    <span style={room(c)} className={c.corner ? "sr-only" : short(c) ? "whitespace-nowrap" : undefined}>
+                      {c.head}
+                    </span>
                   </TableHead>
                 ))}
               </TableRow>
@@ -150,7 +150,7 @@ export function DataTable<T>({
             <TableBody>
               {rows.map((r) => (
                 <React.Fragment key={rowKey(r)}>
-                  <TableRow className={cn(moved.size && "border-0 has-[+tr:hover]:bg-muted/50")}>
+                  <TableRow part={moved.size ? "first" : undefined}>
                     {beside.map((c) => (
                       <TableCell key={c.head} className={cn(c.numeric && "text-right", c.corner ? CORNER : short(c) && "w-px")}>
                         {content(c, r)}
@@ -158,8 +158,8 @@ export function DataTable<T>({
                     ))}
                   </TableRow>
                   {moved.size ? (
-                    <TableRow className="[tr:hover+&]:bg-muted/50">
-                      <TableCell colSpan={beside.length} className="pt-0">
+                    <TableRow part="rest">
+                      <TableCell colSpan={beside.length}>
                         {/* Its own words never widen the columns above it (contain). */}
                         <dl className={cn("flex flex-wrap gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (

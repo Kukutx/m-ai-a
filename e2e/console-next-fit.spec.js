@@ -70,7 +70,9 @@ const loose = (page) =>
       heads.forEach((th, i) => {
         if (i === 0 || stacked.includes(th.textContent.trim())) return;
         const cells = [...table.querySelectorAll(`:scope>tbody>tr>td:nth-child(${i + 1})`)];
-        const pad = parseFloat(getComputedStyle(th).paddingLeft) + parseFloat(getComputedStyle(th).paddingRight);
+        // The room shared among the columns of a table of long titles stands after each heading.
+        const shared = th.firstElementChild ? parseFloat(getComputedStyle(th.firstElementChild).marginRight) : 0;
+        const pad = parseFloat(getComputedStyle(th).paddingLeft) + parseFloat(getComputedStyle(th).paddingRight) + shared;
         const need = Math.max(textWidth(th) + pad, ...cells.map((td) => textWidth(td) + pad));
         const width = th.getBoundingClientRect().width;
         if (width > need + 2) out.push(`«${th.textContent.trim()}»: ${Math.round(width)} px for ${Math.round(need)} px`);
