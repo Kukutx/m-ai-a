@@ -251,7 +251,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         { id: tributi.id, name: "Tributi", open: true },
         { id: anagrafe.id, name: "Anagrafe", open: true },
       ]);
-      expect(cfg.languages.it.handoff.teams).toEqual({ pick: "A chi vuoi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" });
+      expect(cfg.languages.it.handoff.teams).toEqual({ pick: "A chi scrivere?", suggested: "Consigliato", unavailable: "Non disponibile ora", any: "Non so" });
       // A site that does not ask first sends every request to the one queue: no choice there.
       expect((await config("direct")).handoff).not.toHaveProperty("teams");
 
@@ -260,7 +260,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const r = await ask(token, conv, "Vorrei parlare con qualcuno per la TARI");
       const card = r.of("handoff.proposed")!.data;
       expect(card).toMatchObject({ proposedTeamId: tributi.id, teams: [{ id: tributi.id, name: "Tributi", open: true }, { id: anagrafe.id, name: "Anagrafe", open: true }] });
-      expect(card.teamTexts).toMatchObject({ pick: "A chi vuoi scrivere?" });
+      expect(card.teamTexts).toMatchObject({ pick: "A chi scrivere?" });
       // Nothing reaches anyone before the visitor chooses.
       expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).handoff).toBeFalsy();
       // The visitor picks the other group.
@@ -346,9 +346,10 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         actor: { id: people.anagrafe.id, name: "Aldo" },
         note: "Chiede della TARI, non di anagrafe",
       });
-      // Still waiting; the visitor is told nothing for a move between queues.
+      // Still waiting, now in that group's queue; the visitor reads where it went (never the note).
       expect(ids(await admin("GET", `/conversations?handoff=waiting&team=${tributi.id}`, undefined, 200))).toEqual([conv]);
-      expect(await visitorConv(token, conv)).not.toHaveProperty("handoffTransfer");
+      expect(await visitorConv(token, conv)).toMatchObject({ handoffTransfer: { team: "Tributi" }, handoffExpiresAt: null });
+      expect(JSON.stringify(await visitorConv(token, conv))).not.toContain("TARI");
       // To the group it is in; to a group that is not there; by someone who cannot reply.
       expect(JSON.stringify(await admin("POST", `/conversations/${conv}/transfer`, { teamId: tributi.id }, 400))).toContain("same_team");
       await admin("POST", `/conversations/${conv}/transfer`, { teamId: "team_nothere" }, 404);
@@ -607,6 +608,33 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
     } finally {
       await online(people.tributi.id, false);
       await online(people.anagrafe.id, false);
+      await contactForm("main", false);
+      await admin("PUT", "/operator-hours", { hours: null }, 200);
+      await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
+      await removeTeams();
+    }
+  });
+
+  it("a waiting request moved to another group waits there with no limit: its first group's limit never ends it, and a contact goes to the new group", async () => {
+    const tributi = await team("Tributi", { contacts: { url: null, phone: "+39 06 1111 2222", email: null }, memberIds: [people.tributi.id] });
+    const anagrafe = await team("Anagrafe", { contacts: { url: null, phone: "+39 06 3333 4444", email: null }, memberIds: [people.anagrafe.id] });
+    await openAllWeek();
+    await contactForm("main", true);
+    await online(people.tributi.id, true);
+    try {
+      // The visitor picks Tributi, someone of which can answer: a wait with a limit.
+      const { token, conv, result } = await waiting("main", tributi.id);
+      expect(result.expiresAt).not.toBeNull();
+      // A person of Tributi moves it to Anagrafe without taking it.
+      await admin("POST", `/conversations/${conv}/transfer`, { teamId: anagrafe.id }, 200, people.tributi.token);
+      expect((await sql`SELECT 1 FROM handoff_waits WHERE conversation_id = ${conv}`).length).toBe(0);
+      expect(await visitorConv(token, conv)).toMatchObject({ handoffTransfer: { team: "Anagrafe" }, handoffExpiresAt: null, handoffEnded: null });
+      // A contact left with no group (the widget sends none under a request passed on): Anagrafe's request, its people.
+      expect(await contact(token, conv, { email: "visitatore@example.org" })).toMatchObject({ contacts: { phone: "+39 06 3333 4444" } });
+      expect((await row(conv)).team_id).toBe(anagrafe.id);
+      expect(await alertRecipients(sql, await row(conv))).toEqual([people.anagrafe.id]);
+    } finally {
+      await online(people.tributi.id, false);
       await contactForm("main", false);
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;

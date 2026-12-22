@@ -640,8 +640,9 @@ function appendForm(d: MessageDeps, wrap: HTMLElement, vm: ViewMessage) {
   const given = d.chat.human.contactGiven ? vm === [...d.chat.messages].reverse().find((m) => m.contacts || formAfter(m.handoff)) : undefined;
   // In the request's language (1.0.54), as its notice; at the limit of a wait, the interface's, as its line.
   const [t, lang] = d.env.in(langOf(vm.handoff));
-  // To the group chosen on the card that led here (1.0.55), when one did.
-  const team = requestOf(d, vm)?.team;
+  // To the group chosen on the card that led here (1.0.55), only under a request not passed on (it makes the request):
+  // under one passed on, or at its limit, none is sent and the server keeps the request's own group, also after a move.
+  const team = vm.handoff?.recorded === false ? vm.handoff.team : undefined;
   const form = contactForm({ env: { ...d.env, t }, lang, client: d.client, chat: d.chat, announce: (text) => d.announce(text), ...(team !== undefined ? { team } : {}) }, vm, given);
   if (form) wrap.appendChild(form);
 }

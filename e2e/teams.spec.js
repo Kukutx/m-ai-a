@@ -7,7 +7,7 @@ import { handoffWidget, openChat } from "./handoff-widget.js";
 // The groups and the word are the organization's: removed after each test, also one that failed, so the other specs
 // see none.
 
-const PICK = "A chi vuoi scrivere?";
+const PICK = "A chi scrivere?";
 const NOTE = "Chiede il certificato di residenza, la TARI è già pagata.";
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 
@@ -121,7 +121,8 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await dialog.getByRole("button", { name: "Trasferisci" }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await call("GET", `/conversations/${id}`)).team?.name).toBe("Anagrafe");
-    // The visitor is not told about a waiting request's move: it still waits, now for the other office.
+    // The visitor reads where it went, and still waits, now for the other office, with no limit.
+    await expect(panel.getByText("La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.")).toBeVisible();
     await expect(panel.locator(".ga-wait")).toBeVisible();
 
     // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the

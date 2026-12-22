@@ -376,7 +376,8 @@ const namedNow = (sql: Sql, tenantId: string, like: string) => sql`
   UNION ALL SELECT id FROM actions WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
-  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
+  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM teams WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
 
 /** The WHERE of a page of the log: the organization and every filter but the search. */
 const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery) => {
