@@ -377,7 +377,11 @@ console.log(`widget ${pkg.version}: loader.js ${kb(loader.outputFiles[0].content
 // card's own-device line, the box emptied with Delete conversation.
 // App 280 KB (2026-12-21): 1.0.55 working value while the night lines land; measured release 244,261 B; the final value is
 // set at the cut.
-const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 280 * 1024, look: 27.5 * 1024 };
+// App 290 KB (2026-12-22, 1.0.55; measured 287,316 B with release 37d1a6b3 and #280, 596 B over 280 KB; loader 21,376 B and
+// 9,091 B gzip, 22 B of gzip left): still the working value, with room for the lines behind it. The growth is features, no
+// library: #265 about 9.6 KB, #280 about 7 KB, #293 and #296 about 17 KB. The final value is set at the cut from the
+// measured bundle.
+const BUDGET = { loader: 21 * 1024, loaderGzip: 8.9 * 1024, app: 290 * 1024, look: 27.5 * 1024 };
 const HASH_GZIP = 8;
 const loaderGzip = Math.max(
   gzipSync(loader.outputFiles[0].contents).length,

@@ -65,6 +65,8 @@ const VIEWER_ROUTES = [
   "GET /v1/admin/evals/{id}",
   "GET /v1/admin/evals/{id}/cases",
   "GET /v1/admin/evals/{id}/runs",
+  // The office's own addresses for requests for a person, and the reminder (1.0.55), as operator hours: no visitor text.
+  "GET /v1/admin/handoff-mail",
   "GET /v1/admin/insights",
   "GET /v1/admin/insights/topics",
   "GET /v1/admin/insights/topics/{id}",
@@ -85,6 +87,10 @@ const VIEWER_ROUTES = [
   "PUT /v1/admin/me/password",
   // The name visitors see when the person answers (1.0.51).
   "PUT /v1/admin/me/public-name",
+  // Available or away for visitors (1.0.55): the person's own state and the team's, no visitor text; a role that does
+  // not answer requests reads answers: false and may not change it (403 cannot_answer).
+  "GET /v1/admin/me/presence",
+  "PUT /v1/admin/me/presence",
   "POST /v1/admin/me/totp",
   "POST /v1/admin/me/totp/confirm",
   "DELETE /v1/admin/me/totp",
@@ -111,6 +117,9 @@ const VIEWER_ROUTES = [
   // The same answers as a CSV file (1.0.52).
   "GET /v1/admin/sources/{id}/answers/export",
   "GET /v1/admin/sources/{id}/documents",
+  // Groups (1.0.55): names, what each handles, hours, contacts and how many are online; no visitor text, members' names
+  // only with config:write.
+  "GET /v1/admin/teams",
   "GET /v1/admin/usage",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
   "GET /v1/admin/usage/export",

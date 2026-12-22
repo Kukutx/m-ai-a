@@ -13,6 +13,7 @@ import {
   ATTACHMENTS_PER_MESSAGE,
   QUESTION_MAX_CHARS,
 } from "./shared.js";
+import { RTL } from "./rtl.js";
 import type { Env, Nav } from "./state.js";
 
 // ------------------------------------------------------------------ speech
@@ -122,6 +123,10 @@ export class Composer {
   readonly input: HTMLTextAreaElement;
   /** Dictation under way. */
   recognition: Recognition | null = null;
+  /** The placeholder is an invitation in a right-to-left language (1.0.54): the empty input reads right to left. */
+  private rtl = false;
+  /** What the footer notice was last drawn from (syncNotice). */
+  private noticeKey = "";
   private dictation: Dictation | null = null;
   /** While listening: the state, the time, discard and keep. */
   private readonly dictBar: HTMLDivElement;
@@ -294,16 +299,22 @@ export class Composer {
 
   /**
    * The footer notice, and the privacy link next to it. While a person of the team has the conversation the AI notice
-   * goes (they answer, not the AI); it comes back when the assistant does (1.0.54). After the first answer CSS keeps both
-   * on one line, the notice cut short (its whole text is still read out).
+   * goes, the assistant's own included (it speaks of AI answers, false while a person writes): the footer says a person
+   * answers; the notice comes back when the assistant does (1.0.54).
    */
   syncNotice() {
     const { cfg, t } = this.d.env;
+    const person = this.d.chat.human.mode === "human";
     // Not set in the console: the widget's own notice, in the visitor's language.
-    const text = this.d.chat.human.mode === "human" ? "" : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
+    const text = person ? t.personFooter : cfg?.assistant.disclaimer?.trim() || (cfg ? t.disclaimerDefault : "");
     const privacy = webUrl(cfg?.theme?.privacyUrl);
+    // Unchanged, nothing is redrawn: the privacy link may have the focus (the settings are read again each minute, 1.0.55).
+    const key = [person, text, privacy, t.privacy, t.newTab].join("\n");
+    if (key === this.noticeKey) return;
+    this.noticeKey = key;
     this.disclaimer.replaceChildren();
-    if (text) this.disclaimer.append(h("span", { class: "ga-disclaimer-text", title: text, text }));
+    // The AI notice's own class only for that notice, not for the line that a person answers.
+    if (text) this.disclaimer.append(h("span", person ? { title: text, text } : { class: "ga-disclaimer-text", title: text, text }));
     if (privacy) {
       if (text) this.disclaimer.append(" ");
       this.disclaimer.append(link(t, privacy, "inline", {}, t.privacy));
@@ -312,12 +323,20 @@ export class Composer {
     this.notesBtn.hidden = this.disclaimer.hidden;
   }
 
-  /** The input's placeholder (and name): dictation, the person handling the chat, or the assistant. */
+  /**
+   * The input's placeholder (and name): dictation, the person handling the chat, an invitation to say what the visitor
+   * needs while their request is left for the team and they have not written since (1.0.54, in its language), or the
+   * assistant.
+   */
   syncPlaceholder() {
     const { cfg, t } = this.d.env;
-    const { human } = this.d.chat;
+    const { human, messages } = this.d.chat;
     const person = human.mode === "human" && human.agentName?.trim() ? t.messagePerson : null;
-    this.input.placeholder = this.recognition ? t.listening : person || cfg?.assistant.placeholder || t.placeholder;
+    let invite = human.left;
+    for (let i = messages.length; invite && i-- && !messages[i]!.handoff; ) if (messages[i]!.role === "user") invite = false;
+    const [need, l] = invite ? this.d.env.in(human.lang) : [];
+    this.rtl = !this.recognition && !person && !!l && RTL.has(l);
+    this.input.placeholder = this.recognition ? t.listening : person || need?.writeNeed || cfg?.assistant.placeholder || t.placeholder;
     this.input.setAttribute("aria-label", this.input.placeholder);
     this.onInput();
   }
@@ -330,6 +349,7 @@ export class Composer {
       input.value = input.value.slice(0, QUESTION_MAX_CHARS);
       this.cutNotice();
     }
+    input.dir = this.rtl && !input.value ? "rtl" : "auto";
     this.fit();
     // Near the limit: how much is left.
     const n = input.value.length;

@@ -219,6 +219,11 @@ export const HandoffConfig = z.object({
   /** Label of the handoff button in the widget (default: localized "Talk to a person"). */
   label: z.string().max(60).nullable(),
   /**
+   * The name of the contact link `url` in the widget (1.0.54), e.g. "Request form"; null: the widget's own ("Contact
+   * page"). Omitted on update: unchanged.
+   */
+  urlLabel: z.string().trim().max(60).nullable().optional(),
+  /**
    * Name visitors see when the person answering has no name of their own (e.g. an API key).
    * null: a localized "Support team". Omitted on update: unchanged.
    */
@@ -259,6 +264,11 @@ export const HandoffContactRequest = z
     email: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactEmail.optional()),
     phone: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactPhone.optional()),
     message: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), ContactMessage.optional()),
+    /**
+     * The group chosen on the card whose answer offered this form (1.0.55), as on POST /handoff: the contact goes to it
+     * (null: the general queue). Absent: no card with groups led here. One the card no longer offers: 409 `team_not_offered`.
+     */
+    teamId: Id.nullable().optional(),
   })
   .refine((c) => !!c.email || !!c.phone, { ...because("an e-mail address or a phone number", "contact_needed"), path: ["email"] });
 export type HandoffContactRequest = z.infer<typeof HandoffContactRequest>;
@@ -359,6 +369,37 @@ export type OutsideHours = z.infer<typeof OutsideHours>;
 const opensSometime = (h: { weekly: Record<string, unknown[]>; exceptions: { ranges: unknown[] }[] }) =>
   Object.values(h.weekly).some((d) => d.length > 0) || h.exceptions.some((e) => e.ranges.length > 0);
 
+/** The week and the exceptions of a schedule, in local time of `timeZone` (operator hours, and a group's own, 1.0.55). */
+const hoursShape = {
+  timeZone: z
+    .string()
+    .max(64)
+    .refine((tz) => isTimeZone(tz), because(TIME_ZONE_HINT, "time_zone"))
+    .overwrite(fixTimeZoneCase),
+  weekly: z.strictObject({
+    mon: DayRanges.default([]),
+    tue: DayRanges.default([]),
+    wed: DayRanges.default([]),
+    thu: DayRanges.default([]),
+    fri: DayRanges.default([]),
+    sat: DayRanges.default([]),
+    sun: DayRanges.default([]),
+  }),
+  /** Days with other hours; the same day twice (two exact dates, or two yearly ones) is refused with `hours_duplicate_date`. */
+  exceptions: z
+    .array(HoursException)
+    .max(MAX_HOURS_EXCEPTIONS)
+    .default([])
+    .superRefine((list, ctx) => {
+      const seen = new Set<string>();
+      list.forEach((e, i) => {
+        const day = exceptionDay(e);
+        if (seen.has(day)) ctx.addIssue({ code: "custom", ...because("each day once", "hours_duplicate_date"), path: [i, "date"] });
+        seen.add(day);
+      });
+    }),
+};
+
 /**
  * When people of the organization answer requests for a person (1.0.47), in local time of `timeZone` (refused with
  * `time_zone` when unknown, stored as given with its letter case corrected: Europe/Rome). One schedule per organization;
@@ -368,33 +409,7 @@ const opensSometime = (h: { weekly: Record<string, unknown[]>; exceptions: { ran
  */
 export const OperatorHours = z
   .strictObject({
-    timeZone: z
-      .string()
-      .max(64)
-      .refine((tz) => isTimeZone(tz), because(TIME_ZONE_HINT, "time_zone"))
-      .overwrite(fixTimeZoneCase),
-    weekly: z.strictObject({
-      mon: DayRanges.default([]),
-      tue: DayRanges.default([]),
-      wed: DayRanges.default([]),
-      thu: DayRanges.default([]),
-      fri: DayRanges.default([]),
-      sat: DayRanges.default([]),
-      sun: DayRanges.default([]),
-    }),
-    /** Days with other hours; the same day twice (two exact dates, or two yearly ones) is refused with `hours_duplicate_date`. */
-    exceptions: z
-      .array(HoursException)
-      .max(MAX_HOURS_EXCEPTIONS)
-      .default([])
-      .superRefine((list, ctx) => {
-        const seen = new Set<string>();
-        list.forEach((e, i) => {
-          const day = exceptionDay(e);
-          if (seen.has(day)) ctx.addIssue({ code: "custom", ...because("each day once", "hours_duplicate_date"), path: [i, "date"] });
-          seen.add(day);
-        });
-      }),
+    ...hoursShape,
     outsideHours: OutsideHours.default("contact"),
     /**
      * `contact` mode: what the visitor reads instead of the handoff confirmation (main text: for visitors whose language
@@ -415,13 +430,202 @@ export const OperatorHoursStatus = z.object({
 });
 export type OperatorHoursStatus = z.infer<typeof OperatorHoursStatus>;
 
-/** GET /v1/admin/operator-hours: the schedule (null = always open) and, with one, its status now. */
-export const OperatorHoursView = z.object({ hours: OperatorHours.nullable(), status: OperatorHoursStatus.nullable() });
+/**
+ * GET /v1/admin/operator-hours: the schedule (null = always open) and, with one, its status now (`status`, the hours'
+ * own) and what visitors are told now (`visitors`, 1.0.55): within the hours, open only while someone who answers in the
+ * Inbox has the console open and is not away.
+ */
+export const OperatorHoursView = z.object({ hours: OperatorHours.nullable(), status: OperatorHoursStatus.nullable(), visitors: OperatorHoursStatus.nullable().optional() });
 export type OperatorHoursView = z.infer<typeof OperatorHoursView>;
 
 /** PUT /v1/admin/operator-hours: the whole schedule, or null for always open. */
 export const OperatorHoursInput = z.object({ hours: OperatorHours.nullable() });
 export type OperatorHoursInput = z.infer<typeof OperatorHoursInput>;
+
+/**
+ * A person's own state for visitors (1.0.55, GET and PUT /v1/admin/me/presence). `away`: they said they are away (since
+ * `awaySince`): they do not count as online, as with their console closed, and still see and answer requests.
+ * `answers`: the caller answers requests (a console user whose role may reply); for others there is nothing to set.
+ * What visitors are told is in the widget's config and, for the general queue, GET /v1/admin/operator-hours `visitors`.
+ */
+export const MyPresence = z.object({ answers: z.boolean(), away: z.boolean(), awaySince: Timestamp.nullable() });
+export type MyPresence = z.infer<typeof MyPresence>;
+
+/** PUT /v1/admin/me/presence: away, or available again. */
+export const MyPresenceInput = z.object({ away: z.boolean() });
+export type MyPresenceInput = z.infer<typeof MyPresenceInput>;
+
+// E-mail to the office when a person waits for the team (1.0.55).
+
+/** At most this many office addresses per organization. */
+export const HANDOFF_MAIL_MAX_ADDRESSES = 10;
+/** The reminder's default delay, in minutes from when the person started waiting. */
+export const DEFAULT_HANDOFF_REMINDER_MINUTES = 15;
+
+const OfficeAddress = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .refine((v) => z.email().safeParse(v).success, because("an e-mail address such as office@example.org", "office_email"));
+
+/**
+ * The office's addresses for requests for a person (1.0.55): one short e-mail when someone starts waiting and nobody who
+ * answers in the Inbox has the console open, or when someone leaves a contact; one reminder when nobody has taken the
+ * request after `reminderMinutes`. The e-mail names the site, the time and a link to the request, never what the person
+ * wrote. No address: nothing is sent (the default).
+ */
+export const HandoffMail = z.object({
+  /** Lower case, each once, in the order given; empty: off. */
+  addresses: z.array(z.string()),
+  /** Minutes from the start of the wait to the one reminder; null: no reminder. */
+  reminderMinutes: z.number().int().nullable(),
+  /** Whether this server can send e-mail (`SMTP_URL`). Without it the addresses are kept and nothing is sent. */
+  mailConfigured: z.boolean(),
+});
+export type HandoffMail = z.infer<typeof HandoffMail>;
+
+/** PUT /v1/admin/handoff-mail: the whole list (empty: off) and the reminder (omitted: unchanged, 15 for a first save). */
+export const HandoffMailInput = z.object({
+  addresses: z
+    .array(OfficeAddress)
+    .max(HANDOFF_MAIL_MAX_ADDRESSES)
+    .transform((list) => [...new Set(list)]),
+  reminderMinutes: z.number().int().min(5).max(240).nullable().optional(),
+});
+export type HandoffMailInput = z.infer<typeof HandoffMailInput>;
+
+/** POST /v1/admin/handoff-mail/test: how many of the saved addresses the mail server accepted the test e-mail for. */
+export const HandoffMailTest = z.object({ sent: z.number().int(), failed: z.number().int() });
+export type HandoffMailTest = z.infer<typeof HandoffMailTest>;
+
+// Groups of people who answer requests (1.0.55): the offices of a public body, the teams of a company. With no group
+// every request is in the general queue, as before; the feature appears with the first group.
+
+/** At most this many groups per organization. */
+export const MAX_TEAMS = 50;
+/** The longest note sent with a request moved to another group. */
+export const TEAM_NOTE_MAX = 500;
+
+/** The word the console uses for groups: `groups` (the default) or `offices` (set by the public-services setup). */
+export const TeamLabel = z.enum(["groups", "offices"]);
+export type TeamLabel = z.infer<typeof TeamLabel>;
+
+/**
+ * A group's own hours (1.0.55): its week and its exceptions, as operator hours have them (same checks). What a request
+ * outside them gets (`outsideHours`, `message`) stays the organization's. Null on the group: the organization's hours.
+ */
+export const TeamHours = z
+  .strictObject(hoursShape)
+  .refine(opensSometime, { ...because("open at least one time range, on a week day or an exception", "hours_never_open"), path: ["weekly"] });
+export type TeamHours = z.infer<typeof TeamHours>;
+
+/**
+ * The contacts a visitor gets when nobody of the group can answer (1.0.55), in place of the assistant's: its page, phone
+ * and e-mail. The e-mail also gets the group's e-mails about waiting requests (in place of the office's addresses).
+ */
+export const TeamContacts = z.strictObject({
+  url: HttpUrl.nullable().default(null),
+  phone: z.string().trim().min(3).max(40).regex(/^\+?[0-9][0-9 ()./-]*$/, "a phone number such as +39 06 1234 5678").nullable().default(null),
+  email: z.string().trim().toLowerCase().pipe(z.email().max(320)).nullable().default(null),
+});
+export type TeamContacts = z.infer<typeof TeamContacts>;
+
+/** Whether someone of a group can answer now: its hours (or the organization's) and its members in the console. */
+export const TeamStatus = z.object({
+  open: z.boolean(),
+  /** When its hours open again; null while open, or not within 400 days. */
+  opensAt: Timestamp.nullable(),
+  /** How many of its members have the console open now. */
+  online: z.number().int(),
+});
+export type TeamStatus = z.infer<typeof TeamStatus>;
+
+export const Team = z.object({
+  id: Id,
+  name: z.string(),
+  /** One sentence on what it handles: the assistant proposes a group from it, and visitors never see it. */
+  description: z.string(),
+  hours: TeamHours.nullable(),
+  contacts: TeamContacts.nullable(),
+  /** Console users in it (those who may reply to visitors). */
+  memberIds: z.array(Id),
+  position: z.number().int(),
+  revision: z.number().int(),
+  updatedAt: Timestamp,
+  status: TeamStatus,
+});
+export type Team = z.infer<typeof Team>;
+
+/**
+ * GET /v1/admin/teams: the word for groups and the groups, in their order; `people`, for those who may change groups,
+ * who may be a member (the people of the organization who may reply to visitors, enabled), by the name the console shows.
+ */
+export const TeamList = z.object({ label: TeamLabel, teams: z.array(Team), people: z.array(z.object({ id: Id, name: z.string() })).optional() });
+export type TeamList = z.infer<typeof TeamList>;
+
+/**
+ * POST /v1/admin/teams and PUT /v1/admin/teams/{id}: a group, whole. A name already used (any letter case) is refused
+ * with 409 `team_name`; a member who cannot reply to visitors, or not of this organization, with 400 `team_member`.
+ */
+export const TeamInput = z
+  .object({
+    name: VisibleLine().min(1).max(60),
+    description: z.string().trim().max(200).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).default(""),
+    hours: TeamHours.nullable().default(null),
+    /** All three empty is the same as null: the assistant's contacts. */
+    contacts: TeamContacts.nullable().default(null),
+    memberIds: z.array(Id).max(500).transform((list) => [...new Set(list)]).default([]),
+  })
+  .extend(EditRevision);
+export type TeamInput = z.infer<typeof TeamInput>;
+
+/** PUT /v1/admin/team-settings: the word for groups. */
+export const TeamSettingsInput = z.object({ label: TeamLabel });
+export type TeamSettingsInput = z.infer<typeof TeamSettingsInput>;
+
+/** PUT /v1/admin/teams/order: the groups' ids, first to last (others keep their place after them). */
+export const TeamOrder = z.object({ ids: z.array(Id).min(1).max(MAX_TEAMS) });
+
+/**
+ * What happened to a request's group (1.0.55), oldest first: `proposed`, the assistant proposed `team` on a card;
+ * `chosen`, the visitor chose `team` (null: the general queue), `proposed` saying whether it was the proposal;
+ * `transferred`, a person (`actor`) moved it from `from` to `team` (null: the general queue) with `note`. Names are as
+ * they were then.
+ */
+export const TeamEvent = z.object({
+  id: Id,
+  kind: z.enum(["proposed", "chosen", "transferred"]),
+  team: z.object({ id: Id, name: z.string() }).nullable(),
+  from: z.object({ id: Id, name: z.string() }).nullable(),
+  /** With `chosen`: the group proposed then, if any. */
+  proposedTeamId: Id.nullable(),
+  actor: z.object({ id: Id.nullable(), name: z.string() }).nullable(),
+  note: z.string().nullable(),
+  at: Timestamp,
+});
+export type TeamEvent = z.infer<typeof TeamEvent>;
+
+/**
+ * POST /v1/admin/conversations/{id}/transfer: the open request goes to group `teamId` (null: the general queue), with a
+ * note the next group reads. Taken by a person, it leaves them and waits in that group's queue, and the visitor reads that
+ * it moved. 409 `not_open` without an open request, 400 `same_team` to its own group.
+ */
+export const TransferInput = z.object({
+  teamId: Id.nullable(),
+  note: z.string().trim().max(TEAM_NOTE_MAX).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")).optional(),
+  /**
+   * As on release: the console user the caller saw handling it (null: nobody). Someone else handles it now: nothing
+   * changes, 409 `already_handled`. Left out: no check.
+   */
+  ifHandledBy: Id.nullable().optional(),
+  /**
+   * The group the caller saw the request in (null: the general queue). Moved meanwhile by someone else: nothing
+   * changes, 409 `changed` with the group it is in now (`team`). Left out: no check.
+   */
+  fromTeamId: Id.nullable().optional(),
+});
+export type TransferInput = z.infer<typeof TransferInput>;
 
 export const DEFAULT_REFUSAL_MESSAGE = "Sorry, I can't help with that. Is there something else I can help you with?";
 export const DEFAULT_SUPPORT_MESSAGE =
@@ -473,6 +677,8 @@ export const AssistantTextVersion = z
     suggestions: z.array(z.string().trim().min(1).max(120)).max(6),
     /** The handoff button (main: `handoff.label`). */
     handoffLabel: z.string().trim().min(1).max(60),
+    /** The name of the contact link (main: `handoff.urlLabel`, 1.0.54). */
+    handoffUrlLabel: z.string().trim().min(1).max(60),
     /** The team's name (main: `handoff.agentName`); the server picks it by the language the visitor writes in. */
     teamName: VisibleLine().min(1).max(80),
     /** Main: `guardrails.refusalMessage` and `.supportMessage`; the server picks them as the team's name. */
@@ -2619,7 +2825,10 @@ export const AdminConversation = z.object({
   waitingSince: Timestamp.nullable().optional(),
   /** The open request was recorded outside the operator hours (1.0.47): nobody could answer it then. Absent otherwise. */
   handoffOutsideHours: z.boolean().optional(),
-  /** What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none. */
+  /**
+   * What the visitor left with the leave-a-contact form (1.0.49) for the latest request; absent: none, or (1.0.54) the
+   * caller may not reply to visitors (as the channel's name and address).
+   */
   handoffContact: HandoffContactLeft.optional(),
   /** How the latest request ended, as the visitor's Conversation says it (1.0.47: also `expired` and `cancelled`); null while waiting, handled or none. */
   handoffEnded: z.enum(["resolved", "released", "expired", "cancelled"]).nullable().optional(),
@@ -2650,6 +2859,19 @@ export const AdminConversation = z.object({
   privacyAcknowledgedAt: Timestamp.nullable().optional(),
   /** The channel the conversation came from (1.0.52); null for a website widget. Its details: GET /v1/admin/conversations/{id}/channel. */
   channel: ChannelMark.nullable().optional(),
+  /** The request's group (1.0.55); null: the general queue. */
+  team: z.object({ id: Id, name: z.string() }).nullable().optional(),
+  /**
+   * 1.0.55, only in the list of waiting requests (`handoff=waiting`) read by a console user: whether the server's alert
+   * about this request goes to the caller (the push alerts' rule: the group's members who may answer it, else everyone
+   * who may). The console's own sound and notification follow it; the count of waiting requests does not.
+   */
+  alertMe: z.boolean().optional(),
+  /**
+   * 1.0.55: true when the request has a group history (GET …/teams): proposed, chosen or moved, kept also after its group,
+   * or every group, was deleted. Absent: none.
+   */
+  hasTeamHistory: z.boolean().optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -4157,6 +4379,8 @@ export const Me = z.object({
    * `page.logoName`) where the organization set none.
    */
   brand: ConsoleBrand.extend({ theme: z.string().optional(), page: SignInPage.optional() }),
+  /** The organization's groups of people who answer requests (1.0.55): the word the console uses for them and how many there are. */
+  teams: z.object({ label: z.enum(["groups", "offices"]), count: z.number().int() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -4670,6 +4894,11 @@ export const RunTrace = z.object({
   handoff: z.boolean(),
   /** The run offered the visitor a person (the Yes/No card, 1.0.47) instead of handing over. Absent otherwise. */
   handoffProposed: z.boolean().optional(),
+  /**
+   * With `handoffProposed` (1.0.54): the offer came while nobody from the team could answer, so the card told the visitor
+   * so and offered to leave the request for the team instead of asking whether to talk to a person. Absent otherwise.
+   */
+  handoffAway: z.literal(true).optional(),
   guardrail: z.object({ kind: GuardrailKind, detail: z.string().nullable() }).nullable(),
   error: z.object({ code: z.string(), message: z.string().nullable() }).nullable(),
   /** Every event except text deltas, with its time from the start of the run. */
@@ -4758,6 +4987,8 @@ export const AssistantTemplate = z.object({
   /** Suggested widget texts. */
   /** Suggested widget settings: the hint message, the help center tabs, attachments (images and files). */
   widget: z.object({ teaser: z.string().nullable(), helpCenter: z.boolean(), attachments: z.boolean() }),
+  /** 1.0.55: the word for groups that Quick setup sets while the organization has none (`offices` for public services). */
+  teams: z.object({ label: TeamLabel }).optional(),
 });
 export type AssistantTemplate = z.infer<typeof AssistantTemplate>;
 
