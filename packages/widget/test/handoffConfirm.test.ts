@@ -1563,7 +1563,7 @@ describe("operator hours (1.0.49)", () => {
       );
       const form = w.$<HTMLFormElement>(".ga-contact-form")!;
       const email = form.querySelector<HTMLInputElement>("input[type=email]")!;
-      const error = form.querySelector<HTMLElement>(".ga-contact-error:not(.ga-contact-field .ga-contact-error)")!;
+      const error = [...form.querySelectorAll<HTMLElement>(".ga-contact-error")].find((e) => !e.closest(".ga-contact-field"))!;
       email.value = "mario.rossi@example.com";
       form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
       await until(() => sent().length === 1 && !error.hidden);
@@ -1879,7 +1879,8 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       release();
       await until(() => w.$(".ga-contact-sent"));
       await tick(80);
-      expect(w.$$(".ga-contact-sent").map((p) => p.textContent)).toEqual([IT.contactFormSent]);
+      // The line of the tab that sent it, naming where the answer goes, once.
+      expect(w.$$(".ga-contact-sent").map((p) => p.textContent)).toEqual([SENT]);
       expect(w.$(".ga-contact-form")).toBeNull();
       expect(w.root.activeElement).toBe(w.$(".ga-contact-sent"));
     });
@@ -1907,7 +1908,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     // A contact left in tab A: the server tells every tab.
     s.update({ ...waiting, handoffContactLeft: true });
     await until(() => b.$(".ga-contact-sent"));
-    expect(b.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+    expect(b.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormLeft);
     expect(b.$(".ga-contact-form")).toBeNull();
   });
 
@@ -2201,7 +2202,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
       form.querySelector<HTMLInputElement>("input[name=email]")!.value = "ada@example.com";
       form.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
       await until(() => w.$(".ga-contact-sent"));
-      expect([w.$(".ga-contact-sent")!.textContent, w.$(".ga-contact-sent")!.getAttribute("lang")]).toEqual([EN.contactFormSent, "en"]);
+      expect([w.$(".ga-contact-sent")!.textContent, w.$(".ga-contact-sent")!.getAttribute("lang")]).toEqual([EN.contactFormSent.replace("{contact}", "ada@example.com"), "en"]);
       // Once the visitor writes, the input asks its usual question again.
       w.type("My passport expired.");
       await until(() => w.$<HTMLTextAreaElement>(".ga-input")!.placeholder !== EN.writeNeed);
@@ -2345,7 +2346,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     document.body.innerHTML = "";
     const again = tab();
     await until(() => again.$(".ga-handoff") && again.$(".ga-contact-sent"));
-    expect(again.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormSent);
+    expect(again.$(".ga-contact-sent")!.textContent).toBe(IT.contactFormLeft);
     expect(again.$(".ga-contact-form")).toBeNull();
     expect([again.waitBar().hidden, again.$(".ga-subtitle")!.textContent]).toEqual([true, IT.handoffRequested]);
   });
