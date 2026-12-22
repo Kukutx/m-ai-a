@@ -893,6 +893,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
     expect(logged.map((l) => JSON.parse(l).msg)).toEqual(["an operator alert was given up"]);
     await close(last.id, ...requests.map((r) => r.id));
+  });
+
   it("sends to a computer whose rest ends while the others of its batch answer", async () => {
     const [anna, bruno] = [await person("anna35@shop.example", "agent"), await person("bruno35@shop.example", "agent")];
     await register(anna.token, browser("http://rests.example:81/anna35").subscription);
