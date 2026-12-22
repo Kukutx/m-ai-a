@@ -727,9 +727,9 @@ export async function pushToDevices(
 }
 
 /** The devices of these people whose console sign-in still lasts; `failing`: something was sent there and nothing ever arrived. */
-export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string; failing: boolean })[]> {
+export async function liveDevices(sql: Tx, tenantId: string, users: string[], idleMinutes: number): Promise<(DeviceRow & { user_id: string; failing?: boolean })[]> {
   if (!users.length) return [];
-  return sql<(DeviceRow & { user_id: string; failing: boolean })[]>`
+  return sql<(DeviceRow & { user_id: string; failing?: boolean })[]>`
     SELECT d.id, d.subscription, d.language, d.created_at, d.user_id, d.tenant_id || ':' || d.user_id AS who,
       d.last_sent_at IS NULL AND d.failures > 0 AS failing
     FROM operator_push_devices d

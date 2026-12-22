@@ -654,7 +654,7 @@ They show as "invited" until their first sign-in, then "active". The **Sign-in**
 For people who may answer requests and have signed in at least once, a line under the status says whether they get alerts with the console closed:
 
 - **on**: at least one of their computers gets the notifications.
-- **off**: none of their computers does. They never turned them on, their browser gives them only while the console is open in a tab, the last ones never arrived, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
+- **off**: none of their computers does. They never turned them on, their browser gives them only while the console is open in a tab, none of those sent there ever arrived, or their sign-in to the console on that computer has ended: they come back by themselves when the person signs in there again.
 
 Each person turns notifications on from their own computer (see [Inbox](#inbox)): you cannot do it for them.
 

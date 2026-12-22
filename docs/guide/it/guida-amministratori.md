@@ -654,7 +654,7 @@ La persona risulta «invitato» fino al primo accesso, poi «attivo». La colonn
 Per chi può rispondere alle richieste e ha già fatto almeno un accesso, sotto lo stato leggi se riceve gli avvisi con la console chiusa:
 
 - **attivi**: almeno un suo computer riceve le notifiche.
-- **non attivi**: nessun suo computer le riceve. Non le ha mai attivate, il suo browser le mostra solo con la console aperta in una scheda, le ultime non sono mai arrivate, oppure il suo accesso alla console su quel computer è finito: tornano da sole quando accede di nuovo lì.
+- **non attivi**: nessun suo computer le riceve. Non le ha mai attivate, il suo browser le mostra solo con la console aperta in una scheda, quelle inviate non sono mai arrivate, oppure il suo accesso alla console su quel computer è finito: tornano da sole quando accede di nuovo lì.
 
 Ognuno attiva le notifiche dal proprio computer (vedi [Richieste all'operatore](#richieste-alloperatore)): non puoi farlo tu per lui.
 
