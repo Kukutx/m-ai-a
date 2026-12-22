@@ -68,6 +68,11 @@ export default {
     availableUntil: "Një person nga ekipi është i disponueshëm deri në orën {time}.",
     handoffRecorded: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion {when} dhe do t'ju përgjigjet këtu.",
     handoffRecordedSoon: "Ia përcolla kërkesën tuaj ekipit. Për momentin nuk ka askënd të disponueshëm. Ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
+    handoffTo: {
+      sent: "E kam përcjellë kërkesën tuaj te: {team}. Do t'ju përgjigjen sa më shpejt të jetë e mundur.",
+      back: "E kam përcjellë kërkesën tuaj te: {team}. Për momentin nuk ka askënd të disponueshëm: do të jenë sërish në dispozicion {when} dhe do t'ju përgjigjen këtu.",
+      soon: "E kam përcjellë kërkesën tuaj te: {team}. Për momentin nuk ka askënd të disponueshëm. Do t'ju përgjigjen këtu kur dikush të jetë i disponueshëm.",
+    },
     when: {
       at: { today: "sot në orën {time}", tomorrow: "nesër në orën {time}", weekday: "{weekday} në orën {time}", date: "{weekday}, më {date}, në orën {time}" },
     },
@@ -119,6 +124,10 @@ export default {
       released: "Asistenti po ju përgjigjet përsëri. Kërkesa juaj mbetet në radhë: një operator mund t'ju përgjigjet ende këtu.",
       moved: "Kërkesa juaj iu kalua: {team}. Do t'ju përgjigjen këtu sa më shpejt.",
       movedQueue: "Kërkesa juaj iu kalua një personi tjetër të ekipit. Do t'ju përgjigjen këtu sa më shpejt.",
+      movedBack: "Kërkesa juaj iu kalua: {team}. Për momentin nuk ka askënd të disponueshëm: do të jenë sërish në dispozicion {when} dhe do t'ju përgjigjen këtu.",
+      movedSoon: "Kërkesa juaj iu kalua: {team}. Për momentin nuk ka askënd të disponueshëm. Do t'ju përgjigjen këtu kur dikush të jetë i disponueshëm.",
+      movedQueueBack: "Kërkesa juaj iu kalua ekipit. Për momentin nuk ka askënd të disponueshëm: ekipi do të jetë sërish në dispozicion {when} dhe do t'ju përgjigjet këtu.",
+      movedQueueSoon: "Kërkesa juaj iu kalua ekipit. Për momentin nuk ka askënd të disponueshëm. Ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
       cancelled: "E anuluat kërkesën.",
       offerNo: "Zgjodhët të vazhdoni me asistentin.",
       contactPage: "Faqja e kontakteve",

@@ -17,7 +17,7 @@ import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
-import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
+import { hoursForTeam, offeredTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
 import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
@@ -154,7 +154,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
       const hours = team?.hours ?? null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
-      const groups = handoff.enabled && handoff.confirm ? await listTeams(s.sql, widget.tenant_id) : [];
+      const groups = handoff.enabled ? await offeredTeams(s.sql, assistant) : [];
       const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
       // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
       // button never say the team is away while the card offers a group that is there. When none is, a return time only
@@ -170,6 +170,15 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : null;
       const recorded = !!team?.recorded || groupOpen;
+      // When each group closed by its hours is back (1.0.56), in language `l`: for a request left to it, which reads no
+      // other destination's hours.
+      const back = (l: string) => {
+        const closed = groups.flatMap((g) => {
+          const state = groupsNow?.get(g.id);
+          return state?.opensAt ? [[g.name, availabilityText({ open: false, opensAt: new Date(state.opensAt), closesAt: null }, hoursForTeam(g, hours)!.timeZone, l, now, address)]] : [];
+        });
+        return closed.length ? { back: Object.fromEntries(closed) as Record<string, string> } : {};
+      };
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
@@ -177,7 +186,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
+                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: { ...messages(l, address).teamCard, ...back(l) } } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
