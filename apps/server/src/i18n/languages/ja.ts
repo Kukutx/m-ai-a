@@ -40,6 +40,12 @@ export default {
     lawStep: "法令を読んでいます",
     lawNotRead: "回答の一部が根拠とした法令の現行条文を読めなかったため、その部分を省きました。",
     lawNotReadLink: "条文はこちらで読めます: {link}",
+    listTotals: {
+      title: "サイトの一覧",
+      intro: "サイトの各一覧に現在ある項目の数（公開されている項目から数えたもの）:",
+      current: "うち{count}件は開催中または本日以降に予定",
+      atLeast: "{count}件以上",
+    },
     quotesModeNotice: "現在は、サイトのページを要約せずにそのまま引用してお答えしています。",
     handoffCard: {
       question: "担当者と話しますか？",

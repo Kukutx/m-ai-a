@@ -64,6 +64,12 @@ export interface Messages {
   /** Added after lawNotRead when an article was read: its link, `{link}`. */
   lawNotReadLink: string;
   /**
+   * The totals of the site's lists (knowledge/listings.ts), as a source of an answer to «how many are there?», in the
+   * site's language: its title (shown under the answer), its first line, what an event list adds (`{count}` events on
+   * now or later) and a list read only in part (`{count}` items at least).
+   */
+  listTotals: { title: string; intro: string; current: string; atLeast: string };
+  /**
    * Shown on the start screen while answers come only as quotes (no language model answers): they are passages of
    * the sources, not a written summary. Sent to clients in the public config (`languages[L].quotesNotice`).
    */

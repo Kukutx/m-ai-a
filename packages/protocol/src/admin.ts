@@ -821,7 +821,9 @@ export const MUNICIPAL_LAW_ARTICLES: readonly LawArticleRef[] = [
   { topic: "Accesso ai documenti amministrativi: chi ne ha diritto", ref: "urn:nir:stato:legge:1990-08-07;241~art22" },
   { topic: "Accesso ai documenti amministrativi: come si chiede, tempi e ricorsi", ref: "urn:nir:stato:legge:1990-08-07;241~art25" },
   { topic: "Silenzio assenso: quando una domanda si intende accolta se il Comune non risponde", ref: "urn:nir:stato:legge:1990-08-07;241~art20" },
-  { topic: "Accesso civico e accesso civico generalizzato (FOIA)", ref: "urn:nir:stato:decreto.legislativo:2013-03-14;33~art5" },
+  // Environmental information has its own law, wider than the general right of access: listed first, so that it is read first.
+  { topic: "Informazione ambientale (aria, acqua, rifiuti, inquinamento): chiunque può chiederla, senza dichiarare un interesse", ref: "urn:nir:stato:decreto.legislativo:2005-08-19;195~art3" },
+  { topic: "Accesso civico e accesso civico generalizzato (FOIA) a dati e documenti non ambientali", ref: "urn:nir:stato:decreto.legislativo:2013-03-14;33~art5" },
   { topic: "Multe: pagamento ridotto entro 5 giorni", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art202" },
   { topic: "Ricorso al prefetto contro una multa", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art203" },
   { topic: "Ricorso al giudice di pace contro una multa", ref: "urn:nir:stato:decreto.legislativo:1992-04-30;285~art204bis" },

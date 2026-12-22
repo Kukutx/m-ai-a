@@ -105,8 +105,9 @@ export interface SourcePassage {
   /**
    * An article of a national law read from the country's database of laws (1.0.54, read_law_article): which act and
    * article, and which commi the passage holds (`whole`: all of them). The answer check compares the answer with it.
+   * `asked`: the commi asked, when only some were (1.0.55): kept with the citation, so a follow-up reads them again.
    */
-  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean } | undefined;
+  law?: { provider: string; actKey: string; article: string; commi: string[]; whole: boolean; asked?: string[] | undefined } | undefined;
   /** Cosine similarity (0-1) to the question, when the vector search found the passage. */
   similarity?: number | undefined;
   /**
