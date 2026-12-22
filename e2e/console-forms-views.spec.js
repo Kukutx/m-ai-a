@@ -1079,7 +1079,8 @@ test("the widgets list keeps each address whole and its rows' actions in line, p
       }, origins);
       expect(split, `${width} px`).toEqual([]);
       if (width >= 1440) {
-        const lefts = (id) => page.locator(`tr[data-widget="${id}"] td.row .row-act`).evaluateAll((bs) => bs.slice(0, 3).map((b) => Math.round(b.getBoundingClientRect().left)));
+        // Every action of the row, «⋯» included, at the same place in both rows (left and right edges).
+        const lefts = (id) => page.locator(`tr[data-widget="${id}"] td.row .btn`).evaluateAll((bs) => bs.map((b) => [Math.round(b.getBoundingClientRect().left), Math.round(b.getBoundingClientRect().right)]));
         await expect(page.locator(`tr[data-widget="${paused.id}"]`).getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
         expect(await lefts(paused.id), `${width} px`).toEqual(await lefts(running.id));
       }
