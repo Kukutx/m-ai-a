@@ -1372,11 +1372,13 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     // The style the widget shows: the API gives it also for widgets saved without one (with a picture, the welcome page),
     // and Save sends the one chosen, so a picture left in the hidden field never brings the welcome page back.
     welcomeStyle: choice([["bubble", tx("Welcome message")], ["hero", tx("Welcome page")]], t.welcomeStyle === "hero" ? "hero" : "bubble"),
-    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" keeps it:
-    // its own choice, which a later default does not change. One name for the one behaviour, so one of the two is offered.
+    // Empty: the widget's default, a new conversation (1.0.54; asking until 1.0.53). A widget saved with "new" shows it
+    // and keeps it: its own choice, which a later default does not change. Both are named for what they do; the hint
+    // under the field says which of them follows the default (resumeField).
     resumeConversation: choice(
       [
-        t.resumeConversation === "new" ? ["new", tx("New conversation")] : ["", tx("New conversation")],
+        ["", tx("New conversation")],
+        ...(t.resumeConversation === "new" ? [["new", tx("New conversation, always")]] : []),
         ["ask", tx("Ask whether to continue")],
         ["continue", tx("Continue the conversation")],
       ],
@@ -1545,6 +1547,22 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.font.addEventListener("change", syncFont);
   syncFont();
+  // What a visitor coming back finds; the hint says which choice follows the installation's default if it changes later.
+  const resumeField = field(
+    tx("When the chat is opened again"),
+    f.resumeConversation,
+    null,
+    tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
+  );
+  const RESUME_HINTS = () => ({
+    "": tx("The default: if it changes, this widget follows it."),
+    new: tx("Chosen for this widget: it stays if the default changes."),
+    ask: tx("For shared computers: ask, or start a new one."),
+    continue: tx("For shared computers: ask, or start a new one."),
+  });
+  const syncResume = () => setHint(resumeField, RESUME_HINTS()[f.resumeConversation.value] ?? null);
+  f.resumeConversation.addEventListener("change", syncResume);
+  syncResume();
   // Keeping a conversation on the visitor's device (1.0.49): only with "Only in the open tab", the days only when on.
   const keepDaysField = field(tx("Days kept on the device"), f.keepDays, tx("From 1 to 30 days. The chat's menu shows the end date."));
   const keepBox = h(
@@ -1657,7 +1675,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const msg = h("div");
   // Pause and Resume, at the top of General (they act at once, apart from Save): drawn once showNotice exists.
   const pauseSlot = h("div");
-  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
+  const cats = widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section });
   const form = h(
     "form",
     {
@@ -1845,7 +1863,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
  * first, the settings most never change under «Advanced settings» at its end, closed; one short line under a field and
  * the details behind the «?» after its label. A category's hints stay whole (`fullHelp`): they are one line each.
  */
-function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
+function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fontStackField, resumeField, keepBox, teaserHelp, placementHelp, pauseSlot, section }) {
   const toTexts = h("button", { type: "button", class: "btn small", text: tx("Open Texts for visitors"), onclick: () => cats.select("texts", true) });
   const embed = h("div", { class: "sf-embed" });
   // The accent colour says what the chat does with it right under the field, in the field (so the row stays level).
@@ -2073,12 +2091,7 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
           narrow(field(tx("Where the conversation is kept"), f.storage, tx("In the browser: kept after closing it. Only in the open tab: for shared computers."), tx("The conversation is forgotten when the visitor closes the tab, so on shared computers, as in libraries and at public counters, the next person does not see it."))),
           keepBox,
           row(
-            field(
-              tx("When the chat is opened again"),
-              f.resumeConversation,
-              tx("For shared computers: ask, or start a new one."),
-              tx("Whoever opens the chat next does not see the previous conversation until they choose to continue it. If the chat stays open while changing page, the conversation continues."),
-            ),
+            resumeField,
             field(
               tx("New conversation after inactivity (optional)"),
               unit(f.resumeAfterMinutes, tx("minutes")),

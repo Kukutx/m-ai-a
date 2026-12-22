@@ -21,8 +21,8 @@
   acknowledgement's «Also ask before» say what the visitor can do or what waits, instead of sending the administrator
   to the data protection officer. No default changes.
 - **Widget and assistant editors: clearer words.** The hints of «Who can use the assistant» and «Font» describe the
-  option chosen; the default of «When the chat is opened again» and a widget's own «new» are both «New conversation»,
-  one of them offered; the assistant's time zone is picked from a list; a knowledge source's access reads «Everyone»
+  option chosen; «When the chat is opened again» says under it whether the choice follows the default if that changes
+  («New conversation») or stays («New conversation, always»); the assistant's time zone is picked from a list; a knowledge source's access reads «Everyone»
   or «Anyone signed in», not «public»; «Change note (optional)» says in its hint what to write and is not offered on a
   new assistant. Italian: the icon's default «Predefinita», the masking tick «Oscura i dati personali», examples
   starting «es.».

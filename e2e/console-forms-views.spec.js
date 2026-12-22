@@ -602,8 +602,8 @@ async function toastOnTop(page, text) {
 // The toast «… saved at …» stays above the readiness check that opens after the save (RF-19), for a widget and for an
 // assistant whose widget is not ready; each in a browser of its own, as the check opens once for the same items.
 // RF-18: on a phone the categories are one row that scrolls sideways; the side with more of them fades out (the console's
-// one rule for such rows, lib/edgeFade.js, as the Inbox's views), on both sides at once too, and the chosen category is
-// in sight clear of the fade. The text and the gaps stay as they are.
+// one rule for such rows, lib/edgeFade.js, as the Inbox's views, in place of the fade of 1.0.55), on both sides at once
+// too, and the chosen category is in sight clear of the fade. The text and the gaps stay as they are.
 test("the editor's categories on a phone: the row scrolls, fades where it goes on, and keeps the chosen one in sight", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await signIn(page, { lang: "it" });

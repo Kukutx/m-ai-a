@@ -198,6 +198,3 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
    room and one on a phone; a long list scrolls inside the card. */
 .team-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr));gap:6px 16px;max-height:16rem;overflow-y:auto;padding-inline-start:28px}
 .team-picks[hidden]{display:none}
-/* The categories' row of a settings form, on a phone (lib/sections.js): the console's fade for a row that scrolls
-   sideways (lib/edgeFade.js) on both sides at once too, where admin.css's .sf-nav.more-start.more-end of 1.0.55 would win. */
-.sf-nav.edge-fade:is(.more-start,.more-end){-webkit-mask-image:var(--fade);mask-image:var(--fade)}

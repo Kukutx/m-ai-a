@@ -1092,10 +1092,6 @@ td.row .btn.row-more>.icon{margin-block:-1px}
   .sf-peek,.sf-aside>.sf-aside-close{display:none}
   .sf-group,.sf-panel fieldset.lang-group{padding:var(--space-4)}
   .sf-tab{width:auto;white-space:nowrap}
-  /* More categories past an edge of the row: that edge fades out (lib/sections.js sets the classes). */
-  .sf-nav.more-end{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
-  .sf-nav.more-start{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
-  .sf-nav.more-start.more-end{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
   .sf-main{overflow:visible;padding:var(--space-4) var(--space-4) var(--space-6)}
   .sf-aside,.sf.peek>.sf-aside{position:static;width:auto;box-shadow:none;max-height:none;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr}
   .sf-aside:has(>.pv){display:flex}
