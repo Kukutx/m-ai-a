@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ audit log
 import { allowed } from "../lib/auth.js";
-import { actionLabel, RESOURCES } from "../lib/auditLabels.js";
+import { actionLabel, knownAction, RESOURCES } from "../lib/auditLabels.js";
 import { tx } from "../lib/i18n.js";
 import { api, busy, errorNotice, fmtDate, h, headRow, modal, helpLine } from "../lib/ui.js";
 
@@ -33,6 +33,9 @@ const targetName = (e, names) => {
 const targetType = (e) => RESOURCES[e.target.type] ?? null;
 const actorName = (a) => a.name ?? (a.type === "system" ? tx("System") : (a.id ?? a.type));
 
+/** Requests a search by name makes at most before it stops and offers «Load more» (each reads a bounded part of the log). */
+const SEARCH_READS = 20;
+
 export async function auditLog(main) {
   const table = h("tbody");
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
@@ -47,7 +50,8 @@ export async function auditLog(main) {
   );
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
-  const filter = h("input", { type: "search", placeholder: tx("Filter by the ID of what was changed"), "aria-label": tx("ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const card = h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
@@ -81,9 +85,10 @@ export async function auditLog(main) {
   const query = () => {
     const p = new URLSearchParams({ limit: "100" });
     const q = filter.value.trim();
-    // A dotted name ("keys.create") is an action; anything else is the ID of what was changed.
-    if (q && !kind.value && /^[a-z][a-z-]*(\.[a-z-]+)?$/.test(q)) p.set("action", q);
-    else if (q) p.set("targetId", q);
+    // An action's code ("keys.create") is that action; anything else, the name or the ID of what was changed (the server
+    // finds it as named now or as sent with the change).
+    if (q && !kind.value && knownAction(q)) p.set("action", q);
+    else if (q) p.set("q", q);
     if (kind.value) p.set("action", kind.value);
     // Whole days in this browser's time zone.
     if (from.value) p.set("from", new Date(`${from.value}T00:00:00`).toISOString());
@@ -98,10 +103,10 @@ export async function auditLog(main) {
       "tr",
       {},
       h("td", { class: "small", text: fmtDate(e.at) }),
-      h("td", {}, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
+      h("td", { "data-label": tx("Action") }, h("span", { class: "badge", text: actionLabel(e.action) }), e.status >= 400 ? h("span", { class: "badge warn", text: tx("not done") }) : null),
       // The name when it is known, else what kind of thing it is: the ID is in Details.
-      h("td", { class: "small" }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
-      h("td", { class: "small", dir: "auto", text: actorName(e.actor) }),
+      h("td", { class: "small", "data-label": tx("What") }, name ? h("div", { dir: "auto", text: name }) : type ? h("div", { class: "muted", text: type }) : "—"),
+      h("td", { class: "small", dir: "auto", "data-label": tx("By"), text: actorName(e.actor) }),
       h(
         "td",
         { class: "row" },
@@ -121,19 +126,31 @@ export async function auditLog(main) {
     if (reset) cursor = null;
     const p = query();
     if (cursor && !reset) p.set("cursor", cursor);
+    card.setAttribute("aria-busy", "true");
     try {
-      const page = await api("GET", `/audit-log?${p}`);
+      let page = await api("GET", `/audit-log?${p}`);
+      // A search reads a bounded part of the log per request: one that found nothing there goes on by itself, saying so.
+      for (let reads = 1; !page.items.length && page.nextCursor && reads < SEARCH_READS && mine === seq; reads++) {
+        if (reads === 1) status.replaceChildren(h("p", { class: "muted", role: "status", text: tx("Searching…") }));
+        p.set("cursor", page.nextCursor);
+        page = await api("GET", `/audit-log?${p}`);
+      }
       if (mine !== seq) return;
       await learnNames(page.items);
       if (mine !== seq) return;
       status.replaceChildren();
       if (reset) table.replaceChildren();
+      table.querySelector("tr.empty")?.remove();
       table.append(...page.items.map(row));
       cursor = page.nextCursor;
       more.hidden = !cursor;
-      if (!table.children.length) table.append(h("tr", {}, h("td", { colspan: 5, class: "muted", text: tx("No entries.") })));
+      // Not «No entries» while older entries are still to be searched.
+      const none = cursor ? tx("Nothing found in the most recent entries. Load more to search further back.") : tx("No entries.");
+      if (!table.children.length) table.append(h("tr", { class: "empty" }, h("td", { colspan: 5, class: "muted", text: none })));
     } catch (err) {
       if (mine === seq) status.replaceChildren(errorNotice(err));
+    } finally {
+      if (mine === seq) card.removeAttribute("aria-busy");
     }
   };
   more.onclick = (e) => busy(e.currentTarget, () => load(false));
@@ -156,7 +173,7 @@ export async function auditLog(main) {
       filter,
     ),
     status,
-    h("div", { class: "card" }, h("table", {}, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
+    card,
   );
   await load(true);
 }

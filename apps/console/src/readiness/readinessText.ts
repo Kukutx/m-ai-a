@@ -23,6 +23,7 @@ export const CHECK_TITLES: Record<string, string> = {
   paused: msg("The chat is not paused"),
   model_expiry: msg("End dates of the AI models"),
   output_marking: msg("Answers marked as AI-generated"),
+  official_sources: msg("Official websites can be searched"),
   quality_tests: msg("Quality tests passed"),
   assistant_languages: msg("The assistant's texts in other languages"),
   widget_languages: msg("The widget's texts in other languages"),
@@ -237,6 +238,15 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(w, p.models));
     case "output_marking:ok":
       return t("Every model that may write the answers marks them as AI-generated.");
+    case "official_sources:no_search_model":
+      return t(
+        "The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.",
+        str(p.alias),
+      );
+    case "official_sources:private":
+      return t("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", str(p.alias));
+    case "official_sources:ok":
+      return t("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite":
       return t("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run":

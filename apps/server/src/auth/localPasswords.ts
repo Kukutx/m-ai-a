@@ -23,6 +23,7 @@ import type { Sql } from "../db/pool.js";
 import { recordAudit } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
 import { conflictBecause } from "../lib/errors.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { mailText } from "./mailTexts.js";
@@ -135,7 +136,8 @@ export async function passwordsTurnedOff(s: Services, tenantId: string, route: s
   const at = new Date();
   inBackground(s.log, "passwords-off notice", async () => {
     const zone = await teamTimeZone(s.sql, tenantId);
-    for (const o of owners) await trySend(s.mailer, s.log, "passwords-off", { to: o.email, ...mailText({ kind: "passwords-off", organisation: o.name, at, zone }) });
+    const organisation = owners[0] ? await organizationForPeople(s.sql, { id: tenantId, name: owners[0].name }, !!s.cfg.PLATFORM_ADMIN_TOKEN) : "";
+    for (const o of owners) await trySend(s.mailer, s.log, "passwords-off", { to: o.email, ...mailText({ kind: "passwords-off", organisation, at, zone }) });
   });
 }
 

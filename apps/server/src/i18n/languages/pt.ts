@@ -8,7 +8,7 @@ export default {
   messages: {
     extractiveIntro: "Veja o que encontrei na documentação:",
     extractiveNothing:
-      "Não encontrei nada sobre isso na documentação que posso consultar. Tente reformular a pergunta ou entre em contato com a equipe de atendimento.",
+      "Não encontrei nada sobre isso na documentação que posso consultar. Pode ajudar reformular a pergunta ou entrar em contato com a equipe de atendimento.",
     refusal: "Desculpe, não posso ajudar com essa solicitação.",
     failed: {
       model_error: "O serviço de IA está temporariamente indisponível. Tente novamente em instantes.",
@@ -30,11 +30,16 @@ export default {
     draftNothingNew: "O visitante não escreveu nada desde a última resposta da equipe.",
     draftFailed: "O modelo não retornou um rascunho. Tente novamente ou verifique o modelo em Modelos de IA.",
     teamName: "Equipe de atendimento",
+    searchStep: "Pesquisando na base de conhecimento",
+    pageStep: "Lendo a página",
+    handoffStep: "Contatando a equipe",
+    playbookStep: "Consultando o guia",
+    memoryStep: "Memória atualizada",
     officialStep: "Consultando sites oficiais",
     officialNotOnSite: "Esta informação não está no site: eu a peguei no site {source} ({link}).",
     lawStep: "Lendo a norma",
     lawNotRead: "Não consegui ler o texto em vigor da norma em que se baseava uma parte da resposta, por isso a retirei.",
-    lawNotReadLink: "Pode ler o artigo aqui: {link}",
+    lawNotReadLink: "O artigo está disponível aqui: {link}",
     quotesModeNotice: "O assistente responde com trechos das suas fontes, sem escrever um resumo.",
     handoffCard: {
       question: "Quer falar com uma pessoa?",
@@ -60,6 +65,7 @@ export default {
     answersOnlyIn: "Respondo apenas em {languages}.",
     languageInList: "{language}",
     officialIn: "Texto oficial em {language}: {refs}",
+    pdfPage: "Página {n}",
     channel: {
       privacy: "Aviso de privacidade: {url}",
       failed: "Não foi possível concluir a resposta. Envie sua pergunta novamente.",

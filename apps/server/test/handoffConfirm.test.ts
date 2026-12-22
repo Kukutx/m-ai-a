@@ -47,12 +47,12 @@ const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.comune.example";
 const HANDOFF = { enabled: true, message: "Un operatore ti risponderà al più presto.", url: "https://www.comune.example/contatti", label: null };
 const IT = {
-  question: "Vuoi parlare con un operatore?",
+  question: "Parlare con un operatore?",
   line: "La richiesta arriva al personale dell'ufficio.",
-  yes: "Sì, parla con un operatore",
-  no: "No, continua con l'assistente",
+  yes: "Sì, parlare con un operatore",
+  no: "No, continuare con l'assistente",
   cancel: "Annulla la richiesta",
-  busy: "In questo momento gli operatori sono tutti occupati. Puoi continuare a scrivere qui all'assistente.",
+  busy: "In questo momento gli operatori sono tutti occupati. È possibile continuare a scrivere qui all'assistente.",
 };
 
 /**
@@ -261,7 +261,8 @@ describe.skipIf(!DB)("asking before a handoff, and the limit on a wait (postgres
     other = createSql(DB!, 4);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0" });
+    // Every request for a person here comes from one address: the limit per address (visitorRotation.test.ts) stays out of the way.
+    const c = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", DEFAULT_DAILY_TOKEN_BUDGET: "0", HANDOFFS_PER_HOUR_IP: "10000" });
     const models = new ModelRegistry(
       { deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], quotes: ["extractive"] } },
       { onHelperUsage: (d, i, o) => noteHelperUsage(d, i, o), onFailover: (from, err, h) => noteFailover(from, err, h ? "helper" : "answer") },

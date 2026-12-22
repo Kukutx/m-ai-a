@@ -4,6 +4,7 @@ import type { Sql } from "../db/pool.js";
 import { cut } from "../mcp/approval.js";
 import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
+import { answerInPhrase, type AnswerIn } from "./answerIn.js";
 import { digestOf } from "./inputs.js";
 import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
@@ -157,8 +158,8 @@ export const handoffToolFor = (confirm: boolean): ToolDef => (confirm ? proposeT
  * to the team, so the model must not say so, nor repeat the question. Anything else it writes is in the question's
  * language (`answerIn`, when known).
  */
-export function proposalResult(answerIn: string | undefined): string {
-  const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
+export function proposalResult(answerIn: AnswerIn | undefined): string {
+  const language = answerInPhrase(answerIn);
   return (
     "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
     "do not say that the team was notified or that someone will reply, and do not repeat the card's question. " +
@@ -178,12 +179,13 @@ export type HandoffOutcome = Pick<HandoffResult, "message" | "url" | "available"
  * while nobody is `available`, it must not promise a quick reply. The form with a message and a link is the same as
  * `{ message, url }`.
  */
-export function handoffResult(r: HandoffOutcome, answerIn: string | undefined, foreign?: boolean): string;
-export function handoffResult(message: string, url: string | null, answerIn: string | undefined, foreign?: boolean): string;
-export function handoffResult(...args: [HandoffOutcome, string | undefined, boolean?] | [string, string | null, string | undefined, boolean?]): string {
-  const [r, answerIn, foreign = false] = typeof args[0] === "string" ? [{ message: args[0], url: args[1] ?? null }, args[2], args[3]] : [args[0], args[1] as string | undefined, args[2] as boolean | undefined];
+export function handoffResult(r: HandoffOutcome, answerIn: AnswerIn | undefined, foreign?: boolean): string;
+export function handoffResult(message: string, url: string | null, answerIn: AnswerIn | undefined, foreign?: boolean): string;
+export function handoffResult(...args: [HandoffOutcome, AnswerIn | undefined, boolean?] | [string, string | null, AnswerIn | undefined, boolean?]): string {
+  const [r, answerIn, foreign = false] =
+    typeof args[0] === "string" ? [{ message: args[0], url: args[1] ?? null }, args[2] as AnswerIn | undefined, args[3]] : [args[0], args[1] as AnswerIn | undefined, args[2] as boolean | undefined];
   const { message, url } = r;
-  const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
+  const language = answerInPhrase(answerIn);
   if (r.recorded === false)
     return (
       `Nobody from the team is available now (outside the organization's hours), so the request was NOT passed on. The user already sees this in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +

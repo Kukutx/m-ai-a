@@ -145,6 +145,7 @@ const TITLES = () => ({
   paused: tx("The chat is not paused"),
   model_expiry: tx("End dates of the AI models"),
   output_marking: tx("Answers marked as AI-generated"),
+  official_sources: tx("Official websites can be searched"),
   quality_tests: tx("Quality tests passed"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
@@ -353,6 +354,9 @@ function describe(item) {
     case "output_marking:none": return tx("Some models that may write the answers do not mark them as AI-generated: {0}. The AI Act (art. 50(2)) asks for a machine-readable mark on generated answers: use models, or a model server, that mark them.", markingList(p.models));
     case "output_marking:not_stated": return tx("It is not stated how these models mark their answers as AI-generated: {0}. State it with Edit under AI models; for the server's configuration, whoever runs the server states it there.", markingList(p.models));
     case "output_marking:ok": return tx("Every model that may write the answers marks them as AI-generated.");
+    case "official_sources:no_search_model": return tx("The assistant may search official websites, but no AI model of \"{0}\" has a web search (today only Anthropic's own API has one; AWS Bedrock and OpenAI-compatible servers do not), so its answers never check them. Connect a model that has one, or turn the official websites off for this assistant.", p.alias);
+    case "official_sources:private": return tx("The assistant keeps its data private (\"{0}\"), so it never searches official websites: the search words would reach a search engine. Turn the official websites off for this assistant.", p.alias);
+    case "official_sources:ok": return tx("A model of the assistant searches the official websites when its knowledge does not answer.");
     case "quality_tests:no_suite": return tx("This assistant has no quality test. Add the questions visitors ask, with the expected answers, and run them.");
     case "quality_tests:never_run": return tx("The test \"{0}\" has never been run.", p.suite);
     case "quality_tests:running": return tx("The test \"{0}\" is running.", p.suite);
@@ -581,5 +585,6 @@ export async function showReadinessIfOpen({ widgetId, assistantId, page = curren
     box.append(readinessPanel(r, reload));
     body.append(box);
   }
-  modal(open.length > 1 ? tx("Readiness check") : tx("Readiness of {0}", open[0].widgetName), body, { wide: true });
+  // One widget: its name under the title, as in the Sites page's other dialogs.
+  modal(tx("Readiness check"), body, { wide: true, subtitle: open.length > 1 ? null : open[0].widgetName });
 }

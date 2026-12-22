@@ -41,6 +41,8 @@ export const I = {
   up: svg('<path d="M7 10v12M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H7V10l4-8a3 3 0 0 1 4 3.9z"/>', 16),
   down: svg('<path d="M17 14V2M9 18.1 10 14H4.2a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.6 2H17v12l-4 8a3 3 0 0 1-4-3.9z"/>', 16),
   trash: svg('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', 16),
+  /** Download the conversation (1.0.55). */
+  download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 16),
   arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 16, "ga-dir"),
   external: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', 16),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 18),
@@ -251,13 +253,42 @@ function finishLink(t: Strings, a: HTMLAnchorElement, kind: LinkKind) {
     if (label) a.setAttribute("aria-label", `${label} ${t.newTab}`);
     else a.append(h("span", { class: "ga-sr", text: ` ${t.newTab}` }));
     // In text the icon comes last: Firefox may wrap after it, and hidden words after it would put a piece of the link on the next line.
-    if (kind === "inline") a.insertAdjacentHTML("beforeend", I.external);
+    if (kind === "inline") {
+      a.insertAdjacentHTML("beforeend", I.external);
+      keepIconWithWord(a);
+    }
   }
+}
+
+/** The longest last word held with a link's icon (keepIconWithWord); of a longer one only its last letter is. */
+const HELD_MAX = 16;
+
+/**
+ * The icon after a link in text never goes onto a line of its own (XC-16): the link's last word, the hidden words and the
+ * icon are held together in one span that does not wrap. In an address shown as the link's text the last word is its
+ * last part (after «/», «.» and the like), and of a word longer than HELD_MAX only the last letter is held, so what
+ * cannot fit a narrow line still wraps. A last part that is not plain text (a bold word) is held whole.
+ */
+function keepIconWithWord(a: HTMLAnchorElement) {
+  const icon = a.lastElementChild;
+  const hidden = icon?.previousSibling instanceof HTMLElement && icon.previousSibling.classList.contains("ga-sr") ? icon.previousSibling : null;
+  let last = (hidden ?? icon)?.previousSibling ?? null;
+  if (!icon || !last) return;
+  const end = h("span", { class: "ga-link-end" });
+  if (last.nodeType === Node.TEXT_NODE) {
+    const text = last.textContent ?? "";
+    let cut = text.search(/[^\s/.?&=#_-]*[/.?&=#_-]*\s*$/);
+    if (text.length - cut > HELD_MAX) cut = text.search(/\S\p{M}*\s*$/u);
+    if (cut < 0 || !text.slice(cut).trim()) return;
+    if (cut > 0) last = (last as Text).splitText(cut);
+  }
+  a.insertBefore(end, last);
+  end.append(last, ...(hidden ? [hidden] : []), icon);
 }
 
 /** Options for answers rendered as Markdown. */
 export function markdownOptions(t: Strings, extra: RenderOptions = {}): RenderOptions {
-  return { ...extra, link: (a) => finishLink(t, a, "inline"), labels: { table: t.tableLabel, code: t.codeLabel } };
+  return { ...extra, link: (a) => finishLink(t, a, "inline"), labels: { table: t.tableLabel, code: t.codeLabel }, cellLabels: true };
 }
 
 /** Icon, name and "PDF · 240 KB" of a file. */

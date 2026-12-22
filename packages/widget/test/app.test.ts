@@ -167,6 +167,266 @@ describe("header icon", () => {
   });
 });
 
+describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
+  const menuItem = (w: ReturnType<typeof mount>, text: string) => {
+    if (w.$<HTMLElement>(".ga-menu")!.hidden) w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    return w.$$("[role=menuitem]").find((b) => b.textContent === text)!;
+  };
+  const liveOf = (w: ReturnType<typeof mount>) => {
+    const live = w.$(".ga-sr[aria-live=polite]")!;
+    const said: string[] = [];
+    new MutationObserver(() => said.push(live.textContent!)).observe(live, { childList: true, characterData: true, subtree: true });
+    return said;
+  };
+
+  it("download: offered once there is a conversation; a text file of it is saved here, nothing is sent; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const names: string[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      }),
+    ];
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(menuItem(w, "Scarica conversazione").hidden).toBe(true);
+      w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click(); // closes the menu
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      const said = liveOf(w);
+      const requests = w.sent.length;
+      const item = menuItem(w, "Scarica conversazione");
+      expect(item.hidden).toBe(false);
+      item.click();
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^conversazione-\d{4}-\d{2}-\d{2}-\d{4}\.txt$/);
+      const text = await made[0]!.text();
+      expect(text).toContain("Conversazione con Assistente del Comune su www.comune.example.com, scaricata il ");
+      expect(text).toContain("\nOrari dell'anagrafe\n");
+      expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì");
+      expect(text).toContain("[1] Orari — https://www.comune.example.com/orari");
+      expect(text).toContain("\nRisposte automatiche.\n"); // the widget's AI notice
+      expect(w.sent.length).toBe(requests);
+      await until(() => said.includes("Conversazione scaricata."));
+      expect(w.$<HTMLElement>(".ga-menu")!.hidden).toBe(true);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("History: each conversation has its download, read whole from the server; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {}),
+    ];
+    try {
+      const old = { id: "msg_t", conversationId: "conv_2", role: "user", content: "Quando si paga la Tari?", citations: [], status: "complete", feedback: null, createdAt: OLD };
+      const w = mount(undefined, {}, (path, method) => {
+        if (path === "/v1/conversations" && method === "GET") return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+        if (path === "/v1/conversations/conv_2/messages") return json({ items: [old], nextCursor: null });
+        return undefined;
+      });
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const live = liveOf(w);
+      menuItem(w, IT.history).click();
+      await until(() => w.$(".ga-history-item"));
+      const save = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.download}"]`)!;
+      expect(save.nextElementSibling!.getAttribute("aria-label")).toBe(IT.deleteConversation);
+      save.click();
+      await until(() => made.length === 1);
+      expect(await made[0]!.text()).toContain("\nQuando si paga la Tari?\n");
+      await until(() => live.includes("Conversazione scaricata."));
+      expect(save.hasAttribute("aria-busy")).toBe(false);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("History's delete, apart from the download, asks first: Annulla keeps it, the focus back on its button; Elimina deletes it on the server", async () => {
+    let deleted = 0;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET")
+        return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }, { id: "conv_3", title: "Orari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return (deleted++, json(undefined, 204));
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    const del = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.deleteConversation}"]`)!;
+    expect(del.classList.contains("ga-history-del")).toBe(true);
+    del.click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.deleteConfirm} ${IT.deleteConversation} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    no!.click();
+    await tick();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.root.activeElement).toBe(del);
+    expect(w.$$(".ga-history-item")).toHaveLength(2);
+    expect(deleted).toBe(0);
+    // The notice's close is a no too.
+    del.click();
+    w.$<HTMLButtonElement>(".ga-banner > .ga-icon-btn")!.click();
+    expect(w.root.activeElement).toBe(del);
+    expect(deleted).toBe(0);
+    del.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await until(() => w.$$(".ga-history-item").length === 1);
+    expect(deleted).toBe(1);
+    expect(w.root.activeElement!.closest(".ga-history-item")!.textContent).toContain("Orari");
+  });
+
+  it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    menuItem(w, "Cancella conversazione").click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.clearConfirm} ${IT.clearChat} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    no!.click();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.$$(".ga-msg")).toHaveLength(2);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    // The notice asked about a conversation left meanwhile deletes nothing.
+    menuItem(w, "Cancella conversazione").click();
+    const old = w.$$(".ga-banner-text button")[0]!;
+    menuItem(w, "Nuova conversazione").click();
+    old.click();
+    expect(localStorage.getItem("m-ai-a:wgt_1:hidden")).toBeNull();
+  });
+
+  it("an answer that comes while the tab is in the background is in the tab's title until the visitor is back", async () => {
+    document.title = "Anagrafe";
+    let away = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => away });
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      away = true;
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      expect(document.title).toBe(`(1) ${IT.titleReply} · Anagrafe`);
+      away = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(document.title).toBe("Anagrafe");
+    } finally {
+      delete (document as unknown as Record<string, unknown>).hidden; // the prototype's again
+    }
+  });
+
+  it("a Help search from its box keeps the focus in the box; on a touch screen the view takes it, so the keyboard goes down", async () => {
+    const articles = [1, 2].map((i) => ({ id: `art_${i}`, collectionId: "col_1", title: `Articolo ${i}`, url: null, date: null, snippet: "" }));
+    const route: Route = (path) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { feedback: true, sources: true, history: true, helpCenter: true } });
+      if (path === "/v1/help/collections") return json({ items: [{ id: "col_1", name: "Anagrafe", articleCount: 2 }] });
+      if (path === "/v1/help/articles") return json({ items: articles, nextCursor: null });
+      return undefined;
+    };
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined, {}, route);
+      w.handle.showHelp();
+      await until(() => w.$(".ga-help-row"));
+      const said = liveOf(w);
+      const box = w.$<HTMLInputElement>(".ga-search-input")!;
+      box.focus();
+      box.value = "carta";
+      box.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await until(() => w.$(".ga-search-input") !== box && w.$$(".ga-help-row").length === 2);
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-body") : w.$(".ga-search-input"));
+      await until(() => said.includes(IT.searchCount.replace("{n}", "2")));
+      w.handle.destroy();
+    }
+  });
+
+  it("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table", async () => {
+    const table = "Orari:\n\n| Ufficio | Ore |\n|---|---|\n| Anagrafe | 9-12 [1] |";
+    const written: Record<string, Blob>[] = [];
+    class Item {
+      constructor(readonly parts: Record<string, Blob>) {}
+    }
+    vi.stubGlobal("ClipboardItem", Item);
+    const clipboard = { writeText: vi.fn(async () => {}), write: vi.fn(async (items: Item[]) => void written.push(items[0]!.parts)) };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    try {
+      const w = mount(undefined, {}, (path) => {
+        if (path !== "/v1/runs/run_1/events") return undefined;
+        const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: table, citations: [], status: "complete", feedback: null, createdAt: OLD };
+        return sse([
+          ["message.started", { messageId: "msg_a" }],
+          ["message.delta", { messageId: "msg_a", text: table }],
+          ["message.completed", { message }],
+          ["run.completed", { usage: null }],
+        ]);
+      });
+      await ask(w);
+      w.$<HTMLButtonElement>(".ga-msg-assistant .ga-copy")!.click();
+      await until(() => written.length === 1);
+      expect(await written[0]!["text/plain"]!.text()).toBe("Orari:\n\nUfficio\tOre\nAnagrafe\t9-12");
+      const doc = document.createElement("div");
+      doc.innerHTML = await written[0]!["text/html"]!.text();
+      expect([...doc.querySelectorAll("table td, table th")].map((c) => c.textContent)).toEqual(["Ufficio", "Ore", "Anagrafe", "9-12"]);
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+    }
+  });
+
+  it("Enter sends from the box (its key says Send); on a touch screen the keyboard goes down, the focus on Send", async () => {
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      expect(input.getAttribute("enterkeyhint")).toBe("send");
+      input.focus();
+      input.value = "Orari dell'anagrafe";
+      input.dispatchEvent(new Event("input"));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-send") : input);
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      // Nothing to send: the focus stays.
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement).toBe(input);
+      w.handle.destroy();
+    }
+  });
+
+  it("a rating with the icons shows its thanks beside them for 3 seconds", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    const up = w.$$(".ga-actions .ga-icon-btn[aria-pressed]")[0]!;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      up.click();
+      await vi.waitFor(() => expect(w.$(".ga-actions .ga-thanks")?.textContent).toBe(IT.thanks));
+      expect(w.$(".ga-thanks")!.getAttribute("aria-hidden")).toBe("true");
+      vi.advanceTimersByTime(2900);
+      expect(w.$(".ga-thanks")).not.toBeNull();
+      vi.advanceTimersByTime(100);
+      expect(w.$(".ga-thanks")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("theme before the settings arrive", () => {
   it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
     let release!: () => void;
@@ -383,6 +643,74 @@ describe("focus", () => {
     // Typing makes it Send again; leaving it with nothing typed disables it as before.
     w.$<HTMLTextAreaElement>(".ga-input")!.focus();
     expect([send.disabled, send.hasAttribute("aria-disabled")]).toEqual([true, false]);
+  });
+
+  it("an answer with the focus in its words is not drawn again while it streams: drawn once the focus leaves or once written (1.0.55)", async () => {
+    const { w, s } = streaming();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    const table = "| Ufficio | [Prenota](https://www.example.com/prenota) |\n| --- | --- |\n| Anagrafe | 9:00 |\n";
+    s.push!("message.delta", { messageId: "msg_a", text: table });
+    const words = () => w.$(".ga-msg-assistant .ga-content")?.textContent ?? "";
+    await until(() => w.$(".ga-msg-assistant .ga-table a"));
+    const link = w.$<HTMLAnchorElement>(".ga-msg-assistant .ga-table a")!;
+    link.focus();
+    // More of the answer: the link keeps the focus, the same control (no new one to announce on every piece).
+    s.push!("message.delta", { messageId: "msg_a", text: "| Tributi | 10:00 |\n\nIl resto della risposta." });
+    await tick();
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect([w.$(".ga-msg-assistant .ga-table a") === link, w.root.activeElement === link, words().includes("Il resto")]).toEqual([true, true, false]);
+    // The focus to another control of the same words: still held.
+    const box = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    box.focus();
+    await tick();
+    expect(words().includes("Il resto")).toBe(false);
+    // Out of the words (the message box): the answer drawn with what came, the focus where the visitor put it.
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.focus();
+    await until(() => words().includes("Il resto"));
+    expect(w.root.activeElement).toBe(input);
+    // The table's box again, scrolled sideways, then the answer written: drawn once more, the focus on the same box,
+    // its sideways scroll kept.
+    const box2 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    box2.focus();
+    box2.scrollLeft = 40;
+    const content = `${table}| Tributi | 10:00 |\n\nIl resto della risposta. Fine.`;
+    const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content, citations: [], status: "complete", feedback: null, createdAt: OLD };
+    s.push!("message.completed", { message });
+    s.push!("run.completed", { usage: null });
+    s.end!();
+    await until(() => words().includes("Fine."));
+    const box3 = w.$<HTMLElement>(".ga-msg-assistant .ga-table")!;
+    expect(box3).not.toBe(box2);
+    expect([w.root.activeElement === box3, box3.scrollLeft]).toEqual([true, box2.scrollLeft]);
+  });
+
+  it("the focus on a source number goes back to the same source once the answer is written, whatever moved (1.0.55)", async () => {
+    const { w, s } = streaming();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => s.push);
+    s.push!("message.started", { messageId: "msg_a" });
+    s.push!("message.delta", { messageId: "msg_a", text: "A [1]. B [2]." });
+    await until(() => w.$$(".ga-msg-assistant .ga-cite").length === 2);
+    const two = w.$$(".ga-msg-assistant .ga-cite")[1]!;
+    expect(two.textContent).toBe("2");
+    two.focus();
+    // One marker per source in a paragraph: «C [1].» takes the first [1] away, so [2] comes first.
+    s.push!("message.delta", { messageId: "msg_a", text: " C [1]." });
+    const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: "A [1]. B [2]. C [1].", citations: [], status: "complete", feedback: null, createdAt: OLD };
+    s.push!("message.completed", { message });
+    s.push!("run.completed", { usage: null });
+    s.end!();
+    await until(() => (w.$(".ga-msg-assistant .ga-content")?.textContent ?? "").includes("C"));
+    const cites = w.$$(".ga-msg-assistant .ga-cite");
+    expect(cites.map((c) => c.getAttribute("data-source"))).toEqual(["2", "1"]);
+    expect(w.root.activeElement).toBe(cites[0]);
   });
 
   it("a switch to another window and back keeps Stop's fix: the button stays focusable (W04)", async () => {
@@ -644,6 +972,24 @@ describe("views", () => {
     await until(() => w.$(".ga-banner"));
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("Orari dell'anagrafe");
     expect(w.$<HTMLButtonElement>(".ga-send")!.disabled).toBe(false);
+    // No Retry beside a banner: its text says what to do next (1.0.55).
+    expect(w.$(".ga-banner-text")!.textContent).toBe(IT.errorTryAgain);
+  });
+
+  it("an error beside Retry says what happened in one sentence; a banner with no Retry says to try again (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path, method) =>
+      path === "/v1/conversations/conv_1/runs" && method === "POST" ? json({ error: { code: "internal_error", message: "x" } }, 500) : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-error .ga-link-btn"));
+    expect([w.$(".ga-error span")!.textContent, w.$(".ga-error .ga-link-btn")!.textContent]).toEqual([IT.errorGeneric, IT.retry]);
+    for (const [lang, t] of Object.entries(STRINGS)) {
+      expect(t.errorTryAgain, lang).not.toBe(t.errorGeneric);
+      expect(t.errorTryAgain.length, lang).toBeGreaterThan(t.errorGeneric.length);
+    }
+    expect(STRINGS.en.errorTryAgain).toBe("Something went wrong. Please try again.");
   });
 
   it("while a person answers the input says to write a message, without their name (the header has it) or a preposition", async () => {
@@ -662,7 +1008,7 @@ describe("views", () => {
     const input = w.$<HTMLTextAreaElement>(".ga-input")!;
     await until(() => input.placeholder === "Scrivi un messaggio…");
     expect(input.getAttribute("aria-label")).toBe("Scrivi un messaggio…");
-    expect(w.$(".ga-subtitle")!.textContent).toBe("Ti risponde Ufficio Relazioni con il Pubblico");
+    expect(w.$(".ga-subtitle")!.textContent).toBe("Risponde Ufficio Relazioni con il Pubblico");
   });
 
   it("Help tab: an older load that fails late shows no error in the newer view", async () => {
@@ -744,7 +1090,7 @@ describe("signed-in users only", () => {
     const w = mount(undefined, {}, signedIn());
     w.handle.open();
     await until(() => w.$(".ga-signin"));
-    expect(w.$(".ga-signin-text")!.textContent).toBe("Per usare l'assistente accedi al sito.");
+    expect(w.$(".ga-signin-text")!.textContent).toBe("Per usare l'assistente occorre accedere al sito.");
     const button = w.$<HTMLAnchorElement>(".ga-signin-btn")!;
     expect(button.textContent).toBe("Accedi");
     expect(button.getAttribute("href")).toBe("https://www.comune.example.com/area-personale");
@@ -1452,7 +1798,7 @@ describe("texts in more than one language (1.0.43)", () => {
     h.handle.open();
     await until(() => h.$(".ga-suggestion"));
     h.$$("[role=menuitem]")[1]!.click(); // History
-    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn")?.getAttribute("aria-label");
+    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn:last-child")?.getAttribute("aria-label");
     await until(() => deleteLabel() === STRINGS.en.deleteConversation);
     await pick(h, () => deleteLabel() === IT.deleteConversation);
     await tick();
@@ -1519,7 +1865,8 @@ describe("texts in more than one language (1.0.43)", () => {
       radios(w)[0]!.click();
       const titles = () => w.$$(".ga-history-open span").map((e) => e.textContent);
       await until(() => titles().length === 2);
-      w.$$(".ga-history-item .ga-icon-btn")[1]!.click();
+      w.$$(".ga-history-item .ga-icon-btn:last-child")[1]!.click(); // the second row's Delete, asked first
+      w.$$(".ga-banner-text button")[0]!.click();
       await until(() => titles().length === 1);
       answer();
       await tick();
@@ -3011,6 +3358,89 @@ describe("phones", () => {
     expect(rule).toContain("font-size");
     expect(winningFontSize(rule + STYLES.replace(rule, ""), ".ga-input", phone)).toBe("inherit");
   });
+
+  it("full screen and short of room, the message box keeps one line of its own text at any size: no fixed 36 px (1.0.55)", () => {
+    // 1.5em of line and 12px of padding: 55.5px at 200 % text, where 36px cut the line being written.
+    const floor = "calc(1.5em + 12px)";
+    expect(STYLES.match(/\.ga-panel:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},min(150px,calc(var(--ga-vv-height,100vh) - 160px)))`);
+    expect(STYLES.match(/\.ga-panel\.ga-short:not\(\.ga-inline\) \.ga-input\{max-height:([^;}]*)/)?.[1]).toBe(`max(${floor},calc(var(--ga-vv-height,100vh) - 180px))`);
+    expect(STYLES).not.toMatch(/\.ga-input\{max-height:max\(36px/);
+  });
+
+  it("the footer's sizes are measured in the next frame, not in the observer, so the host page logs no ResizeObserver loop (1.0.55)", async () => {
+    // Observers as the browser has them, called here by hand.
+    const observers: { call: () => void; targets: Element[] }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      targets: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ call: () => cb([], this as never), targets: this.targets });
+      }
+      observe(el: Element) {
+        this.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const footer = w.$(".ga-footer")!;
+      const panel = w.$(".ga-panel")!;
+      const watching = observers.filter((o) => o.targets.includes(footer));
+      expect(watching.length).toBeGreaterThan(0);
+      const before = [footer.getAttribute("style"), footer.className, panel.className];
+      for (const o of watching) o.call();
+      // Nothing written while the observer is delivering.
+      expect([footer.getAttribute("style"), footer.className, panel.className]).toEqual(before);
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      expect(footer.style.getPropertyValue("--ga-footer-min")).toMatch(/px$/);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
+  });
+
+  it("a conversation read to its very end stays there when the view gets shorter (the AI notice back under the box), not one scrolled up (1.0.55)", async () => {
+    const observers: { call: () => void; targets: Element[] }[] = [];
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      targets: Element[] = [];
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ call: () => cb([], this as never), targets: this.targets });
+      }
+      observe(el: Element) {
+        this.targets.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const body = w.$(".ga-body")!;
+      // A conversation 1,000 px long in a view 300 px high.
+      let high = 300;
+      let top = 700;
+      Object.defineProperty(body, "scrollHeight", { value: 1000, configurable: true });
+      Object.defineProperty(body, "clientHeight", { get: () => high, configurable: true });
+      Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = Math.min(v, 1000 - high)), configurable: true });
+      const resized = () => observers.filter((o) => o.targets.includes(body)).forEach((o) => o.call());
+      resized();
+      // At its end, the view 23 px shorter: the end in view again.
+      high = 277;
+      resized();
+      expect(top).toBe(723);
+      // Scrolled up by the visitor, shorter again: where they are.
+      top = 500;
+      high = 254;
+      resized();
+      expect(top).toBe(500);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
+  });
 });
 
 describe("a paused widget (1.0.45)", () => {
@@ -3315,6 +3745,25 @@ describe("a paused widget (1.0.45)", () => {
     expect(w.$(".ga-followup")).toBeNull();
     expect(w.$<HTMLTextAreaElement>(".ga-input")!.value).toBe("Ci siete?");
     expect(sent).toEqual(["Orari dell'anagrafe", "Ci siete?"]);
+  });
+
+  it("a failed answer with nothing to show is the error alone, without the assistant's name and AI tag, also once others follow (1.0.55)", async () => {
+    const w = mount(undefined, {}, (path) =>
+      path === "/v1/runs/run_1/events" ? sse([["message.started", { messageId: "msg_a" }], ["run.failed", { code: "model_error", message: "Nessun modello ha risposto." }]]) : undefined,
+    );
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+    await until(() => w.$(".ga-error .ga-link-btn"));
+    typeAndSend(w, "Ci siete?");
+    await until(() => w.$$(".ga-error").length === 2);
+    for (const failed of w.$$(".ga-msg-assistant")) {
+      expect(failed.querySelector(".ga-error")).not.toBeNull();
+      expect(failed.querySelector(".ga-meta")).toBeNull();
+      expect([...failed.children].some((c) => c.classList.contains("ga-sr"))).toBe(false);
+    }
+    // The visitor's questions keep their line.
+    expect(w.$$(".ga-msg-user .ga-meta")).toHaveLength(2);
   });
 
   it("paused after a failed answer: no Retry to press, nothing is sent (1.0.46)", async () => {
@@ -4122,7 +4571,7 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     expect(shows(w)).toBe(false);
     expect(w.$(".ga-msg")).toBeNull();
     expect(w.$(".ga-resume")!.getAttribute("role")).toBe("group");
-    expect(w.$("#ga-resume-q")!.textContent).toBe("Vuoi continuare la conversazione precedente?");
+    expect(w.$("#ga-resume-q")!.textContent).toBe("Continuare la conversazione precedente?");
     // One start at a time (1.0.54): the greeting, then the question; no list over or under it.
     expect(w.$(".ga-welcome + .ga-resume")).not.toBeNull();
     expect(w.$(".ga-greet h2")!.textContent).toBe("Buongiorno");
@@ -4598,6 +5047,9 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     const item = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
     expect(item.hidden).toBe(false);
     item.click();
+    // Asked first (1.0.55): the notice's «Cancella conversazione» deletes.
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    w.$<HTMLButtonElement>(".ga-banner .ga-banner-text button")!.click();
     expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
     expect(w.$(".ga-msg")).toBeNull();
     await until(() => w.root.textContent!.includes("Conversazione cancellata da questo dispositivo."));
@@ -5078,7 +5530,7 @@ describe("files picked (1.0.50)", () => {
     const created = () => w.sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST");
     return { w, input, attach, choose, toPerson, created };
   };
-  const CHOOSE_FIRST = "Per allegare un file, scegli prima «Continua» o «Nuova conversazione».";
+  const CHOOSE_FIRST = "Per allegare un file occorre prima scegliere «Continua» o «Nuova conversazione».";
   /** Nothing of the held draft on screen or read out: no picture, no file name, no words. */
   const draftHidden = (w: ReturnType<typeof mount>, label: string) => {
     expect(w.$$(".ga-tray-item"), label).toHaveLength(0);

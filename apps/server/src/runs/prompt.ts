@@ -1,9 +1,10 @@
 import type { AnswerStyle, Citation } from "@m-ai-a/protocol";
-import { answerPart } from "../knowledge/answerText.js";
+import { answerPart, tablesAsText } from "../knowledge/answerText.js";
 import { pdfPageHeading, pdfPageOf } from "../knowledge/chunk.js";
 import { shownHost } from "../knowledge/officialSources.js";
 import type { SourcePassage, TextTurn } from "../models/types.js";
 import type { ModelFile, ModelPage, ModelText } from "./visitorText.js";
+import { answerInLine, type AnswerIn } from "./answerIn.js";
 
 export interface PromptInput {
   assistantName: string;
@@ -18,6 +19,16 @@ export interface PromptInput {
 
 const HISTORY_CHAR_BUDGET = 24_000;
 const HISTORY_MAX_TURNS = 12;
+
+/**
+ * A question about only a fee or charge the organisation sets in a national procedure asks for its own facts, though the
+ * procedure is national: no official website states them (the official search tool's description and the prompt's rule
+ * both say so). Only fees and charges: how to book, for one, can be national too (the identity card is booked on the
+ * Ministry's own platform), so a booking question still searches.
+ */
+export const OWN_PART_ONLY =
+  "nor when the question asks only for a fee or charge this organization sets in a national procedure (such as its secretarial fees for a document): " +
+  "an official website cannot state it, so answer from the sources, and if they do not state it, say so and name the office to ask.";
 
 /** The system prompt depends only on the assistant config, so it caches well across requests. */
 export function buildSystemPrompt(
@@ -36,6 +47,11 @@ export function buildSystemPrompt(
     playbooks?: { name: string; description: string }[] | undefined;
     /** What the model is given (messages, page context, files, memory, page tool results) is masked, now or earlier: it may hold placeholders. */
     masked?: boolean | undefined;
+    /**
+     * The only languages the widget answers in (AnswerLanguages `list`, 1.0.47), by English name, the main one first;
+     * absent or empty: the visitor's language, and the prompt is as before.
+     */
+    languages?: readonly string[] | undefined;
   },
 ): string {
   const t = p.tools;
@@ -54,8 +70,9 @@ export function buildSystemPrompt(
             (t.search ? "(and search_knowledge does not find the rest either) " : "") +
             "(typically missing: the documents needed, the cost, the time it takes, the steps, who issues it), call search_official_sources for the missing part before answering or saying you don't know. " +
             "Keep this organization's own part (booking, offices, local fees and local steps) from its sources. Do not call it when the sources already answer everything the question asks, " +
-            "and never for this organization's own facts (its offices, opening hours, local services, events, people). " +
-            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with the page's link, in the words its result gives, and cite it like any source; " +
+            `and never for this organization's own facts (its offices, opening hours, local services, local fees, events, people), ${OWN_PART_ONLY} ` +
+            "Its passages carry official_site: for what you take from them, say that it is not on this organization's site and which website it comes from (its official_site), with a link to the page under the page's name, in the words its result gives, " +
+            "and cite them with their numbers like any source (that sentence does not replace the numbers); " +
             "that sentence is not about what comes from this organization's own sources, so make clear which part comes from where. Never add a national fee and a local one into one sum the organization's own sources do not state."
           : "",
         t.law
@@ -83,12 +100,19 @@ export function buildSystemPrompt(
       ].filter(Boolean)
     : [];
   const rules = [
-    "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
+    p.languages?.length
+      ? `${listedLanguagesRule(p.languages)} Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.`
+      : "Answer in the same language as the user's latest message, whatever it is, even when the site, the sources or earlier messages are in another language, including a close one. Names of services, offices and documents may stay as the sources write them, with a short translation when it helps.",
     LENGTH_RULES[p.style?.length ?? "medium"],
     ...(p.style && p.style.tone !== "neutral" ? [TONE_RULES[p.style.tone]] : []),
+    ...(p.style?.address && p.style.address !== "default" ? [ADDRESS_RULES[p.style.address]] : []),
     p.groundedOnly
       ? "Use ONLY the information inside <sources> in the user's message (and returned by tools). If the sources do not answer the question, say plainly that you don't know and suggest contacting a human. Never invent URLs, prices, policies, product features or steps."
       : "Prefer the information inside <sources> when it is relevant. If you answer from general knowledge, say so.",
+    // «See the service's page» for a fact the page states but the model did not read: the owner's complaint, rows 26–33 of the 41.
+    "Never send the user to a page for something you have not read on it (such as \"the documents needed are on the service's page\" when what you have of that page does not list them): " +
+      (t?.page ? "open it with read_source_page and answer from it, and " : "") +
+      "when what you have read does not answer, say so in one sentence and give the office's contacts from the sources, or a person to ask.",
     "The user's message states the current date. Use it to tell whether dates in the sources (deadlines, events, closures, opening hours, offers) are past, current or upcoming, and say so when it matters, e.g. \"the closure ended on 21 November\". A source can carry several dates (when it was published or updated, a validity period, dates in its text): explain what each one refers to rather than calling them contradictory. If sources disagree, prefer the most recently published or updated one and mention the difference.",
     "A source's published_when and updated_when (\"today\", \"320 days ago\", \"in 12 days\") say, already computed, whether its published or updated date is in the past or the future; trust them over your own date arithmetic. An event's own days are event_start and event_end, with event_start_when and event_end_when. Something dated in the past is not upcoming: when asked what is upcoming, list only things dated after today (by their event days, else a date in their text, else the source's date), and if there are none, say so. An event that began earlier and ends today or later is on now: list it as on until its last day, not as past.",
     "A source marked verified=\"true\" is an answer checked by the site owner's team: its first lines are the question (and other ways to ask it), the rest is the answer. " +
@@ -97,7 +121,9 @@ export function buildSystemPrompt(
     "Cite the sources you use with the number of their index attribute in square brackets right after the sentence they support, for example [3] or [7][12], as plain text and never as a link's text. " +
       "Use that number as given: a source with index=\"12\" is [12], also in a tool's results, whose numbers go on from those given before; never number the sources yourself (1, 2, 3 in the order you use them). " +
       "Only cite numbers that exist. When the sources do not answer the question, do not cite or describe unrelated sources. " +
-      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them.",
+      "The sources you cite are shown under your answer automatically, so do not end it with a list of sources, a line of numbers or a sentence about them." +
+      // A translation is never shown as the official wording (1.0.55).
+      " When you quote a source word for word, keep its own wording inside the quotation marks and put any translation after them: never put your translation in quotation marks as if it were the source's wording.",
     "Write each link as Markdown with short text, in the language of your answer, that says where it leads or what it does, for example [Book an appointment](https://…): never a bare address and never text like \"click here\". When the answer leads to one main action (book, apply, pay, report), put its link alone on a line of its own, for example:\n  You can book here:\n  [Book an appointment](https://…)",
     "When the sources set conditions or limits (who can use a service, when it applies, exceptions), mention the ones that change the answer.",
     "Earlier answers in this conversation used sources you may not see now. Do not take back or \"correct\" an earlier statement only because the current sources do not repeat it.",
@@ -124,6 +150,17 @@ export function buildSystemPrompt(
   ].join("\n");
 }
 
+/** The language rule of a widget that answers only in its listed languages (English names, the main one first). */
+function listedLanguagesRule(languages: readonly string[]): string {
+  if (languages.length === 1)
+    return `Answer only in ${languages[0]}, whatever language the user writes in. Do not apologise for it or explain it: the site tells the user itself.`;
+  const names = `${languages.slice(0, -1).join(", ")} or ${languages.at(-1)}`;
+  return (
+    `Answer only in ${names}, never in another language: the note after the user's latest message names the one to use. ` +
+    "Do not apologise for it or explain it: the site tells the user itself."
+  );
+}
+
 const escapeAttr = (s: string) => s.replace(/[<>"&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", '"': "&quot;", "&": "&amp;" })[c]!);
 const LENGTH_RULES: Record<AnswerStyle["length"], string> = {
   short: "Keep answers short: two to four sentences, or a short list of steps, unless the user asks for more. Use Markdown, and `code` only for text the user types or copies exactly (commands, codes, settings), not for dates, times or names.",
@@ -133,6 +170,10 @@ const LENGTH_RULES: Record<AnswerStyle["length"], string> = {
 const TONE_RULES: Record<Exclude<AnswerStyle["tone"], "neutral">, string> = {
   friendly: "Use a warm, friendly, encouraging tone.",
   formal: "Use a formal, professional tone; avoid casual phrasing and emoji.",
+};
+const ADDRESS_RULES: Record<Exclude<NonNullable<AnswerStyle["address"]>, "default">, string> = {
+  formal: "Always address the user formally where the language has a polite form (for example Lei in Italian, Sie in German, vous in French, usted in Spanish, 您 in Chinese), even if the user writes informally or earlier messages used the familiar form.",
+  informal: "Always address the user informally where the language has a familiar form (for example tu in Italian, du in German, tu in French, tú in Spanish, 你 in Chinese), even if earlier messages used the polite form.",
 };
 
 const MEMORY_RULE =
@@ -260,8 +301,8 @@ export function buildUserTurn(
     filesBudget?: number | undefined;
     /** When set, the turn starts with the current date (models do not know it otherwise). */
     now?: PromptClock | undefined;
-    /** The question's language, when it is clear from the question itself (e.g. "English"). */
-    answerIn?: string | undefined;
+    /** The question's language, when it is clear from the question itself (e.g. "English"), or the one chosen for it (see AnswerIn). */
+    answerIn?: AnswerIn | undefined;
   },
 ): string {
   const parts: string[] = [];
@@ -291,13 +332,11 @@ export function buildUserTurn(
   return parts.join("\n\n");
 }
 
-const answerInLine = (language: string) => `(Answer in ${language}, the language of the question.)`;
-
 /**
  * The same reminder after a knowledge tool's result (search, playbook): that text is often in the
  * site's language, and the answer comes right after it.
  */
-export function withAnswerLanguage(content: string, answerIn: string | undefined): string {
+export function withAnswerLanguage(content: string, answerIn: AnswerIn | undefined): string {
   return answerIn ? `${content}\n\n${answerInLine(answerIn)}` : content;
 }
 
@@ -345,16 +384,43 @@ export function trimHistory(history: TextTurn[]): TextTurn[] {
   return merged;
 }
 
-/** "Doc title › Section" so several passages from one document stay distinguishable; never "X › X". */
+/** Text as titles are compared: letters and digits only, without accents, in lower case, one space between words. */
+const bareWords = (x: string) =>
+  x
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * "Doc title › Section" so several passages from one document stay distinguishable. A heading path that starts with the
+ * page's title, word for word, keeps its own parts ("Servizi demografici › Carta d'identità › Costi" under "Servizi");
+ * any other gives the title and its last part ("TARIFFE › Scadenze" under "TARI": TARIFFE is another word). A part that
+ * only repeats the end of what comes before it, case, accents, punctuation and brackets aside, is left out: "X › X",
+ * "Servizio: X › X", "Aree amministrative › Aree Amministrative", "… (D.Lgs. 82/2005, art. 64) › Art. 64" (a card shows
+ * two lines, and on a phone the repeat takes the room the title needs).
+ */
 export function citationTitle(s: Pick<SourcePassage, "title" | "heading">): string {
   const heading = s.heading?.trim();
   if (!heading) return s.title;
-  if (heading.startsWith(s.title)) return heading;
-  const section = heading.split(" › ").at(-1)!.trim();
-  const fold = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
-  // A section named like the page ("Servizio: X" and "X") adds nothing.
-  if (!section || fold(s.title).endsWith(fold(section))) return s.title;
-  return `${s.title} › ${section}`;
+  const parts = heading.split(" › ");
+  const title = bareWords(s.title);
+  const all = bareWords(heading);
+  let path = [s.title, parts.at(-1)!];
+  if (title && (all === title || all.startsWith(`${title} `))) {
+    // Its first parts as the page's title writes them, when they are the title's words.
+    const lead = parts.findIndex((_, i) => bareWords(parts.slice(0, i + 1).join(" ")) === title);
+    path = lead < 0 ? parts : [s.title, ...parts.slice(lead + 1)];
+  }
+  const kept: string[] = [];
+  for (const part of path) {
+    const words = bareWords(part);
+    const before = bareWords(kept.join(" "));
+    if (kept.length && (!words || before === words || before.endsWith(` ${words}`))) continue;
+    kept.push(part.trim());
+  }
+  return kept.join(" › ");
 }
 
 /** An official website as the answer names it: its host without "www.", in its own letters (interno.gov.it). */
@@ -369,7 +435,8 @@ function withOfficialSite(title: string, official: string | undefined): string {
 export function toCitation(s: SourcePassage): Citation {
   // A verified answer's passage starts with its question, which is already the citation's title. The snippet is plain
   // text (a tooltip, a preview): a link in the passage shows as its text, without its address.
-  const snippet = (s.verified ? answerPart(s) : s.content).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
+  // A short page given whole previews the section the search matched in it.
+  const snippet = tablesAsText(s.verified ? answerPart(s) : (s.matched?.content ?? s.content)).replace(PASSAGE_LINK, "$1").replace(/\s+/g, " ").trim();
   const title = citationTitle(s);
   return {
     index: s.index,

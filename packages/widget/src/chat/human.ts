@@ -4,6 +4,7 @@
  */
 import type { Conversation, ConversationEvent, HandoffResult, PublicLanguage, PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, notTheirs } from "../client.js";
+import { last } from "../compat.js";
 import { errorText, uploadCode } from "../format.js";
 import { plainText } from "../markdown.js";
 import { UploadFailed, type ChatController, type ChatDeps } from "./controller.js";
@@ -106,10 +107,35 @@ export class Human {
   }
 
   /**
+   * Requests for a person begun in this page, by the visitor, the contact form or the assistant (1.0.55): a choice to keep
+   * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
+   */
+  began = 0;
+  /** Requests for a person on their way to the server. */
+  private sending = 0;
+
+  /** A request for a person is on its way to the server: sent, not answered yet. */
+  get requesting(): boolean {
+    return this.sending > 0;
+  }
+
+  /** Sends a request for a person (`send`), counted from now (began, requesting). */
+  async sent<T>(send: () => Promise<T>): Promise<T> {
+    this.began++;
+    this.sending++;
+    try {
+      return await send();
+    } finally {
+      this.sending--;
+    }
+  }
+
+  /**
    * A new request for a person, by the visitor or the assistant; `r`: the server's answer, when this page asked (or the
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
+    this.began++;
     if (this.mode === "human") return;
     this.waiting = true;
     this.lastEnded = null;
@@ -159,6 +185,8 @@ export class Human {
         if (notTheirs(err) && this.note()?.c === id) this.clearNote();
         // The assistant is now for signed-in users only: the sign-in screen instead of retrying.
         if (needsSignIn(err)) this.d.view.signIn();
+        // Opened but never readable (1.0.55): said, instead of asking for it again forever.
+        else if (err instanceof ApiError && err.code === "stream_unreadable") this.d.view.banner(errorText(this.d.env.t, err));
       });
   }
 
@@ -432,8 +460,8 @@ export class Human {
     if (said && vm.id) this.d.client.set("offers", JSON.stringify([...this.answers().filter((x) => x.slice(1) !== vm.id), said + vm.id].slice(-ANSWERS_KEPT)));
     if (vm.role === "notice") {
       this.chat.remove(vm);
-      const last = this.chat.messages.at(-1);
-      if (said === "n" && last?.role === "notice" && last.content === this.d.env.t.offerNo) return;
+      const latest = last(this.chat.messages);
+      if (said === "n" && latest?.role === "notice" && latest.content === this.d.env.t.offerNo) return;
       if (said === "n" && this.chat.messages.every((m) => m.role === "notice")) return;
       if (said) this.chat.append(localMessage("notice", this.d.env.t[said === "y" ? "offerYes" : "offerNo"]));
       return;
@@ -604,7 +632,7 @@ export class Human {
     // A new chat started meanwhile (also while the acknowledgement is sent): nobody is asked, nothing is shown in it.
     const left = () => chat.conversationId !== conversationId;
     if (left()) return false;
-    const r = await chat.withAck(conversationId, async () => (left() ? null : client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined))));
+    const r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(() => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined)))));
     if (!r) return false;
     // A person was asked for: the page hears it, also when the visitor opened another chat meanwhile (then nothing shows there).
     // With operator hours (1.0.49) also whether it was passed on and when the team is back.

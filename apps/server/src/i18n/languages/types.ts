@@ -39,14 +39,25 @@ export interface Messages {
   draftFailed: string;
   /** Name visitors see for a person on the team who has none of their own. */
   teamName: string;
-  /** The step shown while the official-sites search runs (1.0.50; the widget shows the server's title for it). */
+  /**
+   * The steps shown while an answer is prepared, sent as each tool's title (tool.started) in the answer's language: the
+   * search of the sources, a whole page read, a person contacted, a playbook read, a fact remembered or forgotten (the
+   * widget's own memoryUpdated text). The widget shows its own texts for these (its stepSearch…), in its language;
+   * other clients and the transcripts get these.
+   */
+  searchStep: string;
+  pageStep: string;
+  handoffStep: string;
+  playbookStep: string;
+  memoryStep: string;
+  /** The step shown while the official-sites search runs (1.0.50; the widget shows its own stepOfficial since 1.0.55). */
   officialStep: string;
   /**
    * The clause an answer says before what it takes from an official website outside the organisation's own site
    * (1.0.50): the model fills in `{source}` (the body, e.g. Normattiva) and `{link}` (the page as a link).
    */
   officialNotOnSite: string;
-  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows the server's title). */
+  /** The step shown while a law's article is read (1.0.54, read_law_article; the widget shows its own stepLaw since 1.0.55). */
   lawStep: string;
   /** Said when the answer check took out a part that relied on a law the run did not read (1.0.54). */
   lawNotRead: string;
@@ -82,6 +93,8 @@ export interface Messages {
   languageInList: string;
   /** Under an answer citing a passage in another language: `{language}`, its name in this language; `{refs}`, the citation markers ([1], [2]). */
   officialIn: string;
+  /** A page of a PDF where a citation's title or a quoted passage names it (1.0.55): `{n}`, its number. */
+  pdfPage: string;
   /**
    * Lines a channel (a chat app such as Telegram or WhatsApp; 1.0.52, see channels/) sends besides answers, in the
    * person's language. The AI notice that opens each conversation is the assistant's disclaimer, else

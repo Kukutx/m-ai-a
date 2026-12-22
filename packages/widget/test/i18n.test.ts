@@ -44,6 +44,17 @@ describe("texts in every language", () => {
     for (const lang of LOCALES) expect(STRINGS[lang].aiTag, lang).toMatch(/^\p{Lu}{2,3}$/u);
   });
 
+  it("the generic error is one sentence that says what happened; the Retry button beside it says what to do (1.0.55)", () => {
+    // "Something went wrong. Please try again." beside a [Try again] button said it twice.
+    for (const lang of LOCALES) {
+      const text = STRINGS[lang].errorGeneric;
+      expect(text.split(/[.!?。！？؟](?:\s|$)|[。！？]/u).filter((s) => s.trim()).length, `${lang}: ${text}`).toBe(1);
+      expect(text, lang).toMatch(/[.。]$/u);
+      expect(text.toLowerCase().includes(STRINGS[lang].retry.toLowerCase()), `${lang}: ${text}`).toBe(false);
+    }
+    expect(STRINGS.en.errorGeneric).toBe("Something went wrong.");
+  });
+
   it("the loader's own texts exist for exactly the languages the widget ships", () => {
     expect(Object.keys(LAUNCHER_TEXTS).sort()).toEqual([...LOCALES].sort());
     for (const lang of LOCALES) expect(ships(lang)).toBe(true);
@@ -313,6 +324,13 @@ describe("texts of a language", () => {
     localized(cfg, "en");
     expect(cfg.assistant.greeting).toBe("Buongiorno");
     expect(cfg.theme.links).toHaveLength(2);
+  });
+
+  it("the texts of the question at the first close (1.0.55): the version's, else the main ones", () => {
+    const cfg = base();
+    cfg.theme = { ...cfg.theme, keepAskQuestion: "Teniamo la chat per {n} giorni?", keepAskYes: "Tienila", keepAskNo: "Lascia" };
+    cfg.texts = { ...cfg.texts, en: { ...cfg.texts!.en, keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone." } };
+    expect(localized(cfg, "en").theme).toMatchObject({ keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone.", keepAskYes: "Tienila", keepAskNo: "Lascia" });
   });
 
   it("suggestions only from the version: none without its own list", () => {

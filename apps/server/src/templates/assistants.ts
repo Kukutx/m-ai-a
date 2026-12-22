@@ -9,6 +9,14 @@ import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type WidgetInput } fro
 
 type Locale = "en" | "it" | "zh";
 type WidgetPreset = WidgetInput["theme"]["preset"];
+/**
+ * A sector's widget values, set together when a widget is created from the template (never on widgets that exist):
+ * features and look fields as the API names them.
+ */
+interface WidgetSetup {
+  features?: Partial<Pick<WidgetInput["features"], "storage">>;
+  theme?: Partial<Pick<WidgetInput["theme"], "resumeConversation">>;
+}
 
 interface LocalText {
   name: string;
@@ -39,6 +47,12 @@ export interface TemplateDef {
   instructions: string;
   tone: "neutral" | "friendly" | "formal";
   length: "short" | "medium" | "detailed";
+  /**
+   * How the assistant addresses the visitor (style.address, 1.0.55): the polite form for a public body's template
+   * (Lei, Sie, vous, 您), as public administrations write to citizens; absent, each language's usual form, as for
+   * any other assistant.
+   */
+  address?: "formal" | "informal";
   handoff: boolean;
   blockedTopics: string[];
   /** Mask e-mails, phone numbers, card numbers and IBANs. */
@@ -57,14 +71,14 @@ export interface TemplateDef {
    * off in every template (1.0.50). Visitors' files and pictures are stored and read by the model, so the site owner
    * turns them on when they decide to, never a template.
    */
-  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset };
+  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset } & WidgetSetup;
   disclaimer: Record<Locale, string>;
   text: Record<Locale, LocalText>;
 }
 
 /** A template as listed, with the optional settings the protocol type does not name yet. */
 export type ListedTemplate = AssistantTemplate & {
-  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string };
+  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string } & WidgetSetup;
 };
 
 /** Audience tag: some visitors may be minors. */
@@ -102,13 +116,13 @@ export function minorsLine(lang: Locale, helpLines?: string): string {
 
 const DISCLAIMER: Record<Locale, string> = {
   en: "AI answers can be wrong. Check important information.",
-  it: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verifica le informazioni importanti.",
+  it: "Le risposte sono generate dall'intelligenza artificiale e possono contenere errori. Verificare le informazioni importanti.",
   zh: "AI 的回答可能有误，重要信息请核实。",
 };
 
 const HANDOFF: Record<Locale, string> = {
   en: DEFAULT_HANDOFF_MESSAGE,
-  it: "Ho inoltrato la tua richiesta a un operatore. Ti risponderemo il prima possibile.",
+  it: "Ho inoltrato la richiesta a un operatore: la risposta arriverà il prima possibile.",
   zh: "已将你的请求转给工作人员，我们会尽快回复你。",
 };
 
@@ -346,9 +360,19 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the information assistant of a public organisation. Help people find services, opening hours, requirements, fees, deadlines and how to apply. " +
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
-    widget: { helpCenter: true, attachments: false, preset: "institutional" },
+    // A public body's widget (1.0.55), for public computers (counters, libraries): the conversation stays in the open tab
+    // only, as the console recommends there (no keeping on the device); a reopened chat starts a new one, the last one a
+    // tap away in that tab.
+    widget: {
+      helpCenter: true,
+      attachments: false,
+      preset: "institutional",
+      features: { storage: "session" },
+      theme: { resumeConversation: "new" },
+    },
     tone: "formal",
     length: "medium",
+    address: "formal",
     handoff: true,
     redactPii: true,
     promptInjection: true,
@@ -358,7 +382,7 @@ export const TEMPLATES: TemplateDef[] = [
     disclaimer: {
       ...DISCLAIMER,
       // AI Act art. 50: say that the assistant uses AI.
-      it: "Risposte generate dall'intelligenza artificiale: verificale sul sito ufficiale. Non inserire dati personali.",
+      it: "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.",
     },
     text: {
       en: {
@@ -374,7 +398,7 @@ export const TEMPLATES: TemplateDef[] = [
         name: "Servizi pubblici",
         description: "Aiuta le persone a trovare servizi, requisiti, scadenze e orari, con un linguaggio semplice.",
         fitsFor: "Pubbliche amministrazioni, enti, aziende di servizi pubblici, organizzazioni non profit",
-        greeting: "Ciao! Posso aiutarti a trovare servizi online, uffici, orari, scadenze ed eventi.",
+        greeting: "Salve! Sono l'assistente virtuale: posso dare informazioni su servizi online, uffici, orari, scadenze ed eventi.",
         suggestions: [
           "Come rinnovo la carta d'identità elettronica?",
           "Come pago la TARI?",
@@ -384,16 +408,16 @@ export const TEMPLATES: TemplateDef[] = [
           "Come accedo ai servizi online con SPID o CIE?",
         ],
         placeholder: "Chiedi informazioni su un servizio o una pratica",
-        teaser: "Cerchi un servizio? Chiedi pure.",
-        handoffMessage: "Ho inoltrato la tua richiesta all'ufficio competente. Ti risponderemo il prima possibile negli orari di apertura.",
-        refusalMessage: "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività dell'ente.",
+        teaser: "Informazioni su un servizio? Basta chiedere.",
+        handoffMessage: "Ho inoltrato la richiesta all'ufficio competente: la risposta arriverà il prima possibile, negli orari di apertura.",
+        refusalMessage: "Mi dispiace, su questo argomento non posso essere d'aiuto. Posso dare informazioni sui servizi, gli uffici e le attività dell'ente.",
         blockedTopics: ["opinioni politiche o elettorali", "consulenza legale o fiscale personalizzata", "diagnosi o consigli medici"],
         widgetLocale: "it",
         // In Italian: the staff who run it edit them.
         instructions:
           "Sei l'assistente virtuale dell'ente. Aiuti cittadini, imprese e visitatori a trovare informazioni su servizi online, uffici e orari, " +
           "documenti (carta d'identità, certificati, residenza), tributi (IMU, TARI) e pagamenti pagoPA, segnalazioni, appuntamenti, bandi, eventi e notizie. " +
-          "Usa un linguaggio semplice e dai del tu. Rispondi direttamente, senza salutare a ogni messaggio: prima la risposta, poi i dettagli utili. " +
+          "Usa un linguaggio semplice e dai del Lei. Rispondi direttamente, senza salutare a ogni messaggio: prima la risposta, poi i dettagli utili. " +
           "Per ogni servizio indica, se le fonti lo riportano: a chi è rivolto, cosa serve, come si richiede (online o allo sportello), costi, scadenze " +
           "e ufficio competente con orari e contatti; se le fonti riportano il link al servizio online o alla pagina ufficiale, mettilo in evidenza, ma non inventare mai indirizzi. " +
           "Se un servizio online richiede l'accesso, ricorda che si entra con SPID, CIE o CNS. " +
@@ -481,7 +505,7 @@ export function templateFor(def: TemplateDef, locale: Locale = "en"): ListedTemp
       placeholder: t.placeholder,
       disclaimer: def.disclaimer[locale],
       handoff: { enabled: def.handoff, message: t.handoffMessage ?? HANDOFF[locale], url: null, label: null },
-      style: { tone: def.tone, length: def.length, timeZone: null, quotesMinRelevance: null },
+      style: { tone: def.tone, length: def.length, timeZone: null, quotesMinRelevance: null, ...(def.address ? { address: def.address } : {}) },
       blockedTopics: t.blockedTopics ?? def.blockedTopics,
       ...(def.redactPii !== undefined ? { redactPii: def.redactPii } : {}),
       ...(def.promptInjection !== undefined ? { promptInjection: def.promptInjection } : {}),
@@ -503,8 +527,16 @@ const EARLIER_TEXTS: Partial<Record<string, Partial<Record<TemplateTextKey, stri
   "it-helpdesk": { handoff: ["Ho passato la richiesta al team IT. Ti risponderanno il prima possibile."] },
   "hr-policies": { handoff: ["Ho passato la richiesta all'ufficio del personale. Ti risponderanno il prima possibile."] },
   "public-services": {
-    handoff: ["Ho inoltrato la tua richiesta all'Ufficio Relazioni con il Pubblico (URP). Ti risponderemo il prima possibile negli orari di apertura."],
-    guardrailRefusal: ["Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività del Comune."],
+    handoff: [
+      "Ho inoltrato la tua richiesta all'Ufficio Relazioni con il Pubblico (URP). Ti risponderemo il prima possibile negli orari di apertura.",
+      // 1.0.42–1.0.54
+      "Ho inoltrato la tua richiesta all'ufficio competente. Ti risponderemo il prima possibile negli orari di apertura.",
+    ],
+    guardrailRefusal: [
+      "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività del Comune.",
+      // 1.0.42–1.0.54
+      "Mi dispiace, su questo argomento non posso aiutarti. Posso darti informazioni sui servizi, gli uffici e le attività dell'ente.",
+    ],
   },
 };
 

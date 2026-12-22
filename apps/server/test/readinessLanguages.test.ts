@@ -270,6 +270,13 @@ describe("readiness: what a version lacks of the main texts", () => {
     expect(widgetVersions(w())).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
     expect(widgetVersions(w({ access: "signed-in" }))).toEqual({ en: { missing: ["notice", "links", "signInMessage"], onScreen: true } });
     expect(widgetVersions(w({ texts: { en: { subtitle: "Town", notice: "Closed on the 24th", links: [{ label: "Book", url: "https://www.comune.example/book", description: null }] } } }))).toEqual({ en: { missing: [], onScreen: true } });
+    // The texts of the question at the first close (1.0.55): only while visitors are asked.
+    const own = { ...w().theme, keepAskQuestion: "Teniamo la conversazione per {n} giorni?", keepAskYes: "Sì" } as WidgetRow["theme"];
+    const asks = { storage: "session", keep: true, keepAsk: true } as WidgetRow["features"];
+    expect(widgetVersions(w({ theme: own }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
+    expect(widgetVersions(w({ theme: own, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
+    expect(widgetVersions(w({ theme: own, features: asks }))).toEqual({ en: { missing: ["notice", "links", "keepAskQuestion", "keepAskYes"], onScreen: true } });
+    expect(widgetVersions(w({ theme: own, features: asks, texts: { en: { subtitle: "Town", keepAskQuestion: "Keep it for {n} days?" } } }))).toEqual({ en: { missing: ["notice", "links", "keepAskYes"], onScreen: true } });
   });
 });
 

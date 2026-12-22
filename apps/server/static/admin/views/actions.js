@@ -2,6 +2,7 @@
 import { allowed } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
 import { address, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, guardUnsaved, h, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, helpLine, formActions, ask } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { msToSeconds, secondsToMs } from "../lib/words.js";
 import { advanced, check, field, lead, narrow, row } from "../lib/form.js";
 import { route } from "../lib/nav.js";
@@ -28,7 +29,7 @@ export async function actions(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Action"), tx("Request"), tx("Rules"), ""),
             h(
               "tbody",
@@ -38,10 +39,10 @@ export async function actions(main) {
                   "tr",
                   {},
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
-                  h("td", { class: "small mono" }, address(`${x.method} ${x.url}`)),
+                  h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
                   h(
                     "td",
-                    {},
+                    { "data-label": tx("Rules") },
                     x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
                     x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
                     x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
@@ -137,6 +138,7 @@ function actionForm(x) {
             if (x ? !(await savedMeanwhile("PATCH", `/actions/${x.id}`, body, rev, { ask: tx("Someone else saved this action meanwhile. Replace their version with yours? To see their changes, close this window and open the action again."), notSaved: tx("Not saved. To see their changes, close this window and open the action again.") }, msg)) : !(await api("POST", "/actions", body))) return;
             dlg.close();
             route();
+            toast(tx("Saved at {0}", clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

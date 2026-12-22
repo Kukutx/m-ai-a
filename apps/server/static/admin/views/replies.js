@@ -9,7 +9,8 @@ import { route } from "../lib/nav.js";
 import { gap } from "../lib/readiness.js";
 import { onIdentityChange } from "../lib/session.js";
 import { announce, api, ApiError, busy, busySubmit, confirmAction, DeletedMeanwhile, deleteItem, errorNotice, formActions, guardUnsaved, h, icon, modal, notice, opener, present, safely, savedMeanwhile, ask } from "../lib/ui.js";
-import { check, field, row } from "../lib/form.js";
+import { check, field, row, saveBar } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** The variables a reply may hold, and what they become. Only names visitors may see: never a site's internal name. */
 export const VARIABLES = () => [["{operator}", tx("your name, as people see it")]];
@@ -296,7 +297,9 @@ function greetingCard(g) {
   const enabled = h("input", { type: "checkbox", checked: g.enabled, disabled: !canEdit });
   const texts = Object.fromEntries(langs.map((code) => [code, h("textarea", { rows: 2, maxlength: 500, dir: "auto", lang: code, placeholder: g.defaults[code] ?? "", "data-placeholder": "default", disabled: !canEdit })]));
   for (const code of langs) texts[code].value = g.texts[code] ?? "";
-  const shown = (g.texts[LANG] ?? g.defaults[LANG] ?? "").replace("{operator}", "Marco");
+  // The example in the console's language, as saved: its own text, else the built-in one.
+  const exampleOf = (own) => (own || g.defaults[LANG] || "").replace("{operator}", "Marco");
+  const example = h("q", { dir: "auto", text: exampleOf(g.texts[LANG]) });
   const out = h("div");
   const form = h(
     "form",
@@ -310,8 +313,10 @@ function greetingCard(g) {
           const body = { enabled: enabled.checked, texts: Object.fromEntries(langs.map((c) => [c, texts[c].value.trim()]).filter(([, v]) => v)) };
           try {
             await api("PUT", "/saved-replies/greeting", body);
-            announce(tx("Saved."));
-            route();
+            // Not drawn again: what was typed while it saved stays, unsaved.
+            saved();
+            if (LANG in texts) example.textContent = exampleOf(body.texts[LANG]);
+            bar?.saved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
           }
@@ -320,7 +325,7 @@ function greetingCard(g) {
     check(
       enabled,
       tx("Greet the person when someone takes a request over"),
-      h("span", {}, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", h("q", { dir: "auto", text: shown })),
+      h("span", {}, tx("Sent in the name of whoever takes it over, in the person's language, for example:"), " ", example),
     ),
     h(
       "details",
@@ -333,9 +338,11 @@ function greetingCard(g) {
         langs.map((code) => field(ownName(code), texts[code])),
       ),
     ),
-    out,
-    canEdit ? h("div", { class: "row end" }, h("button", { class: "btn", type: "submit", text: tx("Save") })) : h("span", { class: "hint", text: tx("Admins change it.") }),
   );
+  // Save with its state, as every page form (lib/saving.js); leaving with a text changed asks first.
+  const bar = canEdit ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg: out }) : null;
+  form.append(bar ? bar.el : h("span", { class: "hint", text: tx("Admins change it.") }));
+  const saved = canEdit ? guardUnsaved(form) : () => {};
   return h("div", { class: "card" }, h("h2", { text: tx("Greeting when taking over") }), form);
 }
 
@@ -403,7 +410,7 @@ export async function replies(main) {
               onclick: safely(async () => {
                 if (!(await confirmAction(ask(tx("Delete the quick reply «{0}»?"), r.title), tx("Delete")))) return;
                 await deleteItem(`/saved-replies/${encodeURIComponent(r.id)}`);
-                announce(tx("Quick reply “{0}” deleted.", r.title));
+                toast(tx("Quick reply “{0}” deleted.", r.title));
                 forget();
                 route();
               }),
@@ -424,7 +431,7 @@ export async function replies(main) {
         busy(e.currentTarget, async () => {
           await api("POST", "/saved-replies/examples", { language, personal: !teamAllowed });
           forget();
-          announce(tx("Examples added."));
+          toast(tx("Examples added."));
           route();
         }),
     });

@@ -144,10 +144,12 @@ export class Composer {
   filesOff = false;
   /** The send button has the focus. */
   private sendFocused = false;
+  /** The last submit() sent something (see the Enter key). */
+  private sentNow = false;
 
   constructor(private readonly d: ComposerDeps) {
     const { chat } = d;
-    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto" }));
+    const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
     this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
@@ -162,22 +164,35 @@ export class Composer {
     this.dictDiscard = h("button", { class: "ga-icon-btn ga-dict-x", type: "button", html: I.x });
     this.dictKeep = h("button", { class: "ga-icon-btn ga-dict-ok", type: "button", html: I.check });
     this.dictBar = h("div", { class: "ga-dictation", hidden: true }, h("span", { class: "ga-dict-dot", "aria-hidden": "true" }), this.dictStatus, this.dictTime, this.dictDiscard, this.dictKeep);
-    this.footer = h(
-      "div",
-      { class: "ga-footer" },
-      this.tray,
-      this.attachHint,
-      d.ack.el,
-      this.dictBar,
-      h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn),
-      this.count,
-      this.disclaimer,
-    );
+    const row = h("div", { class: "ga-composer" }, this.attachBtn, this.fileInput, input, this.micBtn, this.notesBtn, this.sendBtn);
+    this.footer = h("div", { class: "ga-footer" }, this.tray, this.attachHint, d.ack.el, this.dictBar, row, this.count, this.disclaimer);
+    // Full screen and short of room, the footer scrolls when it holds more than fits and the message box stays at its
+    // bottom (styles/across.ts): it never gets shorter than that row, and what gets the focus scrolls above it. Sizes
+    // that change are measured in the next frame, not in the observer: the footer's minimum changed there would resize
+    // an observed box again, a loop the host page's error log would show. A new height of the panel is measured at once
+    // (measureRow, from app.ts).
+    if (typeof ResizeObserver === "function") {
+      let frame = 0;
+      const watch = new ResizeObserver(() => {
+        if (!frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            this.measureRow();
+          });
+      });
+      watch.observe(row);
+      watch.observe(this.footer);
+    }
 
     this.notesBtn.addEventListener("click", () => {
       const open = !this.disclaimer.classList.contains("ga-notes-open");
       this.disclaimer.classList.toggle("ga-notes-open", open);
       this.notesBtn.setAttribute("aria-expanded", String(open));
+      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      if (open) {
+        const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
+        if (below > 0) this.footer.scrollTop += below;
+      }
     });
     this.sendBtn.addEventListener("click", () => {
       // Turned off while it had the focus (syncSendButton): a press does nothing, not even stop a dictation (submit would).
@@ -227,9 +242,37 @@ export class Composer {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        if (!chat.answering) this.submit();
+        if (chat.answering) return;
+        this.sentNow = false;
+        this.submit();
+        if (this.sentNow) this.sent();
       }
     });
+  }
+
+  /** The message box's row and the footer's smallest height, for the footer that scrolls (styles/across.ts). */
+  measureRow() {
+    const row = this.input.parentElement!;
+    const f = getComputedStyle(this.footer);
+    const pad = parseFloat(f.paddingTop) + parseFloat(f.paddingBottom);
+    const high = row.offsetHeight;
+    this.footer.style.setProperty("--ga-row", `${high}px`);
+    this.footer.style.setProperty("--ga-footer-min", `${high + pad}px`);
+    // No room for a control above the row (about 44px).
+    this.footer.classList.toggle("ga-footer-tight", this.footer.clientHeight - high < 44 + pad);
+  }
+
+  /**
+   * After sending with the keyboard's Enter on a touch screen the on-screen keyboard goes down, as when Send is tapped
+   * (1.0.55): the focus moves to Send (Stop while the answer comes), so the answer is not half hidden. With a mouse and
+   * keyboard the box keeps the focus.
+   */
+  private sent() {
+    if (!window.matchMedia?.("(pointer: coarse)")?.matches) return;
+    // Focusable while it is still off, until the answer starts (see syncSendButton).
+    this.sendFocused = true;
+    this.syncSendButton();
+    this.sendBtn.focus({ preventScroll: true });
   }
 
   /** Files dropped anywhere on the panel. */
@@ -548,6 +591,11 @@ export class Composer {
     }
   }
 
+  /** Sends what the box holds, as the Send button does: the question that waited for the privacy notice. */
+  sendDraft() {
+    this.submit();
+  }
+
   private submit() {
     const { chat, env } = this.d;
     // Nothing while Continue loads its conversation (1.0.50): its draft comes back first, to be seen before it is sent.
@@ -578,6 +626,7 @@ export class Composer {
     this.renderTray();
     this.onInput();
     this.d.clearBanner();
+    this.sentNow = true;
     void chat.send(text, false, images);
   }
 
@@ -761,6 +810,15 @@ export class Composer {
     for (const p of back.slice(ATTACHMENTS_PER_MESSAGE)) this.revoke(p);
     this.pending = back.slice(0, ATTACHMENTS_PER_MESSAGE);
     this.renderTray();
+    this.onInput();
+  }
+
+  /** The conversation deleted from this device: the words in the box, dictation, the files and a draft put away go. */
+  discard() {
+    this.stopVoice();
+    this.unhold(false);
+    this.input.value = "";
+    this.clearPending();
     this.onInput();
   }
 

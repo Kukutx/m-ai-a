@@ -21,6 +21,7 @@ import { inBackground } from "../lib/background.js";
 import { readBrand } from "../lib/brand.js";
 import { encrypt, sha256 } from "../lib/crypto.js";
 import { ApiError, conflictBecause, forbidden, notFound } from "../lib/errors.js";
+import { organizationForPeople } from "../lib/firstRunOrganization.js";
 import { trySend } from "../lib/mail.js";
 import { metrics } from "../lib/metrics.js";
 import { teamTimeZone } from "../lib/orgTimeZone.js";
@@ -304,10 +305,19 @@ export class SecondFactors {
     }
   }
 
-  /** The issuer and account name the authenticator app shows: the console's brand (else the organization), and the e-mail. */
+  /**
+   * The issuer and account name the authenticator app shows: the console's brand (else the organization), and the
+   * organization with the e-mail; never the first setup's «Default» (organizationForPeople).
+   */
   private async appNames(account: AccountRow): Promise<[string, string]> {
     const brand = await readBrand(this.s.sql, account.tenant_id);
-    return [brand.name?.trim() || account.tenant_name, `${account.tenant_name} (${account.email})`];
+    const organization = await this.organization(account);
+    return [brand.name?.trim() || organization, `${organization} (${account.email})`];
+  }
+
+  /** The organization as e-mails and authenticator apps name it (organizationForPeople). */
+  private organization(account: AccountRow): Promise<string> {
+    return organizationForPeople(this.s.sql, { id: account.tenant_id, name: account.tenant_name }, !!this.s.cfg.PLATFORM_ADMIN_TOKEN);
   }
 
   /** A new authenticator secret kept apart until a code confirms it; returns what the setup screen shows. */
@@ -701,8 +711,8 @@ export class SecondFactors {
   private mail(account: AccountRow, m: MailNotice): void {
     if (!this.s.mailer.configured) return;
     inBackground(this.s.log, `${m.kind} notice`, async () => {
-      const zone = await teamTimeZone(this.s.sql, account.tenant_id);
-      await trySend(this.s.mailer, this.s.log, m.kind, { to: account.email, ...mailText({ ...m, zone } as MailKind) });
+      const [zone, organisation] = await Promise.all([teamTimeZone(this.s.sql, account.tenant_id), this.organization(account)]);
+      await trySend(this.s.mailer, this.s.log, m.kind, { to: account.email, ...mailText({ ...m, organisation, zone } as MailKind) });
     });
   }
 }

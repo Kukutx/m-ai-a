@@ -190,8 +190,10 @@ describe.skipIf(!DB)("long-term memory (postgres)", () => {
     expect((await admin("GET", "/subjects/user:ana/memories")).items).toEqual([]);
     await ask(ana, "remember Again");
     expect(await admin("DELETE", "/subjects/user:ana/memories", undefined, 200)).toEqual({ deleted: 1 });
-    const audit = await admin("GET", "/audit-log");
-    expect(audit.items.find((e: { action: string }) => e.action === "memories.erase")).toMatchObject({ target: { type: "memories", id: "user:ana" } });
+    // Named by a keyed hash of the user's id (1.0.55), found by the id.
+    const audit = await admin("GET", `/audit-log?targetId=${encodeURIComponent("user:ana")}`);
+    const erased = audit.items.find((e: { action: string }) => e.action === "memories.erase");
+    expect(erased).toMatchObject({ target: { type: "memories", id: expect.stringMatching(/^subject:[A-Za-z0-9_-]{22}$/) } });
   });
 
   it("keeps at most the latest facts and expires unused ones", async () => {
@@ -207,5 +209,20 @@ describe.skipIf(!DB)("long-term memory (postgres)", () => {
     await purgeExpired(sql, 0);
     const left = await sql<{ content: string }[]>`SELECT content FROM memories WHERE subject_id = 'user:cap'`;
     expect(left.map((r) => r.content)).toEqual(["Fact 54"]);
+  });
+
+  it("titles its steps in the language of the question", async () => {
+    // «Saving to memory» and «Updating memory», in English for every language, before 1.0.55.
+    await admin("PATCH", `/assistants/${assistantId}`, { memory: true }, 200);
+    const carla = await userSession("carla");
+    await ask(carla, "remember Abita a Roma, vicino al municipio della città");
+    await ask(carla, "forget 1");
+    const steps = await sql<{ name: string; title: string }[]>`
+      SELECT e.data->>'name' AS name, e.data->>'title' AS title FROM run_events e
+      WHERE e.type = 'tool.started' AND e.data->>'name' IN ('remember', 'forget') ORDER BY e.created_at DESC, e.seq DESC LIMIT 2`;
+    expect(steps.reverse().map((x) => [x.name, x.title])).toEqual([
+      ["remember", "Memoria aggiornata"],
+      ["forget", "Memory updated"],
+    ]);
   });
 });

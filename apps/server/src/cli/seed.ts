@@ -32,6 +32,7 @@ import { installDemoGallery } from "../templates/gallery.js";
 import { commandName } from "./command.js";
 import { DEMO_DOCS } from "./demoDocs.js";
 import { demoOrigins, readSeedOptions, SeedUsageError, type SeedTexts } from "./seedSetup.js";
+import { markFirstRunOrganization } from "../lib/firstRunOrganization.js";
 
 /** This tool as it was started, for its hints. */
 const seed = commandName("seed");
@@ -95,9 +96,11 @@ try {
     console.error(`The assistant's texts do not fit: ${textProblem(opts.texts)}`);
     process.exitCode = 2;
   } else {
-    // Named in the first assistant's language; the console's first run asks the organization's name.
+    // Named in the first assistant's language; the console's first run asks the organization's name. Until then the
+    // console and its e-mails do not show the seeded name (firstRunOrganization.ts), which the mark keeps.
     const names = LANGUAGE_FILES[opts.language].seedNames;
     const tenantId = await createTenant(sql, names.organization);
+    await markFirstRunOrganization(sql, tenantId, names.organization);
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "seed", k.hash, k.prefix);
 

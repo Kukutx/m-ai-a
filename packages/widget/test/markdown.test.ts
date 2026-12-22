@@ -185,7 +185,8 @@ describe("renderMarkdown", () => {
   it("plain text for screen readers has no Markdown", () => {
     const md = "### Orari\n\nVedi la [pagina dei servizi](https://e.it/servizi) [1], il codice `URP-12` e **gli orari** di *oggi*.\n\n| A | B |\n|---|---|\n| 1 | 2 |";
     const text = plainText(md);
-    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\n| A | B |\n\n| 1 | 2 |");
+    // A table: its cells apart by tabs, a row a line (1.0.55).
+    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\nA\tB\n1\t2");
     expect(plainText("[sito](https://e.it/x)", { urls: true })).toBe("sito (https://e.it/x)");
     expect(plainText("snake_case_name e 2 * 3 * 4")).toBe("snake_case_name e 2 * 3 * 4");
   });
@@ -363,6 +364,53 @@ describe("tables and code", () => {
     const pre = d.querySelector("pre")!;
     expect([pre.getAttribute("role"), pre.getAttribute("tabindex"), pre.getAttribute("aria-label")]).toEqual(["region", "0", "Codice"]);
   });
+
+  it("each cell carries its column's heading for the cards of a narrow panel, and short cells are marked to stay on one line (1.0.55)", () => {
+    const d = html(
+      "| Ufficio | Lunedì – Venerdì | **Contatti** |\n|---|---|---|\n| Anagrafe e stato civile | 9:00 – 12:30 | anagrafe@comune.example.it |\n| Tributi | | +39 035 123 4567 | extra |",
+    );
+    const rows = [...d.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => [c.dataset.label ?? null, c.classList.contains("ga-short")]));
+    expect(rows).toEqual([
+      [["Ufficio", false], ["Lunedì – Venerdì", true], ["Contatti", false]],
+      // An empty cell is not short (the card hides it); a cell past the last heading has no label.
+      [["Ufficio", true], ["Lunedì – Venerdì", false], ["Contatti", true], [null, true]],
+    ]);
+    expect([...d.querySelectorAll("th")].map((c) => c.classList.contains("ga-short"))).toEqual([true, true, true]);
+    // The heading's words, not its Markdown.
+    expect(d.querySelector("td:nth-child(3)")!.dataset.label).toBe("Contatti");
+    // Nothing in an empty cell, so :empty hides it in a card.
+    expect(d.querySelectorAll("tbody tr")[1]!.querySelectorAll("td")[1]!.childNodes).toHaveLength(0);
+  });
+
+  it("says each element's table role again, so a table shown as cards stays a table for screen readers", () => {
+    const d = html("| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 – 12:30 |\n| Tributi | 9:00 – 12:00 |");
+    const roles = (sel: string) => [...d.querySelectorAll(sel)].map((e) => e.getAttribute("role"));
+    expect(roles("table")).toEqual(["table"]);
+    expect(roles("thead, tbody")).toEqual(["rowgroup", "rowgroup"]);
+    expect(roles("tr")).toEqual(["row", "row", "row"]);
+    expect(roles("th")).toEqual(["columnheader", "columnheader"]);
+    expect(roles("td")).toEqual(["cell", "cell", "cell", "cell"]);
+    // Plain headings: cards in a narrow panel.
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
+
+  it("with cellLabels, a cell with something in it starts with its heading for a card, hidden from screen readers", () => {
+    const md = "| Ufficio | Orari |\n|---|---|\n| Anagrafe | 9:00 |\n| Tributi | |";
+    const div = document.createElement("div");
+    div.appendChild(renderMarkdown(md, { cellLabels: true }));
+    const cells = [...div.querySelectorAll("td")].map((c) => [c.querySelector(".ga-cell-label")?.textContent ?? null, c.querySelector(".ga-cell-label")?.getAttribute("aria-hidden") ?? null]);
+    expect(cells).toEqual([["Ufficio: ", "true"], ["Orari: ", "true"], ["Ufficio: ", "true"], [null, null]]);
+    // Without it (the console's tables have no cards): nothing added.
+    expect(html(md).querySelector(".ga-cell-label")).toBeNull();
+  });
+
+  it("keeps a table whose headings hold a link as a grid: cards hide the headings, and a hidden link would still take focus", () => {
+    const d = html("| Ufficio | [Prenotazioni](https://example.org/book) |\n|---|---|\n| Anagrafe | Obbligatoria |");
+    expect(d.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(true);
+    // A link in a cell is seen with its card: still cards.
+    const cell = html("| Ufficio | Prenotazioni |\n|---|---|\n| Anagrafe | [Prenota](https://example.org/book) |");
+    expect(cell.querySelector(".ga-table")!.classList.contains("ga-table-grid")).toBe(false);
+  });
 });
 
 describe("citationNumbers", () => {
@@ -425,5 +473,36 @@ describe("collapseCitations (1.0.50)", () => {
   it("takes linear time on a long answer", () => {
     const long = "Parola [1] ".repeat(20_000);
     expect(cpuMs(() => collapseCitations(long))).toBeLessThan(200);
+  });
+});
+
+describe("copy keeps tables (1.0.55)", () => {
+  it("a table's cells apart by tabs, one row a line, no line of dashes", () => {
+    const md = "Orari:\n\n| Ufficio | Giorni | Ore |\n|---|:---:|---|\n| **Anagrafe** | lun-ven | 9-12 [1] |\n| Tributi | mar | 9-12 |\n\nFine.";
+    expect(plainText(md, { urls: true })).toBe("Orari:\n\nUfficio\tGiorni\tOre\nAnagrafe\tlun-ven\t9-12\nTributi\tmar\t9-12\n\nFine.");
+  });
+
+  it("leaves a table written inside code as it is", () => {
+    expect(plainText("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```")).not.toContain("\t");
+  });
+});
+
+describe("numbers inside code or addresses are no sources (1.0.55)", () => {
+  it("are not numbered, also while the answer streams", () => {
+    expect([...citationNumbers("Usa `elenco[1]` e vedi [2].")]).toEqual([[2, 1]]);
+    expect([...citationNumbers("```\nx = a[3]\n```\nVedi [4] e [3].")]).toEqual([
+      [4, 1],
+      [3, 2],
+    ]);
+    expect([...citationNumbers("```\nx = a[3]\n")]).toEqual([]);
+    expect([...citationNumbers("[modulo](https://e.it/a[5]) e [6]; https://e.it/b[7] e [8]")]).toEqual([
+      [6, 1],
+      [8, 2],
+    ]);
+  });
+
+  it("are left as they are when markers are collapsed", () => {
+    expect(collapseCitations("Usa `x[1]` e poi [1].")).toBe("Usa `x[1]` e poi.[1]");
+    expect(collapseCitations("Vedi [la pagina](https://e.it/a[1]) [1] e altro [1].")).toBe("Vedi [la pagina](https://e.it/a[1]) e altro.[1]");
   });
 });

@@ -148,7 +148,7 @@ describe("texts", () => {
   it("recordedText: replies from the opening; none without one", () => {
     const n = now("2026-12-18T15:00:00Z");
     expect(recordedText(h, hoursStatus(h, n), "it", n)).toBe(
-      "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: ti risponderanno qui a partire da lunedì alle 9:00.",
+      "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile: la risposta arriverà qui a partire da lunedì alle 9:00.",
     );
     expect(recordedText(h, { open: false, opensAt: null, closesAt: null }, "it", n)).toBeNull();
   });

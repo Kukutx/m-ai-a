@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "Esto es lo que he encontrado en la documentación:",
     extractiveNothing:
-      "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Prueba a reformular la pregunta o contacta con el equipo de soporte.",
-    refusal: "Lo siento, no puedo ayudarte con esa solicitud.",
+      "No he encontrado nada sobre eso en la documentación a la que tengo acceso. Puede servir reformular la pregunta o contactar con el equipo de soporte.",
+    refusal: "Lo siento, no puedo ayudar con esa solicitud.",
     failed: {
       model_error: "El servicio de IA no está disponible en este momento. Inténtalo de nuevo en unos instantes.",
       timeout: "La respuesta ha tardado demasiado. Inténtalo de nuevo.",
@@ -30,11 +30,16 @@ export default {
     draftNothingNew: "El visitante no ha escrito nada desde la última respuesta del equipo.",
     draftFailed: "El modelo no ha devuelto un borrador. Inténtalo de nuevo o revisa el modelo en Modelos de IA.",
     teamName: "Equipo de atención",
+    searchStep: "Buscando en la base de conocimiento",
+    pageStep: "Leyendo la página",
+    handoffStep: "Contactando con el equipo",
+    playbookStep: "Consultando la guía",
+    memoryStep: "Memoria actualizada",
     officialStep: "Consultando sitios web oficiales",
     officialNotOnSite: "Esta información no está en el sitio: la he tomado del sitio {source} ({link}).",
     lawStep: "Leyendo la norma",
     lawNotRead: "No he podido leer el texto vigente de la norma en la que se basaba una parte de la respuesta, así que la he omitido.",
-    lawNotReadLink: "Puedes leer el artículo aquí: {link}",
+    lawNotReadLink: "El artículo está disponible aquí: {link}",
     quotesModeNotice: "El asistente responde con fragmentos de sus fuentes, sin redactar un resumen.",
     handoffCard: {
       question: "¿Quieres hablar con una persona?",
@@ -59,6 +64,7 @@ export default {
     answersOnlyIn: "Solo respondo en {languages}.",
     languageInList: "{language}",
     officialIn: "Texto oficial en {language}: {refs}",
+    pdfPage: "Página {n}",
     channel: {
       privacy: "Política de privacidad: {url}",
       failed: "No se pudo completar la respuesta. Vuelve a enviar tu pregunta.",
