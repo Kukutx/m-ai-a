@@ -1144,6 +1144,7 @@ export * from "./text.js";
 export * from "./platform.js";
 export * from "./support.js";
 export * from "./consoleHelp.js";
+export * from "./updates.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)

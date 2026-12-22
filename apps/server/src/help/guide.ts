@@ -229,9 +229,10 @@ export function compareVersions(a: string, b: string): number {
 
 /**
  * Every version of novita.md with its notes for customers, newest first: `## x.y.z` (or `## x.y.z (in preparazione)`,
- * while it is being prepared), then `### Heading` and `- ` points (a point's indented lines go with it).
+ * while it is being prepared), then `### Heading` and `- ` points (a point's indented lines go with it). «Prima di
+ * aggiornare» is left out, as it concerns the update already made, unless `before` (an update still to make).
  */
-export function parseNotes(text: string): VersionNotes[] {
+export function parseNotes(text: string, { before = false }: { before?: boolean } = {}): VersionNotes[] {
   const out: VersionNotes[] = [];
   let version: VersionNotes | null = null;
   let section: { heading: string; items: string[] } | null = null;
@@ -259,7 +260,7 @@ export function parseNotes(text: string): VersionNotes[] {
     const hd = /^###\s+(.+)$/.exec(line);
     if (hd) {
       closeItem();
-      section = version && hd[1]!.trim() !== BEFORE ? { heading: hd[1]!.trim(), items: [] } : null;
+      section = version && (before || hd[1]!.trim() !== BEFORE) ? { heading: hd[1]!.trim(), items: [] } : null;
       if (section) version!.sections.push(section);
       continue;
     }
