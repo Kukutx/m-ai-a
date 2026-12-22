@@ -134,9 +134,9 @@ export function ConversationsPage() {
         </div>
       ),
     },
-    { head: t("Site"), stack: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
-    { head: t("Messages"), numeric: true, cell: (c) => f.num(c.messageCount) },
-    { head: t("Last activity"), cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
+    { head: t("Site"), stack: true, glance: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
+    { head: t("Messages"), numeric: true, glance: "label", cell: (c) => f.num(c.messageCount) },
+    { head: t("Last activity"), glance: true, cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
     // conversation is not deleted by a click meant for it (as the Knowledge page's sources).
     ...(can("conversations:delete")
@@ -224,7 +224,7 @@ export function ConversationsPage() {
         ) : (
           <>
             {shown.length ? (
-              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} wide fill />
+              <DataTable label={t("Conversations")} rows={shown} rowKey={(c) => c.id} columns={columns} fill />
             ) : (
               <Empty variant="outline">
                 <EmptyHeader>

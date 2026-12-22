@@ -147,10 +147,15 @@ function Report({ report: r }: { report: TopicReport }) {
                   </div>
                 ),
               },
-              { head: t("Questions"), numeric: true, cell: ({ topic }) => f.num(topic.questions) },
+              { head: t("Questions"), numeric: true, glance: "label", cell: ({ topic }) => f.num(topic.questions) },
               {
                 head: t("Problems"),
                 stack: true,
+                glance: ({ topic }) => (
+                  <>
+                    {t("Problems")}: <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
+                  </>
+                ),
                 cell: ({ topic }) => (
                   <div className="flex flex-col items-start gap-1">
                     <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>

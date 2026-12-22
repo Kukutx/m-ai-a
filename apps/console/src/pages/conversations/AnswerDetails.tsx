@@ -74,6 +74,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
     { head: t("Took"), numeric: true, cell: (x) => ms(x.durationMs) },
     {
       head: t("Result"),
+      glance: true,
       cell: (x) =>
         x.isError === null ? <Badge variant="warning">{t("no result")}</Badge> : x.isError ? <Badge variant="destructive">{t("failed")}</Badge> : <Badge variant="success">{t("ok")}</Badge>,
     },
