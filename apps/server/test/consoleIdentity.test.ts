@@ -6,7 +6,7 @@
  * someone else's; a sign-in moved into the cookie is told to the new console's tabs. The browser modules run on a small stand-in for the browser, in English;
  * e2e/console-identity.spec.js and e2e/console-cookie.spec.js check the same in a real one.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Answer = { status: number; body?: unknown };
 type Sent = { url: string; init: RequestInit & { headers?: Record<string, string> }; answer: (a: Answer) => void };
@@ -515,6 +515,36 @@ describe("the keep-alive, when the tab is looked at again", () => {
     await new Promise((r) => setTimeout(r, 100));
     sessionStorage.removeItem(KEY);
     expect(ran).toBe(1);
+  });
+});
+
+describe("a tab without its sign-in that looks for the browser's session", () => {
+  /** The module as a page just loaded has it: what the server serves is asked once per page. */
+  const loaded = async () => {
+    vi.resetModules();
+    // @ts-expect-error plain browser module without types
+    return (await import("../static/admin/lib/session.js")) as { browserSession: () => Promise<Info | null> };
+  };
+
+  it("asks nothing and finds none where the new console is off, or served to the provider's staff alone", async () => {
+    const found = (await loaded()).browserSession();
+    last().answer({ status: 200, body: { password: { enabled: true } } });
+    expect(await outcome(found)).toEqual({ value: null });
+    expect(sent.map((s) => s.url)).toEqual(["/auth/methods"]);
+  });
+
+  it("asks the server each time where the new console is served to everyone", async () => {
+    const page = await loaded();
+    const found = page.browserSession();
+    last().answer({ status: 200, body: { consolePreview: true } });
+    await tick();
+    last().answer({ status: 200, body: { session: A } });
+    expect(await outcome(found)).toEqual({ value: A });
+    const afterSignOut = page.browserSession();
+    await tick();
+    last().answer({ status: 200, body: { session: null } });
+    expect(await outcome(afterSignOut)).toEqual({ value: null });
+    expect(sent.map((s) => s.url)).toEqual(["/auth/methods", "/auth/console-session", "/auth/console-session"]);
   });
 });
 

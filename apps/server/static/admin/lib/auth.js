@@ -409,7 +409,7 @@ function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
   }
   // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console): then
   // it goes on there. Someone else may be there as well, so whose session it is comes first (backAgain).
-  askOnce(previewOn().then((on) => on && backAgain()).catch(() => {}), person);
+  askOnce(backAgain().catch(() => {}), person);
   return true;
 }
 onSessionEnd(ended);

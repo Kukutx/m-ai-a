@@ -142,8 +142,12 @@ function checkSession() {
     });
 }
 
-/** The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. */
+/**
+ * The browser's session as the server knows it now (ConsoleSessionInfo), or null: this tab does not run on it yet. Where
+ * the new console is not served to everyone this console has nothing to do with that session, and nothing is asked.
+ */
 export async function browserSession() {
+  if (!(await previewOn())) return null;
   const res = await fetch("/auth/console-session", { headers: { [CONSOLE_HEADER]: "1" } }).catch(() => null);
   const data = res?.ok ? await res.json().catch(() => null) : null;
   return data?.session ?? null;
