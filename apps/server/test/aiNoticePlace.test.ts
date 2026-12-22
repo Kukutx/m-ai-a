@@ -119,14 +119,24 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
     expect((await json(req("GET", `/v1/admin/widgets/${w.id}`))).theme.aiNotice).toBe("start");
   });
 
-  it("a notice the product wrote is left to the widget; one the site wrote goes out word for word", async () => {
+  it("a notice the product wrote goes out marked as such, whole; one the site wrote word for word, not marked", async () => {
+    const PUBLIC = listTemplates("it").find((t) => t.id === "public-services")!.assistant.disclaimer;
+    // The caution goes with the notice, in the short line too.
+    const SHORT = "L'IA può sbagliare. Non inserire dati personali.";
     const OWN = "Servizio sperimentale basato su intelligenza artificiale.  Le risposte non sostituiscono gli atti ufficiali.";
-    for (const [disclaimer, sent] of [[LANGUAGE_FILES.en.newAssistant.disclaimer, null], [LANGUAGE_FILES.it.seed.disclaimer, null], [null, null], [OWN, OWN]]) {
-      const a = await json(req("POST", "/v1/admin/assistants", { name: "Desk", disclaimer }), 201);
-      expect((await config((await widget({ assistantId: a.id })).id)).assistant.disclaimer).toBe(sent);
-      // The console keeps showing what is saved.
-      expect((await json(req("GET", `/v1/admin/assistants/${a.id}`))).disclaimer).toBe(disclaimer);
-    }
+    const notices = async (body: Record<string, unknown>) => {
+      const a = await json(req("POST", "/v1/admin/assistants", { name: "Desk", mainLanguage: "it", ...body }), 201);
+      const c = await config((await widget({ assistantId: a.id, defaultLocale: "it" })).id);
+      return [c.assistant.disclaimer, c.stockNotices];
+    };
+    expect(await notices({ disclaimer: PUBLIC })).toEqual([PUBLIC, { [PUBLIC]: SHORT }]);
+    expect(await notices({ disclaimer: LANGUAGE_FILES.it.newAssistant.disclaimer })).toEqual([LANGUAGE_FILES.it.newAssistant.disclaimer, { [LANGUAGE_FILES.it.newAssistant.disclaimer]: "" }]);
+    // The template's wording of an earlier release, still saved on a site, reaches visitors in the current one (1.0.55).
+    expect(await notices({ disclaimer: PUBLIC.replace("verificarle", "verificale") })).toEqual([PUBLIC, { [PUBLIC]: SHORT }]);
+    expect(await notices({ disclaimer: OWN })).toEqual([OWN, undefined]);
+    expect(await notices({ disclaimer: null })).toEqual([null, undefined]);
+    // Another language's notice too, each for itself: the site's Italian one is not marked.
+    expect(await notices({ disclaimer: OWN, texts: { en: { disclaimer: LANGUAGE_FILES.en.newAssistant.disclaimer } } })).toEqual([OWN, { [LANGUAGE_FILES.en.newAssistant.disclaimer]: "" }]);
   });
 
   it("the check before publication: off, the greeting must say it, in each language shown; a warning, and none with the other values", async () => {

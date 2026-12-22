@@ -146,7 +146,7 @@ export class MessageView {
     }
   }
 
-  /** The AI notice as the conversation's first line where it is not under the input box (1.0.56), unless the greeting above it has it. */
+  /** The AI notice told once (theme.aiNotice `start`, 1.0.56): the conversation's first line, unless the greeting above it has it. */
   private told() {
     const line = !this.body.querySelector(".ga-told") && startNotice(this.d.env);
     if (line) this.body.prepend(line);

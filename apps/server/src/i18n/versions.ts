@@ -5,7 +5,7 @@
  */
 import { type AssistantTextVersion, baseLanguage, type ContactNames, inLanguage, type PublicTextVersion, type WidgetTextVersion } from "@m-ai-a/protocol";
 import { answerLanguagesOf, assistantTextsOf, mainLanguageOf, widgetTextsOf, type AssistantRow, type WidgetRow } from "../db/store.js";
-import { templateById } from "../templates/assistants.js";
+import { templateById, TEMPLATES } from "../templates/assistants.js";
 import { isLanguage, LANGUAGE_FILES, type Language } from "./languages/index.js";
 import { defaultLanguage, messages } from "./messages.js";
 
@@ -148,15 +148,33 @@ export function publicTexts(p: TextsInput): PublicTexts {
   return { mainLocale: W, assistant, texts, languages };
 }
 
-/** The AI notices the product writes itself (a new assistant's, the seed's), in every language. */
-const STOCK_NOTICES = new Set(Object.values(LANGUAGE_FILES).flatMap((file) => [file.newAssistant.disclaimer, file.seed.disclaimer]));
+/** Each AI notice the product writes itself (a new assistant's, the seed's), with the languages it is in. */
+const STOCK_NOTICES = new Map<string, Set<string>>();
+for (const [lang, file] of Object.entries(LANGUAGE_FILES))
+  for (const text of [file.newAssistant.disclaimer, file.seed.disclaimer]) STOCK_NOTICES.set(text, (STOCK_NOTICES.get(text) ?? new Set()).add(lang));
 
 /**
- * The AI notice as the widget gets it: one the product wrote, saved unchanged, is left out, so the widget shows its own,
- * in the visitor's language (1.0.54) and in one short line (1.0.56). The team's own words are kept as written.
+ * The AI notice the widget shows in `lang` (1.0.54): a notice the product wrote in another language, saved unchanged, is
+ * left out, so the widget shows its own in the visitor's language (an English notice under an Italian chat before).
+ * The team's own words are kept as written.
  */
-export function shownNotice(text: string | null): string | null {
-  return text && STOCK_NOTICES.has(text.trim()) ? null : text;
+export function shownNotice(text: string | null, lang: string): string | null {
+  const stock = text ? STOCK_NOTICES.get(text.trim()) : undefined;
+  return stock && !stock.has(baseLanguage(lang) ?? lang) ? null : text;
+}
+
+/** The notices the product writes, each with its short line (a template's own; "": the widget's). */
+const PRODUCT_NOTICES = new Map<string, string>([
+  ...[...STOCK_NOTICES.keys()].map((text): [string, string] => [text, ""]),
+  ...TEMPLATES.flatMap((t) => (["en", "it", "zh"] as const).map((l): [string, string] => [t.disclaimer[l], t.disclaimerShort?.[l] ?? ""])),
+]);
+
+/**
+ * The notices of the public config the product wrote (a new assistant's, a template's, the seed's), saved unchanged, with
+ * their short lines (1.0.56): the widget shows that line, the whole text on a press. Any other is the site's and stands as written.
+ */
+export function productNotices(texts: readonly (string | null | undefined)[]): Record<string, string> {
+  return Object.fromEntries(texts.flatMap((x) => (x && PRODUCT_NOTICES.has(x.trim()) ? [[x.trim(), PRODUCT_NOTICES.get(x.trim())!]] : [])));
 }
 
 /** The texts of the public config of a widget and its assistant, as saved (the public config, the readiness check). */

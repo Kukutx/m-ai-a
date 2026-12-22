@@ -285,6 +285,12 @@ export const PublicWidgetConfig = z.object({
   /** `mainLocale` and each key of `texts`, with what a client shows for it (1.0.43). Absent on older servers. */
   languages: z.record(z.string(), PublicLanguage).optional(),
   /**
+   * The AI notices of this config (`assistant.disclaimer`, the versions') that the product wrote, a template's or a new
+   * assistant's saved unchanged (1.0.56), each with its short line; "" = the client's own. A client may show that line,
+   * the whole text on a press. Absent when there are none; any other notice is the site's, shown as written.
+   */
+  stockNotices: z.record(z.string(), z.string()).optional(),
+  /**
    * The only languages the widget answers in, in order, the first being the main one (1.0.47); absent = the
    * visitor's language. A client offers only these, and the server answers only in them.
    */

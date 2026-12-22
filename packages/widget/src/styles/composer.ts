@@ -82,16 +82,16 @@ export const COMPOSER = /* css */ `
 
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
-/* The widget's own notice (1.0.56): one short line and the privacy link beside it, or under it where one line is too
-   narrow for both, with no mark between them that could be left alone at a line's end; pressed, the whole text. Size and wrapping follow .ga-disclaimer. */
+/* A notice the product wrote (1.0.56, ai-notice.ts): one short line and the privacy link beside it, or under it where one line is
+   too narrow for both, with no mark between them that could be left alone at a line's end; pressed, the whole text. Size and wrapping follow .ga-disclaimer. */
 .ga-disclaimer-short{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:3px;
   text-decoration:underline dotted;text-underline-offset:2px;overflow-wrap:inherit;text-align:inherit}
 .ga-disclaimer-short svg{flex:none;width:1.15em;height:1.15em}
 .ga-disclaimer-short::after{content:attr(aria-label)}
-.ga-foldable{display:flex;flex-wrap:wrap;align-items:center;justify-content:var(--ga-disclaimer-align);column-gap:12px}
+.ga-foldable{display:flex;flex-wrap:wrap;align-items:center;justify-content:var(--ga-disclaimer-align);column-gap:8px}
 .ga-disclaimer:not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}
 .ga-disclaimer-text:focus{outline:0}
-/* At the start of the conversation instead (theme.aiNotice): under the greeting, or the first line, in line with the text. */
+/* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
 .ga-told{--ga-disclaimer-align:start;margin-inline:0!important}
 .ga-body>.ga-told{margin-bottom:14px}
 .ga-menu a{text-decoration:none}

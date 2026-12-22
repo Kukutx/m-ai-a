@@ -12,7 +12,6 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
-import { noticeUnder } from "./ai-notice.js";
 import { ApiError, Client, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
@@ -160,7 +159,7 @@ class App {
 
   // Built on first open
   private composer!: Composer;
-  /** The privacy notice in the menu, while its link is not under the input box (1.0.56). */
+  /** The privacy notice in the menu (1.0.56): its link may not be under the input box (theme.aiNotice). */
   private privacyItem!: HTMLAnchorElement;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
@@ -1569,7 +1568,7 @@ class App {
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.downloadBtn.lastElementChild!.textContent = t.download;
     const privacy = webUrl(env.cfg?.theme.privacyUrl);
-    this.privacyItem.hidden = !privacy || noticeUnder(env);
+    this.privacyItem.hidden = !privacy;
     this.privacyItem.href = privacy ?? "";
     this.privacyItem.lastElementChild!.textContent = t.privacy;
     label(this.privacyItem, `${t.privacy} ${t.newTab}`);

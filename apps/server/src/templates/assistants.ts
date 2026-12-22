@@ -80,6 +80,8 @@ export interface TemplateDef {
   /** The word for groups of people who answer requests (1.0.55), set by Quick setup while there are no groups. */
   teams?: { label: TeamLabel };
   disclaimer: Record<Locale, string>;
+  /** The disclaimer in one short line (1.0.56), where it says more than the widget's own short line. */
+  disclaimerShort?: Partial<Record<Locale, string>>;
   text: Record<Locale, LocalText>;
 }
 
@@ -393,6 +395,7 @@ export const TEMPLATES: TemplateDef[] = [
       // AI Act art. 50: say that the assistant uses AI.
       it: "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.",
     },
+    disclaimerShort: { it: "L'IA può sbagliare. Non inserire dati personali." },
     text: {
       en: {
         name: "Public services",

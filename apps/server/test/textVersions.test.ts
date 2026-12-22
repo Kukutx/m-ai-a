@@ -22,8 +22,9 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { LANGUAGE_FILES } from "../src/i18n/languages/index.js";
 import { answerLanguage, defaultLanguage, LANGUAGES, messages, ownVersion, setDefaultLanguage, visitorLanguage } from "../src/i18n/messages.js";
-import { publicTexts, shownNotice, type MainAssistantTexts } from "../src/i18n/versions.js";
-import { templateById } from "../src/templates/assistants.js";
+import { productNotices, publicTexts, shownNotice, type MainAssistantTexts } from "../src/i18n/versions.js";
+import { saysAi } from "../src/readiness/aiNotice.js";
+import { templateById, TEMPLATES } from "../src/templates/assistants.js";
 import { createLogger } from "../src/lib/log.js";
 import { ackNotice, ackText, languagePrivacyUrls, privacyAckOf } from "../src/lib/privacyAck.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -99,15 +100,27 @@ describe("the public config's texts per language", () => {
     expect(texts({ locale: "ru" }).languages).toEqual({ ru: { name: "Русский", quotesNotice: expect.any(String) } });
   });
 
-  it("leaves out an AI notice the product wrote, in any language, so the widget shows its own: in the visitor's language (1.0.54), in one short line (1.0.56)", () => {
-    for (const file of Object.values(LANGUAGE_FILES)) {
-      expect(shownNotice(file.seed.disclaimer)).toBeNull();
-      expect(shownNotice(` ${file.newAssistant.disclaimer} `)).toBeNull();
-    }
-    // The team's own words stay as written.
-    expect(shownNotice("Answers by AI: check them on the official site.")).toBe("Answers by AI: check them on the official site.");
-    expect(shownNotice(`${LANGUAGE_FILES.it.seed.disclaimer} Per informazioni: URP.`)).toBe(`${LANGUAGE_FILES.it.seed.disclaimer} Per informazioni: URP.`);
-    expect(shownNotice(null)).toBeNull();
+  it("leaves out an AI notice the product wrote in another language, so the widget shows its own (1.0.54)", () => {
+    const en = LANGUAGE_FILES.en.seed.disclaimer;
+    expect(shownNotice(en, "it")).toBeNull();
+    expect(shownNotice(` ${LANGUAGE_FILES.en.newAssistant.disclaimer} `, "it-IT")).toBeNull();
+    expect(shownNotice(en, "en")).toBe(en);
+    expect(shownNotice(en, "en-GB")).toBe(en);
+    expect(shownNotice(LANGUAGE_FILES.it.newAssistant.disclaimer, "it")).toBe(LANGUAGE_FILES.it.newAssistant.disclaimer);
+    // The team's own words stay as written, in any language.
+    expect(shownNotice("Answers by AI: check them on the official site.", "it")).toBe("Answers by AI: check them on the official site.");
+    expect(shownNotice(null, "it")).toBeNull();
+  });
+
+  it("names the notices the product wrote (a new assistant's, the seed's, each template's), so the widget shows one short line for them, and no other (1.0.56)", () => {
+    const publicIt = templateById("public-services")!.disclaimer.it;
+    for (const text of [LANGUAGE_FILES.it.newAssistant.disclaimer, LANGUAGE_FILES.de.seed.disclaimer]) expect(productNotices([text])).toEqual({ [text]: "" });
+    // The public services template's Italian notice asks for no personal data: its short line does too.
+    expect(productNotices([` ${publicIt} `, null, undefined, "Servizio a cura del Comune, con intelligenza artificiale.", publicIt])).toEqual({ [publicIt]: "L'IA può sbagliare. Non inserire dati personali." });
+    // One word more is the site's own text.
+    expect(productNotices([`${publicIt} Per informazioni: URP.`, null])).toEqual({});
+    // Every short line says that it is an AI.
+    for (const t of TEMPLATES) for (const s of Object.values(t.disclaimerShort ?? {})) expect(saysAi(s), s).toBe(true);
   });
 
   it("gives the product's earlier Italian texts, saved unchanged, in their current wording, and keeps the team's own (1.0.55)", () => {

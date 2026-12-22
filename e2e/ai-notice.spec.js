@@ -1,5 +1,5 @@
-// The AI notice (1.0.56): where it shows (theme.aiNotice), its one short line, the privacy link reachable at every moment,
-// and its setting in the widget editor.
+// The AI notice (1.0.56): where it shows (theme.aiNotice), its one short line, the privacy notice always in the menu, and
+// its setting in the widget editor.
 import { answeringAssistant, expect, expectAccessible, openCategory, openPage, seed, signIn, test } from "./helpers.js";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
@@ -32,13 +32,13 @@ const menuLink = async (page) => {
 };
 
 for (const welcomeStyle of ["bubble", "hero"]) {
-  test(`start (${welcomeStyle}), a new widget's own: once under the greeting, nothing under the input box, the privacy notice in the menu too`, async ({ page }) => {
+  test(`start (${welcomeStyle}), a new widget's own: one quiet line once, under the greeting; nothing under the input box; the privacy notice in the menu`, async ({ page }) => {
     const w = await town.widget(page.request, { privacyUrl: PRIVACY, welcomeStyle });
     expect(w.theme.aiNotice).toBe("start");
     await open(page, w);
     await expect(start(page)).toHaveCount(1);
     await expect(start(page).getByRole("button", { name: "AI can make mistakes" })).toBeVisible();
-    await expect(start(page).getByRole("link", { name: /Privacy notice/ })).toHaveAttribute("href", PRIVACY);
+    await expect(start(page).getByRole("link")).toHaveCount(0);
     // Under the greeting, above the suggested questions.
     const [greeting, line, question] = await Promise.all([page.locator(".ga-welcome h2, .ga-greet > .ga-content").first(), start(page), page.locator(".ga-suggestion").first()].map((l) => l.boundingBox()));
     expect(line.y).toBeGreaterThanOrEqual(greeting.y + greeting.height - 1);
@@ -84,7 +84,7 @@ test("always: one short line with the privacy link under the input box before an
   await expect(start(page)).toHaveCount(0);
   await ask(page);
   await oneLine();
-  await expect(await menuLink(page)).toBeHidden();
+  await expect(await menuLink(page)).toHaveAttribute("href", PRIVACY);
   await page.keyboard.press("Escape");
   await short.click();
   await expect(footer(page)).toContainText("AI answers can be wrong. Check important information.");
@@ -93,12 +93,12 @@ test("always: one short line with the privacy link under the input box before an
   await expectAccessible(page);
 });
 
-test("off: no AI notice, the privacy link at the start and in the menu, the AI tag on answers", async ({ page }) => {
+test("off: no line at all, the privacy notice in the menu, the AI tag on answers", async ({ page }) => {
   const w = await town.widget(page.request, { privacyUrl: PRIVACY, aiNotice: "off" });
   await open(page, w);
-  await expect(start(page)).toHaveText(/^\s*Privacy notice\s*$/);
+  await expect(start(page)).toHaveCount(0);
   await ask(page);
-  await expect(page.locator(".ga-disclaimer-text, .ga-disclaimer-short")).toHaveCount(0);
+  await expect(page.locator(".ga-disclaimer-text, .ga-disclaimer-short, .ga-disclaimer:visible")).toHaveCount(0);
   await expect(footer(page)).toBeHidden();
   await expect(page.locator(".ga-msg-assistant .ga-ai").first()).toBeVisible();
   await expect(await menuLink(page)).toHaveAttribute("href", PRIVACY);

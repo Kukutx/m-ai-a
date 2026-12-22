@@ -1,5 +1,5 @@
 /** The composer: the input box and its buttons, dictation, images and files, and the footer notice. */
-import { fold, noticeLine, noticeUnder } from "./ai-notice.js";
+import { fold, footerLine, noticeUnder } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
 import { I, fileLabel, h, label } from "./dom.js";
@@ -326,14 +326,13 @@ export class Composer {
    * The footer line. While a person of the team has the conversation it says so, in the widget's own words when it has
    * them (`theme.humanNotice`, 1.0.55), never the AI notice (it speaks of AI answers, false while a person writes; the
    * assistant's own included): it comes back when the assistant does (1.0.54). Else the AI notice and the privacy link,
-   * only with `theme.aiNotice` `always` (1.0.56; ai-notice.ts): otherwise they are at the start of the conversation and
-   * in the menu, and nothing stands under the input box.
+   * only with `theme.aiNotice` `always` (1.0.56; ai-notice.ts): otherwise nothing stands under the input box.
    */
   syncNotice() {
     const { env } = this.d;
     const person = this.d.chat.human.mode === "human" ? env.cfg?.theme.humanNotice?.trim() || env.t.personFooter : "";
     const d = this.disclaimer;
-    const line = h("p", {}, ...(person || noticeUnder(env) ? noticeLine(env, person) : []));
+    const line = h("p", {}, ...(person || noticeUnder(env) ? footerLine(env, person) : []));
     // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
     // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
     if (line.innerHTML === this.noticeDrawn) return;

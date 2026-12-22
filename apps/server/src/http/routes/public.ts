@@ -19,7 +19,7 @@ import { anyDestination, availabilityText, hoursStatus, withPresence, type Hours
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
-import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, currentWording, productNotices, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { cachedSector } from "../../lib/sector.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
@@ -184,6 +184,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : local.languages;
       const { keep, keepDays, keepAsk, ...features } = widget.features;
+      const disclaimer = shownNotice(local.assistant.disclaimer, local.mainLocale);
+      // Only when there are some (1.0.56), so the other configs are as before.
+      const stockNotices = productNotices([disclaimer, ...Object.values(lists.texts).map((v) => v.disclaimer)]);
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -192,7 +195,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: shownNotice(local.assistant.disclaimer),
+          disclaimer,
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,
@@ -201,6 +204,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         mainLocale: local.mainLocale,
         texts: lists.texts,
         languages,
+        ...(Object.keys(stockNotices).length ? { stockNotices } : {}),
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
         // Absent for every other organization, so their config is as before.
         ...(sector === "public" ? { sector } : {}),

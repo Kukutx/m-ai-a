@@ -6299,7 +6299,9 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(where)).toBe(line()[0]);
     expect(line()).toHaveLength(1);
     expect(line()[0]!.querySelector(".ga-disclaimer-short")!.getAttribute("aria-label")).toBe(IT.disclaimerShort);
-    expect(line()[0]!.querySelector("a")!.getAttribute("href")).toBe(PRIVACY);
+    // One quiet line: the notice alone, the privacy link is in the menu.
+    expect(line()[0]!.querySelector("a")).toBeNull();
+    expect(menuLink(w).hidden).toBe(false);
     expect(w.$(".ga-footer .ga-disclaimer")!.hidden).toBe(true);
     expect(w.$<HTMLButtonElement>(".ga-notes-btn")!.hidden).toBe(true);
     await ask(w);
@@ -6351,27 +6353,39 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(line.querySelector("button")).toBeNull();
   });
 
-  it("aiNotice off: no AI notice anywhere, the privacy link at the start and in the menu; the tag on answers stays", async () => {
+  it.each([["start", ""], ["always", ""], ["start", "L'IA può sbagliare. Non inserire dati personali."], ["always", "L'IA può sbagliare. Non inserire dati personali."]])("aiNotice %s: a notice the product wrote (config stockNotices, a template's) is one short line too, «%s», its own whole text on a press", async (aiNotice, brief) => {
+    const STOCK = "Risposte generate dall'intelligenza artificiale: verificarle sul sito ufficiale. Non inserire dati personali.";
+    const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? json({ ...config({ aiNotice, privacyUrl: PRIVACY }), assistant: { ...(config().assistant as Json), disclaimer: STOCK }, stockNotices: { [STOCK]: brief } }) : undefined));
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const line = w.$(aiNotice === "start" ? ".ga-body .ga-told" : ".ga-footer .ga-disclaimer")!;
+    expect(line.classList.contains("ga-foldable")).toBe(true);
+    // The caution of that notice goes with it, in the short line too.
+    expect(line.querySelector(".ga-disclaimer-short")!.getAttribute("aria-label")).toBe(brief || IT.disclaimerShort);
+    line.querySelector("button")!.click();
+    expect(line.classList.contains("ga-foldable")).toBe(false);
+    expect(w.root.activeElement!.textContent).toBe(STOCK);
+  });
+
+  it("aiNotice off: no AI notice and no line anywhere, the privacy link in the menu; the tag on answers stays", async () => {
     const w = told("off", "Risposte automatiche.");
     await ask(w);
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
     expect(w.$(".ga-disclaimer-text")).toBeNull();
     expect(w.$(".ga-disclaimer-short")).toBeNull();
     expect(w.$(".ga-panel")!.textContent).not.toContain("Risposte automatiche.");
-    expect(w.$$(".ga-body .ga-told a").map((a) => a.getAttribute("href"))).toEqual([PRIVACY]);
+    expect(w.$(".ga-told")).toBeNull();
     expect(w.$(".ga-footer .ga-disclaimer")!.hidden).toBe(true);
     expect(menuLink(w).hidden).toBe(false);
     expect(w.$(".ga-msg-assistant .ga-ai")).not.toBeNull();
   });
 
-  it("the privacy notice is in the menu only while its link is not under the input box, and never without an address", async () => {
-    for (const [aiNotice, theme, hidden] of [["start", {}, false], ["off", {}, false], ["always", {}, true], [undefined, {}, true], ["start", { privacyUrl: null }, true]] as const) {
+  it("the privacy notice is in the menu whatever aiNotice says, and never without an address", async () => {
+    for (const [aiNotice, theme, hidden] of [["start", {}, false], ["off", {}, false], ["always", {}, false], [undefined, {}, false], ["start", { privacyUrl: null }, true]] as const) {
       const w = told(aiNotice, null, theme);
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
       expect([aiNotice, menuLink(w).hidden]).toEqual([aiNotice, hidden]);
-      // Reachable at every moment: under the input box or in the menu.
-      if (!("privacyUrl" in theme)) expect(!menuLink(w).hidden || !!w.$(".ga-footer .ga-disclaimer:not([hidden]) a")).toBe(true);
       if (!hidden) {
         const a = menuLink(w);
         expect([a.getAttribute("href"), a.target, a.rel, a.textContent, a.getAttribute("aria-label")]).toEqual([PRIVACY, "_blank", "noopener noreferrer", IT.privacy, `${IT.privacy} ${IT.newTab}`]);
@@ -6386,7 +6400,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     }
   });
 
-  it("aiNotice always, and a widget saved before the setting: the same line under the input box, nothing at the start, no menu item", async () => {
+  it("aiNotice always, and a widget saved before the setting: the same line under the input box, nothing at the start", async () => {
     const drawn: string[] = [];
     for (const aiNotice of ["always", undefined]) {
       const w = told(aiNotice);
@@ -6394,6 +6408,7 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
       await until(() => w.$(".ga-msg-assistant .ga-actions"));
       expect(w.$(".ga-told")).toBeNull();
       expect(w.$(".ga-footer .ga-disclaimer")!.hidden).toBe(false);
+      expect(w.$(".ga-footer .ga-disclaimer a")!.getAttribute("href")).toBe(PRIVACY);
       drawn.push(w.$(".ga-footer .ga-disclaimer")!.outerHTML);
       w.handle.destroy();
     }

@@ -36,7 +36,7 @@ export interface HomeDeps {
  * An empty chat (theme.welcomeStyle `bubble`, the default since 1.0.50) starts as a conversation: the greeting as the
  * assistant's first message, theme.intro as a second one, the suggested questions as quick replies under them; `hero`
  * keeps the picture (beside the greeting since 1.0.54), the greeting as a heading and the lists with their headings.
- * Where the AI notice is not under the input box, it is under the greeting (1.0.56, ai-notice.ts), not on Home: the chat has it.
+ * With `theme.aiNotice` `start` the AI notice is told under the greeting (1.0.56, ai-notice.ts), not on Home: the chat has it.
  * `held`: under the question whether to continue (1.0.54), the greeting only: one start at a time, no list until the
  * visitor chose.
  */

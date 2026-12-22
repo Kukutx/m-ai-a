@@ -1374,10 +1374,10 @@ const ThemeExtras = {
   humanNotice: OneLine().max(200).nullable().optional(),
   /**
    * Where the chat shows the AI notice (the assistant's `disclaimer`, else the built-in one) (1.0.56). `start`: once, at
-   * the start of the conversation, under the greeting. `always`: under the input box at every moment, the built-in one
-   * in one short line. `off`: not shown; the site then tells visitors in another way that they talk to an AI, for
-   * example in the greeting. With `start` and `off` the privacy notice's link is at the start of the conversation and in
-   * the chat's menu. Every answer keeps its AI tag. A new widget gets `start`; absent (saved before 1.0.56) = `always`.
+   * the start of the conversation, under the greeting, and nothing under the input box. `always`: under the input box at
+   * every moment, the product's own notices in one short line. `off`: not shown; the site then tells visitors in another way
+   * that they talk to an AI, for example in the greeting. The privacy notice's link is in the chat's menu with each of them,
+   * and every answer keeps its AI tag. A new widget gets `start`; absent (saved before 1.0.56) = `always`.
    */
   aiNotice: z.enum(["start", "always", "off"]).optional(),
   /** Answer feedback as icons or as text buttons. */
