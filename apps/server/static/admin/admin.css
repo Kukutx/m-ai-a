@@ -8,7 +8,8 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  --side-w:248px;
+  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
+  --side-w:max(248px,min(12.4rem,30vw));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -48,7 +49,7 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 
 /* ---------------------------------------------------------------- shell */
 .layout{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);min-height:100vh}
-.side{position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--border);z-index:20}
+.side{display:flex;flex-direction:column;background:var(--side);z-index:20}
 /* The mark is centred on the name's first line and the subtitle's (--mark: the mark's size; --sub: the subtitle's line, none
    without one): a one-line name sits centred on it as before, and a name that wraps goes on below it. */
 .brand{--mark:30px;--sub:.9rem;display:flex;align-items:flex-start;gap:10px;padding:var(--space-3) var(--space-4) var(--space-2);font-weight:650;font-size:.9375rem;color:var(--fg);text-decoration:none}
@@ -61,13 +62,14 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .brand .mark.logo img{width:100%;height:100%;object-fit:contain;display:block}
 .brand-text{min-width:0;overflow-wrap:anywhere;padding-top:max(0px,calc((var(--mark) - 1lh - var(--sub)) / 2))}
 .support{margin:0;overflow-wrap:anywhere}
-.nav{flex:1;overflow-y:auto;padding:var(--space-1) var(--space-2) var(--space-2);overscroll-behavior:contain}
+.nav{padding:var(--space-1) var(--space-2) var(--space-2)}
 .nav-group{display:grid;gap:1px;margin-top:var(--space-2)}
 .nav-group:first-child{margin-top:0}
 .nav-label{font-size:var(--text-2xs);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:var(--tracking-label);padding:var(--space-1) var(--space-2) 2px}
 .nav-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:5px var(--space-2);border-radius:var(--radius-control);color:var(--muted);cursor:pointer;font-weight:500;line-height:1.4}
 .nav-item:hover{background:var(--hover);color:var(--fg)}
-.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg);font-weight:600}
+/* The same weight as the others: a heavier one could take a second line, and move what is under it. */
+.nav-item[aria-current="page"]{background:var(--fill-active);color:var(--active-fg)}
 .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 /* Visitors waiting, on the Inbox item. */
 .nav-count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--count);color:var(--count-fg);font-size:.75rem;font-weight:600;line-height:20px;text-align:center}
@@ -78,20 +80,22 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
 .account>.who::-webkit-details-marker{display:none}
 .account>.who:hover,.account[open]>.who{background:var(--hover)}
-.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account>.who .icon{color:var(--muted);transition:transform .15s}
 .account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
-.who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
-/* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
-.who .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The name with the arrow at its end; under them, as wide as both, the role with the state and the organization. */
+.who-text{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;min-width:0;line-height:1.3}
+/* A long name, e-mail or role goes on to the next line: the card grows, nothing is cut. */
+.who .name{font-weight:600;overflow-wrap:anywhere}
 /* Signed in with a key: a key in the circle, not a letter. */
-.who .avatar .icon,.account[open] .who .avatar .icon{margin:0;color:inherit;transform:none}
-.who .role{font-size:.75rem;color:var(--muted)}
+.who .avatar .icon,.account[open] .who .avatar .icon{color:inherit;transform:none}
+.who-text .role,.who-text .place{grid-column:1/-1;font-size:.75rem;color:var(--muted)}
 .account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}
-.account-menu .btn{justify-content:flex-start;padding:6px 8px}
-.account-menu .support{border-top:1px solid var(--border);padding:8px 8px 0;font-size:.75rem}
+/* The buttons' icons start where the menu's other lines do; their ground on hover is 8 px wider on each side. */
+.account-menu .btn{justify-content:flex-start;margin-inline:-8px;padding:6px 8px;font-size:.8125rem;white-space:normal;text-align:start}
+.account-menu .support{border-top:1px solid var(--border);padding:8px 0 0;font-size:.75rem}
 main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x) var(--space-10)}
 .page{max-width:1200px}
 .page.pending{position:absolute;inset:var(--main-pad-top) var(--main-pad-x) auto;visibility:hidden;pointer-events:none}
@@ -153,6 +157,51 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
   .grid>.stat:not(.kpi){padding:var(--space-4)}
   .grid>.stat:not(.kpi) .v{font-size:min(1.5rem,20cqi)}
 }
+/* Overview's figures (overview.js figures()): a name, a number and what it means, each on the same line in every tile of a
+   row however long the name is (1.0.56). Their steps are in rem, so a larger text size counts as a narrower page and
+   no word is cut and a number of millions stays in its tile: the five at the top from 11rem each beside their icons, those of «Health and forecast», which
+   are explained in sentences, from 15rem. The rows are even, as above: 3 + 2, 3 + 3, 4 + 3. */
+.figures{container:figures/inline-size;margin-bottom:var(--space-5)}
+.figures>.grid{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+/* One to a row there is nothing to level: a tile has the lines it says, with no room for one it lacks. */
+.figures>.grid>.kpi{container-type:normal;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;overflow:visible}
+/* A number of millions is never broken, and the tile, which is a card, does not scroll for it. */
+.figures .v{white-space:nowrap}
+/* A name or a line of detail on two lines shares its words between them: none ends in a word or a number alone. */
+.figures :is(.k,.small,.delta){text-wrap:balance}
+.figures .delta{margin-top:0}
+.figure-more{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+@container figures (min-width:35rem){
+  .figures>.grid:has(>a.kpi){grid-template-columns:repeat(6,minmax(0,1fr))}
+  .figures>.grid:has(>a.kpi)>.kpi{grid-column:span 2;grid-row:span 3;grid-template-rows:subgrid}
+  /* Where they compare themselves with the time before, that line is level too. */
+  .figures>.grid:has(>.kpi>.delta)>.kpi{grid-row:span 4}
+  .figures>.grid:has(>a.kpi)>.kpi:nth-child(n+4){grid-column:span 3}
+}
+@container figures (min-width:59rem){
+  .figures>.grid:has(>a.kpi){grid-template-columns:repeat(5,minmax(0,1fr))}
+  .figures>.grid:has(>a.kpi)>.kpi:nth-child(n){grid-column:auto}
+}
+@container figures (min-width:31rem){
+  .card .figures>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card .figures>.grid>.kpi{grid-row:span 3;grid-template-rows:subgrid}
+  .card .figures>.grid>.kpi:nth-child(7){grid-column:span 2}
+}
+@container figures (min-width:47rem){
+  .card .figures>.grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .card .figures>.grid>.kpi:nth-child(n){grid-column:span 2}
+  .card .figures>.grid:has(>:nth-child(7))>.kpi:nth-child(n+4){grid-column:span 3}
+}
+@container figures (min-width:63rem){
+  .card .figures>.grid:has(>:nth-child(7)){grid-template-columns:repeat(12,minmax(0,1fr))}
+  .card .figures>.grid:has(>:nth-child(7))>.kpi:nth-child(n){grid-column:span 3}
+  .card .figures>.grid:has(>:nth-child(7))>.kpi:nth-child(n+5){grid-column:span 4}
+}
+@container figures (min-width:95rem){.card .figures>.grid:not(:has(>:nth-child(7)))>.kpi:nth-child(n){grid-column:auto}}
+@container figures (min-width:111rem){
+  .card .figures>.grid:has(>:nth-child(7)){grid-template-columns:repeat(7,minmax(0,1fr))}
+  .card .figures>.grid:has(>:nth-child(7))>.kpi:nth-child(n){grid-column:auto}
+}
 .grid>.card{margin:0}
 /* A detail too long for its card wraps (anywhere, as an id has no spaces) instead of scrolling inside it. */
 .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
@@ -162,6 +211,8 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
    tile narrower than its longest one is as wide as it, so it takes a row of its own rather than splitting it. */
 .stat .v,.stat .k{overflow-wrap:normal}
 .grid>.stat{min-width:min-content}
+/* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
+.grid>.kpi{overflow-wrap:break-word}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -285,7 +336,11 @@ fieldset.field>legend{padding:0;margin-bottom:5px;font-weight:550;font-size:.812
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 td.bad,.bad{color:var(--danger)}
 td.row{display:table-cell;white-space:nowrap;text-align:right}td.row>*{margin:0 0 4px 6px;vertical-align:middle}
-td.row .btn{padding:4px 10px;font-size:.8125rem}
+:is(td.row,.row-acts) .btn{padding:4px 10px;font-size:.8125rem}
+/* More than one action in a row's cell: one line at every width with a table, in a narrow card and beside a long status
+   too; the other columns wrap first, and a phone's cards wrap their actions (table.stacked). keep-line: the same, asked
+   for by name. Not .one-line: that class clamps a hint to one line and would take the cell out of the table. */
+td.row:is(.keep-line,:has(>:is(.btn,.menu-box)~:is(.btn,.menu-box))){white-space:nowrap}
 /* The actions of a row stay in view when a wide table scrolls sideways. */
 td.row:last-child{position:sticky;right:0;background:var(--panel)}
 @media (hover:hover){tbody tr:hover td.row:last-child{background:color-mix(in srgb,var(--hover) 60%,var(--panel))}}
@@ -300,16 +355,13 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
 /* Addresses (address() in lib/ui.js) break after their punctuation only in a narrow card (below); elsewhere they wrap as before. */
 .addr wbr{display:none}
 /* In a table (phones have their own layout below): the main column keeps at least 9rem, so a long line elsewhere (a status
-   that explains itself) never cuts its name inside a word; and such a line keeps a reading width, leaving the room to the others.
-   A table with such lines wraps its row actions as a narrow card does, so a wide window gives that room to the lines and names. */
+   that explains itself) never cuts its name inside a word; and such a line keeps a reading width, leaving the room to the others. */
 @media (min-width:601px){
   table:has(td.row) td:first-child{min-width:9rem}
   td .status-line{max-width:var(--status-line-measure,52ch)}
-  table:has(td .status-line) td.row{white-space:normal;padding-bottom:4px}
-  table:has(td .status-line) td.row>*{margin-bottom:6px}
 }
 /* A narrow card (a narrow window, or the menu beside it; phones have their own layout below): cells and column names are tighter,
-   row actions and column names wrap, addresses break after their punctuation, the other columns keep whole words. Narrow is
+   column names wrap, addresses break after their punctuation, the other columns keep whole words. Narrow is
    measured in the card's own font (ch): a wider font, such as the M-AI-A theme's, needs the room sooner. */
 @media (min-width:601px){
   /* At any width: a table with row actions lets its column names wrap before it grows wider than its card; one still wider
@@ -328,9 +380,6 @@ tbody tr[tabindex]:focus-visible>td:last-child{box-shadow:inset -2px 2px 0 var(-
     table:has(td.row) td{overflow-wrap:break-word}
     table:has(td.row) :is(td:first-child,td.mono,td .mono){overflow-wrap:anywhere}
   }
-  /* A row-actions cell marked keep-line keeps its buttons on one line (phones still stack them, table.stacked). Not
-     .one-line: that class clamps a hint to one line and would take the cell out of the table. */
-  td.row.keep-line{white-space:nowrap}
   /* Narrower still: tags wrap too. */
   @container (max-width:102ch){table:has(td.row) td .badge{white-space:normal;word-break:keep-all;border-radius:var(--radius-control);margin-block:2px}}
 }
@@ -747,7 +796,7 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 .health li{border-left:3px solid var(--warn);padding:2px 0 2px 12px}
 .health li.critical{border-left-color:var(--danger)}
 .health p{margin:4px 0 0}
-.kinds{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:.8125rem}
+.kinds{list-style:none;margin:0;padding:0;display:grid;justify-content:start;gap:2px;font-size:.8125rem}
 .kinds li{display:flex;justify-content:space-between;gap:8px}
 .kinds b{font-variant-numeric:tabular-nums}
 .health-details h3{font-size:.84375rem;font-weight:620;margin:14px 0 6px}
@@ -757,15 +806,18 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
 @media (max-width:900px){
   .split{grid-template-columns:minmax(0,1fr)}
   .layout{grid-template-columns:minmax(0,1fr)}
-  .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
+  .side-col{display:contents}
+  .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);overflow:hidden auto;border-right:1px solid var(--border);transform:translateX(-100%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s;box-shadow:var(--shadow-lg)}
   .nav-open .side{transform:none;visibility:visible;transition:transform .2s ease}
   .nav-open .backdrop{display:block;position:fixed;inset:0;background:var(--overlay);z-index:15}
   .mobilebar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:8px 12px}
-  .mobilebar .brand{--mark:26px;padding:0;font-size:.875rem;min-width:0}
-  .mobilebar .brand-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* What follows the name (the frame's logo, «Help») stands at the bar's end. */
+  .mobilebar .brand{--mark:26px;align-items:center;padding:0;font-size:.875rem;min-width:0;margin-inline-end:auto}
+  /* A name too long for one line goes on to a second one; what does not fit in two is cut (the menu has it whole). */
+  .mobilebar .brand-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;line-height:1.2}
   .brand-preview{grid-template-columns:1fr}
   .brand-preview-side{border-right:0;border-bottom:1px solid var(--border)}
-  .mobilebar .brand .mark{border-radius:var(--radius-control)}
+  .mobilebar .brand .mark{margin-top:0;border-radius:var(--radius-control)}
   .mobilebar .btn{padding:6px}
   /* The menu in its drawer on a phone or tablet: taller rows for a finger (it scrolls there anyway). */
   .nav-item{padding-block:var(--space-2)}
@@ -1048,6 +1100,8 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
 td.row .btn.row-more{padding:4px 6px}
+/* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
+td.row .btn.row-more>.icon{margin-block:-1px}
 .row-more::after{content:"\200b"}
 .row-menu{position:fixed;inset:auto;margin:0;min-width:min(12rem,calc(100vw - 16px));max-width:min(20rem,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg)}
 .row-menu:popover-open{display:grid}
@@ -1200,11 +1254,13 @@ tbody tr td{transition:background-color .1s}
 .toast-close{flex:none;font:inherit;font-size:1.25rem;line-height:1;color:inherit;opacity:.75;background:none;border:0;width:32px;height:32px;border-radius:var(--radius-control);cursor:pointer}
 .toast-action:hover,.toast-close:hover{background:color-mix(in srgb,var(--bg) 16%,transparent);opacity:1}
 .toast-action:focus-visible,.toast-close:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
-/* Clear of a dialog's footer (its Save) and of a page's save bar. */
+/* Clear of a dialog's footer (its Save); on a page with a save bar, above the bar's place at the bottom of the window also
+   while no bar is there, so it does not move when one comes or goes. A bar elsewhere: lib/saving.js keepOffBars. */
 body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
+body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(--sticky-foot-h,4.5rem) + var(--space-3))}
 @media (max-width:640px){
   .toast-host{inset:auto var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--space-3);width:auto;max-width:none}
-  body:has(.save-bar.sticky) .toast-host,body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
+  body:has(dialog[open]) .toast-host{bottom:calc(5rem + env(safe-area-inset-bottom))}
 }
 @media (pointer:coarse){.toast-close,.toast-action{min-width:44px;min-height:44px}}
 @media (prefers-reduced-motion:no-preference){.toast-host:popover-open .toast{animation:toast-in .16s ease-out}}

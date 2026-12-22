@@ -13,7 +13,6 @@ import * as React from "react";
 import { Link, Navigate, Outlet, useMatches, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Me, PlatformMe, PlatformRole } from "@m-ai-a/protocol";
-import { Avatar, AvatarFallback } from "@m-ai-a/ui/components/avatar";
 import { Button } from "@m-ai-a/ui/components/button";
 import {
   DropdownMenu,
@@ -29,13 +28,9 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
@@ -45,13 +40,15 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useLeaveCheck } from "@m-ai-a/ui/components/unsaved-changes";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { setBrandAccent, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { ChevronsUpDown, ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
+import { ExternalLink, LogOut, ShieldAlert, UserRound } from "lucide-react";
 import { brandLogos, brandName, useTabIcon } from "../brand";
 import { ClassicPage, NotFoundPage } from "../pages/ClassicPage";
 import { useThemeChoice } from "../prefs";
 import { ApiError, CLASSIC_CONSOLE, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
+import { AccountCard, AccountDetails } from "../shell/AccountCard";
 import { AppShell } from "../shell/AppShell";
+import { MenuPages } from "../shell/menu";
 import { ACCOUNT_PAGE, PLATFORM_GROUPS, platformPageOf } from "../shell/nav";
 import { PrefsItems } from "../shell/PrefsMenu";
 import { BrandMark } from "../signin/AuthLayout";
@@ -173,8 +170,6 @@ function NotOpen() {
   );
 }
 
-const showActive = (el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" });
-
 /**
  * The platform area's frame: its own menu (PLATFORM_GROUPS) beside the page, a bar with the menu on phones, the
  * operator's account at the foot. The product's neutral theme: no organisation's colour on top. `platform` null: the
@@ -234,47 +229,18 @@ function PlatformBrand({ me, compact = false }: { me: Me; compact?: boolean }) {
 
 function PlatformSidebar({ me, platform }: { me: Me; platform: PlatformMe | null }) {
   const { t } = useI18n();
-  const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const current = platformPageOf(pathname)?.page.id ?? null;
   return (
     <Sidebar aria-label={t("Main menu")}>
       <SidebarHeader>
-        <div className="px-2 pb-2">
-          <PlatformBrand me={me} />
-        </div>
+        <PlatformBrand me={me} />
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label={t("Pages")}>
-          {PLATFORM_GROUPS.map((group) => {
-            const pages = group.pages.filter((p) => platform?.permissions.includes(p.perm));
-            if (!pages.length) return null;
-            return (
-              <SidebarGroup key={group.label ?? "home"}>
-                {group.label ? <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel> : null}
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {pages.map((p) => (
-                      <SidebarMenuItem key={p.id}>
-                        <SidebarMenuButton asChild isActive={current === p.id}>
-                          <Link
-                            to={p.to}
-                            aria-current={current === p.id ? "page" : undefined}
-                            ref={current === p.id ? showActive : undefined}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <p.icon aria-hidden="true" />
-                            <span>{t(p.title)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            );
-          })}
-        </nav>
+        <MenuPages
+          groups={PLATFORM_GROUPS.map((group) => ({ ...group, pages: group.pages.filter((p) => platform?.permissions.includes(p.perm)) }))}
+          current={platformPageOf(pathname)?.page.id ?? null}
+          link={(p, link) => <Link to={p.to} {...link} />}
+        />
       </SidebarContent>
       <SidebarFooter>
         <OperatorMenu me={me} role={platform?.role ?? null} />
@@ -299,24 +265,11 @@ function OperatorMenu({ me, role }: { me: Me; role: PlatformRole | null }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            {/* As tall as the person's name and role need: neither is cut. */}
-            <SidebarMenuButton size="lg" className="h-auto min-h-12">
-              <Avatar aria-hidden="true" className="size-8.5">
-                <AvatarFallback variant="brand">{label.trim().charAt(0).toUpperCase() || <UserRound className="size-4" />}</AvatarFallback>
-              </Avatar>
-              <div className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="text-sm font-semibold wrap-anywhere text-heading">{label}</span>
-                <span className="text-xs text-muted-foreground">{role ? t(PLATFORM_ROLE[role]) : ""}</span>
-              </div>
-              <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
-            </SidebarMenuButton>
+            <AccountCard name={label} role={role ? t(PLATFORM_ROLE[role]) : null} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <div className="grid leading-tight">
-                <span className="truncate">{label}</span>
-                {me.email && me.email !== label ? <span className="truncate text-xs font-normal text-muted-foreground">{me.email}</span> : null}
-              </div>
+              <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>

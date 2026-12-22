@@ -4502,6 +4502,8 @@ export type OwnerAction = z.infer<typeof OwnerAction>;
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(320));
 
+/** The platform roles, from most to least privileged (platform.ts says what each may do). */
+export const PLATFORM_ROLES = ["platform_owner", "operations", "support", "billing", "viewer"] as const;
 export const ConsoleUser = z.object({
   id: Id,
   email: z.string(),
@@ -4530,6 +4532,11 @@ export const ConsoleUser = z.object({
    * those of other sites are hidden, as if they did not exist. null (or absent, from older servers): every site.
    */
   widgetScope: z.array(Id).nullable().optional(),
+  /**
+   * Only for the platform organization's people (1.0.56): the platform role they hold, which `role` does not say (it is
+   * always `viewer` for them). Read-only here: `PATCH /v1/platform/operators/{id}` changes it.
+   */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
 });
 export type ConsoleUser = z.infer<typeof ConsoleUser>;
 /** At most this many sites in one person's scope. */
@@ -4624,6 +4631,8 @@ export const Me = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   role: Role,
+  /** Only for an operator of the platform organization (1.0.56): their platform role; `role` is always `viewer` for them. */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
   permissions: z.array(Permission),
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */
