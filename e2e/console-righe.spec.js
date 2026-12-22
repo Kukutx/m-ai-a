@@ -75,6 +75,7 @@ test("API keys: Rename and Revoke on one line, Revoke in words, at every width",
       await page.setViewportSize({ width, height });
       await openCards(page);
       const row = shownPage(page).locator(".set-keys tr", { hasText: "Agent checks" });
+      await openRow(row);
       const rename = row.getByRole("button", { name: "Rename" });
       const revoke = row.getByRole("button", { name: "Revoke" });
       await expect(revoke).toHaveText("Revoke");
