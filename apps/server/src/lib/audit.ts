@@ -126,10 +126,11 @@ export function subjectRef(key: Buffer, tenantId: string, subjectId: string): st
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
  * confirming again, which records its own `auth.step-up` without the proof it carries, marking the notice of what
- * changed as seen (a flag of the console's own display), and searching the user guide (a read, sent as a POST so the
- * question is in no address).
+ * changed as seen (a flag of the console's own display), searching the user guide (a read, sent as a POST so the
+ * question is in no address), and what a person has seen of a conversation (sent each time one is open in front of
+ * them; it changes only their own reminders, 1.0.55).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen", "POST /help/search"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen", "POST /help/search", "POST /me/reads"]);
 
 export interface AuditAction {
   action: string;
