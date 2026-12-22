@@ -265,8 +265,18 @@ test("Operator hours on a phone with larger text, in Italian: each range on one 
     expect(now.alone, size).toEqual([]);
     if (oneLine) expect(now.split, size).toEqual([]);
     expect(now.ranges, size).toBe(at390.ranges);
-    const over = await shownPage(page).evaluate((el) => [...el.querySelectorAll(".card")].filter((c) => c.scrollWidth > c.clientWidth + 1).length);
-    expect(over, size).toBe(0);
+    // No card wider than itself: what runs past its right edge, by name.
+    const over = await shownPage(page).evaluate((el) =>
+      [...el.querySelectorAll(".card")]
+        .filter((c) => c.scrollWidth > c.clientWidth + 1)
+        .flatMap((c) => {
+          const edge = c.getBoundingClientRect().right;
+          return [...c.querySelectorAll("*")]
+            .filter((x) => x.getClientRects().length && x.getBoundingClientRect().right > edge + 1 && ![...x.children].some((k) => k.getBoundingClientRect().right > edge + 1))
+            .map((x) => `${x.tagName.toLowerCase()}.${[...x.classList].join(".")} «${(x.getAttribute("aria-label") ?? x.textContent).trim().slice(0, 40)}» +${Math.round(x.getBoundingClientRect().right - edge)} px`);
+        }),
+    );
+    expect(over, size).toEqual([]);
   }
 });
 

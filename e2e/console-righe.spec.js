@@ -3,7 +3,7 @@
 // the server's operator sets show their values as text. A topic's suggested article shows two points, the rest behind
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
-import { expect, openPage, seed, signIn, test } from "./helpers.js";
+import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -64,9 +64,11 @@ test("API keys: Rename and Revoke on one line, Revoke in words, at every width",
   const id = made.id ?? made.key?.id;
   try {
     await signIn(page);
+    // Opened from the menu at a laptop's width (on a phone the menu folds away), then each width.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await openPage(page, "settings");
     for (const [width, height] of [[2576, 1300], [1366, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
-      await openPage(page, "settings");
       const row = shownPage(page).locator(".set-keys tr", { hasText: "Agent checks" });
       const rename = row.getByRole("button", { name: "Rename" });
       const revoke = row.getByRole("button", { name: "Revoke" });
@@ -185,7 +187,7 @@ test("Operator hours: a day's «Add a range» is a «+» below 90rem, named with
   expect(how.width).toBeLessThanOrEqual(48);
 });
 
-test("Analytics' top questions: «Add» under the heading «Suggested questions», its name whole; a «+» below 90rem", async ({ page }) => {
+test("Analytics' top questions: what «Add» does said once under the title, no heading over the buttons, its name whole; a «+» below 90rem", async ({ page }) => {
   await page.route("**/v1/admin/insights?*", async (route) => {
     const res = await route.fetch();
     const topQuestions = Array.from({ length: 5 }, (_, i) => ({ question: `What are the registry office's hours, case ${i + 1}?`, count: 5 - i }));
@@ -195,7 +197,10 @@ test("Analytics' top questions: «Add» under the heading «Suggested questions�
   await signIn(page);
   await openPage(page, "insights");
   const card = shownPage(page).locator(".card", { has: page.getByRole("heading", { name: "Top questions" }) });
-  await expect(card.locator("thead th")).toHaveText(["Question", "Times asked", "Suggested questions"]);
+  // The buttons' column has no visible heading, its name for screen readers only, as in every list.
+  await expect(card.locator("thead th")).toHaveText(["Question", "Times asked", "Row actions"]);
+  expect(await card.locator("thead th").last().evaluate((th) => getComputedStyle(th.firstElementChild).position)).toBe("absolute");
+  await expect(card.locator("h2 + p")).toHaveText("Add a question to those the chat suggests to visitors.");
   const add = card.getByRole("button", { name: "Add to suggested questions" });
   await expect(add).toHaveCount(5);
   await expect(add.first()).toHaveText("Add");
@@ -241,11 +246,14 @@ const scheduleFit = (root) =>
         return ctx.measureText(el.selectedOptions[0]?.textContent ?? "").width > el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 10;
       })
       .map((el) => `${name(el)}: ${el.selectedOptions[0]?.textContent}`);
+    // Where the button shows its words (from 90rem; below, they are the icon's tip, drawn apart from it).
     const twoLines = [...r.querySelectorAll(".hours-ranges > .row-act")]
       .filter(shown)
       .filter((b) => {
+        const word = b.querySelector(".row-act-name");
+        if (getComputedStyle(word).position !== "static") return false;
         const range = document.createRange();
-        range.selectNodeContents(b);
+        range.selectNodeContents(word);
         return new Set([...range.getClientRects()].filter((x) => x.width > 1).map((x) => Math.round(x.top))).size > 1;
       })
       .map(name);
@@ -300,6 +308,7 @@ test("Operator hours: a day's name on its first range's baseline; special days i
 });
 
 test("Operator hours: a range that overlaps another is refused with its day and number, and gets the focus", async ({ page }) => {
+  allowConsoleError(page, /status of 400 .*\/v1\/admin\/operator-hours/);
   await hoursWithSpecialDays(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   await signIn(page);
