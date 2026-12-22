@@ -1,7 +1,8 @@
 /**
  * deploy/single-server/night-upgrade.sh, the host's side of the nightly update (1.0.55): it updates only when the
- * server says so, with a backup first, and tells the server the outcome, also when a step outlives its time limit or the
- * script is stopped half-way; a dry run changes nothing. Runs the script with bash and stand-ins for docker, flock,
+ * server says so and this host's .env agrees (NIGHT_UPDATE, a version newer than its own), with a backup first, and
+ * tells the server the outcome, also when a step outlives its time limit or the script is stopped half-way (once the
+ * step has put things back); a dry run changes nothing. Runs the script with bash and stand-ins for docker, flock,
  * backup.sh and upgrade.sh that log their calls (skipped without bash).
  */
 import { spawnSync } from "node:child_process";
@@ -10,7 +11,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 240_000 });
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 const SCRIPT = join(REPO, "deploy", "single-server", "night-upgrade.sh");
@@ -19,10 +20,11 @@ const slash = (path: string) => path.replace(/\\/g, "/");
 
 /**
  * Runs the script in a folder of its own. `answer`: what the server's `due` prints, and its exit code; `backup` and
- * `upgrade`: the exit codes of those scripts, or what they run; `term`: the script is sent SIGTERM once upgrade.sh
- * has started.
+ * `upgrade`: the exit codes of those scripts, or what they run; `env`: the lines of .env (by default it allows the
+ * nightly update and runs 1.0.55); `term`: the script is sent SIGTERM once upgrade.sh has started, which then puts
+ * the previous version back.
  */
-function run(o: { args?: string[]; answer?: [string, number]; backup?: number | string; upgrade?: number | string; env?: Record<string, string>; term?: boolean } = {}) {
+function run(o: { args?: string[]; answer?: [string, number]; backup?: number | string; upgrade?: number | string; env?: string; term?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ga-night-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -38,8 +40,10 @@ function run(o: { args?: string[]; answer?: [string, number]; backup?: number | 
   const body = (x: number | string | undefined) => (typeof x === "string" ? x : `exit ${x ?? 0}`);
   const started = slash(join(dir, "started"));
   script(join(dir, "backup.sh"), `echo "backup.sh $*" >> "${log}"\n${body(o.backup)}`);
-  script(join(dir, "upgrade.sh"), `echo "upgrade.sh $*" >> "${log}"\n${o.term ? `touch "${started}"\nexec sleep 30` : body(o.upgrade)}`);
-  const env = { ...process.env, ...o.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
+  const rollback = `trap 'sleep 1; echo "upgrade.sh: previous version back" >> "${log}"; exit 1' TERM\ntouch "${started}"\nsleep 30 >/dev/null 2>&1 &\nwait`;
+  script(join(dir, "upgrade.sh"), `echo "upgrade.sh $*" >> "${log}"\n${o.term ? rollback : body(o.upgrade)}`);
+  writeFileSync(join(dir, ".env"), o.env ?? "NIGHT_UPDATE=true\nM_AI_A_VERSION=1.0.55\n");
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
   const r = o.term
     ? spawnSync("bash", ["-c", 'bash "$1" & pid=$!; for i in $(seq 200); do [ -f "$2" ] && break; sleep 0.1; done; kill -TERM $pid; wait $pid', "sh", slash(join(dir, "night-upgrade.sh")), started], { encoding: "utf8", env })
     : spawnSync("bash", [join(dir, "night-upgrade.sh"), ...(o.args ?? [])], { encoding: "utf8", env });
@@ -58,40 +62,73 @@ describe.skipIf(!hasBash)("night-upgrade.sh", () => {
     const r = run({ answer: ["not due: off", 3] });
     expect(r.status).toBe(0);
     expect(r.out).toBe("");
-    expect(r.calls).toEqual(["cli due --claim"]);
+    expect(r.calls).toEqual(["cli due"]);
   });
 
   it("backs up, updates to the version the server names and reports success, in this order", () => {
     const r = run();
     expect(r.status).toBe(0);
-    expect(r.calls).toEqual(["cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "cli report --outcome ok"]);
+    expect(r.calls).toEqual(["cli due", "cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "cli report --outcome ok"]);
     expect(r.out).toContain("night update to 1.0.56: done");
   });
 
   it("does not update when the backup fails, and reports it", () => {
     const r = run({ backup: 1 });
     expect(r.status).toBe(1);
-    expect(r.calls).toEqual(["cli due --claim", "backup.sh ", "cli report --outcome failed --step backup"]);
+    expect(r.calls).toEqual(["cli due", "cli due --claim", "backup.sh ", "cli report --outcome failed --step backup"]);
   });
 
   it("reports a failed update (upgrade.sh has put the previous version back)", () => {
     const r = run({ upgrade: 1 });
     expect(r.status).toBe(1);
-    expect(r.calls).toEqual(["cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "cli report --outcome failed --step update"]);
+    expect(r.calls).toEqual(["cli due", "cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "cli report --outcome failed --step update"]);
   });
 
   it("stops a step that outlives its time limit and reports it as failed", () => {
-    const r = run({ backup: "exec sleep 30", env: { NIGHT_BACKUP_TIMEOUT: "1s" } });
+    const r = run({ backup: "exec sleep 30", env: "NIGHT_UPDATE=true\nM_AI_A_VERSION=1.0.55\nNIGHT_BACKUP_TIMEOUT='1s'\n" });
     expect(r.status).toBe(1);
-    expect(r.calls).toEqual(["cli due --claim", "backup.sh ", "cli report --outcome failed --step backup"]);
+    expect(r.calls).toEqual(["cli due", "cli due --claim", "backup.sh ", "cli report --outcome failed --step backup"]);
     expect(r.err).toContain("took longer than 1s");
   });
 
   it("reports the step it was on when it is stopped half-way", () => {
     const r = run({ term: true });
     expect(r.status).toBe(1);
-    expect(r.calls).toEqual(["cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "cli report --outcome failed --step update"]);
+    // Reported once upgrade.sh has put the previous version back.
+    expect(r.calls).toEqual(["cli due", "cli due --claim", "backup.sh ", "upgrade.sh 1.0.56", "upgrade.sh: previous version back", "cli report --outcome failed --step update"]);
     expect(r.err).toContain("stopped during update");
+  });
+
+  it("does nothing unless this host's .env allows it, and never goes to a version not newer than its own", () => {
+    for (const env of ["M_AI_A_VERSION=1.0.55\n", "NIGHT_UPDATE=false\nM_AI_A_VERSION=1.0.55\n", "NIGHT_UPDATE=true\nNIGHT_UPDATE=no\n"]) {
+      const r = run({ env });
+      expect(r.status).toBe(0);
+      expect(r.calls).toEqual([]);
+    }
+    expect(run({ env: "M_AI_A_VERSION=1.0.55\n", args: ["--dry-run"] }).out).toContain("NIGHT_UPDATE is not true in .env");
+    // The server names an older or the same version, or .env names none: nothing claimed, nothing run.
+    for (const [answer, env] of [
+      ["version=1.0.54", undefined],
+      ["version=1.0.55", undefined],
+      ["version=1.0.9", "NIGHT_UPDATE=true\nM_AI_A_VERSION=1.0.10\n"],
+      ["version=1.0.56", "NIGHT_UPDATE=true\nM_AI_A_VERSION=latest\n"],
+    ] as const) {
+      const r = run({ answer: [answer, 0], env });
+      expect(r.status).toBe(1);
+      expect(r.err).toContain("not newer than M_AI_A_VERSION");
+      expect(r.calls).toEqual(["cli due"]);
+    }
+    // 1.0.10 is newer than 1.0.9.
+    expect(run({ answer: ["version=1.0.10", 0], env: "NIGHT_UPDATE=true\nM_AI_A_VERSION='1.0.9'\n" }).calls).toContain("upgrade.sh 1.0.10");
+  });
+
+  it("takes its time limits from .env, never more than 80 minutes together, and a time only on a dry run", () => {
+    const r = run({ env: "NIGHT_UPDATE=true\nM_AI_A_VERSION=1.0.55\nNIGHT_BACKUP_TIMEOUT=60\nNIGHT_UPGRADE_TIMEOUT=60\n" });
+    expect(r.status).toBe(0);
+    expect(r.err).toContain("add up to more than 80 minutes: using 30 and 45");
+    const t = run({ args: ["--now", "2026-12-22T01:00:00Z"] });
+    expect(t.status).toBe(2);
+    expect(t.calls).toEqual([]);
   });
 
   it("on a dry run says what it would do and changes nothing", () => {
@@ -108,11 +145,11 @@ describe.skipIf(!hasBash)("night-upgrade.sh", () => {
   it("runs nothing on an answer it does not expect, or none", () => {
     const odd = run({ answer: ["version=1.0.56; rm -rf /", 0] });
     expect(odd.status).toBe(1);
-    expect(odd.calls).toEqual(["cli due --claim"]);
+    expect(odd.calls).toEqual(["cli due"]);
     const down = run({ answer: ["", 1] });
     expect(down.status).toBe(1);
     expect(down.err).toContain("the server did not say whether to update");
-    expect(down.calls).toEqual(["cli due --claim"]);
+    expect(down.calls).toEqual(["cli due"]);
     expect(run({ args: ["--force"] }).status).toBe(2);
   });
 });

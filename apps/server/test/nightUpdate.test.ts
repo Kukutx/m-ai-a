@@ -15,7 +15,7 @@ import { createApp } from "../src/http/app.js";
 import { createLogger } from "../src/lib/log.js";
 import type { Mailer, MailMessage } from "../src/lib/mail.js";
 import { createServices } from "../src/services.js";
-import { claimNightRun, inWindow, nightCommand, nightDue, nightMail, nightSetting, type NightSetting } from "../src/updates/night.js";
+import { claimNightRun, closeStaleNightRun, inWindow, nightCommand, nightDue, nightMail, nightSetting, type NightSetting } from "../src/updates/night.js";
 import type { UpdateCheck } from "../src/updates/releases.js";
 
 const at = (iso: string) => new Date(iso);
@@ -104,11 +104,20 @@ describe("the nightly update's window and decision", () => {
     expect(ok.subject).toBe("Ente: assistente aggiornato alla versione 1.0.56");
     expect(ok.text).toContain("dalla versione 1.0.55 alla 1.0.56");
     const backup = nightMail({ organisation: "Ente", run: { ...run, outcome: "failed", step: "backup" }, running: "1.0.55" }, "en");
-    expect(backup.text).toContain("the database backup failed, so the update did not start");
-    expect(backup.text).toContain("now runs version 1.0.55");
+    expect(backup.text).toContain("did not start: the database backup failed");
+    expect(backup.text).toContain("runs version 1.0.55");
     const update = nightMail({ organisation: "Ente", run: { ...run, outcome: "failed", step: "update" }, running: "1.0.55" }, "zh");
     expect(update.subject).toBe("Ente：夜间自动更新未成功");
     expect(update.text).toContain("upgrade.sh");
+    // What the e-mail says follows what the server runs after the update.
+    const failedUpdate = { ...run, outcome: "failed" as const, step: "update" as const };
+    expect(nightMail({ organisation: "Ente", run: failedUpdate, running: "1.0.55" }, "it").text).toContain("ha di nuovo la versione precedente, la 1.0.55");
+    const updated = nightMail({ organisation: "Ente", run: failedUpdate, running: "1.0.56" }, "it");
+    expect(updated.subject).toBe("Ente: assistente aggiornato alla versione 1.0.56, un passo non è riuscito");
+    expect(updated.text).not.toContain("precedente");
+    const other = nightMail({ organisation: "Ente", run: failedUpdate, running: "1.0.54" }, "en");
+    expect(other.text).toContain("now runs version 1.0.54");
+    expect(other.text).not.toContain("previous");
     const cut = nightMail({ organisation: "Ente", run: { ...run, outcome: "failed", step: "interrupted" }, running: "1.0.55" }, "it");
     expect(cut.subject).toBe("Ente: aggiornamento notturno interrotto");
     expect(cut.text).toContain("riprova questa versione");
@@ -208,10 +217,10 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     // A dry run asks without claiming: asked again, it is still due.
     expect(await host(["due", "--now", night])).toBe(0);
     expect(printed.at(-1)).toBe(`version=${next}`);
-    expect(await host(["due", "--claim", "--now", night])).toBe(0);
+    expect(await host(["due", "--claim"], { now: night })).toBe(0);
     expect(printed.at(-1)).toBe(`version=${next}`);
     // A second run, or a second host, does not start it again.
-    expect(await host(["due", "--claim", "--now", night])).toBe(3);
+    expect(await host(["due", "--claim"], { now: night })).toBe(3);
     expect(printed.at(-1)).toBe("not due: already_tried");
     expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: next, from: version, outcome: "running", finishedAt: null });
   });
@@ -226,7 +235,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     // Reported once: nothing waits for an outcome any more.
     expect(await host(["report", "--outcome", "ok"])).toBe(1);
     // The failed version is not tried again by itself.
-    expect(await host(["due", "--claim", "--now", "2026-12-23T01:00:00Z"])).toBe(3);
+    expect(await host(["due", "--claim"], { now: "2026-12-23T01:00:00Z" })).toBe(3);
     expect(printed.at(-1)).toBe("not due: already_tried");
   });
 
@@ -242,23 +251,31 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     sent.length = 0;
     const newer = next.replace(/\d+$/, (n) => String(Number(n) + 1));
     await storeCheck(newer);
-    expect(await host(["due", "--claim", "--now", "2026-12-23T01:00:00Z"])).toBe(0);
+    expect(await host(["due", "--claim"], { now: "2026-12-23T01:00:00Z" })).toBe(0);
     expect(await host(["report", "--outcome", "ok"], { running: newer })).toBe(0);
     expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: newer, from: version, outcome: "ok", step: null });
     expect(sent).toHaveLength(2);
     expect(await host(["report", "--outcome", "maybe"])).toBe(2);
     expect(await host(["due", "--when", "now"])).toBe(2);
+    // A run goes by the clock: another time is only for a dry run.
+    expect(await host(["due", "--claim", "--now", "2026-12-23T01:00:00Z"])).toBe(2);
   });
 
   it("cannot be turned on, nor run, unless whoever runs the server allows it", async () => {
     const off = await call("GET", tokens.owner!, undefined, appNotAllowed);
     expect(off.body.night.allowed).toBe(false);
-    const r = await call("PATCH", tokens.owner!, { enabled: true }, appNotAllowed);
+    // On, and the host withdrew its consent: the window still changes (the console sends the box as it is), and it
+    // turns off.
+    expect((await call("GET", tokens.owner!, undefined, appNotAllowed)).body.night.enabled).toBe(true);
+    expect((await call("PATCH", tokens.admin!, { enabled: true, to: "04:45" }, appNotAllowed)).status).toBe(200);
+    expect((await call("PATCH", tokens.admin!, { enabled: false }, appNotAllowed)).status).toBe(200);
+    // Off: it does not turn on.
+    const r = await call("PATCH", tokens.owner!, { enabled: true, to: "05:00" }, appNotAllowed);
     expect(r.status).toBe(403);
     expect(r.body.error.details).toMatchObject({ reason: "host_not_allowed" });
-    // Turning it off, and the window, are always accepted.
-    expect((await call("PATCH", tokens.admin!, { to: "05:00" }, appNotAllowed)).status).toBe(200);
-    expect(await host(["due", "--claim", "--now", "2026-12-24T01:00:00Z"], { allowed: false })).toBe(3);
+    expect((await call("GET", tokens.owner!)).body.night).toMatchObject({ enabled: false, to: "04:45" });
+    expect((await call("PATCH", tokens.owner!, { enabled: true, to: "05:00" })).status).toBe(200);
+    expect(await host(["due", "--claim"], { now: "2026-12-24T01:00:00Z", allowed: false })).toBe(3);
     expect(printed.at(-1)).toBe("not due: host_off");
   });
 
@@ -268,7 +285,7 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     await storeCheck(later);
     await sql`UPDATE instance_settings SET value = ${sql.json({ version: later, from: version, startedAt: "2026-12-25T00:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
     // One hour on: still running.
-    expect(await host(["due", "--claim", "--now", "2026-12-25T01:00:00Z"], { now: "2026-12-25T01:00:00Z" })).toBe(3);
+    expect(await host(["due", "--claim"], { now: "2026-12-25T01:00:00Z" })).toBe(3);
     expect(printed.at(-1)).toBe("not due: already_tried");
     expect(sent).toHaveLength(0);
     // A dry run two and a half hours on changes nothing and e-mails nobody.
@@ -276,13 +293,20 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(sent).toHaveLength(0);
     expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: later, outcome: "running" });
     // Two and a half hours on (03:30 in Rome, in the window): interrupted, e-mailed once, and claimed again.
-    expect(await host(["due", "--claim", "--now", "2026-12-25T02:30:00Z"], { now: "2026-12-25T02:30:00Z" })).toBe(0);
+    expect(await host(["due", "--claim"], { now: "2026-12-25T02:30:00Z" })).toBe(0);
     expect(printed.at(-1)).toBe(`version=${later}`);
     expect(sent.map((m) => m.to).sort()).toEqual(["admin@example.com", "owner@example.com"]);
     expect(sent[0]!.text).toContain(later);
     expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ version: later, outcome: "running", startedAt: "2026-12-25T02:30:00.000Z" });
-    expect(await host(["due", "--claim", "--now", "2026-12-25T02:45:00Z"], { now: "2026-12-25T02:45:00Z" })).toBe(3);
+    expect(await host(["due", "--claim"], { now: "2026-12-25T02:45:00Z" })).toBe(3);
     expect(sent).toHaveLength(2);
+  });
+
+  it("lets one of two callers close a run that never told its outcome", async () => {
+    await sql`UPDATE instance_settings SET value = ${sql.json({ version: "9.9.8", from: version, startedAt: "2026-12-26T00:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+    const both = await Promise.all([closeStaleNightRun(sql, at("2026-12-26T03:00:00Z")), closeStaleNightRun(sql, at("2026-12-26T03:00:00Z"))]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(both.find(Boolean)).toMatchObject({ outcome: "failed", step: "interrupted" });
   });
 
   it("is the operator's on a shared installation", async () => {
@@ -293,5 +317,13 @@ describe.skipIf(!DB)("the nightly update (postgres)", () => {
     expect(r.status).toBe(403);
     expect(r.body.error.details).toMatchObject({ reason: "shared_installation" });
     expect((await call("GET", tokens.owner!)).body.night.editable).toBe(false);
+    // Runs from before it was shared reach none of its organisations' owners and admins.
+    sent.length = 0;
+    await sql`UPDATE instance_settings SET value = ${sql.json({ version: "9.9.9", from: version, startedAt: "2026-12-27T00:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+    expect(await host(["due", "--claim"], { now: "2026-12-27T03:00:00Z" })).toBe(3);
+    expect((await call("GET", tokens.owner!)).body.night.lastRun).toMatchObject({ outcome: "failed", step: "interrupted" });
+    await sql`UPDATE instance_settings SET value = ${sql.json({ version: "9.9.9", from: version, startedAt: "2026-12-27T03:00:00.000Z", finishedAt: null, outcome: "running", step: null } as never)} WHERE key = 'night-update-run'`;
+    expect(await host(["report", "--outcome", "failed", "--step", "update"])).toBe(0);
+    expect(sent).toHaveLength(0);
   });
 });

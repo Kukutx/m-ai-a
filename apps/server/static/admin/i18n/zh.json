@@ -3264,5 +3264,6 @@
 "To be told here and on the Overview when one is out, whoever manages the server adds UPDATE_CHECK=true to its settings (.env): once a day the server then asks the product's release page, which sees the server's address.": "如需在此处和“概览”中得知新版本发布，请服务器管理员在服务器设置（.env）中加入 UPDATE_CHECK=true：之后服务器每天会向产品的版本发布页面查询一次，该页面会看到服务器的地址。",
 "The nightly update to version {0} started on {1} was interrupted before it told how it went: the server tries this version again in the next window.": "{1} 开始的到版本 {0} 的夜间更新在报告结果前中断：服务器会在下一个时间段重试此版本。",
 "Whoever manages the server allows the nightly update with NIGHT_UPDATE=true in its settings (.env): until then it cannot be turned on.": "服务器管理员在服务器设置 (.env) 中设置 NIGHT_UPDATE=true 后才允许夜间更新：在此之前无法开启。",
-"When a newer version has been out for a few days, the server updates itself within the hours below, after a backup of the database. A version whose notes list steps to take before updating is left to a person.": "新版本发布几天后，服务器会在下面的时间段内先备份数据库，再自动更新。如果某个版本的说明列出了更新前要做的步骤，则交由人工更新。"
+"When a newer version has been out for a few days, the server updates itself within the hours below, after a backup of the database. A version whose notes list steps to take before updating is left to a person.": "新版本发布几天后，服务器会在下面的时间段内先备份数据库，再自动更新。如果某个版本的说明列出了更新前要做的步骤，则交由人工更新。",
+"The nightly update installed version {0} on {1}, but one of its steps failed: whoever manages the server checks the messages of upgrade.sh.": "夜间更新已于 {1} 安装版本 {0}，但其中一个步骤未成功：服务器管理员请查看 upgrade.sh 的输出。"
 }

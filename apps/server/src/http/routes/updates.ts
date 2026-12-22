@@ -56,13 +56,15 @@ export function updatesRoutes(app: Hono<AppEnv>, s: Services): void {
         "them: the host's update script (deploy/single-server/night-upgrade.sh, run by cron) reads them and updates in the " +
         "window to a newer version found by the daily check, with a backup first, and the owners and admins receive the " +
         "outcome by e-mail. 400 with `reason` `time_zone_unknown`, `time_zone_missing` or `window_empty`; 403 with " +
-        "`reason: \"host_not_allowed\"` when turning it on without NIGHT_UPDATE (turning it off and the window are always " +
-        "accepted), or `\"platform_operator\"` or `\"shared_installation\"` as for the console's theme.",
+        "`reason: \"host_not_allowed\"` when turning it on (from off) without NIGHT_UPDATE (turning it off and the window " +
+        "are always accepted), or `\"platform_operator\"` or `\"shared_installation\"` as for the console's theme.",
       auth: "admin", body: NightUpdatePatch, response: { status: 200, schema: UpdatesView },
     },
     async (c, { body }) => {
       if (platformApi) throw forbidden("the platform operator updates this installation", { reason: "platform_operator" });
-      if (body.enabled === true && !cfg.NIGHT_UPDATE) {
+      // Only turning it on: where it is on and the host withdrew its consent, the window can still change (the host's
+      // script does nothing then) and it can be turned off.
+      if (body.enabled === true && !cfg.NIGHT_UPDATE && !(await readNightSetting(sql)).enabled) {
         throw forbidden("whoever runs the server allows the nightly update with NIGHT_UPDATE=true", { reason: "host_not_allowed" });
       }
       const saved = await writeNightSetting(sql, body, { name: actorName(c), tenantId: c.get("tenantId") });

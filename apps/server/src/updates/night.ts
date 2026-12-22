@@ -228,48 +228,107 @@ export async function finishNightRun(sql: Tx, x: { outcome: "ok" | "failed"; ste
 
 type Outcome = { organisation: string; run: NightUpdateRun; running: string };
 
+/**
+ * What the e-mail says happened, by what the server runs now (not by what the script meant to do): «ok»; the backup
+ * failed; the run was interrupted; the new version runs but a step after it failed; the previous version is back; or
+ * the server runs another version.
+ */
+type MailCase = "ok" | "backup" | "interrupted" | "updated" | "back" | "other";
+
+function mailCase(run: NightUpdateRun, running: string): MailCase {
+  if (run.outcome === "ok") return "ok";
+  if (run.step === "backup") return "backup";
+  if (run.step === "interrupted") return "interrupted";
+  if (running === run.version) return "updated";
+  return running === run.from ? "back" : "other";
+}
+
 /** The e-mail about a run's outcome: versions and the failed step only, never a log line. */
 export function nightMail(o: Outcome, lang: MailLanguage = mailLanguage()): { subject: string; text: string } {
   const { organisation: org, run, running } = o;
-  const T = {
+  const v = run.version;
+  const T: Record<MailLanguage, Record<MailCase, [string, string]>> = {
     it: {
       ok: [
-        `${org}: assistente aggiornato alla versione ${run.version}`,
-        `Stanotte il server dell'assistente di ${org} si è aggiornato da solo dalla versione ${run.from} alla ${run.version}, come scelto in Impostazioni, Aggiornamenti. Prima è stata fatta una copia di sicurezza del database.\n\nChe cosa cambia: Novità, nell'aiuto della console.`,
+        `${org}: assistente aggiornato alla versione ${v}`,
+        `Stanotte il server dell'assistente di ${org} si è aggiornato da solo dalla versione ${run.from} alla ${v}, come scelto in Impostazioni, Aggiornamenti. Prima è stata fatta una copia di sicurezza del database.\n\nChe cosa cambia: Novità, nell'aiuto della console.`,
       ],
-      failed: [
-        run.step === "interrupted" ? `${org}: aggiornamento notturno interrotto` : `${org}: aggiornamento notturno non riuscito`,
-        run.step === "interrupted"
-          ? `L'aggiornamento automatico del server dell'assistente di ${org} alla versione ${run.version} si è interrotto: in due ore non ha comunicato com'è andato (per esempio il server si è riavviato). Ora il server ha la versione ${running}.\n\nChi gestisce il server trova i messaggi in /var/log/m-ai-a-night-upgrade.log. Il server riprova questa versione nella prossima finestra notturna.`
-          : `Stanotte l'aggiornamento automatico del server dell'assistente di ${org} alla versione ${run.version} non è riuscito: ${run.step === "backup" ? "la copia di sicurezza del database non è riuscita, quindi l'aggiornamento non è partito" : "la nuova versione non era pronta, quindi il server ha rimesso la precedente"}. Ora il server ha la versione ${running}.\n\nChi gestisce il server trova il motivo nei messaggi di ${run.step === "backup" ? "backup.sh" : "upgrade.sh"}. Il server non riprova questa versione da solo: si aggiorna con il comando che la Panoramica della console mostra.`,
+      backup: [
+        `${org}: aggiornamento notturno non riuscito`,
+        `Stanotte l'aggiornamento automatico del server dell'assistente di ${org} alla versione ${v} non è partito: la copia di sicurezza del database non è riuscita. Il server ha la versione ${running}.\n\nChi gestisce il server trova il motivo nei messaggi di backup.sh. Il server non riprova questa versione da solo: si aggiorna con il comando che la Panoramica della console mostra.`,
+      ],
+      interrupted: [
+        `${org}: aggiornamento notturno interrotto`,
+        `L'aggiornamento automatico del server dell'assistente di ${org} alla versione ${v} si è interrotto: in due ore non ha comunicato com'è andato (per esempio il server si è riavviato). Ora il server ha la versione ${running}.\n\nChi gestisce il server trova i messaggi in /var/log/m-ai-a-night-upgrade.log. Il server riprova questa versione nella prossima finestra notturna.`,
+      ],
+      updated: [
+        `${org}: assistente aggiornato alla versione ${v}, un passo non è riuscito`,
+        `Stanotte il server dell'assistente di ${org} si è aggiornato dalla versione ${run.from} alla ${v} e ora ha la ${v}, ma un passo dell'aggiornamento dopo l'avvio non è riuscito.\n\nChi gestisce il server controlla i messaggi di upgrade.sh in /var/log/m-ai-a-night-upgrade.log.`,
+      ],
+      back: [
+        `${org}: aggiornamento notturno non riuscito`,
+        `Stanotte l'aggiornamento automatico del server dell'assistente di ${org} alla versione ${v} non è riuscito, e il server ha di nuovo la versione precedente, la ${running}.\n\nChi gestisce il server trova il motivo nei messaggi di upgrade.sh. Il server non riprova questa versione da solo: si aggiorna con il comando che la Panoramica della console mostra.`,
+      ],
+      other: [
+        `${org}: aggiornamento notturno non riuscito`,
+        `Stanotte l'aggiornamento automatico del server dell'assistente di ${org} dalla versione ${run.from} alla ${v} non è riuscito. Ora il server ha la versione ${running}.\n\nChi gestisce il server trova il motivo nei messaggi di upgrade.sh e controlla il server. Il server non riprova questa versione da solo.`,
       ],
     },
     en: {
       ok: [
-        `${org}: assistant updated to version ${run.version}`,
-        `Tonight the server of ${org}'s assistant updated itself from version ${run.from} to ${run.version}, as chosen in Settings, Updates. A backup of the database was made first.\n\nWhat changes: What's new, in the console's help.`,
+        `${org}: assistant updated to version ${v}`,
+        `Tonight the server of ${org}'s assistant updated itself from version ${run.from} to ${v}, as chosen in Settings, Updates. A backup of the database was made first.\n\nWhat changes: What's new, in the console's help.`,
       ],
-      failed: [
-        run.step === "interrupted" ? `${org}: the nightly update was interrupted` : `${org}: the nightly update did not succeed`,
-        run.step === "interrupted"
-          ? `The automatic update of ${org}'s assistant server to version ${run.version} was interrupted: it told no outcome within two hours (for example, the server restarted). The server now runs version ${running}.\n\nWhoever manages the server finds its messages in /var/log/m-ai-a-night-upgrade.log. The server tries this version again in the next night window.`
-          : `Tonight the automatic update of ${org}'s assistant server to version ${run.version} did not succeed: ${run.step === "backup" ? "the database backup failed, so the update did not start" : "the new version did not become ready, so the server went back to the previous one"}. The server now runs version ${running}.\n\nWhoever manages the server finds the reason in the messages of ${run.step === "backup" ? "backup.sh" : "upgrade.sh"}. The server does not try this version again by itself: update it with the command the console's Overview shows.`,
+      backup: [
+        `${org}: the nightly update did not succeed`,
+        `Tonight the automatic update of ${org}'s assistant server to version ${v} did not start: the database backup failed. The server runs version ${running}.\n\nWhoever manages the server finds the reason in the messages of backup.sh. The server does not try this version again by itself: update it with the command the console's Overview shows.`,
+      ],
+      interrupted: [
+        `${org}: the nightly update was interrupted`,
+        `The automatic update of ${org}'s assistant server to version ${v} was interrupted: it told no outcome within two hours (for example, the server restarted). The server now runs version ${running}.\n\nWhoever manages the server finds its messages in /var/log/m-ai-a-night-upgrade.log. The server tries this version again in the next night window.`,
+      ],
+      updated: [
+        `${org}: assistant updated to version ${v}, one step failed`,
+        `Tonight the server of ${org}'s assistant updated from version ${run.from} to ${v} and now runs ${v}, but a step of the update after the start failed.\n\nWhoever manages the server checks the messages of upgrade.sh in /var/log/m-ai-a-night-upgrade.log.`,
+      ],
+      back: [
+        `${org}: the nightly update did not succeed`,
+        `Tonight the automatic update of ${org}'s assistant server to version ${v} did not succeed, and the server runs the previous version, ${running}, again.\n\nWhoever manages the server finds the reason in the messages of upgrade.sh. The server does not try this version again by itself: update it with the command the console's Overview shows.`,
+      ],
+      other: [
+        `${org}: the nightly update did not succeed`,
+        `Tonight the automatic update of ${org}'s assistant server from version ${run.from} to ${v} did not succeed. The server now runs version ${running}.\n\nWhoever manages the server finds the reason in the messages of upgrade.sh and checks the server. The server does not try this version again by itself.`,
       ],
     },
     zh: {
       ok: [
-        `${org}：助手已更新到 ${run.version} 版`,
-        `今晚 ${org} 的助手服务器已按“设置 > 更新”中的选择自动从 ${run.from} 版更新到 ${run.version} 版。更新前已备份数据库。\n\n更新内容：见控制台帮助中的“新功能”。`,
+        `${org}：助手已更新到 ${v} 版`,
+        `今晚 ${org} 的助手服务器已按“设置 > 更新”中的选择自动从 ${run.from} 版更新到 ${v} 版。更新前已备份数据库。\n\n更新内容：见控制台帮助中的“新功能”。`,
       ],
-      failed: [
-        run.step === "interrupted" ? `${org}：夜间自动更新中断` : `${org}：夜间自动更新未成功`,
-        run.step === "interrupted"
-          ? `${org} 的助手服务器自动更新到 ${run.version} 版时中断：两小时内未报告结果（例如服务器重启）。服务器现在运行 ${running} 版。\n\n服务器管理员可在 /var/log/m-ai-a-night-upgrade.log 中查看输出。服务器会在下一个夜间时段重试此版本。`
-          : `今晚 ${org} 的助手服务器自动更新到 ${run.version} 版未成功：${run.step === "backup" ? "数据库备份失败，因此没有开始更新" : "新版本未能就绪，因此服务器已恢复到之前的版本"}。服务器现在运行 ${running} 版。\n\n服务器管理员可在 ${run.step === "backup" ? "backup.sh" : "upgrade.sh"} 的输出中找到原因。服务器不会自动重试此版本：请用控制台“概览”中显示的命令更新。`,
+      backup: [
+        `${org}：夜间自动更新未成功`,
+        `今晚 ${org} 的助手服务器自动更新到 ${v} 版没有开始：数据库备份失败。服务器运行 ${running} 版。\n\n服务器管理员可在 backup.sh 的输出中找到原因。服务器不会自动重试此版本：请用控制台“概览”中显示的命令更新。`,
+      ],
+      interrupted: [
+        `${org}：夜间自动更新中断`,
+        `${org} 的助手服务器自动更新到 ${v} 版时中断：两小时内未报告结果（例如服务器重启）。服务器现在运行 ${running} 版。\n\n服务器管理员可在 /var/log/m-ai-a-night-upgrade.log 中查看输出。服务器会在下一个夜间时段重试此版本。`,
+      ],
+      updated: [
+        `${org}：助手已更新到 ${v} 版，有一步未成功`,
+        `今晚 ${org} 的助手服务器已从 ${run.from} 版更新到 ${v} 版，现在运行 ${v} 版，但启动后的一个更新步骤未成功。\n\n服务器管理员请查看 /var/log/m-ai-a-night-upgrade.log 中 upgrade.sh 的输出。`,
+      ],
+      back: [
+        `${org}：夜间自动更新未成功`,
+        `今晚 ${org} 的助手服务器自动更新到 ${v} 版未成功，服务器已恢复运行之前的 ${running} 版。\n\n服务器管理员可在 upgrade.sh 的输出中找到原因。服务器不会自动重试此版本：请用控制台“概览”中显示的命令更新。`,
+      ],
+      other: [
+        `${org}：夜间自动更新未成功`,
+        `今晚 ${org} 的助手服务器从 ${run.from} 版自动更新到 ${v} 版未成功。服务器现在运行 ${running} 版。\n\n服务器管理员可在 upgrade.sh 的输出中找到原因并检查服务器。服务器不会自动重试此版本。`,
       ],
     },
-  }[lang][run.outcome === "ok" ? "ok" : "failed"];
-  return { subject: T[0]!, text: T[1]! };
+  };
+  const [subject, text] = T[lang][mailCase(run, running)];
+  return { subject, text };
 }
 
 /** E-mails the outcome to every owner and admin of the installation's organisation; how many were sent. */
@@ -300,7 +359,7 @@ export interface NightCommandDeps {
 }
 
 export const NIGHT_USAGE = [
-  "due [--claim] [--now <ISO time>]   whether to update now: \"version=x.y.z\" and exit 0, or \"not due: <reason>\" and exit 3",
+  "due [--claim | --now <ISO time>]   whether to update now: \"version=x.y.z\" and exit 0, or \"not due: <reason>\" and exit 3",
   "report --outcome ok|failed [--step backup|update]   records how the update ended and e-mails the owners and admins",
 ].join("\n");
 
@@ -321,7 +380,14 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
     d.print(`${(err as Error).message}\n${NIGHT_USAGE}`);
     return 2;
   }
+  // Whether this installation's organisation may hear of runs: on a shared one the operator updates it.
+  const mayTell = async () => tenantMayChangeInstance(d.sql, d.platformApi);
   if (cmd === "due") {
+    // A run goes by the clock: another time is only for asking.
+    if (o.claim && o.now) {
+      d.print(`--now: only without --claim\n${NIGHT_USAGE}`);
+      return 2;
+    }
     const now = o.now ? new Date(o.now) : (d.now ?? new Date());
     if (Number.isNaN(now.getTime())) {
       d.print(`--now: not a time\n${NIGHT_USAGE}`);
@@ -332,13 +398,14 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
     await noteHostAsked(d.sql, real);
     // A run that never told its outcome: the owners and admins hear of it, and the version is tried again. Not on a
     // dry run, which changes nothing (Settings shows such a run as interrupted all the same).
+    const shared = !(await mayTell());
     const stale = o.claim ? await closeStaleNightRun(d.sql, real) : null;
-    if (stale) await mailNightOutcome(d.sql, d.mailer, d.log, stale, d.version);
+    if (stale && !shared) await mailNightOutcome(d.sql, d.mailer, d.log, stale, d.version);
     const decision = nightDue({
       allowed: d.allowed,
       minAgeDays: d.minAgeDays,
       setting: await readNightSetting(d.sql),
-      shared: !(await tenantMayChangeInstance(d.sql, d.platformApi)),
+      shared,
       checking: d.checking,
       check: d.checking ? await readUpdateCheck(d.sql) : null,
       version: d.version,
@@ -349,7 +416,7 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
       d.print(`not due: ${decision.reason}`);
       return 3;
     }
-    if (o.claim && !(await claimNightRun(d.sql, decision.version, d.version, now))) {
+    if (o.claim && !(await claimNightRun(d.sql, decision.version, d.version, real))) {
       d.print("not due: already_tried");
       return 3;
     }
@@ -367,7 +434,8 @@ export async function nightCommand(argv: string[], d: NightCommandDeps): Promise
       d.print("no nightly update is waiting for its outcome");
       return 1;
     }
-    const sent = await mailNightOutcome(d.sql, d.mailer, d.log, run, d.version);
+    // Only to the organisation of an installation of its own (the e-mails go to the owners and admins of all of them).
+    const sent = (await mayTell()) ? await mailNightOutcome(d.sql, d.mailer, d.log, run, d.version) : 0;
     d.print(`recorded: ${run.outcome} (${run.from} to ${run.version}); e-mails sent: ${sent}`);
     return 0;
   }

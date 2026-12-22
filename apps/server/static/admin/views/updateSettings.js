@@ -10,12 +10,14 @@ const HOST_QUIET_MS = 3_600_000;
 const RUN_LIMIT_MS = 2 * 3_600_000;
 
 /** The last nightly update in one sentence; null before the first. */
-function lastRunText(run, now = Date.now()) {
+function lastRunText(run, running, now = Date.now()) {
   if (!run) return null;
   const interrupted = run.step === "interrupted" || (run.outcome === "running" && now - Date.parse(run.startedAt) >= RUN_LIMIT_MS);
   if (interrupted) return tx("The nightly update to version {0} started on {1} was interrupted before it told how it went: the server tries this version again in the next window.", run.version, fmtDate(run.startedAt));
   if (run.outcome === "running") return tx("Nightly update to version {0} started on {1}.", run.version, fmtDate(run.startedAt));
   if (run.outcome === "ok") return tx("Last nightly update: from version {0} to {1}, on {2}.", run.from, run.version, fmtDate(run.finishedAt ?? run.startedAt));
+  // The new version runs, but a step of the update after its start failed.
+  if (run.step === "update" && running === run.version) return tx("The nightly update installed version {0} on {1}, but one of its steps failed: whoever manages the server checks the messages of upgrade.sh.", run.version, fmtDate(run.finishedAt ?? run.startedAt));
   return run.step === "backup"
     ? tx("The nightly update to version {0} on {1} did not start: the database backup failed.", run.version, fmtDate(run.finishedAt ?? run.startedAt))
     : tx("The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.", run.version, fmtDate(run.finishedAt ?? run.startedAt));
@@ -56,7 +58,7 @@ export function updatesCard(view) {
   const last = h("p", { class: "muted small" });
   const show = (n) => {
     hostWarning.hidden = !(n.enabled && !hostAsks(n));
-    const text = lastRunText(n.lastRun);
+    const text = lastRunText(n.lastRun, view.version);
     last.hidden = !text;
     last.textContent = text ?? "";
   };
@@ -85,8 +87,9 @@ export function updatesCard(view) {
     ),
     hostOff,
     checkWarning,
-    // The window and the clock it is read on, in one row (one under the other on a phone).
-    row(field(tx("Window start"), from), field(tx("Window end"), to), field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
+    // The window, then the clock it is read on (two fields side by side at most).
+    row(field(tx("Window start"), from), field(tx("Window end"), to)),
+    row(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,
     last,
     msg,
