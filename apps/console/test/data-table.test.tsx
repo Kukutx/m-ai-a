@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Rows of facts. On phones a row says its name and what people look for, and a press opens the rest; one with nothing to
 // open keeps its menu beside its name, without a label. From a tablet on it is a table, whose columns that do not fit
-// stand under the name. The widths themselves are measured in a browser (e2e/console-next-fit.spec.js).
+// stand under their row. The widths themselves are measured in a browser (e2e/console-next-fit.spec.js).
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DataTable, type Column } from "../src/shell/DataTable";
@@ -77,6 +77,10 @@ it("says the values worth a glance on a closed row, and opens the others and the
   expect(item(0).getByRole("button", { name: "More actions for First row" })).toBeTruthy();
   // What the head says whole is not said again, and only the row pressed opens.
   expect(item(0).getAllByText("active").length).toBe(1);
+  fireEvent.click(item(1).getByRole("button", { name: /^Second row/ }));
+  expect(item(1).queryByText("No place")).toBeNull();
+  expect(item(1).getByText("Desk")).toBeTruthy();
+  fireEvent.click(item(1).getByRole("button", { name: /^Second row/ }));
   expect(item(1).queryByText("Desk")).toBeNull();
 
   // The list refreshed: the row stays open, with the new values.
@@ -95,7 +99,7 @@ it("does not fold a row that says everything already, and shows its value whole"
   expect(item(0).getByText("Hall")).toBeTruthy();
 });
 
-it("moves the columns that do not fit under the name, those not worth a glance first, and gives them back with the room", () => {
+it("moves the columns that do not fit into a line under the row, those not worth a glance first, and gives them back with the room", () => {
   let room = 400;
   const heads = (el: Element) => el.querySelectorAll("th").length;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => room);
@@ -107,8 +111,11 @@ it("moves the columns that do not fit under the name, those not worth a glance f
   const table = () => within(screen.getByRole("table", { name: "Rows" }));
   const names = () => table().getAllByRole("columnheader").map((th) => th.textContent);
   expect(names()).toEqual(["Name", "State", "Used", "Actions"]);
-  const first = within(table().getAllByRole("row")[1]!).getAllByRole("cell")[0]!;
-  expect([...first.querySelectorAll("dt")].map((x) => x.textContent)).toEqual(["Place", "Note"]);
+  const [, row, under] = table().getAllByRole("row");
+  expect(within(row!).getAllByRole("cell").length).toBe(4);
+  const cell = within(under!).getByRole("cell");
+  expect(cell.getAttribute("colspan")).toBe("4");
+  expect([...cell.querySelectorAll("dt")].map((x) => x.textContent)).toEqual(["Place", "Note"]);
   unmount();
   room = 600;
   draw(columns);

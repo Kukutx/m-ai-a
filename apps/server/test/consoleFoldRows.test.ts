@@ -116,6 +116,10 @@ it("says one value where people look for it: a figure with its name, else the da
   expect(said(entry!)).toBe(`Signed in Anna · ${ui.fmtDate(PAST).split(",")[0]}`);
   expect(closed(entry!).length).toBe(3);
 
+  // «Until» says which time it is.
+  const access = await draw(["Who and why", "Until", "In the console now", ""], tr(td("Who and why", ui.h("strong", { text: "Anna" })), td("Until", ui.fmtDate(PAST)), td("In the console now", "Yes"), actions(button("Revoke"))));
+  expect(said(access.querySelector("tbody tr")!)).toBe(`Anna Until: ${ui.fmtDate(PAST).split(",")[0]}`);
+
   const { shortDate } = await import("../static/admin/lib/foldRows.js");
   expect(shortDate(ui.fmtDate(PAST))).not.toMatch(/:/);
   expect(ui.fmtDate(PAST).startsWith(shortDate(ui.fmtDate(PAST)))).toBe(true);

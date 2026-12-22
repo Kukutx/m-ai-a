@@ -1,6 +1,6 @@
 // Lists on a phone (1.0.56). A table marked "stacked" shows each row as its name, the state of it and the one value people
-// look for there (when, how many); a tap anywhere on that head opens the rest under it, the other values with their labels
-// and the row's actions, as the lists of GitHub and Stripe do on a phone. One mechanism for every such table, at the
+// look for there (when, how many) on a quiet line, as GitHub's lists do on a phone; a tap anywhere on that head opens the
+// rest under it, the other values with their labels and the row's actions. One mechanism for every such table, at the
 // widths where admin.css makes it a list; no view asks for it, and wider screens never see it.
 import { tx } from "./i18n.js";
 import { fmtDate, h } from "./ui.js";
@@ -20,8 +20,8 @@ const columnKinds = () => ({
   figure: [tx("Rank"), tx("Score"), tx("Used today"), tx("Questions"), tx("Answers")],
   // Said alone when they hold a figure («never» says nothing without its column's name).
   time: [tx("When"), tx("Updated"), tx("Last update"), tx("Last used"), tx("Last seen"), tx("Last message"), tx("Saved"), tx("Created"), tx("Until"), tx("Asked"), tx("Took"), tx("Steps")],
-  // Marks that need their column's name, whatever they say.
-  named: [tx("Problems"), tx("Allowed websites")],
+  // Marks and times that need their column's name, whatever they say.
+  named: [tx("Problems"), tx("Allowed websites"), tx("Until")],
   // Switched off, said in words of its own.
   off: [tx("disabled"), tx("Hidden by the team")],
 });
@@ -124,7 +124,8 @@ function glance(row, cells, nameCell, name, kinds) {
     said.add(figure.cell);
   } else if (time) {
     // It stays among the row's values too, whole, with its hour.
-    add(time, shortDate(textOf(time.cell)), "row-head-fact");
+    const when = shortDate(textOf(time.cell));
+    add(time, kinds.named.includes(time.label) ? `${time.label}: ${when}` : when, "row-head-fact");
   }
   // Short figures of a list without headings («3×», a day): they need no label, so they show here.
   for (const c of others) {
