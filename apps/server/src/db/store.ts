@@ -1163,6 +1163,9 @@ export interface Owner {
 
 /** The lock an owner's conversations are created and its id closed under (closeIdentity), until the transaction ends. */
 const lockOwner = (tx: Tx, o: Owner) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0))`;
+/** lockOwner, only when free now: true when this transaction holds it (also when it held it already). */
+const tryLockOwner = async (tx: Tx, o: Owner): Promise<boolean> =>
+  (await tx<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`owner:${o.tenantId}:${o.widgetId}:${o.subjectId}`}, 0)) AS ok`)[0]!.ok;
 
 /** The conversation an owner's id is closed to (closeIdentity), whatever its state; ended by the database's clock. */
 const closedTo = (tx: Tx, o: Owner) =>
@@ -1264,14 +1267,15 @@ export async function linkVisitor(sql: Tx, owner: Owner, previous: string): Prom
                            WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${previous}), ${previous}) AS id`
       )[0]!.id;
     // The root read under its lock: once all three are held, no link of `previous` is made or deleted but by this
-    // transaction. A root that moved before the locks is locked too and read again (locks taken twice are held once).
+    // transaction. Waited for in one order, so that two links taken at once never wait on each other.
     let root = await rootOf();
+    for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
     for (let tries = 0; ; tries++) {
-      // In one order, so that two links taken at once never wait on each other.
-      for (const id of [...new Set([owner.subjectId, previous, root])].sort()) await lockOwner(tx, { ...owner, subjectId: id });
       const now = await rootOf();
       if (now === root) break;
-      if (tries === 3) return;
+      // The root moved before the locks: its lock is taken only when free, as waiting for it now, out of that order,
+      // could deadlock with another link. Busy, or moved again and again: nothing is linked (links only count visitors).
+      if (tries === 3 || !(await tryLockOwner(tx, { ...owner, subjectId: now }))) return;
       root = now;
     }
     await tx`
