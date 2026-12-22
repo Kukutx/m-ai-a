@@ -486,6 +486,8 @@ export class Composer {
     this.tick();
     dict.timer = window.setInterval(() => this.tick(), 500);
     this.d.labels();
+    // An answer read aloud stops: the microphone would hear the device's voice (access.ts).
+    window.__mAiAAccess?.stop();
     try {
       rec.start();
     } catch {

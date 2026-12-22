@@ -49,7 +49,21 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { addressOf, answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode, type Messages } from "../i18n/messages.js";
+import {
+  addressOf,
+  answerLanguage,
+  handoffForeign,
+  handoffMessage,
+  languageOf,
+  localizedDefault,
+  messages,
+  ownVersion,
+  statedLanguage,
+  textLanguage,
+  visitorLanguage,
+  type FailureCode,
+  type Messages,
+} from "../i18n/messages.js";
 import { contactNamesIn } from "../i18n/versions.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
@@ -182,6 +196,23 @@ const INPUT_POLL_MS = 400;
 /** For the model: an action or MCP tool changed by the organization during the run is not performed. */
 const CHANGED_MEANWHILE =
   "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
+
+/**
+ * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
+ * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
+ * (no model asked, or the quoting mode's "nothing found", which cites nothing); none for quotes from the sources (`cited`),
+ * which stay in the sources' language.
+ */
+export function answerTextLanguage(
+  mode: "quotes" | "model" | null,
+  cited: boolean,
+  question: string,
+  language: string,
+  ...locales: (string | null | undefined)[]
+): string | null {
+  if (mode === "quotes") return cited ? null : language;
+  return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
+}
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
 export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
@@ -790,7 +821,7 @@ export class RunExecutor {
       const turn =
         a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
-              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
+              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log, forModel: models.hasLanguageModel(a.model_alias) }),
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
@@ -1143,13 +1174,14 @@ export class RunExecutor {
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
-      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
+      const lang = answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
+      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
+      answered = true;
+      const answer = toMessage(finished);
       await send("message.completed", { message: answer, answerMode });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
