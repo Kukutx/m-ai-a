@@ -51,13 +51,22 @@ export interface AlertConversation {
 export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
   if (conv.mode === "human" && !conv.assignee_id) return [];
   const rows = await sql<{ id: string }[]>`
-    SELECT id FROM console_users
-    WHERE tenant_id = ${conv.tenant_id} AND NOT disabled AND role = ANY(${REPLY_ROLES})
-      AND (NOT (role = ANY(${SCOPED_ROLES})) OR widget_scope IS NULL OR ${conv.widget_id} = ANY(widget_scope))
-      ${conv.mode === "human" ? sql`AND id = ${conv.assignee_id}` : sql``}
-    ORDER BY id`;
+    SELECT u.id FROM console_users u
+    WHERE u.tenant_id = ${conv.tenant_id} AND ${answersOnSite(sql, sql`${conv.widget_id}`)}
+      ${conv.mode === "human" ? sql`AND u.id = ${conv.assignee_id}` : sql``}
+    ORDER BY u.id`;
   return rows.map((r) => r.id);
 }
+
+type Fragment = import("postgres").PendingQuery<import("postgres").Row[]>;
+
+/**
+ * alertRecipients' rule for a request nobody handles yet, as a condition on the console user `u` and the request's site:
+ * also for a query that must leave out, before its limit, what nobody may be told of (inbox/reminders.ts).
+ */
+export const answersOnSite = (sql: Tx, site: Fragment): Fragment =>
+  sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})
+    AND (NOT (u.role = ANY(${SCOPED_ROLES})) OR u.widget_scope IS NULL OR ${site} = ANY(u.widget_scope))`;
 
 /**
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's

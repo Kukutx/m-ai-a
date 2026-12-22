@@ -21,7 +21,7 @@ import { INBOX_WAITING, operatorHoursOf } from "../db/store.js";
 import { mailText, type MailLanguage } from "../auth/mailTexts.js";
 import { trySend, type Mailer } from "../lib/mail.js";
 import { hoursStatus } from "../runs/hours.js";
-import { alertRecipients } from "./alerts.js";
+import { alertRecipients, answersOnSite } from "./alerts.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -33,7 +33,11 @@ export const remindersAvailable = (cfg: Pick<Config, "OPERATOR_REMINDER_MINUTES"
 
 /** A wait with a limit that ends within this many seconds is reminded of now, before the visitor is told nobody came. */
 const ENDING_SOON_SECONDS = 60;
-/** Requests read in one round, oldest first; more wait for the next round. */
+/**
+ * Requests read in one round, oldest first; more wait for the next round. Only requests someone can still be reminded of
+ * are read, so those nobody will be told of (already reminded, opened, outside the hours, nobody on that site) never
+ * take the places of newer ones.
+ */
 const ROUND_LIMIT = 200;
 
 export const reminderLanguage = (lang: string | null | undefined): MailLanguage => (lang === "it" || lang === "zh" ? lang : "en");
@@ -49,7 +53,7 @@ export interface ReminderDeps {
   cfg: ReminderConfig;
 }
 
-interface DueRequest {
+export interface DueRequest {
   id: string;
   tenant_id: string;
   widget_id: string;
@@ -57,7 +61,6 @@ interface DueRequest {
   assignee_id: string | null;
   site: string;
   organisation: string;
-  operator_hours: unknown;
   /**
    * Since when it waits, to the millisecond (as the console and the driver read times): compared again, at that
    * precision, when the reminder is claimed and against what the person read.
@@ -80,38 +83,47 @@ interface Person {
 export async function sendReminders(deps: ReminderDeps): Promise<number> {
   const { sql, cfg } = deps;
   if (!remindersAvailable(cfg, deps.mailer)) return 0;
-  const [any] = await sql`SELECT 1 FROM operator_reminders LIMIT 1`;
-  if (!any) return 0;
+  // Organizations where someone turned it on, and open now: outside the operator hours nobody is reminded (the request
+  // waits for when the team is back).
+  const now = new Date();
+  const tenants = await sql<{ id: string; operator_hours: unknown }[]>`
+    SELECT t.id, t.operator_hours FROM tenants t
+    WHERE t.status = 'active' AND EXISTS (SELECT 1 FROM operator_reminders r WHERE r.tenant_id = t.id)`;
+  const open = tenants
+    .filter((t) => {
+      const hours = operatorHoursOf(t);
+      return !hours || hoursStatus(hours, now).open;
+    })
+    .map((t) => t.id);
+  if (!open.length) return 0;
+  // Due, and someone can still be reminded of it (unreadBy's rule): with the reminder on since before it waited, may
+  // answer on that site, not opened nor reminded of it since.
   const due = await sql<DueRequest[]>`
-    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, date_trunc('milliseconds', c.queued) AS queued_at,
-      w.name AS site, t.name AS organisation, t.operator_hours
+    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, c.queued_at, w.name AS site, t.name AS organisation
     FROM (
-      SELECT id, tenant_id, widget_id, mode, assignee_id, GREATEST(handoff_at, handoff_released_at) AS queued FROM conversations
-      WHERE ${sql.unsafe(INBOX_WAITING)}
+      SELECT id, tenant_id, widget_id, mode, assignee_id, date_trunc('milliseconds', GREATEST(handoff_at, handoff_released_at)) AS queued_at
+      FROM conversations
+      WHERE ${sql.unsafe(INBOX_WAITING)} AND tenant_id = ANY(${open})
     ) c
     JOIN tenants t ON t.id = c.tenant_id AND t.status = 'active'
     JOIN widgets w ON w.id = c.widget_id
     LEFT JOIN handoff_waits hw ON hw.conversation_id = c.id
-    WHERE c.queued > now() - interval '1 day'
-      AND (c.queued <= now() - make_interval(mins => ${cfg.OPERATOR_REMINDER_MINUTES})
+    WHERE c.queued_at > now() - interval '1 day'
+      AND (c.queued_at <= now() - make_interval(mins => ${cfg.OPERATOR_REMINDER_MINUTES})
         OR hw.expires_at <= now() + make_interval(secs => ${ENDING_SOON_SECONDS}))
-      AND EXISTS (SELECT 1 FROM operator_reminders r WHERE r.tenant_id = c.tenant_id AND r.since < c.queued)
-    ORDER BY c.queued, c.id
+      AND EXISTS (
+        SELECT 1 FROM operator_reminders r
+        JOIN console_users u ON u.id = r.user_id AND u.tenant_id = r.tenant_id
+        LEFT JOIN operator_reads o ON o.user_id = r.user_id AND o.conversation_id = c.id
+        WHERE r.tenant_id = c.tenant_id AND r.since < c.queued_at AND ${answersOnSite(sql, sql`c.widget_id`)}
+          AND (o.read_at IS NULL OR o.read_at < c.queued_at)
+          AND (o.reminded_at IS NULL OR o.reminded_at < c.queued_at))
+    ORDER BY c.queued_at, c.id
     LIMIT ${ROUND_LIMIT}`;
   if (!due.length) return 0;
 
-  const now = new Date();
   const people = new Map<string, Person>();
-  const openNow = new Map<string, boolean>();
   for (const req of due) {
-    // Outside the organization's operator hours nobody is reminded (the request waits for when the team is back).
-    let open = openNow.get(req.tenant_id);
-    if (open === undefined) {
-      const hours = operatorHoursOf({ id: req.tenant_id, operator_hours: req.operator_hours });
-      open = !hours || hoursStatus(hours, now).open;
-      openNow.set(req.tenant_id, open);
-    }
-    if (!open) continue;
     const eligible = await alertRecipients(sql, req);
     if (!eligible.length) continue;
     for (const p of await unreadBy(sql, req, eligible)) {
@@ -125,7 +137,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
   for (const [userId, person] of people) {
     const stamp = new Date();
     const claimed: DueRequest[] = [];
-    for (const req of person.requests) if (await claim(sql, userId, req, stamp)) claimed.push(req);
+    for (const req of person.requests) if (await claimReminder(sql, userId, req, stamp)) claimed.push(req);
     if (!claimed.length) continue;
     const text = mailText(
       {
@@ -167,7 +179,7 @@ async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id
  * taken, closed or handed back since), the person still has the reminder on, has not opened it and was not reminded of
  * this wait. True when this round sends it.
  */
-async function claim(sql: Tx, userId: string, req: DueRequest, stamp: Date): Promise<boolean> {
+export async function claimReminder(sql: Tx, userId: string, req: Pick<DueRequest, "id" | "tenant_id" | "queued_at">, stamp: Date): Promise<boolean> {
   const rows = await sql`
     INSERT INTO operator_reads AS o (user_id, conversation_id, tenant_id, reminded_at)
     SELECT ${userId}, c.id, c.tenant_id, ${stamp} FROM conversations c
