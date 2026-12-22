@@ -310,7 +310,7 @@ test("in a window the first line, the choices and the boxes under them stand on 
     await some.hover();
     expect(await some.locator("input").evaluate((el) => getComputedStyle(el).outlineStyle), "a second ring around the choice pointed at").toBe("none");
   } finally {
-    await request.delete(`/v1/admin/widgets/${(await site.json()).id}`, { headers: auth() });
+    await request.delete(`/v1/admin/widgets/${(await site.json()).widget.id}`, { headers: auth() });
     await undo();
   }
 });
@@ -372,7 +372,7 @@ test("an assistant with many sources stays a row: two names and how many more, w
   await openPage(page, "assistants");
   const cell = (text) => page.locator("section.page:not(.pending) tbody tr", { hasText: text }).locator("td[data-label='Knowledge sources']");
   await expect(cell("+10")).toContainText(`${names[0]}, ${names[1]} +10`);
-  await expect(cell("+10").getByText("+10", { exact: true })).toHaveAttribute("title", names.slice(2).join(", "));
+  await expect(cell("+10").getByRole("button", { name: "+10 Show all" })).toHaveAttribute("title", names.slice(2).join(", "));
   const long = page.locator("section.page:not(.pending) tbody tr").first().locator("td[data-label='Knowledge sources']");
   await expect(long).not.toContainText(names[11]);
   expect((await long.boundingBox()).height).toBeLessThan(75);
@@ -406,7 +406,8 @@ test("a conversation's state stands on the line of its title, and the rows with 
   });
   expect(Math.abs(at.line), JSON.stringify(at)).toBeLessThan(1.1);
   expect(at.gap, JSON.stringify(at)).toBeGreaterThan(5);
-  const [plain, stated] = await rows.evaluateAll((all) => all.map((tr) => tr.getBoundingClientRect().height));
+  // Without the line under a row: the last one has none.
+  const [plain, stated] = await rows.evaluateAll((all) => all.map((tr) => tr.cells[0].clientHeight));
   expect(Math.abs(plain - stated)).toBeLessThan(0.6);
 });
 
@@ -421,11 +422,25 @@ test("with a text twice as large no name of a figure is cut", async ({ page }) =
     await page.setViewportSize({ width, height: 768 });
     await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), `${width} px`).toEqual([]);
   }
-  // On a phone the periods, the lists to choose from, the fields and the long buttons stay inside the page.
+});
+
+test("on a phone in Italian with a text twice as large the periods, the lists to choose from, the fields and the long buttons stay inside the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page, { lang: "it" });
+  await page.addStyleTag({ content: "html{font-size:200%!important}" });
   for (const view of ["overview", "insights", "settings", "audit"]) {
     await openPage(page, view);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), view).toBeLessThanOrEqual(0);
+    // What stands past the page's edge, unless its own box scrolls (a table).
+    const past = () => page.evaluate(() => {
+      const edge = document.documentElement.clientWidth;
+      const held = (el) => { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible" && a.getBoundingClientRect().right <= edge + 1) return true; return false; };
+      return [...document.querySelectorAll("section.page:not(.pending) :is(button,select,input,textarea,.btn,.period)")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > edge + 1 && !held(el)).map((el) => `${el.tagName} ${el.className} ${el.textContent.trim().slice(0, 30)}`);
+    });
+    await expect.poll(past, view).toEqual([]);
+    // Nor is a figure's name cut in its tile: two to a row only where the words fit.
+    expect(await page.locator("section.page:not(.pending) .grid>.stat").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)), view).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), view).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1366, height: 768 });
   }
 });

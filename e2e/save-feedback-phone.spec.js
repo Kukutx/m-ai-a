@@ -180,6 +180,9 @@ test("the bar at the bottom of a phone's screen is one row, the state and Save; 
     await oneRow();
     await answer.evaluate((el) => el.scrollTo(0, 1e6));
   }
+  // Another reason in the first one's place at once, as a check made in the page gives it: from its first line too.
+  await answer.evaluate((el) => el.replaceChildren(el.firstElementChild.cloneNode(true)));
+  await expect.poll(() => answer.evaluate((el) => [el.scrollTop, el.scrollHeight > el.clientHeight + 20])).toEqual([0, true]);
 
   // Saved: the time beside «No changes», still one row.
   await page.unroute("**/v1/admin/settings");

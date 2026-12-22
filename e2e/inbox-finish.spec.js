@@ -338,7 +338,7 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     expect(await shown.locator(".ib-more").evaluate((d) => {
       const s = d.querySelector("summary").getBoundingClientRect();
       const b = d.querySelector(":scope > .ib-views").getBoundingClientRect();
-      return Math.abs(b.top - s.bottom) <= 4 && Math.abs(b.right - Math.min(s.right, innerWidth - 8)) <= 2;
+      return Math.abs(b.top - s.bottom) <= 4 && Math.abs(b.right - Math.min(s.right, document.documentElement.clientWidth - 8)) <= 2;
     }), "under its button").toBe(true);
   } finally {
     await drop([cid]);

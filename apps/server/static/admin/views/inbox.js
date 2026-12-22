@@ -940,7 +940,7 @@ export async function inbox(main) {
       if (!moreSites.open || !list || getComputedStyle(list).position !== "fixed") return;
       const at = moreSites.querySelector("summary").getBoundingClientRect();
       list.style.top = `${Math.round(at.bottom + 2)}px`;
-      list.style.right = `${Math.max(8, Math.round(innerWidth - at.right))}px`;
+      list.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - at.right))}px`;
     });
     moreSites.addEventListener("focusout", (e) => {
       if (dropped() && e.relatedTarget instanceof Node && !moreSites.contains(e.relatedTarget)) moreSites.open = false;

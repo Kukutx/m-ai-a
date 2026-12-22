@@ -74,7 +74,8 @@ async function inboxAt(page, hash) {
 
 /** How far the page runs past the window's width, and what in the Inbox shows past its right edge (not clipped). */
 const sideways = () => {
-  const vw = innerWidth;
+  // What the page has to stand in: the window without the room of the page's scrollbar, kept also where a page has none.
+  const vw = document.documentElement.clientWidth;
   const clipped = (el) => {
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement)
       if (getComputedStyle(a).overflowX !== "visible" && a.getBoundingClientRect().right <= vw + 1) return true;

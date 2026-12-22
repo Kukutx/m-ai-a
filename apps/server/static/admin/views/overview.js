@@ -67,15 +67,13 @@ export async function overview(main) {
     const tone = !d || !better ? "" : d * better > 0 ? " up" : " down";
     return h("div", { class: `delta${tone}` }, h("span", { class: "arrow", "aria-hidden": "true", text: d > 0 ? "▲" : d < 0 ? "▼" : "●" }), " ", tx("{0} vs previous {1} days", label, days));
   };
-  // A line of two facts parts at its «·» first, so that no number stands alone on the next line.
-  const facts = (text) => text.split(" · ").flatMap((fact, i, all) => (i < all.length - 1 ? [h("span", { class: "fact", text: `${fact} ·` }), " "] : [h("span", { class: "fact", text: fact })]));
   const kpi = (title, value, detail, change, href) =>
     h(
       href ? "a" : "div",
       { class: "card stat kpi", href },
       h("div", { class: "k", text: title }),
       h("div", { class: "v", text: String(value) }),
-      h("div", { class: "small muted" }, facts(detail)),
+      h("div", { class: "small muted", text: detail }),
       change,
     );
   const sat = (p) => rate(p.feedbackUp, p.feedbackUp + p.feedbackDown);
