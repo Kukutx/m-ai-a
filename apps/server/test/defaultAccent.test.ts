@@ -36,8 +36,6 @@ describe("the default accent colour", () => {
     ["the widget", "packages/widget/src/shared.ts", /export const DEFAULT_ACCENT = "(#\w+)"/g],
     ["the chat's stylesheet", "packages/widget/src/styles/tokens.ts", /--ga-accent:(#\w+);/g],
     ["the classic console's widget form", "apps/server/static/admin/views/widgets.js", /accentColor \?\? "(#\w+)"/g],
-    ["the classic console's tab icon", "apps/server/static/admin/icon.svg", /<rect [^>]*fill="(#\w+)"/g],
-    ["the console's tab icon", "apps/console/public/icon.svg", /<rect [^>]*fill="(#\w+)"/g],
     ["the demo page", "apps/server/static/demo.html", /--accent:(#\w+);/g],
     ["the configuration table", "docs/configuration.md", /then M-AI-A's teal `(#\w+)`/g],
     ["the theming guide", "docs/theming.md", /the default, M-AI-A's teal `(#\w+)`/g],

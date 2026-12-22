@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 // The console's own name and pictures (1.0.52): the organisation's, else the installation's mark, else the product's,
 // in the menu, the tab and the sign-in screens; and the sign-in texts in the person's language only.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { ThemeProvider } from "../src/prefs";
-import { PRODUCT_NAME, brandLogos, brandName } from "../src/brand";
+import { PRODUCT_MARK, PRODUCT_NAME, brandLogos, brandMarks, brandName } from "../src/brand";
 import { AuthLayout, BrandMark, SignInPreview, type SignInLook } from "../src/signin/AuthLayout";
 
 afterEach(() => {
@@ -29,6 +31,14 @@ describe("the console's name and pictures", () => {
     // Before signing in, the organisation's logo is an address.
     expect(brandLogos({ logoUrl: "/auth/brand/logo?v=1", logo: ORG_LOGO, page: { logo: MARK } })).toEqual(["/auth/brand/logo?v=1", MARK]);
     expect(brandLogos({ name: "Comune di Esempio", page: { logo: null } })).toEqual([]);
+  });
+
+  it("end with the product's own mark beside the name, one picture in both consoles", () => {
+    expect(PRODUCT_MARK).toBe("/console/icon.svg");
+    expect(brandMarks(undefined)).toEqual([PRODUCT_MARK]);
+    expect(brandMarks({ logo: ORG_LOGO, page: { logo: MARK } })).toEqual([ORG_LOGO, MARK, PRODUCT_MARK]);
+    const picture = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
+    expect(picture("../public/icon.svg")).toBe(picture("../../server/static/admin/icon.svg"));
   });
 
   it("draw the first picture that loads, then none (the name alone)", () => {
