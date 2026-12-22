@@ -362,7 +362,7 @@ describe.skipIf(!DB)("readiness review: API (postgres)", () => {
     const readiness = async (widgetId: string, id: string, query = ""): Promise<ReadinessItem> => (await admin("GET", `/widgets/${widgetId}/readiness${query}`)).items.find((i: ReadinessItem) => i.id === id);
     const widget = async (assistant: Record<string, unknown>) => {
       const a = await admin("POST", "/assistants", assistant, 201);
-      return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN] }, 201)).widget };
+      return { a, w: (await admin("POST", "/widgets", { assistantId: a.id, name: String(assistant.name), allowedOrigins: [ORIGIN], theme: { aiNotice: "always" } }, 201)).widget };
     };
     const connection = (name: string, model: string, extra: Record<string, unknown> = {}) =>
       admin("POST", "/model-connections", { name, provider: "openai-compatible", baseUrl: "https://api.example.com/v1", model, outputMarking: "upstream", ...extra }, 201);

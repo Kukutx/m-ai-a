@@ -36,7 +36,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { buildSystemPrompt, buildUserTurn } from "../src/runs/prompt.js";
 import { handoffEventData, handoffResult } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
-import { PUBLIC_CASES, promptCases, withAccentBefore, withNoticeBefore } from "./fixtures/p047Cases.js";
+import { PUBLIC_CASES, promptCases, withAccentBefore, withNoticeBefore, withPlaceBefore } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -366,7 +366,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
       const a = await admin("POST", "/assistants", c.assistant, 201);
       const w = await widget(a.id, c.widget);
       expect(w.answerLanguages).toEqual({ mode: "visitor", list: [], sourceNote: false });
-      expect(without1047(withAccentBefore(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET")))), name).toBe(BEFORE.publicConfig[name]);
+      expect(without1047(withPlaceBefore(withAccentBefore(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"))))), name).toBe(BEFORE.publicConfig[name]);
     }
   });
 
