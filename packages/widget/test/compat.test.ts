@@ -208,6 +208,7 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       writeFileSync(join(dir, "extra", "new.mjs"), "export class A { static { } }");
       expect(shippedProblems(dir)).toEqual([
         expect.stringMatching(/^access\.4567\.js uses regular expression lookbehind \(Chrome 62, Firefox 78, Safari 16\.4\)/),
+        expect.stringMatching(/^access\.4567\.js: Lookbehind is not supported in Safari 15/),
         expect.stringMatching(/^extra\/new\.mjs uses syntax/),
       ]);
     } finally {
