@@ -98,10 +98,10 @@ export async function mcpServers(main) {
                         : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
                           [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? protocolLine(x.protocolVersion) : null],
                     x.pendingTools ? h("div", {}, h("span", { class: "badge warn", text: plural(x.pendingTools, tx("1 tool to approve"), tx("{0} tools to approve", x.pendingTools)) })) : null,
-                    // The chips a gap apart, not touching each other.
-                    !x.enabled || x.requireUser
-                      ? h("div", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }), x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null)
-                      : null,
+                    // The chips are the cell's own, a gap apart by the styles (admin.css, two badges in a row): a phone's row then
+                    // says «disabled» in its head and not again under it.
+                    x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                    x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
                     h("div", { class: "muted", text: x.refreshedAt ? tx("Checked {0}", fmtDate(x.refreshedAt)) : "" }),
                   ),
                   h(

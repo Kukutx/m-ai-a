@@ -52,16 +52,13 @@ export async function actions(main) {
                   { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted", dir: "auto", text: x.description })),
                   h("td", { class: "small mono", "data-label": tx("Request") }, address(`${x.method} ${x.url}`)),
-                  // On a phone, no «Rules» title over an empty cell; the chips a gap apart, not touching.
+                  // On a phone, no «Rules» title over an empty cell. The chips are the cell's own, a gap apart by the styles
+                  // (admin.css, two badges in a row): a phone's row then says «disabled» in its head and not again under it.
                   ((rules) => h("td", { "data-label": rules.length ? tx("Rules") : "" }, rules))(
                     present(
-                      ((chips) => (chips.length ? h("span", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, chips) : null))(
-                        present(
-                          x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
-                          x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
-                          x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
-                        ),
-                      ),
+                      x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
+                      x.confirm ? h("span", { class: "badge warn", text: tx("asks first") }) : null,
+                      x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
                       x.headersUnreadable ? h("div", { class: "small bad", text: tx("Headers not readable: enter them again.") }) : null,
                     ),
                   ),

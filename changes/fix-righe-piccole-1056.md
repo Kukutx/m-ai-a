@@ -19,10 +19,11 @@
 - **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
   Actions, MCP servers and Channels.
 - **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
-  line in Playbooks starts where the title does; a channel's name in the questions about switching it off or deleting
-  it, and a model's name in the readiness check's lines about searching official websites, stand between «» in Italian
-  and “” in Chinese; in Quick setup, «Create» with no choice says so on a line above the cards instead of moving every
-  card one place (the same in every list of choices).
+  line in Playbooks starts where the title does; on a phone a disabled action or MCP server with a second chip says
+  «disabled» once, in its row's head; a channel's name in the questions about switching it off or deleting it, and a
+  model's name in the readiness check's lines about searching official websites, stand between «» in Italian and “” in
+  Chinese; in Quick setup, «Create» with no choice says so on a line above the cards instead of moving every card one
+  place (the same in every list of choices).
 
 ### Changed
 
@@ -48,5 +49,6 @@
 - **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
   salvare.
 - **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria è
-  allineato al titolo; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le schede
-  senza spostarle.
+  allineato al titolo; sul telefono un'azione o un server MCP disattivato con un secondo contrassegno dice «disattivato»
+  una volta sola; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le schede senza
+  spostarle.

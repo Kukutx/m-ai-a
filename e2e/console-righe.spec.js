@@ -472,6 +472,36 @@ test("Playbooks: «3 steps» and «1 step» on one line at 1366 and 1526 px; «d
   }
 });
 
+test("On a phone «disabled» is said once beside a second chip, closed or open: an action that asks first, an MCP server for signed-in people", async ({ page, request }) => {
+  const action = await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `righe_${stamp()}`, title: "Righe chips action", description: "Finds a request by its number.", url: "https://api.example.com/requests", enabled: false, confirm: true, requireUser: false } })).json();
+  const server = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `chips${stamp().slice(-6)}`, title: "Righe chips desk", url: "http://127.0.0.1:9/mcp" } })).json();
+  try {
+    await page.route("**/v1/admin/mcp-servers", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: (await res.json()).map((x) => (x.id === server.id ? { ...x, enabled: false, requireUser: true } : x)) });
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await signIn(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [view, title] of [["actions", "Righe chips action"], ["mcp", "Righe chips desk"]]) {
+      await page.evaluate((v) => (location.hash = `#/${v}`), view);
+      await expect(page.locator("section.page:not(.pending)")).toHaveAttribute("data-route", new RegExp(`^#/${view}`));
+      const row = shownPage(page).locator("tr", { hasText: title });
+      const said = () => row.getByText("disabled", { exact: true }).filter({ visible: true }).count();
+      await expect(row.locator(".row-head")).toBeVisible();
+      expect(await said(), `${view}, closed`).toBe(1);
+      await openRow(row);
+      expect(await said(), `${view}, open`).toBe(1);
+      // The second chip is still said, once.
+      await expect(row.getByText(view === "actions" ? "asks first" : "signed-in only", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    }
+  } finally {
+    await request.delete(`/v1/admin/actions/${action.id}`, { headers: auth() });
+    await request.delete(`/v1/admin/mcp-servers/${server.id}`, { headers: auth() });
+  }
+});
+
 test("MCP servers: a connected server says «Connected» in its chip and its protocol on a grey line; its chips a gap apart", async ({ page, request }) => {
   const made = await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `chip${stamp().slice(-6)}`, title: "Chip desk", url: "http://127.0.0.1:9/mcp" } })).json();
   try {
