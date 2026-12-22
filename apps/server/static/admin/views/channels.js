@@ -772,10 +772,13 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     }
     return false;
   };
+  // The State box's buttons wrap their words within it on a phone with larger text, instead of passing its edge.
+  const fits = "white-space:normal;max-width:100%;text-align:start";
   const action = (label, path, ok, body) =>
     h("button", {
       class: "btn",
       type: "button",
+      style: fits,
       text: label,
       onclick: safely(async () => {
         // What the form shows is tried as it is, and saved only with Save: a wrong token typed here never replaces a working one.
@@ -820,6 +823,7 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     ? h("button", {
         class: "btn",
         type: "button",
+        style: fits,
         text: tx("Send a test message"),
         "aria-expanded": "false",
         "aria-controls": testRow.id,
@@ -839,7 +843,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
         h("legend", { text: tx("State") }),
         h("div", { class: "row" }, badge, switchOn),
         missingLine,
-        h("div", { class: "small status-line" }, firstMessage(c), lastErrorLine(c, adapter)),
+        // The box's gap between its lines, not the status line's own margin (it has one in a table's cell).
+        h("div", { class: "small status-line", style: "margin-top:0" }, firstMessage(c), lastErrorLine(c, adapter)),
         write
           ? h(
               "div",
