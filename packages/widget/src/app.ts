@@ -160,7 +160,7 @@ class App {
   // Built on first open
   private composer!: Composer;
   /** The privacy notice in the menu (1.0.56): its link may not be under the input box (theme.aiNotice). */
-  private privacyItem!: HTMLAnchorElement;
+  private privacyItem!: HTMLElement;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
   /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
@@ -1041,8 +1041,9 @@ class App {
     // A headset: a lone figure reads as a personal area or a sign-in on many sites.
     this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
-    this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
-    this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
+    const item = (html: string, hidden = false) => h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html, hidden }, h("span"));
+    this.newBtn = item(I.compose);
+    this.historyBtn = item(I.history);
     this.keepBtn = h(
       "button",
       // Named by its first line only: the line under it is its description (else read twice).
@@ -1050,9 +1051,9 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.downloadBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.download, hidden: true }, h("span"));
-    this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
-    this.privacyItem = h("a", { class: "ga-menu-item", role: "menuitem", tabindex: "-1", target: "_blank", rel: "noopener noreferrer", html: I.info }, h("span"));
+    this.downloadBtn = item(I.download, true);
+    this.clearBtn = item(I.trash, true);
+    this.privacyItem = h("div");
     this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.privacyItem, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
@@ -1567,10 +1568,7 @@ class App {
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.downloadBtn.lastElementChild!.textContent = t.download;
     const privacy = webUrl(env.cfg?.theme.privacyUrl);
-    this.privacyItem.hidden = !privacy;
-    this.privacyItem.href = privacy ?? "";
-    this.privacyItem.lastElementChild!.textContent = t.privacy;
-    label(this.privacyItem, `${t.privacy} ${t.newTab}`);
+    this.privacyItem.replaceChildren(privacy ? link(t, privacy, "plain", { class: "ga-menu-item", role: "menuitem", tabindex: "-1", html: I.info }, t.privacy) : "");
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();

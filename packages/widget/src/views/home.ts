@@ -153,8 +153,7 @@ function greetingMessage(d: HomeDeps, greeting: string, intro: string | undefine
     msg.appendChild(pic);
   }
   // Under the greeting, and with it above the conversation once a question is asked (1.0.56, theme.aiNotice).
-  const told = startNotice(d.env);
-  if (told) msg.appendChild(told);
+  msg.append(startNotice(d.env) ?? "");
   return msg;
 }
 

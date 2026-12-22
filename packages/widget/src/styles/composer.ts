@@ -83,18 +83,15 @@ export const COMPOSER = /* css */ `
 /* files in the tray and on messages */
 .ga-tray-item.ga-tray-file{width:auto;max-width:240px;display:flex;align-items:center;padding-block:0;padding-inline:8px 16px;background:var(--ga-bg)}
 /* A notice the product wrote (1.0.56, ai-notice.ts): one short line and the privacy link beside it, or under it where one line is
-   too narrow for both, with no mark between them that could be left alone at a line's end; pressed, the whole text. Size and wrapping follow .ga-disclaimer. */
-.ga-disclaimer-short{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;display:inline-flex;align-items:center;gap:3px;
-  text-decoration:underline dotted;text-underline-offset:2px;overflow-wrap:inherit;text-align:inherit}
-.ga-disclaimer-short svg{flex:none;width:1.15em;height:1.15em}
-.ga-disclaimer-short::after{content:attr(aria-label)}
-.ga-foldable{display:flex;flex-wrap:wrap;align-items:center;justify-content:var(--ga-disclaimer-align);column-gap:8px}
-:not(.ga-foldable)>.ga-disclaimer-short,.ga-foldable>.ga-disclaimer-text{display:none}
-.ga-disclaimer-text:focus{outline:0}
+   too narrow for both, with no mark between them that could be left alone at a line's end; pressed, the whole text in its place. */
+.ga-brief{font:inherit;color:inherit;background:none;border:0;padding:0;margin-inline-end:4px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;text-align:inherit}
+.ga-brief svg{width:1.15em;height:1.15em;margin-inline-end:3px;vertical-align:-.25em}
+.ga-brief+.ga-full{display:none}
+.ga-full:focus{outline:0}
 /* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
-.ga-told{--ga-disclaimer-align:start;margin-inline:0!important}
+.ga-told{text-align:start;margin-inline:0!important}
 .ga-body>.ga-told{padding-bottom:14px}
 /* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
    above and the padding below, not over the field. */
-@media (pointer:coarse){.ga-disclaimer-short{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
+@media (pointer:coarse){.ga-brief{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
 `;

@@ -1,8 +1,9 @@
 /** The composer: the input box and its buttons, dictation, images and files, and the footer notice. */
-import { fold, footerLine, noticeUnder } from "./ai-notice.js";
+import { noticeText } from "./ai-notice.js";
 import type { ChatController } from "./chat/controller.js";
 import type { PendingFile, ViewMessage } from "./chat/model.js";
-import { I, fileLabel, h, label } from "./dom.js";
+import { I, fileLabel, h, label, link } from "./dom.js";
+import { webUrl } from "./links.js";
 import type { PrivacyAck } from "./privacy-ack.js";
 import {
   ATTACHMENT_FILE_EXTENSIONS,
@@ -157,7 +158,7 @@ export class Composer {
     const input = (this.input = h("textarea", { class: "ga-input", rows: "1", maxlength: String(QUESTION_MAX_CHARS), dir: "auto", enterkeyhint: "send" }));
     this.count = h("p", { class: "ga-count", hidden: true });
     this.sendBtn = h("button", { class: "ga-send", type: "button", html: I.send, disabled: true });
-    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes" });
+    this.disclaimer = h("p", { class: "ga-disclaimer", id: "ga-notes", hidden: true });
     this.notesBtn = h("button", { class: "ga-icon-btn ga-notes-btn", type: "button", html: I.info, hidden: true, "aria-expanded": "false", "aria-controls": "ga-notes" });
     this.micBtn = h("button", { class: "ga-icon-btn ga-mic", type: "button", html: I.mic, hidden: true, "aria-pressed": "false" });
     this.attachBtn = h("button", { class: "ga-icon-btn ga-attach", type: "button", html: I.plus, hidden: true, "aria-describedby": "ga-attach-hint" });
@@ -191,10 +192,10 @@ export class Composer {
 
     this.notesBtn.addEventListener("click", () => {
       const open = this.disclaimer.classList.toggle("ga-notes-open");
-      fold(this.disclaimer);
       this.notesBtn.setAttribute("aria-expanded", String(open));
-      // In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
+      // The whole notice, not its short line. In a footer that scrolls: the notes come into view under the message box (the footer alone moves).
       if (open) {
+        this.disclaimer.querySelector(".ga-brief")?.remove();
         const below = this.disclaimer.getBoundingClientRect().bottom - this.footer.getBoundingClientRect().bottom;
         if (below > 0) this.footer.scrollTop += below;
       }
@@ -330,15 +331,20 @@ export class Composer {
    */
   syncNotice() {
     const { env } = this.d;
-    const person = this.d.chat.human.mode === "human" ? env.cfg?.theme.humanNotice?.trim() || env.t.personFooter : "";
+    const { cfg, t } = env;
+    if (!cfg) return;
+    // The public config leaves `always` out.
+    const { aiNotice, humanNotice, privacyUrl } = cfg.theme;
+    const person = this.d.chat.human.mode === "human" && (humanNotice?.trim() || t.personFooter);
     const d = this.disclaimer;
-    const line = h("p", {}, ...(person || noticeUnder(env) ? footerLine(env, person) : []));
+    const url = webUrl(privacyUrl);
+    const line = h("p", {}, ...(person ? [person] : aiNotice ? [] : noticeText(env)));
+    if (line.firstChild && url) line.append(" ", link(t, url, "inline", {}, t.privacy));
     // Unchanged, nothing is drawn again: the privacy link may have the focus (the settings are read again each minute, 1.0.55),
     // and a notice the visitor opened stays open, the focus on it (each event of the conversation looks again).
     if (line.innerHTML === this.noticeDrawn) return;
     this.noticeDrawn = line.innerHTML;
     d.replaceChildren(...line.childNodes);
-    fold(d);
     d.hidden = this.notesBtn.hidden = !d.firstChild;
   }
 

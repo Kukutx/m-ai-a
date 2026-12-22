@@ -54,11 +54,8 @@ describe.skipIf(!DB)("where the AI notice shows (postgres)", () => {
   const widget = async (body: Record<string, unknown> = {}) => (await json(req("POST", "/v1/admin/widgets", { assistantId, name: "Site", allowedOrigins: [SITE], ...body }), 201)).widget;
   const saved = async (id: string) => (await sql<{ theme: Record<string, unknown> }[]>`SELECT theme FROM widgets WHERE id = ${id}`)[0]!.theme;
   const patch = async (id: string, body: unknown, status = 200) => json(req("PATCH", `/v1/admin/widgets/${id}`, body), status);
-  /** As a widget saved before 1.0.56. */
-  const older = async (id: string) => {
-    await sql`UPDATE widgets SET theme = theme - 'aiNotice' WHERE id = ${id}`;
-    s.widgets.invalidate(id);
-  };
+  /** As a widget saved before 1.0.56 (its config not read yet: a server keeps what it read for a few seconds). */
+  const older = (id: string) => sql`UPDATE widgets SET theme = theme - 'aiNotice' WHERE id = ${id}`;
 
   beforeAll(async () => {
     sql = createSql(DB!, 5);

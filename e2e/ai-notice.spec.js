@@ -106,7 +106,7 @@ test("off, a new widget's own: no line at all; the AI tag beside the name before
   await expect(page.locator(".ga-panel")).toHaveAccessibleDescription("Assistant powered by artificial intelligence");
   await expectAccessible(page);
   await ask(page);
-  await expect(page.locator(".ga-disclaimer-text, .ga-disclaimer-short, .ga-disclaimer:visible")).toHaveCount(0);
+  await expect(page.locator(".ga-full, .ga-brief, .ga-disclaimer:visible")).toHaveCount(0);
   await expect(footer(page)).toBeHidden();
   await expect(tag(page)).toBeVisible();
   await expect(page.locator(".ga-msg-assistant .ga-ai").first()).toBeVisible();

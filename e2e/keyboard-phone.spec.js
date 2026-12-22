@@ -99,8 +99,8 @@ test("a window under 600 px high keeps the notice behind its button, and the but
   await fold.click();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator(".ga-disclaimer")).toBeVisible();
-  await expect(panel.locator(".ga-disclaimer-text")).toBeVisible();
-  await expect(panel.locator(".ga-disclaimer-short")).toBeHidden();
+  await expect(panel.locator(".ga-full")).toBeVisible();
+  await expect(panel.locator(".ga-brief")).toBeHidden();
 });
 
 /** How far the conversation is from its end, in px. */

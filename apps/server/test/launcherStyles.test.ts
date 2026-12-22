@@ -18,7 +18,7 @@ import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 import { LAUNCHER_CASES } from "./fixtures/launcherCases.js";
-import { withNoticeBefore } from "./fixtures/p047Cases.js";
+import { withNoticeBefore, withPlaceBefore } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -29,7 +29,7 @@ const BEFORE = JSON.parse(readFileSync(new URL("./fixtures/launcher-before.json"
  * for the styles' file (1.0.50: the hint takes the text's place), which adds that one field.
  */
 function asBefore(served: string, name: string): boolean {
-  const text = withNoticeBefore(served);
+  const text = withPlaceBefore(withNoticeBefore(served));
   const theme = (LAUNCHER_CASES[name]!.theme ?? {}) as Record<string, unknown>;
   if (!(theme.launcherLabel && theme.teaser)) return text === BEFORE[name];
   const now = JSON.parse(text) as Record<string, unknown>;
