@@ -665,14 +665,17 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     });
     await written;
     const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
-    // Seen after the streams stopped waiting for it (3 s): sent then, after the newer one.
-    setTimeout(() => commit(), 4500);
+    // Seen after the streams stopped waiting for it (3 s) and sent the newer one: sent then, after it. Committed once both
+    // went past it, not at a set time: a stream notices the gap at its next read, later on a slow machine.
     const both = [tok(first), tok(second)];
+    const past = new Set<Response>();
+    const until = (res: Response) => (e: { data: { id: string } | null }[]) => {
+      if (e.some((x) => x.data?.id === tok(second)) && past.add(res).size === 2) commit();
+      return e.filter((x) => both.includes(x.data?.id ?? "")).length >= 2;
+    };
     const sent = async (res: Response) =>
-      (await readEvents<{ id: string }>(res, (e) => e.filter((x) => both.includes(x.data?.id ?? "")).length >= 2, 9000))
-        .filter((x) => both.includes(x.data?.id ?? ""))
-        .map((x) => x.data!.id);
-    const [a, b] = await Promise.all([sent(inbox), sent(one)]);
+      (await readEvents<{ id: string }>(res, until(res), 12000)).filter((x) => both.includes(x.data?.id ?? "")).map((x) => x.data!.id);
+    const [a, b] = await Promise.all([sent(inbox), sent(one)]).finally(() => commit());
     expect(a).toEqual([tok(second), tok(first)]);
     expect(b).toEqual([tok(second), tok(first)]);
 
