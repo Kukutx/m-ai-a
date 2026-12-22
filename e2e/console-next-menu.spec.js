@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -101,6 +101,19 @@ for (const [role, name] of [["agent", "Operatore"], ["admin", "Amministratore"],
   });
 }
 
+test("Tab while the page still moves: the entry with the focus is whole in sight once the page rests", async ({ playwright, request }) => {
+  test.slow();
+  await setFrame(request, false);
+  const browser = await playwright.chromium.launch({ args: ["--enable-smooth-scrolling"] });
+  try {
+    const page = await browser.newPage();
+    await signIn(page);
+    await expectFocusWhileMoving(page, APP);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("both consoles have one menu: the same pages, in the same places, with the same icons and colours", async ({ page, request }) => {
   await setFrame(request, false);
   const heights = [780, 1030];
@@ -123,6 +136,7 @@ test("both consoles have one menu: the same pages, in the same places, with the 
   const classic = await places(CLASSIC);
   const classicLook = await menuLook(page, CLASSIC);
   expect({ ...appLook, icons: appLook.icons.filter(([name]) => name !== "Usage") }).toEqual(classicLook);
+  expect(classicLook.contrast.told, "in a contrast theme the page open now reads apart from the others").toBe(true);
   for (const [n, height] of heights.entries()) {
     // Usage is a page of the new console alone: the entries after it start one row lower.
     const usage = app[n].findIndex(([name]) => name === "Usage");
@@ -272,6 +286,21 @@ test.describe("on a phone", () => {
       await expect(button).toBeFocused();
     }
     expect(page.url()).toBe(href);
+  });
+
+  test("where the browser does not tell of Back, the page changes and the menu closes with it", async ({ page, request }) => {
+    await setFrame(request, false);
+    await signIn(page);
+    const { href } = new URL(page.url());
+    const button = page.getByRole("button", { name: "Open the menu" });
+    await button.click();
+    await page.getByRole("dialog").getByRole("link", { name: "Conversations" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
+    await button.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(href);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   test("Help covers the page, from the menu and from the bar at the top", async ({ page, request }) => {
