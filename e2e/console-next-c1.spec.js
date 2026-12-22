@@ -414,7 +414,7 @@ test.describe("Conversations in the new console", () => {
       await signIn(page, `/console/conversations?q=${visitorId}`);
       await expect(table.getByRole("row")).toHaveCount(3);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
-      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
+      const row = table.getByRole("row").filter({ hasText: `anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
       await expect(row.getByText("Handoff requested")).toBeVisible();
       await expectScreenOk(page);
 
@@ -423,7 +423,7 @@ test.describe("Conversations in the new console", () => {
       await title.click();
       const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
       await expect(transcript).toBeVisible();
-      await expect(transcript).toContainText(`anonymous · anon:${visitorId}`);
+      await expect(transcript).toContainText(`· anon:${visitorId}`);
       await expect(transcript).toContainText("Request for a person: waited");
       const messages = transcript.getByRole("list", { name: "Messages" }).locator(":scope > li");
       await expect(messages.filter({ hasText: "Here is the photo of the meter and my notes." })).toContainText("Visitor");
@@ -468,15 +468,19 @@ test.describe("Conversations in the new console", () => {
 
       // The last activity filters what is loaded, and says so; Clear filters empties the search and the address.
       await page.getByRole("combobox", { name: "Last activity" }).selectOption({ label: "Today" });
-      await expect(page.getByRole("status").filter({ hasText: "2 of 2 loaded conversations." })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "2 of 2 conversations" })).toBeVisible();
       await page.getByRole("button", { name: "Clear filters" }).click();
       await expect(page).toHaveURL(/\/console\/conversations$/);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue("");
       await expect(page.getByRole("combobox", { name: "Last activity" })).toHaveValue("0");
 
-      // The export of the last 30 days: the server's spreadsheet, one row per message, and the JSON for developers.
+      // The export of a period, the list's to begin with (none here: 30 days): the server's spreadsheet, one row per
+      // message, and the JSON for developers.
       await page.getByRole("button", { name: "Export" }).click();
       const exporting = page.getByRole("dialog", { name: "Export" });
+      const exported = exporting.getByRole("combobox", { name: "Period" });
+      await expect(exported.locator("option:checked")).toHaveText("Last 30 days");
+      await expectScreenOk(page);
       const [csv] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
       expect(csv.suggestedFilename()).toMatch(/^conversations-\d{4}-\d{2}-\d{2}\.csv$/);
       const bytes = readFileSync(await csv.path());
@@ -486,9 +490,20 @@ test.describe("Conversations in the new console", () => {
       // Each text quoted; the reply of the person of the team by name.
       expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
       await expect(exporting).toBeHidden();
+      // The list's own period goes with it, and the server is asked for the one chosen in the window.
+      const listed = page.getByRole("combobox", { name: "Last activity" });
+      await listed.selectOption({ label: "Last 7 days" });
       await page.getByRole("button", { name: "Export" }).click();
+      await expect(exported.locator("option:checked")).toHaveText("Last 7 days");
+      await exported.selectOption({ label: "Last 365 days" });
       await exporting.getByRole("radio", { name: "NDJSON" }).click();
-      const [ndjson] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      const [ndjson, asked365] = await Promise.all([
+        page.waitForEvent("download"),
+        page.waitForRequest((r) => r.url().includes("/v1/admin/conversations/export")),
+        exporting.getByRole("button", { name: "Download" }).click(),
+      ]);
+      expect(new URL(asked365.url()).searchParams.get("days")).toBe("365");
+      await listed.selectOption({ label: "Any time" });
       expect(ndjson.suggestedFilename()).toMatch(/\.ndjson$/);
       const conversations = readFileSync(await ndjson.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
       expect(conversations.find((x) => x.id === c.id)?.messages.length).toBeGreaterThanOrEqual(4);
@@ -507,7 +522,7 @@ test.describe("Conversations in the new console", () => {
       await expectScreenOk(page, '[role="menu"]');
       await menu.getByRole("menuitem", { name: "Open" }).click();
       await expect(transcript).toBeVisible();
-      await expect(transcript).toContainText(`anonymous · anon:${visitorId}-gone`);
+      await expect(transcript).toContainText(`· anon:${visitorId}-gone`);
       await page.keyboard.press("Escape");
       await expect(transcript).toBeHidden();
       await expect(more).toBeFocused();
@@ -620,7 +635,7 @@ test.describe("Conversations in the new console", () => {
     await expect(page.getByRole("heading", { name: "Conversazioni", level: 1 })).toBeVisible();
     const list = page.getByRole("list", { name: "Conversazioni" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
-    await expect(list).toContainText(`anonimo · anon:${visitorId}`);
+    await expect(list).toContainText(`anon:${visitorId}`);
     await expectScreenOk(page);
     await list.getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
@@ -668,8 +683,13 @@ test.describe("Insights in the new console", () => {
       await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
       const figures = page.getByRole("region", { name: "The period's figures" });
-      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", "Resolved by the assistant", "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
       await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
+      // How «Resolved» is counted, behind its «?».
+      const counted = figures.getByText(/^Resolved: the last question got an answer/);
+      await expect(counted).toBeHidden();
+      await figures.getByRole("button", { name: "More about Resolved by the assistant" }).click();
+      await expect(counted).toBeVisible();
       await expectScreenOk(page);
 
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
@@ -681,7 +701,7 @@ test.describe("Insights in the new console", () => {
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
       await expect(suiteDialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      const must = suiteDialog.getByRole("textbox", { name: "In the answer (optional)", exact: true });
+      const must = suiteDialog.getByRole("textbox", { name: "Expected phrases in the answer (optional)", exact: true });
       await must.fill("Sunday\n\nopening hours");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Keep editing" }).click();
@@ -727,7 +747,7 @@ test.describe("Insights in the new console", () => {
       await suggest.getByRole("combobox", { name: "Assistant" }).selectOption(assistantId);
       const text = suggest.getByRole("textbox", { name: "Suggested question" });
       await expect(text).toHaveValue(question);
-      await expect(suggest.getByRole("status")).toHaveText("A visitor's words: rewrite them as the team would ask.");
+      await expect(suggest.getByRole("status")).toHaveText("These are a visitor's words: rewrite them as your team would say them.");
       const rewritten = `When does the swimming pool open on Sunday? ${tag}`;
       await text.fill(rewritten);
       await expect(suggest.getByRole("status")).toHaveText("");
@@ -757,13 +777,12 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
 
       // Another period goes into the address, and the analysis follows it.
-      await page.getByRole("radio", { name: "30 days" }).click();
+      await page.getByRole("combobox", { name: "Period" }).selectOption({ label: "Last 30 days" });
       await expect(page).toHaveURL(/\/console\/insights\?days=30$/);
       await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
 
       const stops = await keyboardWalk(page);
-      // The period is one stop, the chosen one.
-      for (const name of ["30 days", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Period", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });

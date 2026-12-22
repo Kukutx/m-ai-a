@@ -24,7 +24,7 @@ import { actionName, dateTime, maskedText } from "../../words";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { AnswerDetails } from "./AnswerDetails";
 import { Attachments } from "./Attachments";
-import { SUBJECT_KINDS, answerState, correction, handedOver, offeredPerson, waitState } from "./conversationText";
+import { answerState, correction, handedOver, offeredPerson, visitorKind, waitState } from "./conversationText";
 
 /**
  * Traces of a conversation's answers, by answer message id; also each run that ended without an answer (stopped, by
@@ -56,7 +56,7 @@ export function Transcript({ conversation: c, sources, onClose }: { conversation
   const [correcting, setCorrecting] = React.useState<{ id: string; question: string; answer: string } | null>(null);
   const [saved, setSaved] = React.useState<ReadonlySet<string>>(new Set());
   const wait = waitState({ t, lang }, c);
-  const visitor = `${SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · ${c.subjectId}`;
+  const visitor = [visitorKind(t, c), c.subjectId].filter(Boolean).join(" · ");
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>

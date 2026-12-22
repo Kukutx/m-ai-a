@@ -22,6 +22,7 @@ import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField, FormRow } from "../../shell/form";
 import { useUnsavedGuard } from "../../shell/unsaved";
+import { VisitorWords } from "../../knowledge/VisitorWords";
 import { useTestSets } from "../../testSets";
 import { phrases, suggestionBody } from "./insightsText";
 
@@ -157,16 +158,14 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
                 />
               )}
             </FormField>
-            {/* A short label, the explanation in the hint (GOV.UK): on a phone at large text a longer label took two
-                lines and pushed the hint under the footer. Optional, said in the label as the console's other ones. On
-                a phone, where a longer question already takes the height, the field starts one line high and grows
+            {/* On a phone, where a longer question already takes the height, the field starts one line high and grows
                 with each phrase, as the textarea does everywhere. */}
-            <FormField id={`${id}-must`} label={t("In the answer (optional)")} hint={t("Expected phrases, one per line.")}>
+            <FormField id={`${id}-must`} label={t("Expected phrases in the answer (optional)")} hint={t("One per line.")}>
               {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} className="max-sm:min-h-0" />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("In the answer") }} /> : null}
+              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("Expected phrases in the answer") }} /> : null}
             </div>
           </form>
         )}
@@ -281,36 +280,32 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
                 </FormField>
               ) : null}
             </FormRow>
-            <FormField
-              id={`${id}-text`}
-              label={t("Suggested question")}
-              error={written.missing ? t("Write the question.") : undefined}
-              // What saving does to the text, then, while the text is the visitor's, where it came from, announced as it
-              // comes and goes (the live region stays, empty, once the text is the team's).
-              hint={
-                <>
-                  {t("Email addresses and phone numbers are masked when saved.")}{" "}
-                  <span role="status">{visitors ? t("A visitor's words: rewrite them as the team would ask.") : null}</span>
-                </>
-              }
-              describedBy={`${id}-current`}
-            >
-              {(p) => (
-                <Textarea
-                  {...p}
-                  ref={written.ref}
-                  rows={2}
-                  maxLength={120}
-                  dir="auto"
-                  required
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    written.clear();
-                  }}
-                />
-              )}
-            </FormField>
+            <div>
+              <FormField
+                id={`${id}-text`}
+                label={t("Suggested question")}
+                error={written.missing ? t("Write the question.") : undefined}
+                hint={t("Email addresses and phone numbers are masked when saved.")}
+                describedBy={`${id}-current`}
+              >
+                {(p) => (
+                  <Textarea
+                    {...p}
+                    ref={written.ref}
+                    rows={2}
+                    maxLength={120}
+                    dir="auto"
+                    required
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      written.clear();
+                    }}
+                  />
+                )}
+              </FormField>
+              <VisitorWords shown={visitors} />
+            </div>
             <p id={`${id}-current`} dir="auto" className="text-sm text-muted-foreground">
               {current.length ? t("Already suggested: {0}", current.join(" · ")) : versions.length ? t("No suggested questions in this language yet.") : t("No suggested questions yet.")}
             </p>

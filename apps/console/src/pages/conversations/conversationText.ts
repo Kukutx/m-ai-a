@@ -7,12 +7,18 @@ import type { AdminConversation, Attachment, Message, RunTrace } from "@m-ai-a/p
 import { msg, type I18n } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
-import { elapsed, isOne, maskedText } from "../../words";
+import { elapsed, isOne, maskedText, sentences } from "../../words";
 
 type Words = Pick<I18n, "t" | "lang">;
 
 /** Visitor kinds as the API names them. */
-export const SUBJECT_KINDS: Record<string, string> = { user: msg("signed in"), anonymous: msg("anonymous") };
+const SUBJECT_KINDS: Record<string, string> = { user: msg("signed in"), anonymous: msg("anonymous") };
+
+/** A visitor's kind in words, before their id; none when the id says it itself («anon:…», the id Settings erases by). */
+export function visitorKind(t: I18n["t"], c: Pick<AdminConversation, "subjectKind" | "subjectId">): string | null {
+  if (c.subjectKind === "anonymous" && c.subjectId.startsWith("anon:")) return null;
+  return SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind;
+}
 
 const MESSAGE_STATUS: Record<string, string> = { streaming: msg("in progress"), failed: msg("error"), cancelled: msg("stopped") };
 
@@ -124,6 +130,15 @@ export function activitySince(days: number, now = new Date()): number {
   return now.getTime() - days * 86_400_000;
 }
 
+/** The periods an export can cover, in days back from now: up to the most the API takes. */
+export const EXPORT_PERIODS = [1, 7, 30, 90, 365] as const;
+
+/**
+ * The export's period for the list's (ACTIVITY_PERIODS): the same days; «Today», since midnight, is the last 24 hours,
+ * which hold it whole; any time, which the API cannot export, starts at 30 days, its own default.
+ */
+export const exportDays = (listed: number): number => (EXPORT_PERIODS.some((d) => d === listed) ? listed : 30);
+
 /** Guardrails by kind, as the classic Insights names them. */
 export const GUARDRAIL_LABELS: Record<string, string> = {
   term: msg("Blocked term in the question"),
@@ -133,6 +148,19 @@ export const GUARDRAIL_LABELS: Record<string, string> = {
   answer_term: msg("Answer contained a blocked term (replaced)"),
 };
 
-/** How many of the conversations loaded the activity filter shows: the noun in the number the total takes. */
-export const loadedText = ({ t, lang }: Words, f: Formats, shown: number, loaded: number): string =>
-  isOne(lang, loaded) ? t("{0} of 1 loaded conversation.", f.num(shown)) : t("{0} of {1} loaded conversations.", f.num(shown), f.num(loaded));
+/**
+ * How many of the conversations loaded the activity filter shows («2 conversazioni su 2»), the noun in the number its
+ * language gives it; with older ones not loaded (`more`), how to search those too.
+ */
+export function loadedText({ t, lang }: Words, f: Formats, shown: number, loaded: number, more: boolean): string {
+  const one = isOne(lang, shown);
+  const said =
+    loaded === 1
+      ? one
+        ? t("1 of 1 conversation")
+        : t("{0} of 1 conversation", f.num(shown))
+      : one
+        ? t("1 of {0} conversations", f.num(loaded))
+        : t("{0} of {1} conversations", f.num(shown), f.num(loaded));
+  return more ? sentences(lang, `${said}.`, t("Use Load more to search older ones.")) : said;
+}

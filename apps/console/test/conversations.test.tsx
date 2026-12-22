@@ -14,7 +14,7 @@ import { Attachments } from "../src/pages/conversations/Attachments";
 import { tracesByMessage } from "../src/pages/conversations/Transcript";
 import { forgetConversation, withoutConversation, type ConversationPage } from "../src/pages/conversations/ConversationsPage";
 import { formats } from "../src/format";
-import { activitySince, answerState, attachmentName, correction, handedOver, loadedText, offeredPerson, waitState } from "../src/pages/conversations/conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, answerState, attachmentName, correction, exportDays, handedOver, loadedText, offeredPerson, visitorKind, waitState } from "../src/pages/conversations/conversationText";
 import { actionName } from "../src/words";
 
 const t = (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i: string) => String(a[Number(i)]));
@@ -119,11 +119,31 @@ describe("conversations in words", () => {
   const conv = (over: Partial<AdminConversation>): AdminConversation =>
     ({ id: "c", assistantId: "a", widgetId: "w", subjectId: "s", subjectKind: "anonymous", title: null, messageCount: 1, createdAt: "", updatedAt: "", ...over }) as AdminConversation;
 
-  it("says how many loaded conversations the period shows, in the number the loaded ones take", () => {
+  it("says how many loaded conversations the period shows, the noun in its language's number, and how to search older ones", () => {
     const italian = { t: makeT("it", CATALOGS), lang: "it" as const };
-    expect(loadedText(italian, formats("it"), 0, 1)).toBe("0 di 1 conversazione caricata.");
-    expect(loadedText(italian, formats("it"), 1234, 12345)).toBe("1234 delle 12.345 conversazioni caricate.");
-    expect(loadedText({ t, lang: "en" }, formats("en"), 1, 1)).toBe("1 of 1 loaded conversation.");
+    const it_ = (shown: number, loaded: number, more = false) => loadedText(italian, formats("it"), shown, loaded, more);
+    expect(it_(2, 2)).toBe("2 conversazioni su 2");
+    expect(it_(1, 2)).toBe("1 conversazione su 2");
+    expect(it_(1, 1)).toBe("1 conversazione su 1");
+    expect(it_(0, 1)).toBe("0 conversazioni su 1");
+    expect(it_(1234, 12345)).toBe("1234 conversazioni su 12.345");
+    expect(it_(2, 50, true)).toBe("2 conversazioni su 50. Usa «Carica altri» per cercare anche tra quelle meno recenti.");
+    const en = (shown: number, loaded: number) => loadedText({ t, lang: "en" }, formats("en"), shown, loaded, false);
+    expect(en(1, 1)).toBe("1 of 1 conversation");
+    expect(en(1, 2)).toBe("1 of 2 conversations");
+    expect(en(0, 1)).toBe("0 of 1 conversation");
+  });
+
+  it("says a visitor is anonymous once: by the id when it says it, else in words", () => {
+    expect(visitorKind(t, { subjectKind: "anonymous", subjectId: "anon:7f3a" })).toBeNull();
+    expect(visitorKind(t, { subjectKind: "anonymous", subjectId: "7f3a" })).toBe("anonymous");
+    expect(visitorKind(t, { subjectKind: "user", subjectId: "user:42" })).toBe("signed in");
+  });
+
+  it("starts an export at the list's period: today as the last 24 hours, any time as the API's own 30 days", () => {
+    expect(ACTIVITY_PERIODS.map(([d]) => [d, exportDays(d)])).toEqual([[0, 30], [1, 1], [7, 7], [30, 30]]);
+    // What the API takes: whole days, 1 to 365.
+    expect(EXPORT_PERIODS.every((d) => Number.isInteger(d) && d >= 1 && d <= 365)).toBe(true);
   });
 
   it("says how long a visitor has waited and when the wait ends, else how it ended", () => {

@@ -1,5 +1,6 @@
 // Analisi's rings: one design at every width, small at the top right by the figure's name (as the classic tiles' icons),
-// never hidden on a narrow tile and never over the name, whose words stay whole (pages/insights/InsightsPage.tsx).
+// never hidden on a narrow tile and never over the name, whose words stay whole; none on a share of 0, which reads as a
+// radio button (pages/insights/InsightsPage.tsx).
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -32,7 +33,17 @@ async function openFromMenu(page, id) {
   await expect(page.locator("main [role=status][aria-label]")).toHaveCount(0);
 }
 
-const RINGED = ["Resolved by the assistant", "Answered from knowledge", "Satisfaction"];
+const RINGED = ["Resolved by the assistant", "Answered from knowledge"];
+const EMPTY = "Satisfaction";
+
+/** The period's figures, whatever the database holds: two shares above 0, and one of 0. */
+const shares = (page) =>
+  page.route("**/v1/admin/insights?*", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const resolution = { engaged: 10, resolved: 7, rate: 0.7, handedOff: 1, downvoted: 2, noKnowledge: 0 };
+    await route.fulfill({ response: res, json: { ...body, conversations: 10, questions: 20, unanswered: 8, satisfaction: 0, feedbackUp: 0, feedbackDown: 2, resolution } });
+  });
 
 /** What is off with each ringed figure's ring. */
 const rings = (page, names) =>
@@ -41,8 +52,9 @@ const rings = (page, names) =>
     let seen = 0;
     for (const card of document.querySelectorAll("main .tile-grid [data-slot=card]")) {
       const name = card.querySelector("[data-slot=card-description]");
-      const title = name?.textContent.trim();
-      if (!names.includes(title)) continue;
+      // The name's own words: a «?» may follow them.
+      const title = names.find((n) => name?.textContent.trim().startsWith(n));
+      if (!title) continue;
       seen++;
       const ring = card.querySelector("[data-slot=progress-ring]");
       if (!ring?.checkVisibility()) {
@@ -89,9 +101,13 @@ for (const [width, height, text] of [
     if (text !== 1)
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await signIn(page);
+    await shares(page);
     await openFromMenu(page, "insights");
     const { seen, wrong } = await rings(page, RINGED);
-    expect(seen, "ringed figures were measured").toBeGreaterThan(1);
+    expect(seen, "ringed figures were measured").toBe(RINGED.length);
     expect(wrong).toEqual([]);
+    const empty = page.locator("main .tile-grid [data-slot=card]").filter({ hasText: EMPTY });
+    await expect(empty).toContainText("0%");
+    await expect(empty.locator("[data-slot=progress-ring]")).toHaveCount(0);
   });
 }

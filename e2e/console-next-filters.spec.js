@@ -2,6 +2,7 @@
 // sideways, upright with the text at 125 % and on a phone sideways, the search fills the first row and the filters
 // share the second, at most two rows, each across the toolbar (none half empty or ragged), in Italian and in English,
 // with a filter on or none; «Azzera filtri» in line under them.
+// On a computer one row: the search up to 48rem, the three filters at one width, however long a site's name.
 // With one site and one assistant, the period alone beside the search, as wide as it needs.
 // On a phone with the text at 125 %, the search and an icon button beside it (its count too), named «Filtri (n)», on
 // the accent tone while open; the folded filters each with their name above them, a step from the search; folded,
@@ -198,6 +199,20 @@ for (const [name, use, large] of [
     }
   });
 }
+
+for (const width of [1366, 1920, 2576])
+  test(`Conversations at ${width} px: one row, the search no wider than 48rem, the filters at one width`, async ({ page, request, baseURL }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setUp(request, baseURL);
+    await openConversations(page, "it");
+    await expect(page.getByRole("combobox", { name: "Sito" })).toBeVisible();
+    const found = await rows(page);
+    expect(found.length, JSON.stringify(found)).toBe(1);
+    const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect((await page.getByRole("searchbox").boundingBox()).width).toBeLessThanOrEqual(48 * rem + 1);
+    const widths = await Promise.all(["Sito", "Assistente", "Ultima attività"].map(async (name) => (await page.getByRole("combobox", { name }).boundingBox()).width));
+    expect(Math.max(...widths) - Math.min(...widths), JSON.stringify(widths)).toBeLessThanOrEqual(1);
+  });
 
 // One site and one assistant (a single office's usual case): the period is the only filter. It keeps its own width
 // beside the search, in one row (GitHub's and Linear's single filter), never a whole row of its own.

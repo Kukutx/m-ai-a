@@ -1,9 +1,8 @@
 /** Insights' words and figures that need no page: the query, the bars, a topic's name and problems, the report's line. */
-import type { Insights, QuestionTopic, TopicReport } from "@m-ai-a/protocol";
+import type { QuestionTopic, TopicReport } from "@m-ai-a/protocol";
 import { msg, type I18n, type Lang } from "@m-ai-a/ui/i18n";
 import type { Formats } from "../../format";
 import { isOne } from "../../words";
-import { withAnswerText } from "../overview/figures";
 
 /** The report's address: the period, and one site or assistant when chosen. */
 export function insightsQuery(days: number, f: { site: string; assistant: string }): string {
@@ -33,21 +32,13 @@ export function topicProblems(t: I18n["t"], lang: Lang, f: Formats, topic: Pick<
     .join(", ");
 }
 
-/**
- * How the conversations with an answer ended, in one sentence of counted parts: each language orders the parts its
- * own way and says each count in its number.
- */
-export function resolutionText(t: I18n["t"], lang: Lang, f: Formats, r: NonNullable<Insights["resolution"]>): string {
-  return t(
-    "Resolved: {0}. Not resolved: {1}, {2}, {3} (a conversation can count in several).",
-    withAnswerText({ t, lang }, f, r.resolved, r.engaged),
-    isOne(lang, r.handedOff) ? t("1 handed to a person") : t("{0} handed to a person", f.num(r.handedOff)),
-    t("{0} with an answer rated not helpful", f.num(r.downvoted)),
-    t("{0} whose last question went without an answer", f.num(r.noKnowledge)),
-  );
-}
-
 const METHODS = { model: msg("by the AI model"), keywords: msg("by shared words") } as const;
+
+/** The analysis to show: the newest of the period chosen; without one, the newest of another period, which the page says. */
+export const reportFor = (items: readonly TopicReport[], days: number): TopicReport | undefined => {
+  const completed = items.filter((r) => r.status === "completed");
+  return completed.find((r) => r.days === days) ?? completed[0];
+};
 
 /** The analysis in one line: its period, how many distinct questions, how they were grouped, and when it was the weekly one. */
 export function reportLine(t: I18n["t"], lang: Lang, f: Formats, day: (iso: string) => string, r: Pick<TopicReport, "from" | "to" | "questionCount" | "method" | "trigger">): string {
