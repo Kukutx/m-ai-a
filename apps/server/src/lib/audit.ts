@@ -364,15 +364,19 @@ export interface AuditQuery {
   to?: string | undefined;
 }
 
-/** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKey?: Buffer): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+/**
+ * Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). `targetId` matches as recorded, or as
+ * subjectRef names it under any of `subjectKeys` (the current SECRET_KEY's, then each SECRET_KEY_PREVIOUS one's), so
+ * that entries recorded before a key rotation are still found by the subject's id.
+ */
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[] = []): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
   const rows = await sql<AuditRow[]>`
     SELECT * FROM audit_log
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
-      ${q.targetId ? sql`AND target_id IN (${q.targetId}, ${subjectKey ? subjectRef(subjectKey, tenantId, q.targetId) : q.targetId})` : sql``}
+      ${q.targetId ? sql`AND target_id IN ${sql([q.targetId, ...subjectKeys.map((k) => subjectRef(k, tenantId, q.targetId!))])}` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
       ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}

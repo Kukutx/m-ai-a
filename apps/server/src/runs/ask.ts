@@ -190,6 +190,7 @@ export async function startAnswer(s: Services, p: AskInput): Promise<AskResult> 
       extractiveOnly,
       requestId: p.requestId,
       textOnly: p.textOnly,
+      limits: p.limits,
     },
     ticket,
   );

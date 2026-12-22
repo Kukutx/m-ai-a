@@ -505,7 +505,8 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
     });
 
   // ----------------------------------------------------------------- audit log
-  const subjectKey = auditSubjectKey(s.cfg.SECRET_KEY);
+  // Entries recorded under a former SECRET_KEY are found while it is in SECRET_KEY_PREVIOUS.
+  const subjectKeys = [s.cfg.SECRET_KEY, ...s.cfg.SECRET_KEY_PREVIOUS].map(auditSubjectKey);
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
     cursor: z.string().max(64).optional(),
@@ -521,7 +522,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
-      const page = await listAudit(sql, tid(c), query, subjectKey);
+      const page = await listAudit(sql, tid(c), query, subjectKeys);
       return c.json({ items: page.items.map(toAuditEvent), nextCursor: page.nextCursor });
     });
 
