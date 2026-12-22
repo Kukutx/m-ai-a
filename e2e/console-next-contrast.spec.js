@@ -12,7 +12,8 @@ async function signIn(page, path) {
   const field = page.locator("#signin-key");
   await openSignIn(page, path);
   await field.fill(seed(preview.state).adminKey);
-  await field.press("Enter");
+  // With a click: no key is pressed until a test does.
+  await page.locator('form:has(#signin-key) button[type="submit"]').click();
   await expect(field).toBeHidden();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
@@ -157,11 +158,12 @@ for (const colorScheme of ["light", "dark"]) {
   });
 }
 
-test("a contrast theme: of an open menu, only the entry with the focus is outlined, by the arrow keys and under the pointer", async ({ page }) => {
+test("a contrast theme: of an open menu, only the entry with the focus is outlined, under the pointer and by the arrow keys", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   await signIn(page, "/console/gallery");
   const opener = page.getByRole("button", { name: "DropdownMenu" }).first();
   const entries = page.getByRole("menu").locator('[role^="menuitem"]');
+  // The outline is drawn inside the entry: the menu clips what is outside it.
   const outlined = () =>
     entries.evaluateAll((els) =>
       els.flatMap((el, i) => {
@@ -170,19 +172,16 @@ test("a contrast theme: of an open menu, only the entry with the focus is outlin
       }),
     );
 
-  await opener.focus();
-  await page.keyboard.press("Enter");
-  await expect(entries.nth(0)).toBeFocused();
-  // Inside the entry: the menu clips what is outside it.
-  expect(await outlined()).toEqual(["0, 2px at -2px"]);
-  await page.keyboard.press("ArrowDown");
-  await expect(entries.nth(1)).toBeFocused();
-  expect(await outlined()).toEqual(["1, 2px at -2px"]);
-  await page.keyboard.press("Escape");
-  await expect(entries).toHaveCount(0);
-
+  // The pointer gives an entry the focus; until a key is pressed the browser does not call it the keyboard's (:focus-visible).
   await opener.click();
   await entries.nth(2).hover();
   await expect(entries.nth(2)).toBeFocused();
   expect(await outlined()).toEqual(["2, 2px at -2px"]);
+
+  await page.keyboard.press("ArrowDown");
+  await expect(entries.nth(3)).toBeFocused();
+  expect(await outlined()).toEqual(["3, 2px at -2px"]);
+  await page.keyboard.press("Home");
+  await expect(entries.nth(0)).toBeFocused();
+  expect(await outlined()).toEqual(["0, 2px at -2px"]);
 });

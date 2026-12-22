@@ -180,6 +180,8 @@ organisation if it works with any accent; the contrast test runs every pair with
   (`consoleShape.focus`, 2 px today; `packages/ui/src/styles.css`), because shadcn's own ring, the ring colour at
   50 %, is about 2.3:1 on white. Text fields, text areas and selects show focus as shadcn draws it: their border turns
   the `ring` colour (the part that reaches 3:1) and the halo (`focus.halo`, the ring colour at 50 %) grows around it.
+  A Windows contrast theme drops shadows and repaints borders, so there every control, fields included, gets the line,
+  in the theme's own `Highlight` (`e2e/console-next-contrast.spec.js`).
   A design may change how focus looks, as long as it stays at 3:1 against what is around it.
 - **Light, dark and the system's choice,** chosen by each person.
 - **The person's text size:** every size is in `rem`; screens are checked at 130 % text on a phone (390 × 844) and on a
