@@ -63,8 +63,12 @@ async function missingIds(sql: Tx, tenantId: string, table: (typeof LINKED)[numb
   return ids.filter((id) => !found.has(id));
 }
 
-/** Refuses (400) a template, feed, playbook, MCP server, action, model alias, knowledge source or group the tenant does not have. */
-export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs): Promise<void> {
+/**
+ * Refuses (400) a template, feed, playbook, MCP server, action, model alias, knowledge source or group the tenant does not
+ * have. `assistantId`: the assistant the input changes; a group its saved list still names that is gone (deleted while a save
+ * added it, or by a server before 1.0.56) is not refused, since nobody can see it to take it off: the save leaves it out.
+ */
+export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tenantId: string, input: AssistantRefs, assistantId?: string): Promise<void> {
   const refused = refusedDomains(input.officialSources?.domains ?? []);
   if (refused.length)
     throw badRequest(
@@ -83,7 +87,12 @@ export async function validateAssistantRefs(sql: Tx, models: ModelRegistry, tena
   // the form was open: untick it, or read the assistant again).
   const missing: ((typeof LINKED)[number] & { missing: string[] })[] = [];
   for (const l of LINKED) {
-    const ids = await missingIds(sql, tenantId, l.table, l.field === "handoff.teamIds" ? (input.handoff?.teamIds ?? undefined) : input[l.field]);
+    const groups = l.field === "handoff.teamIds";
+    let ids = await missingIds(sql, tenantId, l.table, groups ? (input.handoff?.teamIds ?? undefined) : input[l.field]);
+    if (groups && ids.length && assistantId) {
+      const saved = (await getAssistant(sql, tenantId, assistantId))?.handoff.teamIds ?? [];
+      ids = ids.filter((id) => !saved.includes(id));
+    }
     if (ids.length) missing.push({ ...l, missing: ids });
   }
   if (missing.length)

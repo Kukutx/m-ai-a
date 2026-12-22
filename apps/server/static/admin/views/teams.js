@@ -280,7 +280,8 @@ export async function teams(main) {
               onclick: safely(async () => {
                 const offices = list.label === "offices";
                 const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
-                if (!(await confirmAction(question, tx("Delete")))) return;
+                const limited = h("p", { text: offices ? tx("An assistant that offers only this office will offer none.") : tx("An assistant that offers only this group will offer none.") });
+                if (!(await confirmAction(question, tx("Delete"), { details: limited }))) return;
                 await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
                 announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
                 route();
