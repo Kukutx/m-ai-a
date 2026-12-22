@@ -3,7 +3,8 @@
 // checks the bundles it writes (dependencies included) and test/compat.test.ts the sources; src/compat.ts has small
 // functions in their place. Each with the first version of the three that has it.
 //
-// The check reads the code's syntax tree (ESLint's parser), so strings and comments do not count, and it finds:
+// The check reads the code's syntax tree (ESLint's parser), so strings (but for a lookbehind) and comments do not count,
+// and it finds:
 // - syntax newer than ES2020 (ES_VERSION), the newest all three read: the bundles are parsed as ES2020, so what esbuild
 //   leaves as written (a class static block, a regular expression with modifiers or a group name used twice) fails;
 // - a method by its name on any object, read with a dot or a string key, where it is called or lent (`a.at(-1)`,
@@ -15,8 +16,10 @@
 // - a global by its name, called or not (`const c = structuredClone`, `new window.TextDecoderStream()`);
 // - a built-in kept in a constant first (`const P = Array.prototype; P.findLast.call(xs, f)`);
 // - regular expressions with lookbehind, the `v` flag or other syntax newer than ES2020, as literals or `RegExp(…)`
-//   with written-out strings; in a pattern put together (`new RegExp(A.source + B)`), lookbehind and modifiers in any
-//   of its written-out parts.
+//   with written-out strings; in a pattern put together (`new RegExp(A.source + B)`), modifiers in any of its written-out
+//   parts;
+// - `(?<=` or `(?<!` in any string or template, whatever is done with it: it may reach a regular expression by a way the
+//   check does not follow (a field, a join, a helper's argument, `s.match("…")`).
 // A use the code checks for first is not one: `typeof X`, `"m" in O`, `O.m ? … : …`, `O.m || (O.m = …)` and the
 // branch they guard (`typeof X === "function" ? X(v) : …`, `if (!O.m) return …; O.m(…)`), and a polyfill assigning it.
 // Out of its reach: a name put together at run time (`a[name]`), a method taken off a value first (`const f = a.at`,
@@ -263,8 +266,9 @@ const RULE = {
       if (isCheck(node) || guarded(node, atomFor(node, kind, key))) return;
       report(node, what, kind, key);
     };
+    /** A lookbehind in a text: a regular expression literal's, or any string's (found once, where the text is written). */
+    const lookbehind = (node, ...texts) => texts.some((t) => /\(\?<[=!]/.test(t ?? "")) && report(node, LOOKBEHIND, "syntax", "lookbehind");
     const regex = (node, pattern, flags, literal) => {
-      if (/\(\?<[=!]/.test(pattern)) report(node, LOOKBEHIND, "syntax", "lookbehind");
       if (flags.includes("v")) return report(node, V_FLAG, "syntax", "v");
       if (literal && readable) return;
       const why = newerRegex(literal ? pattern : literalPattern(pattern), flags);
@@ -321,17 +325,18 @@ const RULE = {
       VariableDeclarator: (node) => node.id.type === "ObjectPattern" && pattern(node.id, node.init ? pathOf(node.init) : null),
       AssignmentExpression: (node) => node.left.type === "ObjectPattern" && pattern(node.left, pathOf(node.right)),
       Literal(node) {
+        lookbehind(node, node.regex ? node.regex.pattern : typeof node.value === "string" ? node.value : "");
         if (node.regex) regex(node, node.regex.pattern, node.regex.flags, true);
       },
+      // As read by a template and as String.raw reads it.
+      TemplateElement: (node) => void lookbehind(node, node.value.cooked, node.value.raw),
       "NewExpression, CallExpression"(node) {
         if (!isRegExp(node.callee)) return;
         const [p, f] = node.arguments;
         const whole = staticString(p);
         regex(node, whole ?? "", staticString(f) ?? "", false);
         if (whole !== null) return;
-        const parts = written(p);
-        if (parts.some((t) => /\(\?<[=!]/.test(t))) report(node, LOOKBEHIND, "syntax", "lookbehind");
-        if (parts.some((t) => MODIFIERS.test(t))) report(node, [`regular expression ${NEWER} (modifiers)`, "-"], "syntax", "regex");
+        if (written(p).some((t) => MODIFIERS.test(t))) report(node, [`regular expression ${NEWER} (modifiers)`, "-"], "syntax", "regex");
       },
       "Program:exit"(node) {
         for (const ref of context.sourceCode.getScope(node).through) {

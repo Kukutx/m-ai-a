@@ -85,6 +85,14 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "new RegExp(`${o.a}(?<=a)b`).test(s)",
       'const B = "|(?<=a)b"; new RegExp(k ? /a/.source + B : /a/.source, "g").test(s)',
       'new RegExp("(?i:" + k + ")").test(s)',
+      // A lookbehind in any string, however it reaches the regular expression, or none that can be seen.
+      'const B = { edge: "(?<=a)b" }; new RegExp(B.edge).test(s)',
+      'new RegExp(["(?<=a)", k].join("")).test(s)',
+      'const word = (p) => new RegExp(p, "u"); word("(?<!a)b").test(s)',
+      'new RegExp("a".concat("(?<=a)b", k)).test(s)',
+      's.match("(?<=a)b")',
+      "s.search(`(?<!${k})b`)",
+      'k("(?<=a)b")',
       // A check of something else, or the wrong way round, guards nothing: another receiver's field of the same name,
       // a check that the built-in is missing, an early exit when it is there.
       "return o.at && xs.at(-1)",
@@ -133,7 +141,7 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       // Pieces that hold nothing newer, a named group among them, and pieces known only at run time.
       'const B = "(?<name>a)"; new RegExp(`^${B}(?:b|(?=c)|(?!d))$`).test(s)',
       "new RegExp(k + v).test(s)",
-      'const B = "(?<=a)b"; k(B)',
+      'k("(?<name>a) < (b) (?=c) (?!d) (?:e)")',
       "/a/d.exec(s)",
     ];
     for (const sample of samples) {

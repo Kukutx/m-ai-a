@@ -2,8 +2,8 @@
 
 - **Every script the widget ships is checked for the oldest supported browsers.** The build read a list of its files
   that left out the one with larger text and answers read aloud; it now reads every script in `packages/widget/dist`,
-  and CI does the same as a step of its own (`pnpm --filter @m-ai-a/widget check:bundles`). A regular expression put
-  together from pieces is read too, so a lookbehind in one of them no longer passes unseen.
+  and CI does the same as a step of its own (`pnpm --filter @m-ai-a/widget check:bundles`). A lookbehind (`(?<=…)`,
+  `(?<!…)`) counts in any text a script holds too, since the text may become a regular expression when the script runs.
 
 ### Fixes
 
