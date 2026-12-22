@@ -2815,6 +2815,8 @@
 "You have access to the console. Choose the password for your first sign-in.": "你已获得控制台的访问权限。请为首次登录设置密码。",
 "For the account {0}.": "账户 {0}。",
 "Try the new console": "试用新版控制台",
+"New console": "新版控制台",
+"Back to the new console": "返回新版控制台",
 "This sign-in cannot confirm this action yet. Sign in to the classic console with your password or the admin key to do it.": "以这种方式登录暂时无法确认此操作。请用密码或管理员密钥登录经典控制台后再进行。",
 "This action gives access to the console or to restricted content: confirm it is you to go on.": "此操作会开放对控制台或受限内容的访问：请确认是你本人后继续。",
 "The current password is wrong.": "当前密码错误。",
