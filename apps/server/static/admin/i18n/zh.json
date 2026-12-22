@@ -1617,7 +1617,7 @@
 "Single sign-on enabled": "启用单点登录",
 "The provider never marks e-mail addresses as verified": "身份提供方从不标明邮箱地址是否已验证",
 "Tick only if so: invitations are then linked by the address alone.": "仅在确实如此时勾选：届时仅凭邮箱地址关联邀请。",
-"Most providers say whether a person's e-mail address is verified (the email_verified claim), and an invitation is linked, or an account created on first sign-in, only through a verified one. Some never say it: tick this for them, and their addresses count as verified. An address the provider says is not verified never counts. People who already signed in are not affected.": "大多数身份提供方会说明一个人的邮箱地址是否已验证（email_verified 声明），只有通过已验证的地址才会关联邀请或在首次登录时创建账号。有些提供方从不说明：对它们请勾选此项，它们发送的地址将视为已验证。提供方标明未验证的地址始终不算。已经登录过的人不受影响。",
+"Most providers say whether a person's e-mail address is verified (the email_verified claim), and an invitation is linked, or an account created on first sign-in, only through a verified one. Some never say it: tick this for them, and their addresses count as verified. An address the provider says is not verified never counts. Only the token of the sign-in is read for this, not the provider's userinfo. People who already signed in are not affected.": "大多数身份提供方会说明一个人的邮箱地址是否已验证（email_verified 声明），只有通过已验证的地址才会关联邀请或在首次登录时创建账号。有些提供方从不说明：对它们请勾选此项，它们发送的地址将视为已验证。提供方标明未验证的地址始终不算。此处只读取登录令牌，不读取提供方的 userinfo。已经登录过的人不受影响。",
 "sending": "发送中",
 "delivered": "已送达",
 "not delivered": "未送达",

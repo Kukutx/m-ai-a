@@ -6,7 +6,7 @@
  * large deletions run without the statement limit, and listening for events is not affected by it.
  */
 import { createServer as createHttpServer } from "node:http";
-import { createServer, type Server, type Socket } from "node:net";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -373,16 +373,81 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
   });
 
   it("a slow answer of the busy pool lets in as many of those who wait as it has connections, first come first served", async () => {
-    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.3)`));
+    const sleeping = (n: number) => Promise.all(Array.from({ length: n }, () => limited`SELECT pg_sleep(0.6)`));
     const before = sleeping(2);
     await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0 }));
     const started: number[] = [];
-    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 5000).then((room) => room && started.push(i)));
+    const waiting = Array.from({ length: 6 }, (_, i) => connectionFree(limited, 2300).then((room) => room && started.push(i)));
     const after = sleeping(4);
     await vi.waitFor(() => expect(started.length).toBeGreaterThan(0), { timeout: 5000, interval: 5 });
     expect(started).toEqual([0, 1]);
     await Promise.all([before, after, ...waiting]);
     expect(started).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  /** Requests, one every `every` ms, that each make two queries once let in: how long they waited to be, shortest first. */
+  const waits = async (pool: Sql, n: number, every: number) => {
+    const waited: number[] = [];
+    const all: Promise<void>[] = [];
+    for (let i = 0; i < n; i++) {
+      const from = performance.now();
+      const one = async () => {
+        expect(await connectionFree(pool, 10_000)).toBe(true);
+        waited.push(performance.now() - from);
+        for (let q = 0; q < 2; q++) await pool`SELECT 1`;
+      };
+      all.push(one());
+      await sleep(every);
+    }
+    await Promise.all(all);
+    return waited.sort((a, b) => a - b);
+  };
+
+  it("holds nobody back while a pool much smaller than the traffic works on a database 120 ms away", async () => {
+    const u = new URL(DB!);
+    const sockets = new Set<Socket>();
+    // The database behind a delay of 60 ms each way.
+    const far = createServer((a) => {
+      const b = connect(Number(u.port || 5432), u.hostname);
+      for (const [from, to] of [[a, b], [b, a]] as const) {
+        sockets.add(from);
+        from.on("data", (d) => setTimeout(() => to.write(d), 60));
+        from.on("error", () => {});
+        from.on("close", () => to.destroy());
+      }
+    });
+    await new Promise<void>((r) => far.listen(0, "127.0.0.1", r));
+    u.hostname = "127.0.0.1";
+    u.port = String((far.address() as { port: number }).port);
+    const pool = createSql(u.toString(), 2);
+    try {
+      await pool`SELECT 1`;
+      const waited = await waits(pool, 200, 7);
+      expect(waited[100]).toBeLessThan(20);
+      // Only those who came before its first answer.
+      expect(waited[199]).toBeLessThan(400);
+    } finally {
+      await pool.end({ timeout: 1 });
+      for (const s of sockets) s.destroy();
+      far.close();
+    }
+  });
+
+  it("holds nobody back while every connection is busy with ordinary queries of 0.3 s", async () => {
+    const pool = createSql(DB!, 4);
+    let on = true;
+    const load = Array.from({ length: 8 }, async () => {
+      while (on) await pool`SELECT pg_sleep(0.3)`;
+    });
+    try {
+      await vi.waitFor(() => expect(pool.stats).toMatchObject({ connections: 4, idle: 0 }));
+      const waited = await waits(pool, 100, 20);
+      expect(waited[50]).toBeLessThan(50);
+    } finally {
+      on = false;
+      await Promise.all(load);
+      await pool.end({ timeout: 5 });
+    }
   });
 
   it("starts a waiting request as soon as a connection is free", async () => {

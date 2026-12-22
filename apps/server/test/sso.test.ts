@@ -536,7 +536,10 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     const tenant = await createTenant(sql, "Saves meanwhile");
     const user = await createUser(sql, tenant, { email: "held@acme.test", name: null, role: "editor" });
     const settings = { enabled: true, issuer: "https://one.example.org", clientId: "console-app", allowedDomains: [], autoProvisionRole: null };
-    const sso = await putSso(sql, s.secretsKey, tenant, settings);
+    await putSso(sql, s.secretsKey, tenant, settings);
+    // Saved a minute ago: a sign-in tells one save from another by its time, to the millisecond.
+    await sql`UPDATE sso_configs SET updated_at = updated_at - interval '1 minute' WHERE tenant_id = ${tenant}`;
+    const sso = (await getSso(sql, tenant))!;
     let [reached, end] = [() => {}, () => {}];
     const [saved, ended] = [new Promise<void>((r) => (reached = r)), new Promise<void>((r) => (end = r))];
     const save = sql.begin(async (tx) => {

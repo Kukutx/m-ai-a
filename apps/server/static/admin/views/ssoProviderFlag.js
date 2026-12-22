@@ -14,7 +14,7 @@ export function providerFlagField(sso) {
     h("input", { type: "checkbox", name: NAME, checked: sso?.providerOmitsEmailVerified === true }),
     tx("The provider never marks e-mail addresses as verified"),
     tx("Tick only if so: invitations are then linked by the address alone."),
-    tx("Most providers say whether a person's e-mail address is verified (the email_verified claim), and an invitation is linked, or an account created on first sign-in, only through a verified one. Some never say it: tick this for them, and their addresses count as verified. An address the provider says is not verified never counts. People who already signed in are not affected."),
+    tx("Most providers say whether a person's e-mail address is verified (the email_verified claim), and an invitation is linked, or an account created on first sign-in, only through a verified one. Some never say it: tick this for them, and their addresses count as verified. An address the provider says is not verified never counts. Only the token of the sign-in is read for this, not the provider's userinfo. People who already signed in are not affected."),
   );
 }
 
