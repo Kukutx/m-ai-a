@@ -396,6 +396,7 @@ class ScriptedModel implements ChatModel {
     // Files alone: the words the server gives the model for them (filesOnly).
     else if ((q.startsWith("just book") || q.includes("without a question")) && step === 0) yield call("book");
     else if (q.startsWith("just refund") && step === 0) yield call("refund");
+    else if (q.startsWith("find") && step === 0) yield call("find", q === "find noting" ? `N-${++this.noted}` : undefined);
     else if (q.startsWith("refund noting") && step === 0) yield call("refund", `N-${++this.noted}`);
     else if (q.startsWith("ask to book") && step === 0) yield call("book_asking");
     else if (q.startsWith("ask to refund") && step === 0) yield call("refund_asking");
@@ -588,6 +589,7 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
     const ids = [
       await action("refund", "POST", "/fail"),
       await action("lookup", "GET", "/fail"),
+      await action("find", "GET", "/ok"),
       await action("book", "POST", "/ok"),
       await action("slow_book", "POST", "/slow", 2500),
       await action("slow_lookup", "GET", "/slow", 2500),
@@ -1041,6 +1043,20 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       await askAsText(v, "refund noting");
       expect(await askAsText(v, "refund noting")).toContain("Outcome unknown: the request was sent");
       expect(hits.slice(2)).toEqual(["/fail/N-1", "/fail/N-2"]);
+    });
+
+    it("neither holds nor asks about what only reads: its result is needed again", async () => {
+      for (const [words, first, second] of [["find it", "A-1", "A-1"], ["find noting", "N-1", "N-2"]] as const) {
+        hits.length = 0;
+        model.noted = 0;
+        const v = await visitor();
+        model.end = "down";
+        await waitEvent(await ask(v, words), "run.failed");
+        const again = await ask(v, words);
+        expect(await completed(again), words).toBe(`Done: {"ok":"/ok/${second}"}`);
+        expect(await cards(again), words).toBe(0);
+        expect(hits, words).toEqual([`/ok/${first}`, `/ok/${second}`]);
+      }
     });
 
     it("knows the calls of an answer cut short by the restart that changed SECRET_KEY", async () => {
