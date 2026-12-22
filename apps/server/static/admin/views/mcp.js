@@ -86,10 +86,13 @@ export async function mcpServers(main) {
                             const p = connectProblem(x);
                             return h("div", { class: "bad" }, p.why, technicalDetails(p.raw));
                           })()
-                        : h("span", { class: "badge ok", text: x.protocolVersion ?? tx("connected") }),
+                        : // Its state in the chip; the protocol's version, a date that read as an old one there, on a grey line.
+                          [h("span", { class: "badge ok", text: tx("Connected") }), x.protocolVersion ? h("div", { class: "muted", text: tx("Protocol {0}", x.protocolVersion) }) : null],
                     x.pendingTools ? h("div", {}, h("span", { class: "badge warn", text: plural(x.pendingTools, tx("1 tool to approve"), tx("{0} tools to approve", x.pendingTools)) })) : null,
-                    x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }),
-                    x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null,
+                    // The chips a gap apart, not touching each other.
+                    !x.enabled || x.requireUser
+                      ? h("div", { style: "display:inline-flex;flex-wrap:wrap;gap:4px" }, x.enabled ? null : h("span", { class: "badge", text: tx("disabled") }), x.requireUser ? h("span", { class: "badge", text: tx("signed-in only") }) : null)
+                      : null,
                     h("div", { class: "muted", text: x.refreshedAt ? tx("Checked {0}", fmtDate(x.refreshedAt)) : "" }),
                   ),
                   h(
