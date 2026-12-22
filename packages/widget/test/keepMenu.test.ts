@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// Keeping the conversation on this device from the chat's menu (1.0.49), with session storage: the item, what it says,
-// the conversation back after the browser is closed, History with only what was kept, and stopping.
+// Keeping the conversation on this device from the chat's menu (1.0.49), with session storage and the close question off:
+// the item, what it says, the conversation back after the browser is closed, History with only what was kept, stopping,
+// and that the chat asks nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { STRINGS } from "../src/i18n/index.js";
@@ -32,10 +33,11 @@ function sse(text: string): Response {
 
 const ANSWER = "L'anagrafe è aperta dal lunedì al venerdì.";
 
-/**
- * The server: one visitor's conversations by their anonymous id; conv_0 is an earlier one they did not keep. `gone`:
- * conv_1 is deleted (by its retention period, say).
- */
+/** The anonymous ids the server closed to conv_1, and those ended. */
+let closed: string[] = [];
+let ended: string[] = [];
+
+/** The server; the visitor's id has conv_1 only. `gone`: it is deleted (by its retention period, say). */
 function server(features: Json, gone = false) {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const messages = [
@@ -64,10 +66,20 @@ function server(features: Json, gone = false) {
         });
       if (path === "/v1/sessions") {
         const { anonymousId } = body as { anonymousId: string };
-        return json({ token: `tok_${anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${anonymousId}`, kind: "anonymous", name: null } });
+        if (ended.includes(anonymousId)) return json({ error: { code: "conflict", message: "ended", details: { reason: "identity_ended" } } }, 409);
+        const closedTo = closed.includes(anonymousId) ? "conv_1" : null;
+        return json({ token: `tok_${anonymousId}`, expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: `anon:${anonymousId}`, kind: "anonymous", name: null }, closedTo });
+      }
+      if (path === "/v1/conversations/conv_1/close-identity") {
+        closed.push(String((init?.headers as Record<string, string>).authorization).replace("Bearer tok_", ""));
+        return json({ conversationId: "conv_1", until: new Date(Date.now() + 8 * 86_400_000).toISOString() });
+      }
+      if (path === "/v1/sessions/end") {
+        ended.push((body as { anonymousId: string }).anonymousId);
+        return new Response(null, { status: 204 });
       }
       if (path === "/v1/conversations" && method === "POST") return json(conv("conv_1", "Orari"));
-      if (path === "/v1/conversations" && method === "GET") return json({ items: [conv("conv_1", "Orari"), conv("conv_0", "Tributi")], nextCursor: null });
+      if (path === "/v1/conversations" && method === "GET") return json({ items: [conv("conv_1", "Orari")], nextCursor: null });
       if (path === "/v1/conversations/conv_1" && method === "GET") return json(conv("conv_1", "Orari"));
       if (path === "/v1/conversations/conv_1/messages" && method === "GET") return json({ items: messages, nextCursor: null });
       if (path === "/v1/conversations/conv_1/runs") {
@@ -127,9 +139,18 @@ async function ask(w: W) {
   await until(() => w.$(".ga-msg-assistant .ga-actions"));
 }
 
+/** The menu opened, its keep item there (once the server counted the id's conversations). */
+async function keepShown(w: W) {
+  menuBtn(w).click();
+  await until(() => !keepItem(w).hidden);
+  return keepItem(w);
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
+  closed = [];
+  ended = [];
 });
 
 afterEach(() => {
@@ -148,9 +169,7 @@ describe("keep the conversation on this device (menu)", () => {
     expect(keepItem(w).hidden).toBe(true);
     await ask(w);
 
-    menuBtn(w).click();
-    const item = keepItem(w);
-    expect(item.hidden).toBe(false);
+    const item = await keepShown(w);
     expect(itemText(item)).toBe("Conserva per 7 giorni");
     expect(hintText(w)).toBe(IT.keepHint);
     // Named by its first line, described by the one under it (not both in its name).
@@ -158,6 +177,9 @@ describe("keep the conversation on this device (menu)", () => {
     expect(item.getAttribute("aria-describedby")).toBe("ga-keep-hint");
     item.click();
     await until(() => w.$(".ga-banner"));
+    // The server closed the visitor's id to the conversation first: what the device keeps opens that one alone.
+    const first = window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!;
+    expect(closed).toEqual([first]);
 
     // Kept: what that means, the server's keeping too, read out politely (a confirmation, not an error).
     const banner = w.$(".ga-banner")!;
@@ -196,13 +218,14 @@ describe("keep the conversation on this device (menu)", () => {
     expect(again.$(".ga-msg-assistant")!.textContent).toContain("lunedì");
     expect(sent.some((r) => r.path === "/v1/conversations/conv_1/messages")).toBe(true);
 
-    // History: conv_0 has the same anonymous id but was not kept.
+    // History: the kept one.
     menuBtn(again).click();
     again.$$("[role=menuitem]").find((b) => b.textContent === IT.history)!.click();
     await until(() => again.$(".ga-history-open"));
     expect(again.$$(".ga-history-open span").map((s) => s.textContent)).toEqual(["Orari"]);
 
-    // Back in the conversation, stop keeping it: the device forgets it; this tab still shows it.
+    // Back in the conversation, stop keeping it: the device forgets it, and the server ends the id it was kept with; this
+    // tab still shows it, under a new one.
     again.$$(".ga-history-open")[0]!.click();
     await until(() => again.$(".ga-msg-assistant"));
     menuBtn(again).click();
@@ -210,8 +233,10 @@ describe("keep the conversation on this device (menu)", () => {
     expect(again.$(".ga-banner")!.textContent).toBe(`${IT.unkept} ${IT.keepServer}`);
     expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
     expect(again.$(".ga-msg-assistant")).not.toBeNull();
-    menuBtn(again).click();
-    expect(itemText(keepItem(again))).toBe("Conserva per 7 giorni");
+    await until(() => ended.length === 1);
+    expect(ended).toEqual([first]);
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(first);
+    expect(itemText(await keepShown(again))).toBe("Conserva per 7 giorni");
     menuBtn(again).click();
     again.handle.destroy();
 
@@ -228,6 +253,8 @@ describe("keep the conversation on this device (menu)", () => {
     server(KEEP);
     const w = mount();
     await ask(w);
+    await keepShown(w);
+    menuBtn(w).click();
     menuBtn(w).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     // The last item is "Delete conversation" (1.0.50), keeping is the one before it: no languages to choose here.
     const clear = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
@@ -257,9 +284,8 @@ describe("keep the conversation on this device (menu)", () => {
     server(KEEP);
     const w = mount();
     await ask(w);
-    menuBtn(w).click();
-    keepItem(w).click();
-    expect(window.localStorage.getItem(KEPT_KEY)).not.toBeNull();
+    (await keepShown(w)).click();
+    await until(() => window.localStorage.getItem(KEPT_KEY));
     w.handle.destroy();
 
     window.sessionStorage.clear();
@@ -275,9 +301,8 @@ describe("keep the conversation on this device (menu)", () => {
     server(KEEP);
     const w = mount();
     await ask(w);
-    menuBtn(w).click();
-    keepItem(w).click();
-    // Kept once the client has it (asynchronous: with the close question on, the server is asked first).
+    (await keepShown(w)).click();
+    // Kept once the client has it (asynchronous: the server is asked first).
     await until(() => w.$(".ga-banner .ga-banner-text .ga-link-btn"));
     expect(window.localStorage.getItem(KEPT_KEY)).not.toBeNull();
     const cancel = w.$<HTMLButtonElement>(".ga-banner .ga-banner-text .ga-link-btn")!;
@@ -291,6 +316,22 @@ describe("keep the conversation on this device (menu)", () => {
     expect(w.root.activeElement).toBe(w.$(".ga-input"));
     menuBtn(w).click();
     expect(itemText(keepItem(w))).toBe("Conserva per 7 giorni");
+  });
+
+  it("the chat asks nothing: closed, or a new conversation started, without a question; what is not kept goes with the tab", async () => {
+    server(KEEP);
+    const w = mount();
+    await ask(w);
+    w.$<HTMLButtonElement>("[data-role=close]")!.click();
+    expect(w.$(".ga-panel")!.classList.contains("ga-open")).toBe(false);
+    w.handle.open();
+    await until(() => w.$(".ga-msg-assistant"));
+    menuBtn(w).click();
+    w.$$("[role=menuitem]").find((b) => b.textContent === IT.newChat)!.click();
+    expect(w.$(".ga-keep-ask")).toBeNull();
+    await until(() => !w.$(".ga-msg-assistant"));
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith("m-ai-a:"))).toEqual([]);
+    expect(closed).toEqual([]);
   });
 
   it("1 day: the item says so in the singular", async () => {

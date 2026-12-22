@@ -1210,24 +1210,35 @@ describe("what the device keeps holds only with the server's closure (1.0.55)", 
   const ID = "k".repeat(24);
   const sessions = (sent: { path: string; body: unknown }[]) => sent.filter((r) => r.path === "/v1/sessions").map((r) => (r.body as { anonymousId?: string }).anonymousId);
 
-  it("a record from before (no closure mark) is dropped with the question on, and its id is not taken up", async () => {
-    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
-    const sent = server(ASK);
-    const w = mount();
-    w.handle.open();
-    await until(() => w.$(".ga-suggestion"));
-    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
-    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(ID);
-    expect(sessions(sent)).not.toContain(ID);
+  it("a record from before (no closure mark): the server closes its id now and it is taken up, whether or not the chat asks", async () => {
+    for (const features of [KEEP, ASK]) {
+      window.sessionStorage.clear();
+      closedIds = {};
+      window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
+      server(features);
+      const w = mount();
+      w.handle.open();
+      await until(() => w.$(".ga-msg-assistant"));
+      expect(closedIds).toEqual({ [ID]: "conv_1" });
+      expect(kept()).toMatchObject([{ c: "conv_1", a: ID, v: 2 }]);
+      w.handle.destroy();
+    }
   });
 
-  it("the question off: a record from before stays as it was", async () => {
-    window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
-    server(KEEP);
-    const w = mount();
-    w.handle.open();
-    await until(() => w.$(".ga-msg-assistant"));
-    expect(kept().map((k) => k.c)).toEqual(["conv_1"]);
+  it("one whose id has other conversations too: it goes, and its id is not taken up", async () => {
+    for (const features of [KEEP, ASK]) {
+      window.sessionStorage.clear();
+      listedIds = ["conv_1", "conv_0"];
+      window.localStorage.setItem(KEPT_KEY, JSON.stringify([rec(ID)]));
+      const sent = server(features);
+      const w = mount();
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+      expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).not.toBe(ID);
+      expect(sent.filter((r) => r.anon === ID).map((r) => r.path)).toEqual(["/v1/conversations/conv_1/close-identity"]);
+      w.handle.destroy();
+    }
   });
 
   it("a record whose id the server does not hold closed to it is dropped, and the visitor starts under a new id", async () => {
@@ -1267,10 +1278,10 @@ describe("what the device keeps holds only with the server's closure (1.0.55)", 
     expect(sessions(sent).at(-1)).not.toBe(ID);
   });
 
-  it("a new conversation under an id the server closed (the question turned off meanwhile): started under a new id", async () => {
+  it("a new conversation under an id the server closed (keeping turned off meanwhile): started under a new id", async () => {
     window.sessionStorage.setItem("m-ai-a:wgt_1:anon", ID);
     closedIds[ID] = "conv_0";
-    const sent = server(KEEP);
+    const sent = server({ ...KEEP, keep: false });
     const w = mount();
     await ask(w);
     const created = sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST");
@@ -1291,7 +1302,7 @@ describe("what the device keeps holds only with the server's closure (1.0.55)", 
     closeBtn(w).click();
     await until(() => card(w));
     no(w).click();
-    for (const k of ["anon", "session", "who", "conversation", "hidden", "shown", "previous"]) expect(window.sessionStorage.getItem(`m-ai-a:wgt_1:${k}`), k).toBeNull();
+    for (const k of ["anon", "session", "who", "conversation", "hidden", "aside", "previous"]) expect(window.sessionStorage.getItem(`m-ai-a:wgt_1:${k}`), k).toBeNull();
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:lang")).toBe("it");
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:privacyAck")).toMatch(/^v1,/);
     expect(JSON.parse(window.localStorage.getItem(KEPT_KEY)!)).toEqual([other]);
@@ -1321,12 +1332,27 @@ describe("deleted from this device in another tab, or while the page was in the 
     await keepFromMenu(w);
     const box = typed(w, "Una domanda non inviata");
     const before = window.localStorage.getItem(KEPT_KEY);
-    window.localStorage.setItem(KEPT_KEY, "[]"); // what Delete conversation does there
+    window.localStorage.removeItem(KEPT_KEY); // what Delete conversation does there
     storageEvent(KEPT_KEY, before, window.localStorage);
     await until(() => !w.$(".ga-msg-assistant"));
     expect(box.value).toBe("");
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:session")).toBeNull();
+  });
+
+  it("another conversation kept instead in another tab: this one goes on here, kept no more", async () => {
+    server(ASK);
+    const w = mount();
+    await ask(w);
+    await keepFromMenu(w);
+    const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
+    const before = window.localStorage.getItem(KEPT_KEY);
+    const t = Date.now();
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify([{ c: "conv_9", a: "z".repeat(24), w: "a0", t, u: t + 86_400_000, v: 2 }]));
+    storageEvent(KEPT_KEY, before, window.localStorage);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(w.$(".ga-msg-assistant")).not.toBeNull();
+    expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBe(anon);
   });
 
   it("another conversation's record changed in another tab: nothing here changes", async () => {
@@ -1365,6 +1391,30 @@ describe("deleted from this device in another tab, or while the page was in the 
     expect(window.sessionStorage.getItem("m-ai-a:wgt_1:anon")).toBeNull();
   });
 
+  it("«Stop keeping» in the menu: the server ends the id it was kept with, and the conversation goes on in this tab under a new one", async () => {
+    for (const features of [KEEP, ASK]) {
+      window.sessionStorage.clear();
+      closedIds = {};
+      endedIds = [];
+      const sent = server(features);
+      const w = mount();
+      await ask(w);
+      await keepFromMenu(w);
+      const anon = window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!;
+      menuItem(w, IT.keepStop + w.$("#ga-keep-hint")!.textContent).click();
+      expect(kept()).toEqual([]);
+      expect(w.$(".ga-banner")!.textContent).toBe(`${IT.unkept} ${IT.keepServer}`);
+      await until(() => endedIds.length);
+      const next = window.sessionStorage.getItem("m-ai-a:wgt_1:anon")!;
+      expect(endedIds).toEqual([anon]);
+      expect(sent.find((r) => r.path === "/v1/sessions/end")!.body).toEqual({ widgetId: "wgt_1", anonymousId: anon, conversationId: "conv_1", nextAnonymousId: next });
+      expect(next).not.toBe(anon);
+      expect(w.$(".ga-msg-assistant")).not.toBeNull();
+      expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+      w.handle.destroy();
+    }
+  });
+
   it("Delete conversation on the kept one: the server ends its id, and nothing of it stays here", async () => {
     const sent = server(ASK);
     const w = mount();
@@ -1385,7 +1435,7 @@ describe("deleted from this device in another tab, or while the page was in the 
     const box = typed(w, "Una domanda non inviata");
     window.dispatchEvent(new Event("pagehide"));
     // The site's next page in this tab, then No there: the conversation's id, session and pointer go from the tab.
-    for (const k of ["anon", "session", "who", "conversation"]) window.sessionStorage.removeItem(`m-ai-a:wgt_1:${k}`);
+    for (const k of ["anon", "session", "who", "conversation", "aside"]) window.sessionStorage.removeItem(`m-ai-a:wgt_1:${k}`);
     window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
     await until(() => !w.$(".ga-msg-assistant"));
     expect(box.value).toBe("");

@@ -91,16 +91,6 @@ function texts(o: WidgetOptions, base: Strings, lang: string, chosen = false): {
   return { t, lang: !chosen && asked && /^[a-z]{2,3}$/.test(asked) ? asked : lang, aiLang: lang };
 }
 
-/** A kept record (Client.keep) held anonymous id `a`. */
-function heldIn(record: string | null, a: string | null): boolean {
-  try {
-    const v: unknown = JSON.parse(record ?? "[]");
-    return !!a && Array.isArray(v) && v.some((k: { a?: unknown } | null) => k?.a === a);
-  } catch {
-    return false;
-  }
-}
-
 class App {
   private readonly client: Client;
   private readonly env: Env;
@@ -848,8 +838,9 @@ class App {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
     // Gone from this device in another tab, or someone else's now: the way back to it goes too.
     if (e.key === null || ["hidden", "kept", "who"].some((k) => e.key === this.client.key(k))) this.syncPrevious();
-    // This tab's conversation deleted from this device in another tab: nothing of it stays here either.
-    if (e.key === this.client.key("kept") && this.client.isolated && heldIn(e.oldValue, this.client.get("anon")) && !this.client.holdsKept()) this.dropHere();
+    // This tab's conversation deleted from this device, or kept no more, in another tab: its id has ended, so nothing of it
+    // stays here either. Another conversation kept instead ends nothing: this one goes on.
+    if (e.key === this.client.key("kept") && !e.newValue && e.oldValue?.includes(`"${this.client.get("anon")}"`)) this.dropHere();
     const id = this.chat.conversationId;
     if (e.key === this.client.key("hidden") && id && !this.client.listed(id)) this.dropHere(false);
     if (e.key !== this.client.key("privacyAck")) return;
@@ -881,7 +872,7 @@ class App {
     if (this.heldId !== "-" && this.heldId !== this.idNow()) {
       this.client.reread();
       this.dropHere(false);
-    } else if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
+    } else if (this.heldKept && !this.client.holdsKept()) this.dropHere();
     else if (id && !this.client.listed(id)) this.dropHere(false);
     this.syncPrevious();
   };
@@ -1307,8 +1298,8 @@ class App {
     const id = this.chat.conversationId;
     const days = this.client.keepDays;
     const until = id && days ? this.client.keptUntil(id) : null;
-    // With the close question on, offered once the server said this tab's id owns the conversation alone.
-    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && this.client.asksKeep && !this.client.isSole(id));
+    // Offered once the server said this tab's id owns the conversation alone.
+    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && !this.client.isSole(id));
     this.clearBtn.hidden = !id || this.nav.view !== "chat";
     // Download: once the conversation on screen has words to put in the file.
     this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!(m.content.trim() || m.images?.length));
@@ -1326,12 +1317,13 @@ class App {
     let said: string;
     let kept = false;
     if (client.keptUntil(id) !== null) {
-      client.unkeep(id);
       client.asked(id); // chosen: not asked at the close
+      // The conversation goes on in this tab, under another id (Client.stopKeeping).
+      void client.stopKeeping(id).catch(() => {});
       // Gone from this device only: the server's own keeping is said here, where it could be taken for a deletion.
       said = `${t.unkept} ${t.keepServer}`;
     } else {
-      // With the close question on, the server closes this tab's id to it first (Client.keep); one kept on this device.
+      // The server closes this tab's id to it first (Client.keep); one kept on this device.
       const replaces = client.replacesKept(id);
       client.asked(id); // chosen: not asked at the close, also while the server answers
       // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile
@@ -1406,10 +1398,10 @@ class App {
   }
 
   private openMenu(last = false) {
-    // Kept or not may have changed in another tab; with the close question on, keeping waits for the server's count.
+    // Kept or not may have changed in another tab; keeping waits for the server's count.
     this.syncKeep();
     const id = this.chat.conversationId;
-    if (id && this.client.asksKeep && !this.client.isSole(id) && this.client.keptUntil(id) === null)
+    if (id && this.client.keepDays && !this.client.isSole(id) && this.client.keptUntil(id) === null)
       void this.client.soleConversation(id).then(() => this.built && this.syncKeep());
     const items = this.menuItems();
     if (!items.length) return;

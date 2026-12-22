@@ -464,7 +464,7 @@ export const CreateSessionRequest = z.object({
   locale: z.string().max(35).optional(),
   /**
    * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
-   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   * `features.keep`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
    */
   previousSession: z.string().max(4096).optional(),
 });
@@ -478,6 +478,14 @@ export const EndIdentityRequest = z.object({
   widgetId: Id,
   anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
   conversationId: Id,
+  /**
+   * 1.0.56: the conversation goes on under this new anonymous id, never used before (the visitor keeps it on the device no
+   * more, and goes on with it in the open tab). Absent: no id reaches it any more.
+   */
+  nextAnonymousId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{22,64}$/)
+    .optional(),
 });
 export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 

@@ -45,7 +45,7 @@ import {
 import { callAction, createAction, deleteAction, getAction, listActions, toAction, updateAction } from "../../actions/actions.js";
 import { generateAdminKey } from "../../auth/adminKey.js";
 import { endKeySessions } from "../../auth/cookieSession.js";
-import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
+import { DEFAULT_STALE_HOURS, getAssistant, insertAdminKey, ofSubject, proposalMark, threadOfSubject, type KeyRow } from "../../db/store.js";
 import { readSecret, SECRET_UNREADABLE } from "../../lib/storedSecrets.js";
 import { can, canReadQuotes, requireOwner, seesWholeAddress, WHOLE_ADDRESS_NOTE } from "../../auth/permissions.js";
 import { platformApiOn } from "../../platform/organization.js";
@@ -617,7 +617,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
         if (person) await lockAddress(tx, person.widget_id, person.address);
         const erased = [
-          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
@@ -667,7 +667,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
             const cursor = sql<{ id: string; widget_id: string; assistant_id: string; subject_id: string; subject_kind: string; title: string | null; handoff_at: Date | null; handoff_contact: unknown; privacy_ack_at: Date | null; privacy_ack_version: string | null; created_at: Date; updated_at: Date }[]>`
               SELECT id, widget_id, assistant_id, subject_id, subject_kind, title, handoff_at, handoff_contact, privacy_ack_at, privacy_ack_version, created_at, updated_at
               FROM conversations WHERE tenant_id = ${tenantId}
-                ${query.subjectId ? sql`AND subject_id = ${query.subjectId}` : sql`AND updated_at >= ${since}`}
+                ${query.subjectId ? sql`AND ${ofSubject(sql, tenantId, query.subjectId)}` : sql`AND updated_at >= ${since}`}
                 ${scope ? sql`AND widget_id IN ${scope.length ? sql(scope) : sql`(NULL)`}` : sql``}
               ORDER BY updated_at DESC`.cursor(50);
             for await (const batch of cursor) {

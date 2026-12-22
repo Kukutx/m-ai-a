@@ -22,12 +22,11 @@ export async function showHistory(s: Screen, chat: ChatController, focus = true)
   }
   s.body.replaceChildren(loading());
   try {
-    // With the close question on, also those this tab reaches under another id (the one kept on this device, the one
-    // left for it here), each read under its own id (Client.held).
+    // Also those this tab reaches under another id (the one kept on this device, those used in the tab before), each read
+    // under its own id (Client.held).
     const [page, held] = await Promise.all([client.listConversations(), client.heldConversations()]);
     if (nav.moves !== moves) return;
     const t = env.t;
-    // A tab that took up a conversation kept on this device lists only the visitor's kept ones and its own (see Client.listed).
     const own = page.items.filter((c) => client.listed(c.id));
     const items = [...own, ...held.filter((c) => !own.some((o) => o.id === c.id))].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     if (!items.length) list.appendChild(h("div", { class: "ga-empty", text: t.noConversations }));

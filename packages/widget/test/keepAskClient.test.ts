@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// With the close question on (features.keepAsk, 1.0.55), each conversation is kept on its own: the client starts each
-// new conversation under a new anonymous id, keeping the visitor's own choices; never while a request for a person is
-// followed in the tab. The record of conversations asked about holds each one once, and nothing while the question is off.
+// Where the settings keep conversations, each is kept on its own (1.0.55 with the close question, features.keepAsk;
+// always since 1.0.56): the client starts each new conversation under a new anonymous id, keeping the visitor's own
+// choices; never while a request for a person is followed in the tab. The record of conversations asked about holds each
+// one once, and nothing while the question is off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "../src/client.js";
 
@@ -212,10 +213,19 @@ describe("each conversation kept on its own (keepAsk)", () => {
     expect(prevs).toEqual([undefined, undefined]);
   });
 
-  it("the question off: one id for the tab, as before", async () => {
+  it("the question off: the same; keeping off: one id for the tab", async () => {
     const c = await client({ storage: "session", keep: true, keepDays: 7 });
     await c.createConversation();
     await c.createConversation();
+    expect(anonIds).toHaveLength(2);
+    expect(anonIds[1]).not.toBe(anonIds[0]);
+    // The visitor is still counted once.
+    expect(prevs).toEqual([undefined, `tok_${anonIds[0]}`]);
+    window.sessionStorage.clear();
+    anonIds = [];
+    const off = await client({ storage: "session", keepAsk: true });
+    await off.createConversation();
+    await off.createConversation();
     expect(anonIds).toHaveLength(1);
   });
 
@@ -386,12 +396,16 @@ describe("a kept conversation in which a person was asked for, then New conversa
     expect(reads).toEqual([{ c: b.id, anon: next }]);
   });
 
-  it("the question off: nothing is listed under another id", async () => {
+  it("the question off: the same", async () => {
     const c = await client({ storage: "session", keep: true, keepDays: 7 });
     const a = await c.createConversation();
+    const kept = c.get("anon")!;
     await c.keep(a.id);
-    expect(await c.heldConversations()).toEqual([]);
-    expect(c.isHeld(a.id)).toBe(false);
+    expect(closed).toEqual({ [kept]: a.id });
+    expect(c.isHeld(a.id)).toBe(false); // the tab's own
+    await c.createConversation();
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual([a.id]);
+    expect(reads).toEqual([{ c: a.id, anon: kept }]);
   });
 });
 

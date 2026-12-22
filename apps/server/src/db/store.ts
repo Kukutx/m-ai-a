@@ -1279,6 +1279,36 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
 }
 
 /**
+ * Conversation `id` goes on under a new anonymous id, `next`, and the id it had ends (1.0.56): the visitor keeps it on the
+ * device no more, and the tab showing it goes on. Only while the id owns exactly that conversation (as closeIdentity
+ * counts), and `next` was never used. Under the owner locks of both ids. The links that count one visitor once name the
+ * new id. False: nothing changed.
+ */
+export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string): Promise<boolean> {
+  if (next === owner.subjectId) return false;
+  return inTransaction(sql, async (tx) => {
+    const to = { ...owner, subjectId: next };
+    for (const o of [owner, to].sort((a, b) => (a.subjectId < b.subjectId ? -1 : 1))) await lockOwner(tx, o);
+    const owned = (o: Owner) =>
+      tx<{ id: string }[]>`
+        SELECT id FROM conversations
+        WHERE tenant_id = ${o.tenantId} AND widget_id = ${o.widgetId} AND subject_id = ${o.subjectId}
+        LIMIT 2`;
+    const own = await owned(owner);
+    if (own.length !== 1 || own[0]!.id !== id || (await closedTo(tx, owner))[0]?.ended) return false;
+    if ((await owned(to)).length || (await closedTo(tx, to)).length) return false;
+    await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
+    await tx`
+      UPDATE visitor_links SET subject_id = CASE WHEN subject_id = ${owner.subjectId} THEN ${next} ELSE subject_id END,
+        root_subject_id = CASE WHEN root_subject_id = ${owner.subjectId} THEN ${next} ELSE root_subject_id END
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+        AND (subject_id = ${owner.subjectId} OR root_subject_id = ${owner.subjectId})`;
+    await revokeIdentity(tx, owner, id);
+    return true;
+  });
+}
+
+/**
  * Anonymous id `owner.subjectId` follows `previous`, an earlier anonymous id of the same widget the visitor's tab held
  * (1.0.55, migration 100): it is linked to the first id of that chain, for counting visitors only (answersUsed.ts). The
  * first link of an id holds; an id is never linked to itself, and no ended id (revokeIdentity, or past its days) is
@@ -1325,6 +1355,13 @@ export const notClosedAway = (sql: Tx, owner: Owner, conv = sql`conversations.id
   AND NOT EXISTS (SELECT 1 FROM closed_identities ci
                   WHERE ci.tenant_id = ${owner.tenantId} AND ci.widget_id = ${owner.widgetId}
                     AND ci.subject_id = ${owner.subjectId} AND ci.conversation_id <> ${conv})`;
+
+/**
+ * The conversations of a subject (a data access or erasure request names it): also one that has gone on under a new
+ * anonymous id since (moveIdentity), so an id noted earlier still finds it.
+ */
+export const ofSubject = (sql: Tx, tenantId: string, subjectId: string) => sql`
+  (subject_id = ${subjectId} OR id IN (SELECT conversation_id FROM closed_identities WHERE tenant_id = ${tenantId} AND subject_id = ${subjectId}))`;
 
 /** Only the owning subject (same tenant + widget + subject) can see a conversation. */
 export async function getOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<ConversationRow | null> {
