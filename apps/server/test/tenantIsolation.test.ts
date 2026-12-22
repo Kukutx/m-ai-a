@@ -87,6 +87,7 @@ const FIELD: Record<string, Kind> = {
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
+  "POST /v1/admin/me/reads conversationId": "conversation",
   "POST /v1/sessions/end conversationId": "conversation",
   subjectId: "subject",
 };

@@ -43,6 +43,7 @@ describe("times in the organization's time zone", () => {
       { kind: "recovery-used", organisation: "Org", email: "a@example.com", left: 3, ...at },
       { kind: "factor-reset", organisation: "Org", email: "a@example.com", by: "Admin", ...at },
       { kind: "passwords-off", organisation: "Org", ...at },
+      { kind: "waiting", organisation: "Org", requests: [{ site: "Site", since: WINTER }], url: "https://console.example/", zone: at.zone },
     ];
     for (const lang of ["en", "it", "zh"] as const)
       for (const m of kinds) {
