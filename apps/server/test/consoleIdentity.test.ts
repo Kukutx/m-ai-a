@@ -202,6 +202,7 @@ describe("api() on the browser's console session", () => {
     const list = ui.api("GET", "/assistants");
     const file = ui.requestFile("/conversations/export", (r: { json: () => unknown }) => r.json());
     lookAgain();
+    for (const p of [save, list, file]) p.catch(() => {});
     for (const s of sent.slice()) s.answer(changed(B));
     expect(await Promise.all([outcome(save), outcome(list), outcome(file)])).toEqual([PENDING, PENDING, PENDING]);
     await later();
@@ -210,7 +211,7 @@ describe("api() on the browser's console session", () => {
     expect(ui.errorText(refused.error)).toBe("Nothing was saved: someone else is signed in to this browser now. Sign in again, then try again.");
     const read = (await outcome(list)) as { error: unknown };
     expect(ui.errorText(read.error)).toBe("Your session ended or the key was revoked: sign in again, then try again.");
-    expect(await outcome(file)).toMatchObject({ value: { res: { ok: false, status: 401 } } });
+    expect(await outcome(file)).toMatchObject({ error: { status: 401, code: "session_ended" } });
     expect([reloads, sent.length, gone, ended]).toEqual([1, 4, 0, ["ses_a", "ses_a", "ses_a"]]);
   });
 
@@ -256,7 +257,7 @@ describe("api() on the browser's console session", () => {
     expect(await outcome(write)).toMatchObject({ error: { status: 401, code: "session_ended" } });
     const file = ui.requestFile("/conversations/export", (r: { json: () => unknown }) => r.json());
     last().answer(changed(KNOWN));
-    expect(await outcome(file)).toMatchObject({ value: { res: { ok: false, status: 401 } } });
+    expect(await outcome(file)).toMatchObject({ error: { status: 401, code: "session_ended" } });
     expect([reloads, told]).toEqual([0, ["ses_a", "ses_a"]]);
     // Yet another session is another person's sign-in: once for that one.
     void ui.api("GET", "/assistants");
@@ -268,10 +269,11 @@ describe("api() on the browser's console session", () => {
   it("another session found by a request sent before this tab lost its own reloads nothing", async () => {
     session.useSession(A);
     const calls = [ui.api("GET", "/assistants"), ui.requestFile("/conversations/export", (r: { json: () => unknown }) => r.json())];
+    for (const c of calls) c.catch(() => {});
     session.useSession(null);
     for (const s of sent) s.answer(changed({ ...A, id: "ses_a2" }));
     expect(await outcome(calls[0]!)).toMatchObject({ error: { status: 401, code: "session_ended" } });
-    expect(await outcome(calls[1]!)).toMatchObject({ value: { res: { ok: false, status: 401 } } });
+    expect(await outcome(calls[1]!)).toMatchObject({ error: { status: 401, code: "session_ended" } });
     expect(reloads).toBe(0);
   });
 
@@ -369,7 +371,11 @@ describe("a file of the admin API (downloads, exports, attachments) on the brows
     const now = ui.downloadFile("/conversations/export", "export.json");
     last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
     expect(await outcome(now)).toMatchObject({ error: { status: 401, code: "session_ended" } });
-    expect(told).toEqual(["ses_a", "ses_a2"]);
+    // The exports the page makes itself, and a visitor's file, the same way.
+    const own = ui.requestFile("/conversations/export?days=30", read, true);
+    last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
+    expect(await outcome(own)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    expect(told).toEqual(["ses_a", "ses_a2", "ses_a2"]);
     expect(reloads).toBe(0);
   });
 });
@@ -468,6 +474,47 @@ describe("the keep-alive, when the tab is looked at again", () => {
   it("is not sent when the tab runs on its own credential", () => {
     lookAgain();
     expect(keepAlive()).toHaveLength(0);
+  });
+
+  it("a refused code of an authenticator app is its own error, not the end of the session; any other 401 is", async () => {
+    const ended: unknown[] = [];
+    ui.onSessionEnd((key: unknown) => (ended.push(key), true));
+    for (const reason of ["code_wrong", "code_used"]) {
+      const p = ui.api("POST", "/me/totp/confirm", { code: "123456" });
+      last().answer({ status: 401, body: { error: { code: "unauthorized", message: "the code is wrong", details: { reason } } } });
+      const { error } = (await outcome(p)) as { error: { status: number; details: { reason: string } } };
+      expect([error.status, error.details.reason]).toEqual([401, reason]);
+    }
+    expect(ended).toEqual([]);
+    for (const body of [{ error: { code: "unauthorized", details: { reason: "session_ended" } } }, { error: { code: "unauthorized", message: "missing or invalid credentials" } }, undefined]) {
+      const p = ui.api("GET", "/me");
+      last().answer({ status: 401, body });
+      expect(((await outcome(p)) as { error: { code: string } }).error.code).toBe("session_ended");
+    }
+    expect(ended).toHaveLength(3);
+  });
+
+  it("a page's refresh waits while this tab is signed out under it, and goes on once signed in again", async () => {
+    // @ts-expect-error plain browser module without types
+    const nav = await import("../static/admin/lib/nav.js");
+    let ran = 0;
+    const KEY = "m-ai-a-admin-key";
+    sessionStorage.removeItem(KEY);
+    nav.refreshLater(() => ran++, 20);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ran).toBe(0);
+    sessionStorage.setItem(KEY, "ga_cs_again");
+    await new Promise((r) => setTimeout(r, 100));
+    sessionStorage.removeItem(KEY);
+    expect(ran).toBe(1);
+    // Opening a page still cancels one that waits.
+    nav.refreshLater(() => ran++, 20);
+    await new Promise((r) => setTimeout(r, 60));
+    nav.cancelRefresh();
+    sessionStorage.setItem(KEY, "ga_cs_again");
+    await new Promise((r) => setTimeout(r, 100));
+    sessionStorage.removeItem(KEY);
+    expect(ran).toBe(1);
   });
 });
 

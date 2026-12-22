@@ -67,6 +67,7 @@ export default {
   valueYes: "Po",
   valueNo: "Jo",
   declined: "Nuk u lejua",
+  unsure: "Rezultat i pakonfirmuar",
   approved: "U lejua",
   related: "Pyetje të ngjashme",
   handoffFailed: "Nuk u arrit kontakti me një operator. Ju lutemi provoni sërish.",
@@ -190,6 +191,7 @@ export default {
   handoffMeanwhile: "Ndërkohë mund t'i shkruani asistentit: përgjigjja e operatorit do të shfaqet këtu.",
   handoffWaitingFor: "Në pritje të një operatori prej {n} min",
   requestLeft: "Kërkesa u la për ekipin",
+  requestLeftTo: "Kërkesa u la për: {team}",
   writeNeed: "Shkruani këtu çfarë ju nevojitet…",
   cancelRequest: "Anulo kërkesën",
   handoffCancelled: "E anuluat kërkesën.",
@@ -231,5 +233,7 @@ export default {
   keepAskNo: "Jo",
   keepAskOwn: "Zgjidhni «Po» vetëm në pajisjen tuaj, jo në një kompjuter publik.",
   keepAskReplaces: "Zëvendëson bisedën e ruajtur këtu më parë.",
+  keepAskLeft: "Kërkesa mbetet aktive në çdo rast.",
+  keepAskTab: "Nëse biseda nuk ruhet, përgjigjja mund të lexohet vetëm sa kohë që kjo skedë është e hapur.",
   conversationGone: "Kjo bisedë nuk është më e disponueshme.",
 } satisfies Strings;

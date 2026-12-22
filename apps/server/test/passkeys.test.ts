@@ -3,7 +3,7 @@
  * with a software authenticator: origin and relying party, counters, single-use challenges, whose
  * credential it is, other hosts, setup at sign-in and My account.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { backgroundIdle } from "../src/lib/background.js";
 import { sha256 } from "../src/lib/crypto.js";
@@ -423,6 +423,20 @@ describe.skipIf(!DB)("passkeys (postgres)", () => {
       const options = (await t.call(token, "POST", "/me/passkeys/options", { current: PW })).body;
       const key = new SoftAuthenticator(RP, ORIGIN);
       const other = await person("editor");
+      // The order in which the two changes reach the database, numbered as they happen. Not the order of the two answers:
+      // once the passkey is committed, both requests still write their audit entries, so either answer can come first.
+      await t.sql.unsafe(`
+        CREATE TABLE test_changes (n bigserial PRIMARY KEY, what text NOT NULL, user_id text, session bytea);
+        CREATE FUNCTION test_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+          IF TG_OP = 'INSERT' THEN INSERT INTO test_changes (what, user_id) VALUES ('added', NEW.user_id);
+          ELSE INSERT INTO test_changes (what, user_id, session) VALUES ('logout', OLD.user_id, OLD.token_hash); END IF;
+          RETURN NULL;
+        END $$;
+        CREATE TRIGGER test_added AFTER INSERT ON console_passkeys FOR EACH ROW EXECUTE FUNCTION test_change();
+        CREATE TRIGGER test_logout AFTER DELETE ON console_sessions FOR EACH ROW EXECUTE FUNCTION test_change();`);
+      onTestFinished(() =>
+        t.sql.unsafe(`DROP TRIGGER test_added ON console_passkeys; DROP TRIGGER test_logout ON console_sessions; DROP FUNCTION test_change(); DROP TABLE test_changes;`),
+      );
       // Another row with the same credential, not committed yet: the passkey's store waits for it, after the session check.
       let undo!: () => void;
       const undone = new Promise<void>((r) => (undo = r));
@@ -437,13 +451,12 @@ describe.skipIf(!DB)("passkeys (postgres)", () => {
         })
         .catch(() => undefined);
       await isInserted;
-      const order: string[] = [];
-      const added = t.call(token, "POST", "/me/passkeys", { response: key.register(options), name: "Phone" }).then((r) => (order.push("added"), r));
+      const added = t.call(token, "POST", "/me/passkeys", { response: key.register(options), name: "Phone" });
       let out = "";
       let logout: Promise<unknown> | undefined;
       try {
         await lockWaiters(t.sql, 1);
-        logout = t.call(token, "POST", "/logout").then((r) => (order.push("logout"), r));
+        logout = t.call(token, "POST", "/logout");
         out = await Promise.race([logout.then(() => "signed out first"), lockWaiters(t.sql, 2).then(() => "sign-out waited", () => "no wait")]);
       } finally {
         undo();
@@ -454,7 +467,10 @@ describe.skipIf(!DB)("passkeys (postgres)", () => {
       expect(r.status, r.body?.error?.details?.reason).toBe(200);
       await backgroundIdle();
       expect(out, "the sign-out waits while the passkey is being stored").toBe("sign-out waited");
-      expect(order).toEqual(["added", "logout"]);
+      // The person's passkey stored, then this session ended (the passkey also ends the person's other session: not counted).
+      const changes = await t.sql<{ what: string }[]>`
+        SELECT what FROM test_changes WHERE (what = 'added' AND user_id = ${u.id}) OR (what = 'logout' AND session = ${sha256(token)}) ORDER BY n`;
+      expect(changes.map((c) => c.what)).toEqual(["added", "logout"]);
       expect((await t.call(token, "GET", "/me")).status).toBe(401);
     });
 

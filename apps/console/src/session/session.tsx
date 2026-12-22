@@ -14,11 +14,13 @@
  *
  * A session that ends on its own while signed in (it expired, or the key was revoked) keeps the pages as they are,
  * under a sign-in (`expired`), as the classic console's "Sign in again": the same person signing in again goes on
- * where they were, with what they typed; anyone else starts afresh. A sign-out, in whichever tab, keeps nothing.
+ * where they were, with what they typed; anyone else starts afresh. So it is when someone else signed in in another tab
+ * while something typed here is not saved. A sign-out, in whichever tab, keeps nothing.
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ConsoleSessionInfo, ConsoleSessionProbe, ConsoleSessionStarted, Me } from "@m-ai-a/protocol";
+import { hasUnsavedChanges } from "@m-ai-a/ui/components/unsaved-changes";
 import { abortDownloads, api, ApiError, isSupportId, runOn, sessionId, watchSession } from "./api";
 
 export type SessionState =
@@ -188,6 +190,9 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       const { session } = await api<ConsoleSessionProbe>("/auth/console-session");
       if (move !== moves.current) return;
       if (!session) return show({ status: "signed-out", ended: false });
+      // Someone else signed in in another tab, and something typed waits here under the sign-in for whoever typed it.
+      const s = now.current;
+      if (s.status === "signed-in" && hasUnsavedChanges() && !samePerson(s.me, session)) return;
       move = moves.current + 1; // the one `take` makes now
       await take(session.id, session.idleMinutes);
     } catch (err) {
@@ -269,7 +274,13 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
           );
           return true;
         }
-        // Someone else, or the same person in another role: nothing of the last one stays, and the console opens for them.
+        // Someone else, or the same person in another role. What is typed here is not dropped without a word: the pages
+        // stay under a sign-in, as after a session that ended by itself.
+        if (s.status === "signed-in" && !leaving.current && hasUnsavedChanges()) {
+          ended();
+          return "kept";
+        }
+        // Nothing of the last one stays, and the console opens for them.
         void leaveTo({ status: "loading" }).then(find);
         return false;
       },
@@ -316,10 +327,13 @@ export function SessionProvider({ children, ownWay = () => false }: { children: 
       if (e.persisted) void keepAlive();
     };
     document.addEventListener("visibilitychange", seen);
+    // Two windows side by side: this one was visible all along.
+    window.addEventListener("focus", seen);
     window.addEventListener("pageshow", restored);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("focus", seen);
       window.removeEventListener("pageshow", restored);
     };
   }, [live, idleMinutes]);

@@ -16,14 +16,16 @@ const KEPT_FROM = "m-ai-a-support-from";
 const CHANNEL = "m-ai-a-console-session";
 const settle = (ms = 20) => act(async () => await new Promise((r) => setTimeout(r, ms)));
 
-/** Opens the console in a tab of its own, as a new tab or a reload does: nothing is left of any other tab's memory. */
-async function open(ownWay?: () => boolean) {
+/** Opens the console in a tab of its own, as a new tab or a reload does: nothing is left of any other tab's memory. `typed`: a form of its page holds text not saved. */
+async function open(ownWay?: () => boolean, typed = false) {
   vi.resetModules();
   const api: Api = await import("../src/session/api");
   const { SessionProvider, useSession } = await import("../src/session/session");
+  const { useUnsavedChanges } = await import("@m-ai-a/ui/components/unsaved-changes");
   const tab = { api, session: null as unknown as Session, close: () => undefined as void };
   function Read() {
     tab.session = useSession();
+    useUnsavedChanges(typed);
     return null;
   }
   const view = render(
@@ -171,6 +173,41 @@ describe("two tabs of one browser", () => {
     expect(two.api.sessionId()).toBe(b.cookie!.id);
   });
 
+  it("someone else signed in in the other tab while something is typed here: it stays under a sign-in, every request is refused, and nothing is done as them", async () => {
+    for (const told of [false, true]) {
+      const writes: string[] = [];
+      const b = browser((path, who, init) => (init?.method === "POST" ? (writes.push(who.id), json({ ok: true })) : null));
+      b.signIn("A");
+      const [one, two] = [await open(), await open(undefined, true)];
+      const mine = two.api.sessionId();
+      const stays = () => expect([told, two.session.state, two.api.sessionId()]).toEqual([told, { ...signedInAs("A"), expired: true }, null]);
+      const save = () => two.api.api("/v1/admin/assistants", { method: "POST", body: { name: "A's own" } });
+      const theirs = b.signIn("B");
+      if (told) {
+        await act(() => one.session.signedIn(theirs));
+        await settle();
+      } else {
+        // Two at once: each is answered, so no form waits for ever.
+        const refused = await act(() => Promise.allSettled([save(), two.api.api("/v1/admin/assistants")]));
+        for (const r of refused) expect(r).toMatchObject({ status: "rejected", reason: { status: 401, code: "session_ended" } });
+        expect(b.calls.filter((c) => c.path === "/v1/admin/assistants").map((c) => c.session)).toEqual([mine, mine]);
+      }
+      stays();
+      // Told again, or for the first time: still whoever typed it, not the one who signed in.
+      await said("in");
+      stays();
+      expect(writes).toEqual([]);
+
+      // Whoever typed it signs in again here, and saves it.
+      await act(() => two.session.signedIn(b.signIn("A")));
+      expect(two.session.state).toEqual(signedInAs("A"));
+      await act(() => expect(save()).resolves.toEqual({ ok: true }));
+      expect(writes).toEqual([ME.A.id]);
+      one.close();
+      two.close();
+    }
+  });
+
   it("the same person signed in again in the other tab: this one goes on, its request sent once more and done once", async () => {
     vi.stubGlobal("BroadcastChannel", undefined);
     const writes: string[] = [];
@@ -214,6 +251,7 @@ describe("a session that ends", () => {
   it("is noticed when the tab is looked at again, back from the browser's page cache, and while it only lies open", async () => {
     const ways: [string, () => void][] = [
       ["looked at again", () => document.dispatchEvent(new Event("visibilitychange"))],
+      ["looked at again beside another window", () => window.dispatchEvent(new Event("focus"))],
       ["restored", () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))],
       ["lying open", () => vi.advanceTimersByTime(4 * 60_000)],
     ];

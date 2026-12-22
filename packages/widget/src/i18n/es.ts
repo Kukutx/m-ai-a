@@ -67,6 +67,7 @@ export default {
   valueYes: "Sí",
   valueNo: "No",
   declined: "No permitida",
+  unsure: "Resultado sin confirmar",
   approved: "Permitida",
   related: "Preguntas relacionadas",
   handoffFailed: "No se pudo contactar al equipo. Inténtalo de nuevo.",
@@ -190,6 +191,7 @@ export default {
   handoffMeanwhile: "Mientras tanto puedes escribir al asistente: la respuesta de un operador aparecerá aquí.",
   handoffWaitingFor: "Esperando a un operador desde hace {n} min",
   requestLeft: "Solicitud dejada al equipo",
+  requestLeftTo: "Solicitud dejada a: {team}",
   writeNeed: "Escribe aquí qué necesitas…",
   cancelRequest: "Cancelar la solicitud",
   handoffCancelled: "Has cancelado tu solicitud.",
@@ -231,5 +233,7 @@ export default {
   keepAskNo: "No",
   keepAskOwn: "Elige «Sí» solo en tu propio dispositivo, no en un ordenador público.",
   keepAskReplaces: "Sustituye a la conversación conservada antes aquí.",
+  keepAskLeft: "La solicitud sigue activa en cualquier caso.",
+  keepAskTab: "Si la conversación no se conserva, la respuesta solo se podrá leer mientras esta pestaña esté abierta.",
   conversationGone: "Esta conversación ya no está disponible.",
 } satisfies Strings;

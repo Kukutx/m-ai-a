@@ -49,9 +49,10 @@ export interface SessionWatch {
   ended: () => void;
   /**
    * Signed in again in another tab: true when it is the same person, who goes on with that session here; false when it is
-   * someone else, and this tab starts over with them.
+   * someone else, and this tab starts over with them; "kept" when it is someone else and something is typed here: the
+   * session of this tab ended, and its pages stay under a sign-in.
    */
-  changed: (now: ConsoleSessionInfo) => boolean;
+  changed: (now: ConsoleSessionInfo) => boolean | "kept";
 }
 let watch: SessionWatch | null = null;
 export function watchSession(w: SessionWatch | null): void {
@@ -79,6 +80,9 @@ export const leave = { to: (path: string): void => window.location.replace(path)
 
 /** The reasons of a 401 that is about a code just typed, not about the session. */
 const MISTYPED = new Set(["code_wrong", "code_used"]);
+
+/** What a request hears that the server refused because the browser is on someone else's session: this page's own is over. */
+const sessionOver = () => new ApiError(401, "session_ended", "session_ended", undefined, "the session of this page is over");
 
 /** The answer of a call whose page is going away: it never comes, so nothing is drawn after it. */
 const never = () => new Promise<never>(() => undefined);
@@ -122,7 +126,9 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
       if (named !== current.id) return request(path, opts, accept);
       const now = replaced ? (err.details?.session as ConsoleSessionInfo | undefined) : undefined;
       if (now && now.id !== named) {
-        if (!watch?.changed(now)) return never();
+        const goesOn = watch?.changed(now);
+        if (goesOn === "kept") throw sessionOver();
+        if (!goesOn) return never();
         current.id = now.id;
         return request(path, opts, accept);
       }
@@ -131,7 +137,7 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
         watch?.ended();
       }
     }
-  }
+  } else if (sentFor !== null && opts.session === undefined && err.reason === "session_changed") throw sessionOver(); // another request found it first
   if (res.status === 403 && err.reason === CONSOLE_PLATFORM_ONLY) {
     if (sentFor !== null) {
       if (sentFor === current) current = null;

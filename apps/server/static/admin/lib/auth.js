@@ -1,12 +1,12 @@
 // Who is signed in, what they may open, and the sign-in page (password, single sign-on or admin key).
-import { alertsSignedOut } from "./alerts.js";
+import { alertsSignedOut, resumeAlerts } from "./alerts.js";
 import { cachedBrand, currentBrand, pageTitle } from "./brand.js";
 import { readSignInBrand, tx } from "./i18n.js";
 import { cancelRefresh, render, route } from "./nav.js";
 import { VIEWS } from "./pages.js";
 import { WAY_KEY, passwordForm, signInCard, stepHead } from "./signin.js";
-import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, probe, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
-import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere } from "./ui.js";
+import { browserSession, changeIdentity, cookieSession, forgetKept, handOver, onLookedAtWithoutSession, onSessionGone, onSessionSwitch, preferNew, prefersNew, previewOn, reloadFor, sessionHeaders, signInMethods, useSession } from "./session.js";
+import { ApiError, KEY, announce, api, busySubmit, errorNotice, errorText, field, getKey, h, hasUnsaved, icon, mayLeave, modal, notice, onConfirmRequired, onSessionEnd, present, quietAnnouncements, secretInput, setBrand, showError, signedInHere, writing } from "./ui.js";
 
 export let me = null;
 export const allowed = (perm) => !perm || (me?.permissions ?? []).includes(perm);
@@ -344,9 +344,43 @@ onConfirmRequired(({ method, path, body, methods }) => {
 // When the server refuses the key of a signed-in session (it expired or was revoked), the page and
 // any open form stay as they are and a dialog asks to sign in again (the password, or a key): after that, Save works.
 let asking = false;
+// «Sign in again» closed without signing in: what the page asks by itself (a refresh, a check) is refused without asking
+// again, whatever the person clicks or types meanwhile; what they ask for (ui.js, personAsks) asks again.
+let setAside = false;
+// A request of the person's was refused while the browser's console session was looked for.
+let askedMeanwhile = false;
+// Where the person was going when the page asked them to sign in: opened once they have.
+let goTo = null;
+// A question that waits for the person to stop writing.
+let putOff = null;
+/**
+ * Asks, for a refused request: one the page made by itself never cuts into what is being written, and asks at the first
+ * pause, unless they signed in again in another tab meanwhile (backAgain).
+ */
+const askFor = (person) => {
+  clearTimeout(putOff);
+  if (!me || (setAside && !person)) return;
+  if (person || !writing(3000)) return signInAgain(person);
+  const again = () => !asking && !signedInHere() && askFor(false);
+  putOff = setTimeout(() => (writing(3000) || asking ? again() : backAgain().finally(again)), 250);
+};
+/**
+ * The same once `ready`, unless this tab is signed in again by then, and a turn later: what the request itself says of the
+ * refusal is there by then, and signInAgain takes it over.
+ */
+function askOnce(ready, person) {
+  asking = true;
+  askedMeanwhile = person;
+  ready.then(() =>
+    setTimeout(() => {
+      asking = false;
+      if (!signedInHere()) askFor(askedMeanwhile);
+    }),
+  );
+}
 // How the browser's console session that ended was signed in: a tab that found it never signed in itself.
 let endedWay = null;
-function ended(key, sentOn = cookieSession()?.id ?? null) {
+function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
   // Not signed in yet: this is the sign-in itself, which shows its own message.
   if (!me) return false;
   // A late answer to a request sent with an older key (before "Sign in again"): the session in use is fine.
@@ -359,32 +393,29 @@ function ended(key, sentOn = cookieSession()?.id ?? null) {
       endedWay = cookieSession().method;
       useSession(null);
     }
-    // With neither a key nor that session (after "Sign in again" was closed, say), a refused request asks again; while
-    // the dialog is open, a late answer changes nothing.
-    if (!asking) signInAgain();
+    // With neither a key nor that session (after "Sign in again" was closed, say), a refused request of the person's asks
+    // again, one of the page's own does not; while the dialog is open, a late answer changes nothing.
+    if (asking) askedMeanwhile ||= person;
+    else askOnce(Promise.resolve(), person);
     return true;
   }
   endedWay = null;
   sessionStorage.removeItem(KEY);
-  if (asking) return true;
-  // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console):
-  // then it goes on there.
-  asking = true;
-  probe()
-    .catch(() => null)
-    .then((session) => {
-      asking = false;
-      if (session) resumed(me).catch(() => signInAgain());
-      else signInAgain();
-    });
+  if (asking) {
+    askedMeanwhile ||= person;
+    return true;
+  }
+  // The sign-in of this tab may have moved into the browser's cookie (another tab of it opened the new console): then
+  // it goes on there. Someone else may be there as well, so whose session it is comes first (backAgain).
+  askOnce(previewOn().then((on) => on && backAgain()).catch(() => {}), person);
   return true;
 }
 onSessionEnd(ended);
 // The keep-alive found the browser's console session ended: as a refused request.
 onSessionGone(() => ended(null));
 /**
- * A tab that lost the browser's session is looked at again: someone may have signed in again in another tab meanwhile.
- * The same person goes on where they were, with what was typed (drawn afresh when their role or sites changed). For
+ * A tab without its sign-in looks for the browser's session: when it is looked at again, since someone may have signed in
+ * again in another tab meanwhile, and once its own sign-in ended. The same person goes on where they were, with what was typed (drawn afresh when their role or sites changed). For
  * anyone else the page is loaded again, and whoever stays on it keeps being asked to sign in: this tab never runs on a
  * session that is not theirs. A tab with a sign-in of its own (an admin key, say) looks for nothing. One signed out on
  * purpose stays so until another session than that one is there.
@@ -404,15 +435,18 @@ async function backAgain() {
     useSession(session);
     // Not known who they are now (no answer): the tab asks again when it is looked at again.
     await resumed(before, againDialog).catch(() => cookieSession()?.id === session.id && useSession(null));
-  } else reloadFor(session);
+  } else await reloadFor(session);
 }
 onLookedAtWithoutSession(backAgain);
 // The same person goes on with another session of theirs (signed in again in another tab): who are they now?
 onSessionSwitch(() => me && resumed(me, null, true).catch(() => {}));
 
-/** Signed out of this tab under the page ("Sign in again" closed): the next step asks again. */
-export function askToSignInAgain() {
-  if (me && !asking) signInAgain();
+/** Signed out of this tab under the page ("Sign in again" closed): the next step asks again, and goes on `to` there after. */
+export function askToSignInAgain(to = null) {
+  if (!me) return;
+  goTo = to;
+  if (!asking) signInAgain();
+  else askedMeanwhile = true;
 }
 
 const sameSites = (a, b) => (!a || !b ? !a && !b : a.length === b.length && a.every((id) => b.includes(id)));
@@ -427,6 +461,8 @@ const samePerson = (a, b) => a.tenantId === b.tenantId && a.type === b.type && a
 /** Signed in again (in the dialog, or found on the browser's console session): the page goes on where it was. */
 async function resumed(before, dlg, quiet = false) {
   const next = await api("GET", "/me");
+  const to = goTo;
+  goTo = null;
   if (!sameIdentity(before, next)) {
     // The same person whose role or sites changed, with something typed: the page reloads for them, as for a changed
     // role found by a request, so the browser asks first and Stay keeps what was typed. What modules kept is forgotten;
@@ -444,7 +480,10 @@ async function resumed(before, dlg, quiet = false) {
   }
   me = next;
   setBrand(next.brand, "console");
+  setAside = false;
   dlg?.close();
+  // The alerts on this computer ended with the sign-in before: registered with this one, when they are on.
+  void resumeAlerts();
   // The messages that asked to sign in again are answered now: they go, and so do error dialogs that only said that.
   for (const el of document.querySelectorAll("[data-session-ended]")) {
     const shown = el.closest("dialog.shown-error");
@@ -452,15 +491,21 @@ async function resumed(before, dlg, quiet = false) {
     else el.remove();
   }
   const open = document.querySelector("dialog[open]");
-  // Nothing typed is waiting: show the page again with fresh data.
-  if (!open && !hasUnsaved()) route();
+  // Where they were going, asking first about what is typed here (admin.js); else, with nothing typed waiting, the page
+  // again with fresh data.
+  if (to && to !== location.hash) location.hash = to;
+  else if (!open && !hasUnsaved()) route();
   if (!quiet) announce(open || hasUnsaved() ? tx("Signed in again. You can save now.") : tx("Signed in again."));
 }
 
 /** "Sign in again" while it is open. */
 let againDialog = null;
-function signInAgain() {
+/** `person`: they asked for it just now, so the focus goes to the first field. Else it stays out of it while the focus is in a text: what is being written never ends up in the password. */
+function signInAgain(person = false) {
   asking = true;
+  const toField = !writing(person ? 3000 : undefined);
+  // What the refused request said is said here.
+  for (const el of document.querySelectorAll("dialog.shown-error [data-session-ended]")) el.closest("dialog").close();
   const before = me;
   // Signed in with a password: the same person signs in again here, with the second factor if they have one.
   const withPassword = isPerson(before) && !!before.email && (endedWay ?? sessionStorage.getItem(WAY_KEY)) === "password";
@@ -477,7 +522,7 @@ function signInAgain() {
     backLabel: tx("Back"),
     done,
   };
-  const start = () => {
+  const start = (focus = true) => {
     const { form, input } = keyForm({ submitLabel: tx("Sign in"), submitClass: withPassword ? "btn block" : "btn primary block", onKey: done });
     const password = withPassword ? passwordForm({ forgotPassword: false, account: before, flow }) : null;
     body.replaceChildren(
@@ -489,13 +534,15 @@ function signInAgain() {
       h("p", { class: "small muted", style: "margin-top:14px", text: tx("To sign in with single sign-on or as someone else, go to the sign-in page. Changes not saved yet are lost.") }),
       h("button", { class: "btn ghost", type: "button", text: tx("Go to the sign-in page"), onclick: () => toSignInPage(sessionEnded()) }),
     );
-    (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
+    if (focus) (password ? password.querySelector('input[autocomplete="current-password"]') : input).focus();
   };
   const dlg = (againDialog = modal(tx("Sign in again"), body));
   dlg.classList.add("narrow", "sign-in-again");
   dlg.addEventListener("close", () => {
     asking = false;
+    setAside = !signedInHere();
+    goTo = null;
     againDialog = null;
   });
-  start();
+  start(toField);
 }

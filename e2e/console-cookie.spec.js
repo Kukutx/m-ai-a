@@ -1,13 +1,15 @@
 // The console session in the browser's cookie (ADR 0008), against the server with CONSOLE_PREVIEW on (e2e/preview.js):
 // the classic console hands its sign-in over ("Try the new console"), runs on the cookie (a read, a write, a call that
 // asks to confirm again), a copy of a tab whose sign-in moved goes on with the cookie, the remembered choice forwards a
-// new sign-in, and signing out clears the cookie. The page never holds the cookie's token. When someone else's session
-// is in the cookie, or it ended, a tab learns it when looked at again and keeps nothing of the one before (the same
-// person whose sites changed, with something typed, is asked by the browser first), also when a refused read found the
-// end before the tab was looked at; whoever stays saves nothing on the other's session, is told so in the form and
-// saves once signed in again, and no page loads again and again. Signed out on purpose, a tab stays so until someone signs in again; one with a sign-in of its own is left alone.
-// A late refusal of a request sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session
-// ended asks again at the next refused request, and what was typed stays.
+// new sign-in, and signing out clears the cookie. The page never holds the cookie's token.
+//
+// When someone else's session is in the cookie, or it ended, a tab learns it when looked at again, or once its own
+// sign-in ended, and keeps nothing of the one before; with something typed the browser asks first (also the same person
+// whose sites changed). Whoever stays saves nothing on the other's session, is told so in the form and saves once signed
+// in again; no page loads again and again. Signed out on purpose, a tab stays so until someone signs in again; one with a
+// sign-in of its own is left alone. In the new console what is typed stays under a sign-in. A late refusal of a request
+// sent before the tab found that session ends nothing. "Sign in again" closed with Esc after the session ended asks again
+// at the next refused request, and what was typed stays.
 import { adminKeyForm, allowConsoleError, clearSignInLimits, expect, seed, test, title, withTestDatabase } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -87,6 +89,12 @@ async function cookieOf(context, baseURL, email) {
 
 /** Who the classic console's menu names. */
 const named = (page) => page.locator("details.account summary .name");
+/**
+ * The waiting count, which the console reads on its own, answers as before whatever happens to the session: read in the
+ * moment between a session ended elsewhere and the next sign-in there, it would find the ended one first and ask to
+ * sign in again over the page (as it does for a session that just ended), not what these tests look at.
+ */
+const steadyCount = (page) => page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
 /** The tab is looked at again. */
 const lookAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
@@ -400,6 +408,34 @@ test("a background read finds the session ended first: once the same person sign
   await expect(named(page)).toHaveText(email);
 });
 
+test("the session ends while someone writes, and they sign in again in another tab before they pause: this one goes on without asking", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  await english(page);
+  const email = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, email);
+  await page.goto("/admin/#/knowledge");
+  await expect(title(page)).toHaveText(/Knowledge/);
+  const draft = `Written over the gap ${Date.now()}`;
+  const form = await typedSource(page, draft);
+  await page.evaluate(() => {
+    window.__asked = 0;
+    new MutationObserver(() => document.querySelector("dialog.sign-in-again") && window.__asked++).observe(document.body, { childList: true, subtree: true });
+  });
+  const mine = await runsOn(page);
+  await endSession(email);
+  await form.locator('input[name="name"]').pressSequentially(" once more");
+  await readInBackground(page);
+  await expect.poll(() => runsOn(page)).toBeNull();
+  await cookieOf(context, baseURL, email);
+
+  // Nobody looks at the tab again: at the pause it finds the new session by itself.
+  await expect.poll(() => runsOn(page), { timeout: 10_000 }).toMatch(/^ses_/);
+  expect(await runsOn(page)).not.toBe(mine);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(() => sourcesNamed(`${draft} once more`)).toBe(1);
+  expect(await page.evaluate(() => window.__asked)).toBe(0);
+});
+
 test("a background read finds the session ended first, then someone else signs in: whoever stays on the page saves nothing as them", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
   await english(page);
@@ -420,6 +456,10 @@ test("a background read finds the session ended first, then someone else signs i
   await lookedAt(page);
   await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
   await lookedAt(page);
+  // Long after the question too.
+  await page.waitForTimeout(1500);
+  await lookedAt(page);
+  expect(await runsOn(page)).toBe(null);
   await expect(signInAgain(page)).toBeVisible();
   // With the window closed, Add is refused and asks again.
   await page.keyboard.press("Escape");
@@ -464,7 +504,7 @@ test("someone else signs in while a form is open: whoever stays is told that not
   const form = await typedSource(page, draft);
 
   // The cookie is the other's now, this tab still names its own session: Add is the first to meet it.
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await cookieOf(context, baseURL, other);
   const saved = () => page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/v1/admin/sources"));
   const refused = async (answered) => {
@@ -499,6 +539,36 @@ test("someone else signs in while a form is open: whoever stays is told that not
   await expect.poll(() => sourcesNamed(draft)).toBe(1);
   await expect(named(page)).toHaveText(email);
   expect(asked.prompts).toEqual(["beforeunload"]);
+});
+
+test("someone else signs in while something is typed in the new console: it stays under a sign-in, and is saved as whoever typed it", async ({ page, context, request, baseURL }) => {
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  const email = await editorWithPassword(request, baseURL);
+  const other = await editorWithPassword(request, baseURL);
+  const asked = browserAsks(page);
+  await cookieOf(context, baseURL, email);
+  await page.goto("/console/knowledge");
+  await page.getByRole("button", { name: "Add knowledge" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add knowledge" });
+  const draft = `Typed in the new console ${Date.now()}`;
+  await dialog.getByLabel("URL").fill("https://www.example.invalid/typed/");
+  await dialog.getByLabel("Name").fill(draft);
+  // Two windows side by side: this one gets the focus back, and what it still sends names the session it had.
+  await cookieOf(context, baseURL, other);
+  await lookAgain(page);
+  const again = signInAgain(page);
+  await expect(again).toBeVisible();
+  await expect(again.getByText("Your session ended. Sign in again to go on: what you typed is kept.").last()).toBeVisible();
+  await expect(page.getByText(other)).toHaveCount(0);
+
+  await again.getByLabel("E-mail").fill(email);
+  await again.getByLabel("Password", { exact: true }).fill(PW);
+  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(again).toBeHidden();
+  await expect(dialog.getByLabel("Name")).toHaveValue(draft);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect.poll(() => sourcesNamed(draft)).toBe(1);
+  expect(asked.prompts).toEqual([]);
 });
 
 test("an open tab of the new console is signed in too when a sign-in moves over from the classic one, without being looked at", async ({ page, context }) => {
@@ -629,37 +699,138 @@ test("a tab signed out on purpose stays so until someone signs in again, and one
   await expect(named(page)).toHaveText(email);
 });
 
-test("a tab's own sign-in ends while someone else of the organization is in the cookie: what was typed there is not kept for them", async ({ page, context, request, baseURL }) => {
-  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+/**
+ * p1 signs in in this tab, on their own sign-in (not the cookie), and types a draft. The waiting count read in the
+ * background answers as before, so what follows comes from Add, not from a read that found p1's sign-in ended first (which
+ * the console meets the same way). `end`: their own sign-in ends, one in the cookie goes on.
+ */
+async function ownSignInTyping({ page, request, baseURL }) {
+  allowConsoleError(page, /status of (401|409|503) .*\/v1\/admin\//);
   const p1 = await editorWithPassword(request, baseURL);
-  const p2 = await editorWithPassword(request, baseURL);
-  const prompts = [];
-  page.on("dialog", (d) => {
-    prompts.push(d.type());
-    return d.dismiss();
-  });
-  // p1 signs in in this tab, on their own sign-in (not the cookie), and types a draft.
   await passwordSignIn(page, p1);
   expect(await page.evaluate((k) => !!sessionStorage.getItem(k), KEY)).toBe(true);
   await page.evaluate(() => (location.hash = "#/knowledge"));
   await expect(title(page)).toHaveText(/Knowledge/);
   const draft = `Typed by the one before ${Date.now()}`;
   const form = await typedSource(page, draft);
+  await steadyCount(page);
+  const add = form.getByRole("button", { name: "Add", exact: true });
+  const end = () => withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'bearer' AND user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
+  return { p1, draft, form, add, end };
+}
+/** Who this tab is on the browser's session is answered so (`answer`), as long as it is given. */
+const whoOnCookie = (page, answer) =>
+  page.route("**/v1/admin/me", (route) => (route.request().headers().authorization ? route.continue() : answer(route)));
+const unavailable = (route) => route.fulfill({ status: 503, json: { error: { code: "internal_error", message: "unavailable" } } });
+const late = async (route) => {
+  await new Promise((r) => setTimeout(r, 4000));
+  await route.continue().catch(() => {});
+};
 
-  // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add. The waiting count read in the
-  // background answers as before, so the change of person comes from Add, not from a read that found p1's sign-in
-  // ended first (which the console meets the same way).
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+for (const [how, answer] of [["not answered", unavailable], ["answered 4 seconds late", late]])
+  test(`a tab's own sign-in ends while someone else is in the cookie, who they are ${how}: whoever stays saves nothing as them`, async ({ page, context, request, baseURL }) => {
+    const { p1, draft, form, add, end } = await ownSignInTyping({ page, request, baseURL });
+    const p2 = await editorWithPassword(request, baseURL);
+    const asked = browserAsks(page);
+    const onCookie = [];
+    page.on("request", (r) => r.headers()["x-m-ai-a-session"] && onCookie.push(r.url()));
+    await cookieOf(context, baseURL, p2);
+    await end();
+    await whoOnCookie(page, answer);
+    await add.click();
+    // Sent again while the page still asks whose session is there: refused too.
+    expect(await pageApi(page, "POST", "/sources", { name: draft, type: "manual", config: {} }).then(() => "saved", String)).not.toBe("saved");
+    // The browser asks before what is typed goes. Stay: this tab never runs on the other's session.
+    await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
+    await expect(signInAgain(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await add.click();
+    await expect(signInAgain(page)).toBeVisible();
+    expect([await runsOn(page), onCookie, await sourcesNamed(draft)]).toEqual([null, [], 0]);
+    await expect(named(page)).toHaveText(p1);
+    await expect(form.locator('input[name="name"]')).toHaveValue(draft);
+    expect(asked.prompts).toEqual(["beforeunload"]);
+  });
+
+test("a tab's own sign-in ends while someone else is in the cookie: whoever leaves loses what was typed after the browser asked, and the console is theirs", async ({ page, context, request, baseURL }) => {
+  const { draft, add, end } = await ownSignInTyping({ page, request, baseURL });
+  const p2 = await editorWithPassword(request, baseURL);
+  const asked = browserAsks(page);
+  asked.leave = true;
   await cookieOf(context, baseURL, p2);
-  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
-  await form.getByRole("button", { name: "Add", exact: true }).click();
-
-  // The console is drawn for p2 without asking, and p1's draft is gone: nothing of it can be saved as p2.
+  await end();
+  await add.click();
   await expect(named(page)).toHaveText(p2);
   expect((await pageApi(page, "GET", "/me")).email).toBe(p2);
   await expect(page.locator('dialog[open] input[name="name"]')).toHaveCount(0);
-  expect(prompts).toEqual([]);
+  expect(asked.prompts).toEqual(["beforeunload"]);
   expect(await sourcesNamed(draft)).toBe(0);
+});
+
+test("a tab's own sign-in ends while the cookie holds a session of another organization: it is not theirs, whatever its person's id", async ({ page, request, baseURL }) => {
+  const { p1, draft, add, end } = await ownSignInTyping({ page, request, baseURL });
+  const id = (await (await admin(request, "GET", "/users")).json()).find((u) => u.email === p1).id;
+  const asked = browserAsks(page);
+  const onCookie = [];
+  page.on("request", (r) => r.headers()["x-m-ai-a-session"] && onCookie.push(r.url()));
+  const session = { id: "ses_elsewhere", tenantId: "ten_elsewhere", method: "password", actor: { type: "user", id, name: null, email: p1, role: "editor" } };
+  await page.route("**/auth/console-session", (route) => route.fulfill({ json: { session } }));
+  await end();
+  await add.click();
+  await expect.poll(() => asked.prompts).toEqual(["beforeunload"]);
+  await expect(signInAgain(page)).toBeVisible();
+  expect([await runsOn(page), onCookie, await sourcesNamed(draft)]).toEqual([null, [], 0]);
+});
+
+test("a tab's own sign-in ends while the same person is in the cookie: it goes on there once the server says who they are, and gives the session back until then", async ({ page, context, request, baseURL }) => {
+  const { p1, draft, form, add, end } = await ownSignInTyping({ page, request, baseURL });
+  const asked = browserAsks(page);
+  await cookieOf(context, baseURL, p1);
+  await end();
+  await whoOnCookie(page, unavailable);
+  await add.click();
+  await expect(signInAgain(page)).toBeVisible();
+  expect(await runsOn(page)).toBe(null);
+  // The server answers again: the tab goes on when it is looked at.
+  await page.unroute("**/v1/admin/me");
+  await lookAgain(page);
+  await expect(signInAgain(page)).toHaveCount(0);
+  await expect.poll(() => runsOn(page)).toMatch(/^ses_/);
+  await expect(form.locator('input[name="name"]')).toHaveValue(draft);
+  await add.click();
+  await expect.poll(() => sourcesNamed(draft)).toBe(1);
+  await expect(named(page)).toHaveText(p1);
+  expect(asked.prompts).toEqual([]);
+});
+
+test("signed in here while the tab asks who the browser's session is: the answer changes nothing", async ({ page, context, request, baseURL }) => {
+  const { p1, draft, form, add, end } = await ownSignInTyping({ page, request, baseURL });
+  const p2 = await editorWithPassword(request, baseURL);
+  const asked = browserAsks(page);
+  await end();
+  await add.click();
+  await expect(signInAgain(page)).toBeVisible();
+  const [sent, go, came] = [gate(), gate(), gate()];
+  await page.route("**/auth/console-session", async (route) => {
+    sent.open();
+    await go.done;
+    await route.continue();
+    came.open();
+  });
+  await lookAgain(page);
+  await sent.done;
+  await signInAgain(page).locator('input[autocomplete="current-password"]').fill(PW);
+  await signInAgain(page).getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(signInAgain(page)).toHaveCount(0);
+  await cookieOf(context, baseURL, p2);
+  go.open();
+  await came.done;
+  await page.waitForTimeout(500);
+  expect([asked.prompts, await runsOn(page), await page.evaluate((k) => !!sessionStorage.getItem(k), KEY)]).toEqual([[], null, true]);
+  await expect(named(page)).toHaveText(p1);
+  await expect(form.locator('input[name="name"]')).toHaveValue(draft);
+  await add.click();
+  await expect.poll(() => sourcesNamed(draft)).toBe(1);
 });
 
 test("the same person's save sent on their new session while the page asks who they are now still answers after Stay", async ({ page, context, request, baseURL }) => {
@@ -737,12 +908,11 @@ test("a tab whose key ended and that finds someone else of the organization in t
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
 });
 
-test("a request sent between the ended key and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
+test("a request sent between the tab's own sign-in that ended and the session found in the cookie, refused late, ends nothing", async ({ page, context, request, baseURL }) => {
   allowConsoleError(page, /status of 401 .*\/v1\/admin\//);
-  const mine = await freshKey(request);
-  await keySignIn(page, mine.key);
-  await expect(named(page)).toHaveText(mine.apiKey.name);
   const email = await editorWithPassword(request, baseURL);
+  await passwordSignIn(page, email);
+  await expect(named(page)).toHaveText(email);
   await cookieOf(context, baseURL, email);
 
   // The order a slow page can meet: the tab asks who is in the cookie only once a request with no credential is on its
@@ -776,7 +946,7 @@ test("a request sent between the ended key and the session found in the cookie, 
     await route.continue();
   });
 
-  expect((await admin(request, "DELETE", `/keys/${mine.apiKey.id}`)).status()).toBe(204);
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE carrier = 'bearer' AND user_id = (SELECT id FROM console_users WHERE email = ${email})`, preview.database);
   await page.locator(".nav [data-view]").nth(1).click();
   await expect.poll(() => page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
   await page.evaluate(() => {
@@ -805,7 +975,7 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
   // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
   // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
   // found the ended session first, which the console meets the same way.
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await withTestDatabase((sql) => sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE carrier = 'cookie' AND key_id = ${mine.apiKey.id}`, preview.database);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {
