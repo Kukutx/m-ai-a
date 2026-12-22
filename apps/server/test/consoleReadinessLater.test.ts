@@ -4,7 +4,10 @@
  * (ReadinessItem.later, 1.0.56) is listed under its own words after the things to do, and once confirmed it is never
  * asked again, also when a setting it covers has changed since.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+// The channels' page (and the widget editor it opens) is not needed here: only its names for a channel and its fields.
+vi.mock("../static/admin/views/channels.js", () => ({ channelName: (id: string) => id, fieldLabel: (id: string) => id }));
 
 let readinessPanel: (r: unknown, refresh: () => void) => HTMLElement;
 beforeAll(async () => {

@@ -332,10 +332,12 @@ describe("readiness checks", () => {
     expect(item(on(true), "privacy_review", new Map([["privacy_review", c]]))?.confirmation).toMatchObject({ outdated: true });
   });
 
-  it("orders open blocking items first, then open advice, then the rest; a new check is one entry", () => {
+  it("orders open blocking items first, then open advice, then the rest, then what is for later; a new check is one entry", () => {
     const ctx = ready({ retentionDays: null, suites: [] });
-    const order = evaluate(ctx, new Map()).map((i) => `${i.state === "todo" ? i.severity : "done"}`);
-    expect(order).toEqual([...order].sort((a, b) => ["blocking", "advice", "done"].indexOf(a) - ["blocking", "advice", "done"].indexOf(b)));
+    const ranks = ["blocking", "advice", "done", "later"];
+    const order = evaluate(ctx, new Map()).map((i) => (i.later ? "later" : i.state === "todo" ? i.severity : "done"));
+    expect(new Set(order)).toEqual(new Set(ranks));
+    expect(order).toEqual([...order].sort((a, b) => ranks.indexOf(a) - ranks.indexOf(b)));
     const extra: CheckDef = { id: "sector_rule", severity: "advice", tags: ["health"], page: "assistants", evaluate: () => ({ state: "todo", reason: "x" }) };
     expect(applies(extra, ctx)).toBe(false);
     expect(evaluate(ready({ tags: new Set(["health"]) }), new Map(), [...CHECKS, extra]).some((i) => i.id === "sector_rule")).toBe(true);
