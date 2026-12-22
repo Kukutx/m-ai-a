@@ -618,7 +618,7 @@ function draw(main, view, savedAt = null, orgZone = null) {
       "div",
       { class: "card" },
       // What the hours are is the form's first legend («When requests for a person are answered»): here, what they apply to.
-      helpLine(tx("For every assistant with handoff to a person on."), tx("The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
+      helpLine(tx("Applies to every assistant with handoff to a person on."), tx("The chat tells people whether someone is available, and the Inbox says when it is outside hours."), "muted"),
       // With groups (1.0.55): these are the general hours, for the general queue and every group without its own.
       me?.teams?.count ? h("p", { class: "muted small", text: tx("These are the general hours: for requests in no group, and for groups that do not have their own. A group's own hours are set on its page.") }) : null,
       view.status

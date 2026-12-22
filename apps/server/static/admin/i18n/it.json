@@ -2504,7 +2504,7 @@
 "Requests come in at any hour.": "Le richieste arrivano a qualsiasi ora.",
 "On a weekly schedule": "Secondo un orario settimanale",
 "Outside these hours people are told that nobody is available and when you are back.": "Fuori orario la persona sa che non c'è nessuno e quando tornate.",
-"For every assistant with handoff to a person on.": "Per ogni assistente con l'inoltro a un operatore attivo.",
+"Applies to every assistant with handoff to a person on.": "Vale per ogni assistente in cui l'inoltro a un operatore è attivo.",
 "Your role can see the operator hours but not change them.": "Il tuo ruolo può vedere gli orari degli operatori ma non modificarli.",
 "Left outside hours": "Lasciata fuori orario",
 "Contact left": "Recapito lasciato",

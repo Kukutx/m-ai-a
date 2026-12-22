@@ -2504,7 +2504,7 @@
 "Requests come in at any hour.": "任何时间都接收请求。",
 "On a weekly schedule": "按每周时间",
 "Outside these hours people are told that nobody is available and when you are back.": "在这些时间之外，对方会看到目前无人在线以及团队何时回来。",
-"For every assistant with handoff to a person on.": "适用于所有开启了转人工的助手。",
+"Applies to every assistant with handoff to a person on.": "适用于所有开启了转人工的助手。",
 "Your role can see the operator hours but not change them.": "你的角色可以查看人工服务时间，但不能修改。",
 "Left outside hours": "非服务时间留下",
 "Contact left": "已留联系方式",
