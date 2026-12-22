@@ -217,8 +217,7 @@ function mcpForm(x) {
     ),
     check(f.confirm, tx("Ask the visitor before each call"), tx("Each tool can be set apart under Tools.")),
     advanced(field(tx("Allowed tools (optional)"), f.allowedTools, tx("Tool names, comma-separated.")), check(f.requireUser, tx("Signed-in users only")), check(f.enabled, tx("Server enabled"))),
-    msg,
-    write ? formActions(submit) : null,
+    write ? formActions(submit, { msg }) : msg,
   );
   const resetDirty = write ? guardUnsaved(form) : () => {};
   if (!write) readOnly(form);

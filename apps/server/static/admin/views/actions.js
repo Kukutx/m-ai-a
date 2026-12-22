@@ -183,8 +183,8 @@ function actionForm(x) {
       check(f.requireUser, tx("Signed-in users only"), tx("Their identity goes with each call as GA-User-* headers.")),
       check(f.enabled, tx("Action enabled")),
     ),
-    msg,
-    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : null,
+    // What Save answers above its buttons, in sight however far the form is scrolled (formActions).
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") }), { msg }) : msg,
   );
   if (write) guardUnsaved(form);
   else readOnly(form);

@@ -308,8 +308,7 @@ function newKeyDialog(reload) {
     },
     row(field(tx("Name"), name), scopeField),
     access.el,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create key") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("New key"), form);
@@ -374,8 +373,7 @@ function renameKey(k, reload) {
             }),
         },
         field(tx("Name"), input, tx("Shown in this list and, while signed in with this key, at the bottom of the menu.")),
-        err,
-        formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+        formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg: err }),
       );
       guardUnsaved(form);
       const dlg = modal(tx("Rename \"{0}\"", k.name), form);

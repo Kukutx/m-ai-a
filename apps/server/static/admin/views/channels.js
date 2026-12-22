@@ -569,8 +569,7 @@ async function newChannel(assistants, adapters, signal) {
     fieldRow(field(tx("Name"), name), field(tx("Assistant"), assistant)),
     narrow(field(tx("Language"), language, tx("The language of automatic messages."))),
     h("p", { class: "small muted", text: tx("The channel starts off: switch it on once it is set up.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Create") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(tx("New channel"), form);
@@ -901,9 +900,8 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     // other pages where they are fixed, not to Channels, where this dialog is.
     h("h3", { class: "rd-heading", text: tx("Readiness check") }),
     readinessBox(w.id, { here: "channels" }),
-    // What Save or a test answers goes in the dialog's foot (below), in sight wherever the dialog is scrolled.
-    write ? null : msg,
-    write ? resultFoot(msg, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
+    // What Save or a test answers goes in the dialog's foot (formActions), in sight wherever the dialog is scrolled.
+    write ? formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : msg,
   );
   if (write) clean = guardUnsaved(form);
   else readOnly(form);
@@ -928,21 +926,6 @@ function connectionForm(w, c, assistants, adapters, at = null) {
     heading.scrollIntoView({ block: "start" });
   }
   dlg.addEventListener("close", () => changed && route());
-}
-
-/**
- * Cancel and Save at the foot of a dialog (formActions), with `msg` above them: what Save answers (an error, a refusal of
- * the provider, a long one too) shows where the button was pressed, which stays in sight at the dialog's foot however far
- * the form is scrolled; with nothing to say it takes no room.
- */
-function resultFoot(msg, primary) {
-  const foot = formActions(primary);
-  msg.style.flexBasis = "100%";
-  const fit = () => (msg.hidden = !msg.childNodes.length);
-  if (typeof MutationObserver === "function") new MutationObserver(fit).observe(msg, { childList: true });
-  fit();
-  foot.prepend(msg);
-  return foot;
 }
 
 /**

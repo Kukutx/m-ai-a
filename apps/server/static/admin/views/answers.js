@@ -527,8 +527,7 @@ export async function verifyAnswerDialog({ question, answer = "", assistantId = 
       field(tx("Answer"), f.answer, tx("As the assistant should give it. You can use bold, lists and links.")),
       row(field(tx("Save in"), pick), evalPick ? field(tx("Also add to a test set"), evalPick, tx("Checks on every run that the assistant still gives this answer.")) : null),
       useIn.length ? h("fieldset", { class: "box" }, h("legend", { text: tx("Used by") }), useIn.map(({ el }) => el)) : null,
-      msg,
-      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+      formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
     ),
     { wide: true },
   );

@@ -983,8 +983,7 @@ function sourceForm(done) {
     more,
     apiBox.test,
     feedBox.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   guardUnsaved(form);
   // Adding and editing a source open at one size, whatever its type: the type chosen here can be an API, whose fields
@@ -1055,8 +1054,7 @@ function sourceEdit(s) {
     // an API's or a feed's own folded settings follow, and its test comes last, when all is filled in.
     crawled ? advanced(sizing, apiBox?.more) : null,
     apiBox?.test,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   guardUnsaved(form);
   // The size of «Add knowledge», for every type.
@@ -1463,8 +1461,7 @@ function uploadDialog(s) {
         }),
     },
     field(tx("Files"), input, tx("PDF, Word (.docx), Markdown, HTML, text, CSV or JSON, up to 20 MB each. A file with the same name replaces the earlier version. Scanned PDFs need OCR first.")),
-    out,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Upload") }), { msg: out }),
   );
   const dlg = modal(tx("Upload to {0}", s.name), form, { wide: true });
   dlg.addEventListener("close", () => route());

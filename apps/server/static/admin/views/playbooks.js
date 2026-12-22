@@ -158,8 +158,7 @@ function playbookForm(x, taken = new Set()) {
     field(tx("Steps"), f.instructions, tx("Conditions, what to ask, which actions to use, when to hand over to a person.")),
     check(f.enabled, tx("Playbook enabled")),
     advanced(field(tx("Code name"), f.name, tx("The name the assistant uses to open the playbook, made from the title. You rarely need to change it."))),
-    msg,
-    allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") })) : "",
+    allowed("config:write") ? formActions(h("button", { class: "btn primary", type: "submit", text: x ? tx("Save") : tx("Create") }), { msg }) : msg,
   );
   const saved = guardUnsaved(form);
   const dlg = modal(x ? x.title : tx("New playbook"), form, { wide: true });
