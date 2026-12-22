@@ -12,10 +12,13 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createSource, createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
+import { apiScopeKey } from "../src/knowledge/apiSyncState.js";
+import { upsertDocument } from "../src/knowledge/ingest.js";
 import { Spacing, SpacingBusy } from "../src/knowledge/lawTexts.js";
+import { LIST_TOTALS_ID } from "../src/knowledge/listings.js";
 import { articleFromAkn, articleFromHtml, italianLawReferences, linkedArticle, linkedRequest, NORMATTIVA_LIMITS, normattivaProvider, parseArticleUrn, robotsAllow, type NormattivaFetch } from "../src/knowledge/normattiva.js";
 import { messages } from "../src/i18n/messages.js";
 import { createLogger } from "../src/lib/log.js";
@@ -1293,7 +1296,13 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     const events = raw.split("\n\n").map((x) => x.split("\n").find((l) => l.startsWith("data: "))).filter(Boolean).map((l) => JSON.parse(l!.slice(6)));
     const streamed = events.filter((e) => e.type === "message.delta").map((e) => e.data.text).join("");
     const msgs = await json(req("GET", `/v1/conversations/${conv}/messages`, { token }));
-    return { conv, message: msgs.items.at(-1) as { content: string; status: string; citations: { url: string | null }[] }, streamed, steps: events.filter((e) => e.type === "tool.started").map((e) => e.data.title) };
+    return {
+      conv,
+      message: msgs.items.at(-1) as { content: string; status: string; citations: { url: string | null }[] },
+      streamed,
+      steps: events.filter((e) => e.type === "tool.started").map((e) => e.data.title),
+      shown: events.filter((e) => e.type === "retrieval.completed").map((e) => e.data.sources as { documentId: string }[]),
+    };
   };
 
   beforeAll(async () => {
@@ -1425,5 +1434,30 @@ describe.skipIf(!DB)("law texts in answers (postgres)", () => {
     expect(next.message.citations.some((c) => c.url?.startsWith(PAGE_10BIS))).toBe(true);
     const [row] = await sql<{ law_reads: number }[]>`SELECT law_reads FROM conversations WHERE id = ${first.conv}`;
     expect(row!.law_reads).toBe(1);
+  });
+
+  it("shows a follow-up that carries the law the passages found and the carried article, never the lists' totals", async () => {
+    // An API list read in full: «how many» gives the model its totals, which the browser never gets before the answer.
+    const [{ tenant_id: tenantId }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM assistants WHERE id = ${assistantId}`;
+    const list = await createSource(sql, tenantId, { name: "Eventi", type: "api", description: "Feed interno degli eventi", url: "https://example.com/api/eventi", access: ["public"], maxPages: 100 });
+    const deps = { sql, log: createLogger("silent"), embeddings: null, allowPrivate: true };
+    for (const [id, title] of [["e1", "Concerto in piazza"], ["e2", "Mercatino solidale"], ["e3", "Mostra di presepi"]] as const)
+      await upsertDocument(deps, { id: list.id, tenant_id: tenantId, access: ["public"] }, { externalId: id, title, url: `${ORIGIN}/eventi/${id}`, content: `${title}: ingresso libero.`, eventStart: "2099-01-10" });
+    await sql`UPDATE knowledge_sources SET status = 'succeeded', sync_state = ${sql.json({ goodItems: 3, scope: apiScopeKey(list) } as never)} WHERE id = ${list.id}`;
+    await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [list.id], lawSources: { ...DEFAULT_LAW_SOURCES, enabled: true } }, 200);
+    try {
+      const first = await ask("Cos'è il preavviso di rigetto?");
+      expect(first.steps).toEqual(["Lettura della norma"]);
+      const next = await ask("E quanti eventi ci sono?", false, first.conv);
+      const given = model.requests.at(-1)!.sources;
+      expect(given.some((x) => x.documentId === LIST_TOTALS_ID)).toBe(true);
+      expect(given.some((x) => x.law?.article === "10-bis")).toBe(true);
+      // The list sent when the carried article joins the sources: it, and no totals.
+      const carried = next.shown.at(-1)!;
+      expect(carried.some((x) => x.documentId.startsWith("law:") || (x as { official?: string }).official === "normattiva.it")).toBe(true);
+      expect(next.shown.flat().some((x) => x.documentId === LIST_TOTALS_ID)).toBe(false);
+    } finally {
+      await admin("PATCH", `/assistants/${assistantId}`, { sourceIds: [] }, 200);
+    }
   });
 });
