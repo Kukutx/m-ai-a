@@ -1,0 +1,23 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "310000000000001",
+      "time": 1766300180123,
+      "messaging": [
+        {
+          "sender": { "id": "7100000000000001" },
+          "recipient": { "id": "310000000000001" },
+          "timestamp": 1766300180000,
+          "message": {
+            "mid": "m_Image000000000000000000000000000001",
+            "attachments": [
+              { "type": "image", "payload": { "url": "https://scontent.xx.fbcdn.net/v/t1.15752-9/000000000_0000000000000000_n.jpg?_nc_cat=1&oh=00_example&oe=00000000" } },
+              { "type": "file", "payload": { "url": "https://cdn.fbsbx.com/v/t59.2708-21/000000000_0000000000000000_n.pdf/form.pdf?_nc_cat=1&oh=00_example&oe=00000000" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

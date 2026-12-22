@@ -68,7 +68,7 @@ export const COMPOSER = /* css */ `
 
 /* The AI notice in full, the privacy link on its last line: two lines under the field at 390px and 400px (1.0.54),
    at most 11.75px whatever the text size, in the faint colour (4.5:1 and more in every preset). */
-.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),11.75px);line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
+.ga-disclaimer{margin:6px -8px 0;font-size:min(calc(var(--ga-fs-xs) * .88),calc(11.75px * var(--ga-reader,1)));line-height:1.4;color:var(--ga-faint);text-align:var(--ga-disclaimer-align)}
 .ga-disclaimer a,.ga-ack-text a{color:var(--ga-accent-link);text-decoration:underline;text-underline-offset:2px}
 .ga-disclaimer a{white-space:nowrap}
 
