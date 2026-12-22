@@ -24,6 +24,7 @@ import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
@@ -324,7 +325,7 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
     expect(due!.due_in).toBeLessThanOrEqual(opens + 15 * 60);
     await admin("POST", `/conversations/${late.conv}/release`, { resolve: true });
     await sql`UPDATE teams SET hours = NULL`;
-    await sql`UPDATE jobs SET status = 'queued' WHERE id = ${back[2]!.id}`;
+    await putJobBack(sql, back[2]!.id, "queued");
     expect(await runDue()).toEqual(["/olga"]);
 
     // Moved away and back before any is due: only the latest arrival's escalation sends, once.

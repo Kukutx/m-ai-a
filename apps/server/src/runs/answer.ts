@@ -10,7 +10,8 @@ import { guardrailsOf, lawSourcesOf, mainLanguageOf, officialSourcesOf, styleOf,
 import type { Sql } from "../db/pool.js";
 import { coversPassage, eventsInRange, keptApart, parallelSections, retrieve, type PeriodEvents, type SearchModels } from "../knowledge/retrieve.js";
 import { searchPeriod } from "../knowledge/eventDates.js";
-import { addListTotals, listTotals, totalsPassage } from "../knowledge/listings.js";
+import { addListTotals, listTotals, totalsPassage, withoutListTotals } from "../knowledge/listings.js";
+import { onlyCourtesy, type AnswerFacts } from "../insights/unanswered.js";
 import { queryTokens } from "../knowledge/tokenize.js";
 import { metrics } from "../lib/metrics.js";
 import { quoteSettingsOf } from "../models/extractive.js";
@@ -19,7 +20,7 @@ import type { ChatTurn, SourcePassage, TextTurn, ToolCall, ToolResult } from "..
 import { auxAlias, contextualQuery, helperModels, quotesQueryOf, turnPassages } from "./assist.js";
 import { AnswerWatch, checkQuestion, TermMatcher } from "./guardrails.js";
 import { answerTimeZone, buildSystemPrompt, buildUserTurn, citedAnswer, citedPassages, relativeDay, sourcesBlock, todayOf, trimHistory, withAnswerLanguage, withoutCitationMarks, type PromptClock } from "./prompt.js";
-import { HANDOFF_TOOL, handoffResult, handoffToolFor, SEARCH_TOOL, searchToolDef } from "./tools.js";
+import { HANDOFF_TOOL, handoffResult, handoffToolFor, SEARCH_TOOL, searchToolDef, toolFacts } from "./tools.js";
 import { cachedSector } from "../lib/sector.js";
 import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
@@ -75,6 +76,13 @@ export interface AnswerResult {
   /** The model that wrote the answer, as it was when it answered (registry.ts RoutedChunk.model); null: none. */
   model: FirstModel | null;
   latencyMs: number;
+  /**
+   * What Insights read to count a question without an answer (insights/unanswered.ts): the passages found; of those,
+   * the ones a short follow-up got only from the topic before; whether the model looked in its sources again; whether it
+   * had more than the passages to draw on (a playbook, the official websites); whether the question is only a greeting
+   * or a thank-you.
+   */
+  facts?: Required<Pick<AnswerFacts, "passages" | "earlier" | "searched" | "otherMaterial" | "courtesy">>;
 }
 
 /** A period a search asks about (both days included, YYYY-MM-DD). */
@@ -283,6 +291,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   let searched: string = question;
   /** What asked for the search (the question and its rewrite), when the sources were searched: a «how many» among them adds the lists' totals. */
   let asked: string[] = [];
+  /** Passages a short follow-up got only from the topic before it (turnPassages). */
+  let earlierOnly = 0;
   const [blocked, sources] = await Promise.all([
     checkQuestion({ ...deps, models: helpers }, { alias: aux, question, previous: lastUser, guardrails: g, terms, signal, language, own: { assistant: a, visitor: spoken } }),
     (async () => {
@@ -293,6 +303,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
       const turn = await turnPassages((x) => find(x), (x) => find(x, [], { embeddings: null }), { query: q, question, history: trimHistory(history), log: deps.log, forModel: deps.models.hasLanguageModel(a.model_alias) });
       searched = quotesQueryOf(turn, q, question);
       asked = [question, q];
+      earlierOnly = turn.earlierOnly;
       return turn.sources;
     })(),
   ]);
@@ -401,6 +412,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   let answerTerm: string | null = null;
   /** The passages an answer that only quotes cites, when it says (a copy may stand in for a passage). */
   let cited: SourcePassage[] | null = null;
+  /** The tools the model called, for the facts Insights read. */
+  const called = new Set<string>();
   for (let step = 0; step < MAX_STEPS && !answerTerm; step++) {
     const lastStep = step === MAX_STEPS - 1;
     let stepText = "";
@@ -443,6 +456,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
     const results: ToolResult[] = [];
     for (const call of calls) {
+      called.add(call.name);
       let content: string;
       if (call.name === SEARCH_TOOL) {
         const asked = periodOf(call.input);
@@ -478,5 +492,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const { text: answer, citations } = citedAnswer(text, cited ?? sources, !refused);
   // A PDF's pages named in the answer's language («Pagina 4»), as under a widget's answer.
   const shown = citations.map((c) => ({ ...c, title: withPageNames(c.title, language) }));
-  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model });
+  // As a widget run counts them (runs/executor.ts): the lists' totals are no passages found.
+  const passages = withoutListTotals(sources).length;
+  const facts = { passages, earlier: Math.min(earlierOnly + (lawCarried?.passages.length ?? 0), passages), ...toolFacts([...called]), courtesy: onlyCourtesy(question) };
+  return result({ answer: answer.trim(), citations: shown, cited: citedPassages(text, cited ?? sources, !refused), sources, handoff, refused, deploymentId, model, facts });
 }
