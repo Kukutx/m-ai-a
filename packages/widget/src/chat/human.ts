@@ -22,6 +22,9 @@ export const HANDOFF_NOTE_MAX_MS = 24 * 3600_000;
 /** How long after the server's limit on a wait the widget asks the server, when no event said the wait ended (1.0.47). */
 export const EXPIRY_CHECK_MS = 6000;
 
+/** How long after another tab asked for a person the server is asked how that stands, when no word of it came (1.0.56). */
+export const TAB_ASK_MS = 15_000;
+
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
 
@@ -75,12 +78,13 @@ export const handoffTexts = (env: { cfg?: PublicWidgetConfig | null; lang?: stri
 
 /**
  * Whether someone from the team answers now, as the settings last read say (1.0.49), with its text in the language in
- * use: when they are back, or until when they are there. Null without operator hours, without handoff or without a text.
+ * use (`lang`: the one it is in): when they are back, or until when they are there. Null without operator hours, without handoff or without a text.
  */
-export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: string }): { open: boolean; text: string } | null {
+export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: string }): { open: boolean; text: string; lang?: string } | null {
   const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
-  const text = a && language(env)[1]?.availability?.trim();
-  return a && text ? { open: a.open, text } : null;
+  const [lang, l] = language(env);
+  const text = a && l?.availability?.trim();
+  return a && text ? { open: a.open, text, lang } : null;
 }
 
 /**
@@ -121,7 +125,7 @@ export class Human {
   /** The server is asked at the limit (`checking`: which limit) when no event said the wait ended. */
   private checkTimer = 0;
   private checking: number | null = null;
-  /** Updates of the conversation from its events: a check's answer older than one of them is left out. */
+  /** Updates of the conversation from its events, and words of other tabs: a check's answer older than one of them is left out. */
   private seen = 0;
   private following: { id: string; abort: AbortController } | null = null;
   /** Where the conversation's events were last read: following it again picks up from there. */
@@ -177,6 +181,7 @@ export class Human {
   began = 0;
   /** The conversation another tab asks for a person in (1.0.56), until the server says here how that stands. */
   elsewhere: unknown;
+  private tabTimer?: number;
   /** Requests for a person on their way to the server. */
   private sending = 0;
 
@@ -196,9 +201,29 @@ export class Human {
     this.sending++;
     try {
       return await send();
+    } catch (err) {
+      // Whatever became of it, the others ask the server.
+      this.d.view.asks(true);
+      throw err;
     } finally {
       this.sending--;
     }
+  }
+
+  /**
+   * Another tab asks for a person in conversation `id`, or could not (`failed`). Whether a request is there is the
+   * server's to say: asked now when it failed, else later when no word of it came (that tab was closed meanwhile), again
+   * while it does not answer.
+   */
+  heard(id: unknown, failed?: boolean) {
+    this.elsewhere = id;
+    // An answer of the server still on its way is older than this.
+    this.seen++;
+    this.d.view.syncHandoff();
+    clearTimeout(this.tabTimer);
+    this.tabTimer = setTimeout(() => {
+      if (this.elsewhere === this.chat.conversationId && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
+    }, failed ? 0 : TAB_ASK_MS);
   }
 
   /**
@@ -496,6 +521,9 @@ export class Human {
     this.times(conv);
     for (const m of this.chat.messages) if (m.proposal) Object.assign(m.proposal, { open: this.offered(m), said: this.said(m) });
     this.missedEnd(conv);
+    // Moved to another group meanwhile: told as a move seen as it happens (updated).
+    const move = this.waiting && conv.handoffTransfer;
+    if (move) this.missed(`moved:${move.at}`, ...movedNotice(this.d.env.t, move));
     this.sync();
     this.d.view.modeChanged();
     this.d.view.syncHandoff();
@@ -507,12 +535,17 @@ export class Human {
    * end, unless the conversation went on after that end (the visitor moved on), as the server says. Once per request.
    */
   private missedEnd(conv: Conversation) {
-    const key = `end:${askedAt(conv)}`;
-    if (conv.handoffEnded !== "expired" || !conv.handoffRequestedAt || this.chat.noted(key)) return;
+    if (conv.handoffEnded !== "expired" || !conv.handoffRequestedAt) return;
     // Older servers do not say when it ended: as if nothing came after.
     const end = Date.parse(conv.handoffEndedAt ?? "");
     if (this.chat.messages.some((m) => m.role !== "notice" && Date.parse(m.createdAt) > end)) return;
-    this.chat.messages.push(localMessage("notice", this.busyText(), { contacts: true }));
+    this.missed(`end:${askedAt(conv)}`, this.busyText(), { contacts: true });
+  }
+
+  /** What happened while no page here showed the conversation, at its end; once, by `key`. */
+  private missed(key: string, text: string, extra?: Partial<ViewMessage>) {
+    if (this.chat.noted(key)) return;
+    this.chat.messages.push(localMessage("notice", text, extra));
     this.chat.noteLast(key);
   }
 
@@ -682,20 +715,20 @@ export class Human {
 
   /** The wait's state from the server, past its limit `limit` (a few tries, while it still says the visitor waits). */
   private check(limit: number, tries: number) {
-    const id = this.chat.conversationId;
-    if (!id || !this.waiting || this.mode === "human" || this.expiresAt !== limit || this.chat.destroyed) return;
-    const seen = this.seen;
-    this.d.client.getConversation(id).then(
-      (conv) => {
-        if (id !== this.chat.conversationId || this.chat.destroyed) return;
-        // An update came meanwhile (a person joined, the end itself): it is newer than this answer.
-        if (seen === this.seen) this.updated(conv);
-        if (this.waiting && this.expiresAt === limit && tries < 3) this.checkTimer = setTimeout(() => this.check(limit, tries + 1), 2 * EXPIRY_CHECK_MS);
-      },
-      () => {
-        if (tries < 3) this.checkTimer = setTimeout(() => this.check(limit, tries + 1), 2 * EXPIRY_CHECK_MS);
-      },
-    );
+    if (!this.waiting || this.expiresAt !== limit || this.chat.destroyed) return;
+    const again = () => {
+      if (this.expiresAt === limit && tries < 3) this.checkTimer = setTimeout(() => this.check(limit, tries + 1), 2 * EXPIRY_CHECK_MS);
+    };
+    this.reread().then(again, again);
+  }
+
+  /** How the conversation stands, from the server. */
+  private async reread() {
+    const { seen } = this;
+    const id = this.chat.conversationId!;
+    const conv = await this.d.client.getConversation(id);
+    // An update came meanwhile (a person joined, the end itself): it is newer than this answer.
+    if (id === this.chat.conversationId && !this.chat.destroyed && seen === this.seen) this.updated(conv);
   }
 
   /** The visitor cancels their waiting request (1.0.47); its end shows as the server tells it. Rejects when refused. */

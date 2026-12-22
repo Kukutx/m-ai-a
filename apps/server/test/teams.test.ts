@@ -19,7 +19,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { alertRecipients } from "../src/inbox/alerts.js";
 import { hoursForTeam, mayOffer, offeredTeams } from "../src/inbox/teams.js";
-import { messages } from "../src/i18n/messages.js";
+import { LANGUAGES, messages } from "../src/i18n/messages.js";
 import { whenText } from "../src/i18n/phrases.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -422,10 +422,16 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
       const general = { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" };
       await admin("PUT", "/operator-hours", { hours: general }, 200);
-      const { languages } = await config("main");
-      expect(Object.keys(languages.it.handoff.teams.back).sort()).toEqual(["Anagrafe", "Ufficio Tributi"]);
-      expect(languages.it.handoff.teams.back["Ufficio Tributi"]).toMatch(/9:00/);
-      expect(languages.it.handoff.teams.back.Anagrafe).toBe(languages.it.availability);
+      const { handoff, languages } = await config("main");
+      const back = (name: string | null) => handoff.returns.find((r: { teams: (string | null)[] }) => r.teams.includes(name));
+      // One entry for those with the same hours, its lines in every language, also those the site has no texts in.
+      expect(handoff.returns.map((r: { teams: unknown }) => r.teams)).toEqual([[null, "Anagrafe"], ["Ufficio Tributi"]]);
+      expect(Object.keys(languages)).not.toContain("de");
+      expect(Object.keys(back(null).texts).sort()).toEqual([...LANGUAGES].sort());
+      expect(back(null).texts.it).toMatch(/^Il team torna .*13:00\.$/);
+      expect(back(null).texts.de).toMatch(/^Das Team ist .*13:00.* wieder da\.$/);
+      expect(back("Ufficio Tributi").texts.it).toMatch(/9:00/);
+      expect(Date.parse(back(null).at)).toBeLessThan(Date.parse(back("Ufficio Tributi").at));
 
       const a = await waiting("main", shut.id);
       expect(await visitorConv(a.token, a.conv)).toMatchObject({ handoffTeam: "Ufficio Tributi" });
@@ -447,7 +453,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       // Open again: no return to say.
       await openAllWeek();
       await admin("PUT", `/teams/${shut.id}`, { name: "Ufficio Tributi", description: "", hours: null, contacts: null, memberIds: [] }, 200);
-      expect((await config("main")).languages.it.handoff.teams).not.toHaveProperty("back");
+      expect((await config("main")).handoff.returns.map((r: { at: unknown }) => r.at)).toEqual([null]);
     } finally {
       await admin("PUT", "/operator-hours", { hours: null }, 200);
       await sql`UPDATE conversations SET handoff_resolved_at = now() WHERE tenant_id = ${tenantId} AND handoff_at IS NOT NULL AND handoff_resolved_at IS NULL`;
@@ -1580,6 +1586,29 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
         await say(HANDOFF.message);
       }
     }, 60_000);
+
+    it("nobody there now: the widget is told when the group the request went to is back, also where the assistant does not ask first", async () => {
+      // The general queue is back in two days at 13:00, Tributi in three at 9:00.
+      const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(Date.now() + 2 * 86_400_000).getUTCDay()]!;
+      await admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: { [day]: [{ from: "13:00", to: "14:00" }] }, exceptions: [], outsideHours: "message" } }, 200);
+      await admin("PUT", `/teams/${tributi.id}`, { name: "Tributi", hours: closedHours(), revision: 0 }, 200);
+      for (const site of ["main", "direct"]) {
+        const { token, conv } = await visitor(site, "Quanto costa la TARI?");
+        const back = async () => {
+          const { handoffTeam } = await visitorConv(token, conv);
+          const own = (await config(site)).handoff.returns.find((r: { teams: (string | null)[] }) => r.teams.includes(handoffTeam));
+          return [handoffTeam, own?.texts.it];
+        };
+        const first = await handoff(token, conv, {});
+        expect(first, site).toMatchObject({ team: { id: tributi.id }, available: false, recorded: true });
+        expect(await back(), site).toEqual(["Tributi", expect.stringMatching(/alle 9:00\.$/)]);
+        expect(first.message, site).toContain("alle 9:00");
+        await handoff(token, conv, { teamId: anagrafe.id, change: true });
+        expect(await back(), site).toEqual(["Anagrafe", expect.stringMatching(/alle 13:00\.$/)]);
+      }
+      // The card, and so the groups to choose from, only where the assistant asks first.
+      expect((await config("direct")).handoff).not.toHaveProperty("teams");
+    });
 
     it("a request asked for again keeps its group; the next one is told by its own words", async () => {
       const { token, conv } = await visitor("main", "Quanto costa la TARI?");

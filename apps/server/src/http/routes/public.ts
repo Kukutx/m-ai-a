@@ -18,7 +18,7 @@ import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, ident
 import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, offeredTeams, teamSettings, teamsNow } from "../../inbox/teams.js";
-import { messages } from "../../i18n/messages.js";
+import { LANGUAGES, messages } from "../../i18n/messages.js";
 import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { cachedSector } from "../../lib/sector.js";
@@ -153,11 +153,14 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // Only people who may answer on this site count (eligible.ts), as for the alerts.
       const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
       const hours = team?.hours ?? null;
+      // The groups a request may go to: by the visitor's choice when asking first, by itself (1.0.56) also without it.
+      const alone = handoff.enabled && (await teamSettings(s.sql, widget.tenant_id)).choice === "auto";
+      const places = handoff.enabled ? await offeredTeams(s.sql, assistant, alone) : [];
+      const groupsNow = places.length ? await teamsNow(s.sql, widget.tenant_id, places, now, widget.id) : null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
-      const groups = handoff.enabled ? await offeredTeams(s.sql, assistant) : [];
-      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
+      const groups = handoff.confirm ? places : [];
       // A request finds its group by itself (1.0.56): the person button asks the server first.
-      const auto = groups.length > 0 && (await teamSettings(s.sql, widget.tenant_id)).choice === "auto";
+      const auto = groups.length > 0 && alone;
       // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
       // button never say the team is away while the card offers a group that is there. When none is, a return time only
       // when every one is closed by its hours (anyDestination): within the hours of one, nobody is there now.
@@ -172,15 +175,23 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : null;
       const recorded = !!team?.recorded || groupOpen;
-      // When each group closed by its hours is back (1.0.56), in language `l`: for a request left to it, which reads no
-      // other destination's hours.
-      const back = (l: string) => {
-        const closed = groups.flatMap((g) => {
-          const state = groupsNow?.get(g.id);
-          return state?.opensAt ? [[g.name, availabilityText({ open: false, opensAt: new Date(state.opensAt), closesAt: null }, hoursForTeam(g, hours)!.timeZone, l, now, address)]] : [];
-        });
-        return closed.length ? { back: Object.fromEntries(closed) as Record<string, string> } : {};
-      };
+      // When someone is back, for each destination nobody can answer for now (1.0.56): an open request reads its own only,
+      // in the visitor's language, which may be none of the site's. Those with the same return (the same hours) are one entry.
+      const returns = new Map<string, { teams: (string | null)[]; at: string | null; texts: Record<string, string> }>();
+      for (const [name, state, own] of [
+        [null, team?.status, hours] as const,
+        ...places.map((g) => [g.name, groupsNow?.get(g.id), hoursForTeam(g, hours)] as const),
+      ]) {
+        if (!state || !own || state.open) continue;
+        const at = state.opensAt ? new Date(state.opensAt) : null;
+        const key = at ? `${at.getTime()} ${own.timeZone}` : "";
+        const same = returns.get(key);
+        if (same) same.teams.push(name);
+        else {
+          const line = (l: string) => availabilityText({ open: false, opensAt: at, closesAt: null }, own.timeZone, l, now, address);
+          returns.set(key, { teams: [name], at: at?.toISOString() ?? null, texts: Object.fromEntries(LANGUAGES.map((l) => [l, line(l)])) });
+        }
+      }
       const languages = handoff.enabled
         ? Object.fromEntries(
             Object.entries(local.languages).map(([l, v]) => [
@@ -188,7 +199,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
               {
                 ...v,
                 // The office's contacts named in that language too (1.0.54), so a card from these texts is in one language.
-                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: { ...messages(l, address).teamCard, ...back(l) } } : {}) },
+                handoff: { ...messages(l, address, sector).handoffCard, contacts: contactNamesIn(assistant, widget.default_locale, l), ...(groups.length ? { teams: messages(l, address).teamCard } : {}) },
                 ...(status ? { availability: availabilityText(status, hours!.timeZone, l, now, address) } : {}),
               },
             ]),
@@ -249,6 +260,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           // Only with groups (1.0.55), so the other configs are as before.
           ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
           ...(auto ? { auto: true as const } : {}),
+          ...(returns.size ? { returns: [...returns.values()] } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
         // What visitors see while paused; never when or by whom.

@@ -185,10 +185,9 @@ export type ContactNames = z.infer<typeof ContactNames>;
 /**
  * The words of the choice of a group on the card of a request for a person (1.0.55): the line over the choices (`pick`),
  * the mark of the group the assistant proposes (`suggested`), the line of a group nobody of which can answer now
- * (`unavailable`) and the choice of the general queue (`any`). In the config also `back` (1.0.56): for each group offered
- * and closed by its hours, by its name, when it is back, for a request left to it; absent on older servers and when none is closed.
+ * (`unavailable`) and the choice of the general queue (`any`).
  */
-export const TeamTexts = z.object({ pick: z.string(), suggested: z.string(), unavailable: z.string(), any: z.string(), back: z.record(z.string(), z.string()).optional() });
+export const TeamTexts = z.object({ pick: z.string(), suggested: z.string(), unavailable: z.string(), any: z.string() });
 export type TeamTexts = z.infer<typeof TeamTexts>;
 
 export const PublicLanguage = z.object({
@@ -404,6 +403,15 @@ export const PublicWidgetConfig = z.object({
        * that does not know this shows the groups in `teams`, and the visitor's choice holds. Absent otherwise.
        */
       auto: z.literal(true).optional(),
+      /**
+       * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups it may go to
+       * (by name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
+       * hours (null: within them, or not within 400 days); `texts`: that as a line, in every language the server has texts
+       * in, also those the site has none in. Only with operator hours; absent on older servers and while each can answer.
+       */
+      returns: z
+        .array(z.object({ teams: z.array(z.string().nullable()), at: Timestamp.nullable(), texts: z.record(z.string(), z.string()) }))
+        .optional(),
     })
     .optional(),
   /**
