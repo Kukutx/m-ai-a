@@ -814,19 +814,28 @@ test("a tab's own sign-in ends while the same person is in the cookie: it goes o
 });
 
 test("signed in here while the tab asks who the browser's session is: the answer changes nothing", async ({ page, context, request, baseURL }) => {
-  const { p1, draft, form, add, end } = await ownSignInTyping({ page, request, baseURL });
+  // A tab that ran on the browser's session: only such a one looks for it when it is looked at.
+  allowConsoleError(page, /status of (401|409) .*\/v1\/admin\//);
+  await english(page);
+  const p1 = await editorWithPassword(request, baseURL);
   const p2 = await editorWithPassword(request, baseURL);
+  await cookieOf(context, baseURL, p1);
+  await page.goto("/admin/#/knowledge");
+  await expect(title(page)).toHaveText(/Knowledge/);
+  const draft = `Typed by the one before ${Date.now()}`;
+  const form = await typedSource(page, draft);
+  const add = form.getByRole("button", { name: "Add", exact: true });
   const asked = browserAsks(page);
-  await end();
+  await endSession(p1);
   await add.click();
   await expect(signInAgain(page)).toBeVisible();
-  const [sent, go, came] = [gate(), gate(), gate()];
+  const [sent, go] = [gate(), gate()];
   await page.route("**/auth/console-session", async (route) => {
     sent.open();
     await go.done;
     await route.continue();
-    came.open();
   });
+  const answered = page.waitForResponse("**/auth/console-session");
   await lookAgain(page);
   await sent.done;
   await signInAgain(page).locator('input[autocomplete="current-password"]').fill(PW);
@@ -834,7 +843,7 @@ test("signed in here while the tab asks who the browser's session is: the answer
   await expect(signInAgain(page)).toHaveCount(0);
   await cookieOf(context, baseURL, p2);
   go.open();
-  await came.done;
+  expect((await (await answered).json()).session.actor.email).toBe(p2);
   await page.waitForTimeout(500);
   expect([asked.prompts, await runsOn(page), await page.evaluate((k) => !!sessionStorage.getItem(k), KEY)]).toEqual([[], null, true]);
   await expect(named(page)).toHaveText(p1);
