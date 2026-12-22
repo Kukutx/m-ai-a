@@ -1395,9 +1395,10 @@ export class ChannelService {
         return;
       }
       if (!(await this.renew(ctx))) return;
-      // Suspended meanwhile: nothing more goes out in its name; what waits is sent after the reactivation.
-      if (!(await this.tenantActive(ctx))) return;
       await this.pace(ctx);
+      // Suspended meanwhile (also during the pacing wait): nothing more goes out in its name; what waits is sent after
+      // the reactivation.
+      if (!(await this.tenantActive(ctx))) return;
       const choices = row.choices && ctx.buttons > 0 ? row.choices.slice(0, ctx.buttons).map((c) => ({ id: c.id, label: c.label })) : undefined;
       const result: SendResult = await ctx.adapter
         .send(ctx.conn, { address: ctx.t.address, text: row.text, choices }, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]))

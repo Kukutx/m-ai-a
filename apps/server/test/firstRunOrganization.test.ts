@@ -106,7 +106,7 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     await sql`DELETE FROM tenants`;
     const first = await createTenant(sql, FIRST_RUN_ORGANIZATION);
     await markFirstRunOrganization(sql, first);
-    const named = () => sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${first}`.then(([t]) => organizationForPeople(sql, { id: first, name: t!.name }, false));
+    const named = () => sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${first}`.then(([t]) => organizationForPeople(sql, { id: first, name: t!.name }, {}));
     expect(await named()).toBe(PRODUCT_NAME);
     await writeSignInPage(sql, { logoName: "Servizi digitali" }, { name: "test", tenantId: null });
     expect(await named()).toBe("Servizi digitali");

@@ -14,10 +14,13 @@ import { deleteTenant, dueDeletions, type DeletionHooks } from "./tenants.js";
 
 type JobServices = Pick<Services, "sql" | "log" | "mailer" | "cfg">;
 
+/** The platform log's actors who are the provider's own: operators (also in a support session), the token and the system. */
+const PROVIDER_ACTORS = ["operator", "support", "system"];
+
 /**
  * Deletes the suspended organizations whose scheduled deletion time has passed; returns how many. `hooks` run in each
- * deleting transaction too (a deletion certificate): the platform log's entry first, then theirs; after the rows went,
- * theirs, whose throw keeps the organization.
+ * deleting transaction too (a deletion certificate): before the rows go, theirs; after, the platform log's clean-up and
+ * its entry of the deletion, then theirs, whose throw keeps the organization.
  */
 export async function runDueDeletions(s: JobServices, hooks: DeletionHooks = {}): Promise<number> {
   let n = 0;
@@ -26,22 +29,25 @@ export async function runDueDeletions(s: JobServices, hooks: DeletionHooks = {})
     try {
       r = await deleteTenant(s.sql, t.id, {
         due: true,
-        // In the deleting transaction, before the organization's rows go: the platform log's entry outlives them.
-        beforeDelete: async (tx, row) => {
+        ...(hooks.beforeDelete ? { beforeDelete: hooks.beforeDelete } : {}),
+        // In the deleting transaction, once the organization's rows went.
+        afterDelete: async (tx, row) => {
           // What the platform log's entries about it hold of its people goes with it: the details (addresses, a written
-          // request, reasons, notes, tickets) and, where one of its own people acted, who (id, address), from where (IP)
-          // and with what (browser). Each entry stays as what was done and when; an operator's stays named.
+          // request, reasons, notes, tickets) and, where anyone of the customer acted (a person, one of its keys), who,
+          // from where (IP) and with what (browser). Each entry stays as what was done and when; the provider's own
+          // actors (an operator, a support session, the token or the system) stay named. After the rows went: an
+          // entry a customer's step wrote while this deletion ran is committed by now (the cascade waited for it).
           await tx`
             UPDATE audit_log SET changes = NULL,
-              actor_id = CASE WHEN actor_type = 'user' THEN NULL ELSE actor_id END,
-              actor_name = CASE WHEN actor_type = 'user' THEN NULL ELSE actor_name END,
-              ip = CASE WHEN actor_type = 'user' THEN NULL ELSE ip END,
-              user_agent = CASE WHEN actor_type = 'user' THEN NULL ELSE user_agent END
+              actor_id = CASE WHEN actor_type IN ${tx(PROVIDER_ACTORS)} THEN actor_id ELSE NULL END,
+              actor_name = CASE WHEN actor_type IN ${tx(PROVIDER_ACTORS)} THEN actor_name ELSE NULL END,
+              ip = CASE WHEN actor_type IN ${tx(PROVIDER_ACTORS)} THEN ip ELSE NULL END,
+              user_agent = CASE WHEN actor_type IN ${tx(PROVIDER_ACTORS)} THEN user_agent ELSE NULL END
             WHERE about_tenant_id = ${row.id} AND tenant_id <> ${row.id}`;
+          // The deletion's own entry, which outlives it with the organization's name.
           await recordPlatformLog(tx, null, { action: "tenant.delete", status: 200, tenantId: row.id, changes: { name: row.name }, customerLog: false });
-          await hooks.beforeDelete?.(tx, row);
+          await hooks.afterDelete?.(tx, row);
         },
-        ...(hooks.afterDelete ? { afterDelete: hooks.afterDelete } : {}),
       });
     } catch (err) {
       // Nothing of it was deleted: the next round tries again, and the others go on.

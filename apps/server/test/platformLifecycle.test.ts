@@ -531,6 +531,14 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       await t.sql.begin((tx) =>
         copyToPlatformLog(tx, { ...person, tenant_id: id, action: "support.approve", route: "/v1/admin/support/requests/{id}/approve", target_type: "support-grant", target_id: "sgr_u", changes: { note: "Ticket 7" } } as never),
       );
+      // One of its admin keys (named by the customer, used by a person from their own computer), and an entry without details.
+      const key = { ...person, actor_type: "api_key", actor_id: "key_u", actor_name: "Chiave di un responsabile" };
+      await t.sql.begin((tx) =>
+        writePlatformEntry(tx, { ...key, aboutTenantId: id, action: "tenant.recovery-cancel", route: "/v1/admin/settings/recoveries/{id}/cancel", target_type: "recovery", target_id: "rcv_k", changes: { by: "Chiave di un responsabile" } } as never),
+      );
+      await t.sql.begin((tx) =>
+        writePlatformEntry(tx, { ...person, aboutTenantId: id, action: "support.decline", route: "/v1/admin/support/requests/{id}/decline", target_type: "support-grant", target_id: "sgr_n", changes: null } as never),
+      );
       await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
       expect((await schedule(id, { confirmName: "Comune di esempio U", reason: "Contract ended" })).status).toBe(202);
       await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
@@ -538,12 +546,56 @@ describe.skipIf(!DB)("tenant lifecycle (postgres)", () => {
       const rows = await t.sql<{ action: string; actor_type: string; actor_id: string | null; actor_name: string | null; ip: string | null; user_agent: string | null; changes: unknown }[]>`
         SELECT action, actor_type, actor_id, actor_name, ip, user_agent, changes FROM audit_log WHERE about_tenant_id = ${id} ORDER BY at, id`;
       const of = (action: string) => rows.find((r) => r.action === action)!;
-      for (const action of ["tenant.recovery-cancel", "support.approve"]) {
-        expect(of(action), action).toMatchObject({ actor_type: "user", actor_id: null, actor_name: null, ip: null, user_agent: null, changes: null });
+      for (const r of rows.filter((x) => x.actor_type === "user" || x.actor_type === "api_key")) {
+        expect(r, r.action).toMatchObject({ actor_id: null, actor_name: null, ip: null, user_agent: null, changes: null });
       }
+      expect(rows.filter((x) => x.actor_type === "user" || x.actor_type === "api_key").map((x) => `${x.action} by ${x.actor_type}`).sort()).toEqual([
+        "support.approve by user",
+        "support.decline by user",
+        "tenant.recovery-cancel by api_key",
+        "tenant.recovery-cancel by user",
+      ]);
+      // The deletion's own entry keeps the organization's name.
+      expect(of("tenant.delete")).toMatchObject({ actor_type: "system", changes: { name: "Comune di esempio U" } });
       // The operator who scheduled it stays named, without the reason.
       expect(of("tenant.deletion-schedule")).toMatchObject({ actor_type: "operator", actor_name: deleter.email, changes: null });
-      expect(JSON.stringify(rows)).not.toMatch(/owner@|203\.0\.113\.7|Mozilla|Ticket 7|Contract ended/);
+      expect(JSON.stringify(rows)).not.toMatch(/owner@|203\.0\.113\.7|Mozilla|Ticket 7|Contract ended|Chiave di/);
+    });
+
+    it("also clears an owner's step that commits while the deletion runs", async () => {
+      const { id, owner } = await organisation("Comune di esempio V");
+      const started = await startRecovery(t.sql, id, { email: owner.email, reason: "Owner locked out", ticket: "T-9" }, { kind: "token", id: null, name: "token" } as never, 24);
+      expect(typeof started).toBe("object");
+      const recoveryId = (started as { id: string }).id;
+      await platform("PATCH", `/tenants/${id}`, { status: "suspended" });
+      expect((await schedule(id, { confirmName: "Comune di esempio V", reason: "Contract ended" })).status).toBe(202);
+      await t.sql`UPDATE tenants SET deletion_scheduled_for = now() - interval '1 second' WHERE id = ${id}`;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let ready!: () => void;
+      const written = new Promise<void>((r) => (ready = r));
+      // The owner's cancel as cancelRecovery runs it (the recovery's row locked, cancelled, its platform entry written),
+      // held before its commit while the deletion starts.
+      const cancel = t.sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM tenant_recoveries WHERE id = ${recoveryId} FOR UPDATE`;
+        await tx`UPDATE tenant_recoveries SET cancelled_by = ${owner.email}, cancelled_at = now() WHERE id = ${recoveryId}`;
+        await writePlatformEntry(tx, {
+          aboutTenantId: id, actor_type: "user", actor_id: owner.id, actor_name: owner.email, action: "tenant.recovery-cancel", method: "POST",
+          route: "/v1/admin/settings/recoveries/{id}/cancel", target_type: "recovery", target_id: recoveryId, status: 200,
+          ip: "203.0.113.9", user_agent: "Mozilla/5.0 race", request_id: null, trace_id: null, changes: { by: owner.email },
+        } as never);
+        ready();
+        await gate;
+      });
+      await written;
+      const deleting = runDueDeletions(t.s);
+      await new Promise((r) => setTimeout(r, 700));
+      release();
+      await cancel;
+      expect(await deleting).toBe(1);
+      const [left] = await t.sql<{ actor_id: string | null; actor_name: string | null; ip: string | null; user_agent: string | null; changes: unknown }[]>`
+        SELECT actor_id, actor_name, ip, user_agent, changes FROM audit_log WHERE about_tenant_id = ${id} AND action = 'tenant.recovery-cancel'`;
+      expect(left).toEqual({ actor_id: null, actor_name: null, ip: null, user_agent: null, changes: null });
     });
 
     it("is carried out only when due, decided again under the row's lock, and never for the platform organization", async () => {
