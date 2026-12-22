@@ -43,19 +43,24 @@ const CORNER = "w-px text-end";
 const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:whitespace-normal";
 
 /**
- * How many columns do not fit beside the name, and in a `fill` table the room to add after each column (px), measured
- * again when the box, the rows or the columns change.
+ * How many columns do not fit beside the name, how wide the name is at least, and in a `fill` table the room to add after
+ * each column (px), measured again when the box, the rows, the columns or the fonts loaded change.
  */
 function useRoom(rows: readonly unknown[], columns: number, most: number, fill: boolean) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
+  const [fonts, setFonts] = React.useState(0);
   const [under, setUnder] = React.useState(0);
+  // null: not measured yet, each name is drawn as wide as its words, up to 14rem: the widest of them is the least the
+  // column may have, so names wrap at a few words, not at every one, before a column leaves the table.
+  const [name, setName] = React.useState<number | null>(null);
   // null: not measured yet, the table is drawn as wide as its content.
   const [spare, setSpare] = React.useState<number | null>(null);
-  const [measured, setMeasured] = React.useState({ width, rows, columns });
-  if (measured.width !== width || measured.rows !== rows || measured.columns !== columns) {
-    setMeasured({ width, rows, columns });
+  const [measured, setMeasured] = React.useState({ width, fonts, rows, columns });
+  if (measured.width !== width || measured.fonts !== fonts || measured.rows !== rows || measured.columns !== columns) {
+    setMeasured({ width, fonts, rows, columns });
     setUnder(0);
+    setName(null);
     setSpare(null);
   }
   // The box is as wide as its place on the page whatever it holds (container-type: inline-size), so what is decided here
@@ -66,15 +71,22 @@ function useRoom(rows: readonly unknown[], columns: number, most: number, fill: 
     seen.observe(box.current);
     return () => seen.disconnect();
   }, []);
-  // Before the page is painted: one column less at a time until the table fits (at most `most` times), then once its room.
+  React.useEffect(() => {
+    const loaded = () => setFonts((n) => n + 1);
+    document.fonts?.addEventListener?.("loadingdone", loaded);
+    return () => document.fonts?.removeEventListener?.("loadingdone", loaded);
+  }, []);
+  // Before the page is painted: the name's least width, then one column less at a time until the table fits (at most `most`
+  // times), then once its room.
   React.useLayoutEffect(() => {
     const frame = box.current?.querySelector<HTMLElement>("[data-slot=table-container]");
     const table = frame?.querySelector("table");
     if (!frame || !table) return;
-    if (under < most && frame.scrollWidth > frame.clientWidth + 1) setUnder(under + 1);
+    if (name === null) setName(Math.max(0, ...Array.from(table.querySelectorAll<HTMLElement>("[data-slot=row-name]"), (el) => Math.ceil(el.offsetWidth))));
+    else if (under < most && frame.scrollWidth > frame.clientWidth + 1) setUnder(under + 1);
     else if (fill && spare === null) setSpare(Math.max(0, Math.floor((frame.clientWidth - table.offsetWidth) / Math.max(1, columns - under - 1))));
   });
-  return { box, under, spare };
+  return { box, under, name, spare };
 }
 
 export function DataTable<T>({
@@ -96,17 +108,21 @@ export function DataTable<T>({
   const facts = rest.filter((c) => !c.corner);
   // The first to leave the table: what is not worth a glance, then the wide ones, each from the last.
   const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance)) - Number(Boolean(b.glance)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
-  const { box, under, spare } = useRoom(rows, columns.length, leaving.length, fill);
+  const { box, under, name, spare } = useRoom(rows, columns.length, leaving.length, fill);
   if (!first) return null;
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));
   const short = (c: Column<T>) => c !== first && !c.stack;
-  /** A cell's content: short ones on one line; the name and `stack` ones wrap from a reading width, and never narrower
-   *  than a few words (rather a column less beside the name). */
+  /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width, or at a few words where
+   *  there is less room (narrower than that, a column leaves the table instead). */
   const content = (c: Column<T>, r: T) => {
     if (short(c)) return <div className="whitespace-nowrap">{c.cell(r)}</div>;
     if (c !== first) return <div className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96")}>{c.cell(r)}</div>;
-    return <div className={fill ? "max-w-4xl min-w-56" : "max-w-96 @max-4xl/rows:min-w-56 @4xl/rows:w-max"}>{c.cell(r)}</div>;
+    return (
+      <div data-slot="row-name" style={name ? { minWidth: name } : undefined} className={name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96"}>
+        {c.cell(r)}
+      </div>
+    );
   };
   return (
     <div ref={box} className="@container/rows text-card-foreground tabular-nums">
