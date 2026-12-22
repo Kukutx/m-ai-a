@@ -376,6 +376,10 @@ describe("a total only when nothing on the page can make it wrong", () => {
     expect(total(page(`<nav aria-label="breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/servizi">Servizi</a></li></ol></nav>${T11}<footer><ul><li><a href="/privacy">Privacy</a></li><li><a href="/note-legali">Note legali</a></li></ul></footer>`))).toBe("Totale: 11");
     expect(total(page(`<div class="card-wrapper">${Array.from({ length: 3 }, (_, k) => `<div class="card"><a href="/servizi/x/s${k + 1}">Servizio ${k + 1}</a></div>`).join("")}</div>${T11}`))).toBe("Totale: 11");
     expect(total(page(`${T11}<p>Piano <span>1</span>, stanza <span>2</span></p>`))).toBe("Totale: 11");
+    // A list of links in another section, a single link in a list, numbers that do not follow one another.
+    expect(total(page(`<section><h2>Servizi</h2>${T11}</section><section><h2>Notizie</h2><ul><li><a href="/notizie/1">Notizia 1</a></li><li><a href="/notizie/2">Notizia 2</a></li></ul></section>`))).toBe("Totale: 11");
+    expect(total(page(`${T11}<ul><li><a href="/servizi-archivio">Archivio</a></li></ul>`))).toBe("Totale: 11");
+    expect(total(page(`${T11}<p><span>06</span> <span>55</span></p>`))).toBe("Totale: 11");
   });
 
   it("still states it when nothing on the page can make it wrong", () => {
