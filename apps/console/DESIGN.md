@@ -206,8 +206,9 @@ organisation if it works with any accent; the contrast test runs every pair with
 | Recovery codes, shown once | `src/signin/RecoveryCodes.tsx` |
 | The frame of the console: side menu by category with the organisation's mark, a bar on phones that opens it as a sheet, account menu | `src/shell/AppShell.tsx`, menu entries in `src/shell/nav.ts` |
 | Page title, the line above it (its group in the menu), description | `src/shell/PageHeading.tsx` |
-| Widgets (read-only list; cards on phones, a table on computers) | `src/pages/WidgetsPage.tsx` |
+| Widgets (read-only list; cards on phones, a table on computers) | `src/pages/widgets/WidgetsPage.tsx` |
 | A page not moved yet ("still in the classic console"), page not found | `src/pages/ClassicPage.tsx` |
+| A page while its code downloads, or one that could not be downloaded (under its title, with Reload) | `src/pages/PageLoader.tsx` |
 | The component gallery | `src/gallery/Gallery.tsx` |
 | Every sign-in step in each state, the installation's page tried from the address (`?screen=`, texts, images, theme, colour) | `src/gallery/SignInGallery.tsx` |
 

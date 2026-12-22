@@ -31,6 +31,7 @@ import {
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
+import { deleteTenant } from "../src/platform/tenants.js";
 
 const SECRET = "test-secret-key-0123456789abcdefghijkl";
 const DB = process.env.TEST_DATABASE_URL;
@@ -593,7 +594,7 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     await savedBy(closed, "owner user");
     expect((await picture("/auth/frame/band-logo")).status).toBe(200);
     expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${closed}`, { status: "suspended" })).status).toBe(200);
-    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${closed}`)).status).toBe(204);
+    expect(await deleteTenant(sql, closed)).toBe("deleted"); // as its scheduled deletion does once due
     expect((await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body).toMatchObject({ frame: { enabled: true, ...gone }, updatedBy: null });
     for (const slot of ["band-logo", "footer-logo"]) expect((await picture(`/auth/frame/${slot}`)).status, slot).toBe(404);
     expect((await me(adminKey)).frame).toBeNull();
@@ -619,7 +620,7 @@ describe.skipIf(!DB)("the consoles' frame (postgres)", () => {
     // Another organization is deleted: the operator's frame stays as it is.
     const other = await createTenant(sql, "Another Closed Example");
     expect((await call(platformApp, PLATFORM, "PATCH", `/v1/platform/tenants/${other}`, { status: "suspended" })).status).toBe(200);
-    expect((await call(platformApp, PLATFORM, "DELETE", `/v1/platform/tenants/${other}`)).status).toBe(204);
+    expect(await deleteTenant(sql, other)).toBe("deleted"); // as its scheduled deletion does once due
     const kept = (await call(platformApp, PLATFORM, "GET", "/v1/platform/console-frame")).body;
     expect(kept).toMatchObject({ frame: { enabled: true, bandLogoName: "Installation mark", footerText: "The installation's footer" }, updatedBy: "platform operator" });
     expect(kept.frame.bandLogo).toMatch(URL_OF("band-logo"));

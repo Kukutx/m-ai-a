@@ -13,6 +13,8 @@ import { frameCard } from "./frameSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
+import { supportCard } from "./supportAccess.js";
+import { recoveryCard } from "./recoveryAccess.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -139,6 +141,8 @@ export async function settings(main) {
     // append() would write null as the text "null".
     ...(installed ? [installationCard(installed)] : []),
     frameCard(frame),
+    supportCard(),
+    recoveryCard(),
     keysCard(keys),
     eraseCard(),
   );

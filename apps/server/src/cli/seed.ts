@@ -76,7 +76,7 @@ const allowedOrigins = demoOrigins(cfg.PUBLIC_BASE_URL);
 
 try {
   await prepareDatabase(sql, cfg.DATABASE_URL, console.warn).catch((err: unknown) => exitOnDatabaseProblem(err, debugLevel(cfg.LOG_LEVEL)));
-  const existing = await sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants ORDER BY created_at LIMIT 1`;
+  const existing = await sql<{ id: string; name: string }[]>`SELECT id, name FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
 
   if (opts.newAdminKey) {
     const tenant = existing[0];
@@ -153,7 +153,7 @@ m-ai-a is ready.
 
   if (!opts.newAdminKey && (galleryAsked || (firstRun && opts.demoGallery === "first-run"))) {
     try {
-      const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;
+      const [tenant] = await sql<{ id: string }[]>`SELECT id FROM tenants WHERE kind = 'customer' ORDER BY created_at LIMIT 1`;
       const models = new ModelRegistry(loadModelsFile(cfg));
       const deps = { sql, log, embeddings: models.embeddings, allowPrivate: cfg.INGEST_ALLOW_PRIVATE_NETWORKS };
       const sites = await installDemoGallery(deps, tenant!.id, {

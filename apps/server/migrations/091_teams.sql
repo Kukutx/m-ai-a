@@ -8,6 +8,8 @@
 -- missing. Building the one on conversations holds writes to conversations (not reads) while it is built, about a
 -- second per 500k conversations; each lock is waited for at most 5 s, then nothing changes and the server stops, to be
 -- started again.
+-- On a large table, create the index by hand first with CREATE INDEX CONCURRENTLY under this name (each of the
+-- two on conversations): IF NOT EXISTS then leaves it as it is.
 -- Rollback: an older version runs on this schema and ignores it: requests are no longer given a group, the groups and
 -- their log stay in their tables and are used again after upgrading once more.
 SET LOCAL lock_timeout = '5s';

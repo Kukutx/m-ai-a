@@ -18,7 +18,7 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
 
   const state = async (c: Context<AppEnv>): Promise<MyReminders> => {
     const actor = c.get("actor");
-    const answers = actor.type === "user" && can(actor.role, "conversations:reply");
+    const answers = actor.type === "user" && can(actor, "conversations:reply");
     const [row] = answers ? await sql`SELECT 1 FROM operator_reminders WHERE user_id = ${actor.id} AND tenant_id = ${actor.tenantId}` : [];
     const reason = !s.mailer.configured ? "mail_off" : cfg.OPERATOR_REMINDER_MINUTES === 0 ? "reminders_off" : null;
     return { available: reason === null, reason, on: !!row, minutes: cfg.OPERATOR_REMINDER_MINUTES, answers };
@@ -47,7 +47,7 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
     async (c, { body }) => {
       const actor = c.get("actor");
       if (actor.type !== "user") throw forbidden("the e-mail reminder is for people signed in to the console", { reason: "console_user_only" });
-      if (!can(actor.role, "conversations:reply")) throw forbidden("the e-mail reminder is for people who answer requests", { reason: "cannot_answer" });
+      if (!can(actor, "conversations:reply")) throw forbidden("the e-mail reminder is for people who answer requests", { reason: "cannot_answer" });
       await s.limiter.hit(`reminders:${actor.id}`, 20, 60);
       if (body.on) {
         if (!remindersAvailable(cfg, s.mailer)) throw new ApiError(ErrorCode.Conflict, "this server sends no e-mail reminders (SMTP_URL, OPERATOR_REMINDER_MINUTES)", { reason: "mail_off" });

@@ -569,7 +569,7 @@ When the page says this server does not send e-mail, the addresses are saved but
 For each group (**New group**):
 
 - **Name**, as visitors see it, and **What it handles**: one sentence (for example "local taxes and payments") the assistant uses to suggest the right group; visitors do not see it, but it is sent to the AI model with the visitor's words, so write nothing confidential in it;
-- **People**: who is in it, among those who may reply to visitors. They get its requests' alerts; with no members, everyone gets them. In this version **everyone still sees every request**;
+- **People**: who is in it, among those who may reply to visitors. They get its requests' alerts; with no members, everyone gets them. When nobody takes a request by the **Reminder if nobody takes the request** of [E-mail to the office](#e-mail-to-the-office) (15 minutes by default; **No reminder**: never), the administrators outside the group get its alert too, once, within the group's hours. In this version **everyone still sees every request**;
 - **Hours**: **Same as the general hours** or **Its own hours**, with a time zone and weekly ranges; the special days of the general hours hold here too. With at least one group, **Operator hours** become **General hours**: they hold for requests in no group and for groups without hours of their own;
 - **Contacts when nobody can answer**: a page, phone and e-mail shown to people who chose the group while nobody of it is online or it is outside its hours (empty: the assistant's). When [E-mail to the office](#e-mail-to-the-office) is on, the e-mails about its requests go to this address instead of the general ones, and "nobody online" is read among its members.
 
@@ -766,6 +766,8 @@ Copies sent elsewhere (a help desk, an export) are not reached: erase them there
 The table shows **When**, **Action**, **What** (the name or id of what changed) and **By**; **not done** marks a refused attempt. **Details** opens the entry with the IP address and, under **Technical details**, everything recorded (secrets hidden). Narrow the list with **What was changed** (a kind of change, or **Everything**), **From** and **To**, or type the id of what was changed (for example `wgt_…`) in the search box.
 
 Use it to find who changed an assistant and when, to check exports and erasures with your DPO, or to see what changed just before a problem began. Reading a conversation is not recorded: only changes, exports and erasures.
+
+When the service is run for you by a provider, what its staff do to your organization (suspending or reactivating it, a recovery key, the vendor details, the sign-in page, the theme) is recorded here too: **By** shows the address of the provider's person who did it, or *platform operator* for the provider's own scripts.
 
 **What not to do.** Nothing can be deleted here. Entries hold staff IP addresses: do not share them outside the people who need them.
 

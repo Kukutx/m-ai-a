@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROLE_PERMISSIONS, SsoConfigInput, type Role } from "@m-ai-a/protocol";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
-import { canManageRole, routePermission } from "../src/auth/permissions.js";
+import { canManageRole, personActor, routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -42,6 +42,9 @@ function adminRoutes(): Op[] {
 }
 
 /** What a viewer may call: reading configuration and analytics, and the routes open to anyone signed in. */
+/** Viewer routes that only a support session (whose role is viewer) reads: anyone else gets 404. */
+const SUPPORT_SESSION_ONLY = new Set(["GET /v1/admin/me/support-session"]);
+
 const VIEWER_ROUTES = [
   "GET /v1/admin/actions",
   "GET /v1/admin/actions/{id}",
@@ -80,6 +83,8 @@ const VIEWER_ROUTES = [
   // Whether the e-mail reminder applies (1.0.55): `answers` false for a viewer; turning it on needs the reply right.
   "GET /v1/admin/me/reminders",
   "GET /v1/admin/me/security",
+  // A support session's own banner (its role is viewer): the customer's name, the operator, the scope and the end; no visitors' words.
+  "GET /v1/admin/me/support-session",
   // The console's help (1.0.55): the shipped user guide and an answer from it, and the notes of the version installed.
   "POST /v1/admin/help/search",
   "POST /v1/admin/help/ask",
@@ -125,6 +130,8 @@ const VIEWER_ROUTES = [
   // only with config:write.
   "GET /v1/admin/teams",
   "GET /v1/admin/usage",
+  // The organisation's daily token ceiling and today's use: two numbers, no visitor text.
+  "GET /v1/admin/usage/ceiling",
   // Figures per bucket and group, with assistant, widget and model names: no visitor text.
   "GET /v1/admin/usage/export",
   "GET /v1/admin/webhooks",
@@ -143,9 +150,10 @@ const VIEWER_ROUTES = [
 describe("roles", () => {
   it("gives the viewer statistics and configuration to read, nothing else", () => {
     expect([...ROLE_PERMISSIONS.viewer].sort()).toEqual(["analytics:read", "config:read"]);
-    for (const target of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as Role[]) expect(canManageRole("viewer", target)).toBe(false);
-    expect(canManageRole("admin", "viewer")).toBe(true);
-    expect(canManageRole("admin", "owner")).toBe(false);
+    const as = (role: Role) => personActor({ id: "usr_x", name: null, email: "x@example.com", role, tenant_id: "ten_x" });
+    for (const target of ["owner", "admin", "editor", "analyst", "agent", "viewer"] as Role[]) expect(canManageRole(as("viewer"), target)).toBe(false);
+    expect(canManageRole(as("admin"), "viewer")).toBe(true);
+    expect(canManageRole(as("admin"), "owner")).toBe(false);
     // Single sign-on can create viewers on first sign-in, never owners.
     expect(SsoConfigInput.parse({ issuer: "https://login.example.com", clientId: "x", autoProvisionRole: "viewer" }).autoProvisionRole).toBe("viewer");
     expect(SsoConfigInput.safeParse({ issuer: "https://login.example.com", clientId: "x", autoProvisionRole: "owner" }).success).toBe(false);
@@ -389,7 +397,9 @@ describe.skipIf(!DB)("owner-only actions and the viewer role (postgres)", () => 
       const failed: string[] = [];
       for (const r of reads) {
         const res = await viewer("GET", fill(r.path));
-        if (res.status !== 200) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
+        // Only inside a support session (supportAccess.test.ts): a person gets 404.
+        const expected = SUPPORT_SESSION_ONLY.has(`${r.method} ${r.path}`) ? 404 : 200;
+        if (res.status !== expected) failed.push(`${r.path} → ${res.status} ${JSON.stringify(res.body)}`);
       }
       expect(failed).toEqual([]);
     });
