@@ -79,6 +79,12 @@ stays formal and plain.
 
 Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line, which stands above a save bar or a dialog's actions and never over them, and goes at the next change; and the time), `formActions(primary, { msg })` in `lib/ui.js` (a dialog's Cancel and main button with the save state, and above them what Save answers, written in `msg`).
 
+Above a list, a row of filters is marked `filters` (`class: "row filters"`), and a filter without a visible name is
+`filterField(name, control)` of `lib/filters.js`: on a wide screen its first choice or its placeholder says what it is;
+on a phone its name stands over the field, as wide as the list below. `{ short: true }` where the placeholder shows
+whole on a phone: the name then comes only with very large text. Two days of one period go in a `filter-days`. No page
+styles its own filters.
+
 In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
 its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
 in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a

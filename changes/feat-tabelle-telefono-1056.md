@@ -6,6 +6,7 @@
 
 ### Fixes
 
+- **Filters above a list fit a phone.** In the audit log, Conversations, the Inbox, Insights, Usage and performance, the run of a test set, and the documents and verified answers of a source, a filter's name was squeezed beside its field or missing, fields had different widths, and with larger text some went past the screen's edge or cut their own words. Now each name stands over its field, every field is as wide as the list below, and the audit log's two days share a line where both show whole. On a tablet and a computer the audit log keeps its two days on one line.
 - **A Messenger or an Instagram channel has its name** in Channels and in the Inbox, instead of its code in small letters.
 
 ## Per i clienti
@@ -18,4 +19,5 @@
 
 ### Correzioni
 
+- **Sul telefono i filtri sopra gli elenchi si leggono per intero:** il nome sta sopra il campo e tutti i campi sono larghi quanto l'elenco. Vale per «Registro delle attività», «Conversazioni», «Richieste all'operatore», «Analisi», «Consumi e prestazioni», i test di qualità, i documenti e le risposte verificate.
 - **Canali Messenger e Instagram:** in «Canali» e in «Richieste all'operatore» compaiono con il loro nome.
