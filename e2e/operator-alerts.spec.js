@@ -475,7 +475,7 @@ async function withPassword(request, baseURL) {
   return { id, email, code };
 }
 
-test("Sign in again closed with Esc stays closed while the Inbox refreshes; once signed in again the open request goes on live, without a reload, and so do this computer's alerts", async ({ page, context, request, baseURL }) => {
+test("Sign in again closed with Esc stays closed while the Inbox refreshes; once signed in again the open request goes on live with the reply being written, without a reload, and so do this computer's alerts", async ({ page, context, request, baseURL }) => {
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);
   await clearSignInLimits();
@@ -496,17 +496,17 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   const before = await devices();
   expect(before).toHaveLength(1);
 
-  // A request a key handles (a helpdesk's: it has no computer, so no alert leaves this test's server), open in the Inbox.
+  // A request they handle, open in the Inbox, with a reply being written.
   const v = await visitor(page);
   await withTestDatabase((sql) => sql`UPDATE conversations SET handoff_at = now(), handoff_notified_at = now() WHERE id = ${v.id}`);
-  expect((await request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Giulia", force: true } })).status()).toBe(200);
   const stream = (r) => r.url().endsWith(`/v1/admin/conversations/${v.id}/events`) && r.status() === 200;
-  const opened = page.waitForResponse(stream);
   const hash = `#/inbox?tab=waiting&c=${v.id}`;
   await page.goto(`/admin/${hash}`);
   const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="${hash}"]`);
-  await expect(shown.locator(".ib-thread")).toBeVisible();
-  await opened;
+  await shown.locator(".ib-actions").getByRole("button", { name: "Take over" }).click();
+  await expect(shown.locator(".ib-head-top .ib-main")).toHaveText("Resolve");
+  const draft = "Sto controllando, un attimo";
+  await shown.locator(".ib-input").fill(draft);
   await page.evaluate(() => {
     window.__sameLoad = true;
     window.__asked = 0;
@@ -526,19 +526,22 @@ test("Sign in again closed with Esc stays closed while the Inbox refreshes; once
   expect(await page.evaluate(() => window.__asked)).toBe(1);
   await expect(shown.locator(".ib-thread")).toBeVisible();
 
-  // The person does something in the page (no page of the menu, which would be drawn anew): it asks again. Signed in, the
-  // request open goes on where it was.
+  // The person does something in the page: it asks again. Signed in, the page is not drawn anew, for the reply in it, and
+  // the request open goes on live.
   await shown.locator(".ib-thread").click();
   await expect(again).toBeVisible({ timeout: 15_000 });
   await again.locator('input[autocomplete="current-password"]').fill(PW);
   await again.locator("form.signin-form button[type=submit]").click();
   await again.locator('input[autocomplete="one-time-code"]').fill(await p.code());
-  const resumed = page.waitForResponse(stream);
+  const resumed = page.waitForResponse(stream, { timeout: 15_000 });
   await again.locator("button[type=submit]:visible").click();
   await expect(again).toHaveCount(0);
   await resumed;
+  // Handed to a key first (a helpdesk's: it has no computer, so no alert leaves this test's server).
+  expect((await request.post(`/v1/admin/conversations/${v.id}/assign`, { headers: { authorization: `Bearer ${seed().adminKey}` }, data: { displayName: "Giulia", force: true } })).status()).toBe(200);
   expect(await writes(page, v, "Sono ancora qui")).toBe(201);
   await expect(page.locator("main > section.page:not(.pending) .ib-thread .ib-msg.visitor", { hasText: "Sono ancora qui" })).toBeVisible({ timeout: 2000 });
+  await expect(shown.locator(".ib-input")).toHaveValue(draft);
   expect(await page.evaluate(() => window.__sameLoad)).toBe(true);
   // This computer's alerts went with the sign-in before, and are registered with the new one.
   await expect.poll(async () => (await devices()).length, { timeout: 10_000 }).toBe(1);
