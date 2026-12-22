@@ -645,9 +645,15 @@ test("Sign in again closed with Esc stays closed while the person writes and the
   await reply.pressSequentially(more, { delay: Math.ceil(60_000 / more.length) });
   expect(Date.now() - typing).toBeGreaterThan(55_000);
   expect(reads).toBeGreaterThan(10);
+  await expect(reply).toHaveValue(draft + more);
+  // They stop writing, with the focus still there and then out of it: nothing asks either.
+  for (const rest of [reply, shown.locator(".ib-thread")]) {
+    await rest.click();
+    const soFar = reads;
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(soFar + 2);
+  }
   expect(await page.evaluate(() => window.__asked)).toBe(1);
   await expect(reply).toHaveValue(draft + more);
-  await expect(shown.locator(".ib-thread")).toBeVisible();
 
   // They send: it asks again, ready for the password. Signed in, the page is not drawn anew, for the reply in it, and the
   // request open goes on live, with what was written meanwhile.
