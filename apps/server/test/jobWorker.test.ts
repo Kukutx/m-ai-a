@@ -161,8 +161,12 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     running[0]!.end();
     await crawl;
     expect(await state(id)).toEqual({ status: "succeeded", attempts: 1 });
-    // Not after it ended (each job would leave a query a minute behind): even on a row that looks running.
-    await sql`UPDATE jobs SET status = 'running' WHERE id = ${id}`;
+    // Not after it ended (each job would leave a query a minute behind): even on a row that looks running, put back so
+    // with its triggers off, since a final state never turns back (migration 107).
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE jobs SET status = 'running' WHERE id = ${id}`;
+    });
     await longAgo(id);
     await sleep(200);
     expect((await sql`SELECT 1 FROM jobs WHERE id = ${id} AND locked_at > now() - interval '1 minute'`).length).toBe(0);

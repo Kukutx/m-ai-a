@@ -612,8 +612,10 @@ export async function runEvalJob(deps: EvalDeps, job: JobRow): Promise<void> {
     // The model that answers the alias first as the run starts, replaced at the end by the one that answered most
     // of its cases: the readiness check asks for a new run once another model answers first.
     const first = models.firstModel(assistant.model_alias);
-    await sql`UPDATE eval_runs SET status = 'running', started_at = coalesce(started_at, now()), assistant_version = ${assistant.version},
-      first_model = ${first ? sql.json(first as never) : null} WHERE id = ${runId}`;
+    const [started] = await sql`UPDATE eval_runs SET status = 'running', started_at = coalesce(started_at, now()), assistant_version = ${assistant.version},
+      first_model = ${first ? sql.json(first as never) : null} WHERE id = ${runId} AND status IN ('queued', 'running') RETURNING id`;
+    // Cancelled since it was read above: nothing to run (a final state never turns back, migration 107).
+    if (!started) return;
     const cases = await sql<CaseRow[]>`
       SELECT * FROM eval_cases WHERE suite_id = ${run.suite_id} AND created_at <= ${run.created_at}
         AND id NOT IN (SELECT case_id FROM eval_results WHERE run_id = ${runId})
