@@ -48,7 +48,8 @@ export const PageLink = React.forwardRef<HTMLAnchorElement, PageLinkProps>(funct
       </Link>
     );
   }
-  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-baseline" />;
+  // Centred on the text's middle: on the baseline it stood higher than the words and, in a button, pushed them down.
+  const icon = <ExternalLink aria-hidden="true" className="ms-1 inline-block size-3.5 align-middle" />;
   // The icon stays with the last word: a line never starts with it alone. One outer span, so a
   // flex parent (a button) sees one item and adds no gap inside the label.
   const words = typeof children === "string" ? /^([\s\S]*?)(\S+)\s*$/.exec(children) : null;

@@ -82,7 +82,7 @@ test.describe("Knowledge, computer", () => {
     await expect(page).toHaveURL(/\/console\/knowledge$/);
     await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
     const figures = page.getByRole("list", { name: "Summary" });
-    await expect(figures.getByText("automatic update")).toBeVisible();
+    await expect(figures.getByText("update", { exact: true })).toBeVisible();
     await expect(figures.getByText("last update")).toBeVisible();
     const table = page.getByRole("table", { name: "Knowledge sources" });
     await expect(table.getByRole("columnheader", { name: "Frequency" })).toBeVisible();

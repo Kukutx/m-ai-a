@@ -33,6 +33,13 @@ export type ControlProps = { id: string; "aria-describedby"?: string; "aria-inva
 const ids = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ") || undefined;
 
 /** «?» and the details it opens: the button goes right after a text, the details under the field. */
+/**
+ * A line under a field keeps its place in the column's gap: the kit pulls a description that is second to last 4px up
+ * (its form, a description just before the control), which here moved a hint closer to its field whenever the closed
+ * «?» text followed it.
+ */
+const BELOW = "nth-last-2:mt-0";
+
 function useDetails(id: string, label: React.ReactNode, more: React.ReactNode | undefined, helpName: string | undefined) {
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
@@ -51,7 +58,7 @@ function useDetails(id: string, label: React.ReactNode, more: React.ReactNode | 
       />
     ),
     details: (
-      <FieldDescription id={detailsId} hidden={!open}>
+      <FieldDescription id={detailsId} hidden={!open} className={BELOW}>
         {more}
       </FieldDescription>
     ),
@@ -64,7 +71,8 @@ function useDetails(id: string, label: React.ReactNode, more: React.ReactNode | 
  */
 function Head({ id, label, help, variant = "default" }: { id: string; label: React.ReactNode; help: React.ReactNode; variant?: "default" | "option" }) {
   return (
-    <div data-slot="field-head">
+    // A tick box's text sets its own line (not the field's larger one, which put the text below the box's middle).
+    <div data-slot="field-head" className={variant === "option" ? "text-sm leading-snug" : undefined}>
       <FieldLabel htmlFor={id} variant={variant} className="inline">
         <span className={help ? "pe-6.5" : undefined}>{label}</span>
       </FieldLabel>
@@ -103,7 +111,7 @@ export function FormField({ id, label, hint, more, helpName, error, narrow, desc
       {children({ id, ...(described ? { "aria-describedby": described } : {}), ...(error ? { "aria-invalid": true as const } : {}) })}
       {/* Nothing shown under the field (no hint, «?» closed, no refusal): no line, so no gap under the control. */}
       <div data-slot="field-below" className="flex flex-col gap-1.5 [&:not(:has(>:not([hidden])))]:hidden">
-        {hint ? <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription> : null}
+        {hint ? <FieldDescription id={`${id}-hint`} className={BELOW}>{hint}</FieldDescription> : null}
         {details}
         {/* Read with the field when it takes focus; the form's own notice announces the refusal. */}
         {error ? (
@@ -178,18 +186,20 @@ export function CheckField({ id, label, hint, more, helpName, checked, onChange,
   const { button, details } = useDetails(id, label, more, helpName);
   return (
     <Field orientation="horizontal" data-disabled={disabled ? true : undefined} className="items-start">
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(v) => onChange(v === true)}
-        aria-describedby={ids(hint ? `${id}-hint` : null, reason ? `${id}-reason` : null)}
-        className="mt-0.5"
-      />
+      {/* The box centred on the text's first line, whatever the text size: a line of the text's own height. */}
+      <span className="flex h-[1lh] shrink-0 items-center text-sm leading-snug">
+        <Checkbox
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={(v) => onChange(v === true)}
+          aria-describedby={ids(hint ? `${id}-hint` : null, reason ? `${id}-reason` : null)}
+        />
+      </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <Head id={id} label={label} help={button} variant="option" />
-        {hint ? <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription> : null}
-        {reason ? <FieldDescription id={`${id}-reason`}>{reason}</FieldDescription> : null}
+        {hint ? <FieldDescription id={`${id}-hint`} className={BELOW}>{hint}</FieldDescription> : null}
+        {reason ? <FieldDescription id={`${id}-reason`} className={BELOW}>{reason}</FieldDescription> : null}
         {details}
       </div>
     </Field>

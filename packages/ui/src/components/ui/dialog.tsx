@@ -11,6 +11,13 @@ import { usePortalContainer } from "../../lib/portal"
 import { useReturnFocus } from "../../lib/return-focus"
 import { focusOnOpen } from "../../lib/open-focus"
 
+/**
+ * m-ai-a: what DialogContent tells the header among its own children: that it pins (`pinned`, and the dialog's padding
+ * there, "reader" being 4 on a phone) and that it holds the close button on its title's line (`close`). Null for a
+ * header elsewhere, which stays as the kit drew it, the close button in the dialog's corner.
+ */
+const HeaderSlot = React.createContext<{ pinned: "dialog" | "reader"; close: boolean } | null>(null)
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
@@ -76,6 +83,13 @@ function DialogContent({
   size?: "default" | "screen" | "reader"
 }) {
   const [recordOpener, returnFocus] = useReturnFocus(onCloseAutoFocus) // m-ai-a: lib/return-focus.ts
+  // m-ai-a: a header among its own children pins at the top and holds the close button (DialogHeader).
+  const ownHeader =
+    size !== "screen" && React.Children.toArray(children).some((c) => React.isValidElement(c) && c.type === DialogHeader)
+  const slot = React.useMemo(
+    () => (ownHeader ? { pinned: size === "reader" ? ("reader" as const) : ("dialog" as const), close: showCloseButton } : null),
+    [ownHeader, size, showCloseButton]
+  )
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -83,8 +97,11 @@ function DialogContent({
           On a tall screen its footer stays in view (DialogFooter): the scroll padding keeps a focused item above it (the
           footer's height, a button + pb-6 + its top padding and hairline, about 19 steps, 30 with the buttons stacked,
           and 2 steps of air), and the dialog is a scroll-state container, so the footer can show that more content is
-          below it. Its one column is the dialog's width (grid-cols-1), not its content's: a long word (an address in a
-          visitor's question) wraps instead of pushing the fields and buttons past the dialog's edge. */}
+          below it. On a taller one its header stays in view too (DialogHeader), and the scroll padding keeps a focused
+          item below it (its height, measured, with the focus ring and 2 steps of air). Its one column is the dialog's
+          width (grid-cols-1), not its content's: a long word (an address in a visitor's question) wraps instead of
+          pushing the fields and buttons past the dialog's edge. It is 2rem narrower than the screen, so a page's wider
+          maximum (sm:max-w-3xl, 768 px) still leaves 16 px at each side of a 768 px screen. */}
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
@@ -92,8 +109,8 @@ function DialogContent({
           size === "screen"
             ? "inset-0"
             : size === "reader"
-              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 *:data-[slot=dialog-header]:pe-8 *:data-[slot=dialog-header]:text-start [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-full sm:max-w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
-              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-full max-w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg *:data-[slot=dialog-header]:pe-8 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
+              ? "inset-0 grid grid-cols-1 content-start gap-4 p-4 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21 max-sm:*:data-[slot=dialog-footer]:-bottom-4 max-sm:*:data-[slot=dialog-footer]:-mx-4 max-sm:*:data-[slot=dialog-footer]:-mb-4 max-sm:*:data-[slot=dialog-footer]:px-4 max-sm:*:data-[slot=dialog-footer]:pb-4 sm:inset-auto sm:top-[50%] sm:left-[50%] sm:max-h-[calc(100dvh-(--spacing(8)))] sm:w-[calc(100%-(--spacing(8)))] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:p-6 sm:shadow-lg sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
+              : "top-[50%] left-[50%] grid grid-cols-1 max-h-[calc(100dvh-(--spacing(8)))] w-[calc(100%-(--spacing(8)))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 [container-type:scroll-state] roomy:has-[>[data-slot=dialog-header]]:scroll-pt-[calc(var(--dialog-header-h,--spacing(0))_+_var(--focus-width)_+_var(--focus-offset)_+_--spacing(2))] tall:has-[>[data-slot=dialog-footer]]:scroll-pb-32 sm:max-w-lg sm:tall:has-[>[data-slot=dialog-footer]]:scroll-pb-21",
           className
         )}
         onOpenAutoFocus={focusOnOpen(onOpenAutoFocus, opensOn)} // m-ai-a: lib/open-focus.ts
@@ -101,8 +118,8 @@ function DialogContent({
         {...props}
       >
         {recordOpener}
-        {children}
-        {showCloseButton && (
+        <HeaderSlot.Provider value={slot}>{children}</HeaderSlot.Provider>
+        {showCloseButton && !ownHeader && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
             className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-(length:--focus-width) focus:ring-ring focus:ring-offset-(length:--focus-offset) focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
@@ -116,11 +133,57 @@ function DialogContent({
   )
 }
 
-function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+function DialogHeader({ className, children, ...props }: React.ComponentProps<"div">) {
+  const slot = React.useContext(HeaderSlot)
+  const ref = React.useRef<HTMLDivElement>(null)
+  // m-ai-a: its height on the dialog (--dialog-header-h), for the scroll padding that keeps a focused item below it.
+  React.useLayoutEffect(() => {
+    const header = ref.current
+    const dialog = header?.parentElement
+    if (!slot || !header || !dialog || typeof ResizeObserver === "undefined") return
+    const measure = () => dialog.style.setProperty("--dialog-header-h", `${header.offsetHeight}px`)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(header)
+    return () => {
+      watch.disconnect()
+      dialog.style.removeProperty("--dialog-header-h")
+    }
+  }, [slot])
   return (
     // m-ai-a: read from the start of each line at every width (Material 3's dialogs, GOV.UK): centred on a phone, as the
     // kit has it, sibling dialogs differed with the length of their text, its language and the text size.
-    <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-start", className)} {...props} />
+    // Among the dialog's own children (HeaderSlot) it holds the close button in a column of its own, centred on the
+    // title's first line (1lh of the title's text), and its texts keep clear of it. On a screen with room for both
+    // (roomy) it stays in view at the top as the footer does at the foot: on the dialog's background, out to its
+    // edges (its padding, 6, or 4 for a reader on a phone) and over the gap below it less the focus ring, so nothing
+    // moves; its bottom hairline (drawn over its foot, taking no room) shows only while something is scrolled away
+    // above (scroll-state queries). On a shorter screen (a phone with the keyboard up, large text) it scrolls with the
+    // rest, so the fields keep their room.
+    <div
+      ref={ref}
+      data-slot="dialog-header"
+      className={cn(
+        "grid gap-2 text-start",
+        slot?.close ? "grid-cols-[minmax(0,1fr)_auto] [&>:not([data-slot=dialog-close])]:col-start-1" : "grid-cols-1",
+        slot &&
+          "relative z-10 -mx-6 -mt-6 -mb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] bg-background px-6 pt-6 pb-[calc(--spacing(4)-var(--focus-width)-var(--focus-offset))] after:absolute after:inset-x-0 after:bottom-0 after:h-px roomy:sticky roomy:-top-6 roomy:[@container_scroll-state(scrollable:top)]:after:bg-border",
+        slot?.pinned === "reader" && "max-sm:-mx-4 max-sm:-mt-4 max-sm:px-4 max-sm:pt-4 max-sm:roomy:-top-4",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      {slot?.close ? (
+        <DialogPrimitive.Close
+          data-slot="dialog-close"
+          className="col-start-2 row-start-1 -me-2 -my-[calc((--spacing(8)_-_1lh)/2)] inline-flex size-8 items-center justify-center self-start rounded-md font-heading text-lg leading-tight opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-(length:--focus-width) focus-visible:ring-ring focus-visible:ring-offset-(length:--focus-offset) focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
+        >
+          <XIcon />
+          <span className="sr-only">{kitText("Close")}</span>
+        </DialogPrimitive.Close>
+      ) : null}
+    </div>
   )
 }
 

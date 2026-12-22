@@ -254,3 +254,65 @@ describe("a dialog's header", () => {
     expect(header.className).not.toMatch(/text-center/);
   });
 });
+
+describe("a dialog's header and its close button", () => {
+  const titled = (header: boolean) =>
+    render(
+      <Dialog open>
+        <DialogContent>
+          {header ? (
+            <DialogHeader>
+              <DialogTitle>Add a source</DialogTitle>
+              <DialogDescription>Where the assistant reads from.</DialogDescription>
+            </DialogHeader>
+          ) : (
+            <DialogTitle>Add a source</DialogTitle>
+          )}
+          <input aria-label="Name" />
+          <DialogFooter>
+            <button type="button">Cancel</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+
+  it("holds one close button on its title's line, in a column of its own, and pins on a screen with room for it", () => {
+    titled(true);
+    const dialog = screen.getByRole("dialog");
+    const header = dialog.querySelector<HTMLElement>('[data-slot="dialog-header"]')!;
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    expect(close.parentElement).toBe(header);
+    expect(close.className).toMatch(/\bcol-start-2\b/);
+    expect(close.className).toMatch(/\brow-start-1\b/);
+    // Centred on the title's first line: as tall as one line of the title's text, whatever the text size.
+    expect(close.className).toContain("-my-[calc((--spacing(8)_-_1lh)/2)]");
+    expect(close.className).toContain("text-lg");
+    // Pinned only where there is room for header and footer (roomy), its hairline only while something is above it.
+    expect(header.className).toMatch(/\broomy:sticky\b/);
+    expect(header.className).toContain("roomy:[@container_scroll-state(scrollable:top)]:after:bg-border");
+    expect(header.className).not.toMatch(/(^|\s)sticky\b/);
+    // A focused field scrolls to below it.
+    expect(dialog.className).toContain("roomy:has-[>[data-slot=dialog-header]]:scroll-pt-");
+  });
+
+  it("without a header of its own, keeps the close button in the dialog's corner", () => {
+    titled(false);
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    expect(close.parentElement).toBe(screen.getByRole("dialog"));
+  });
+
+  it("leaves 16 px at each side even where a page allows a wider dialog than the screen", () => {
+    render(
+      <Dialog open>
+        <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>
+          <DialogTitle>Wide</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain("w-[calc(100%-(--spacing(8)))]");
+    expect(dialog.className).not.toMatch(/(^|\s)w-full\b/);
+  });
+});

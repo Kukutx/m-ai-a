@@ -66,7 +66,7 @@ function ItemsPathField({ form, path, value, onChange, refused }: { form: string
       form={form}
       path={path}
       label={t("Items path (optional)")}
-      placeholder="data.items"
+      placeholder={t("e.g. {0}", "data.items")}
       spellCheck={false}
       value={value}
       onChange={onChange}
@@ -86,7 +86,7 @@ function TestButton({ url, pending, onTest, onNoUrl }: { url: string; pending: b
     <div>
       <Button type="button" variant="outline" disabled={pending} onClick={() => (url.trim() ? onTest() : onNoUrl())}>
         {pending ? <Spinner aria-hidden="true" /> : null}
-        {t("Test")}
+        {t("Test the reading")}
       </Button>
     </div>
   );
@@ -113,7 +113,7 @@ function HeadersField({ form, path, value, onChange, names, unreadable, wrong, e
       rows={2}
       spellCheck={false}
       autoComplete="off"
-      placeholder={example}
+      placeholder={t("e.g. {0}", example)}
       value={value}
       onChange={onChange}
       hint={
@@ -161,14 +161,14 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
       />
       <ItemsPathField form={form} path={f("itemsPath")} value={a.itemsPath} onChange={(itemsPath) => set({ itemsPath })} refused={refused} />
       <FormRow>
-        <TextField form={form} path={f("fields.title")} label={t("Title field")} required spellCheck={false} placeholder="title" value={a.title} onChange={(title) => set({ title })} refused={refused} />
+        <TextField form={form} path={f("fields.title")} label={t("Title field")} required spellCheck={false} placeholder={t("e.g. {0}", "title")} value={a.title} onChange={(title) => set({ title })} refused={refused} />
         <TextField
           form={form}
           path={f("fields.body")}
           label={t("Content fields")}
           required
           spellCheck={false}
-          placeholder="body, summary"
+          placeholder={t("e.g. {0}", "body, summary")}
           value={a.body}
           onChange={(body) => set({ body })}
           hint={t("One or more, comma-separated, joined in this order.")}
@@ -226,7 +226,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
     ["mdy", t("Month first (12/31/2026)")],
   ] as const;
   const pagings = [
-    ["none", t("None")],
+    ["none", t("No pagination")],
     ["page", t("Page number")],
     ["offset", t("Offset")],
     ["cursor", t("Cursor")],
@@ -240,17 +240,17 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           path={f("fields.id")}
           label={t("ID field (optional)")}
           spellCheck={false}
-          placeholder="id"
+          placeholder={t("e.g. {0}", "id")}
           value={a.id}
           onChange={(id) => set({ id })}
           hint={t("A stable key of each item. Empty: title and date.")}
           refused={refused}
         />
-        <TextField form={form} path={f("fields.url")} label={t("URL field (optional)")} spellCheck={false} placeholder="link" value={a.url} onChange={(url) => set({ url })} refused={refused} />
+        <TextField form={form} path={f("fields.url")} label={t("URL field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "link")} value={a.url} onChange={(url) => set({ url })} refused={refused} />
       </FormRow>
       <FormRow>
-        <TextField form={form} path={f("fields.published")} label={t("Publication date field (optional)")} spellCheck={false} placeholder="date" value={a.published} onChange={(published) => set({ published })} refused={refused} />
-        <TextField form={form} path={f("fields.modified")} label={t("Last update field (optional)")} spellCheck={false} placeholder="updated_at" value={a.modified} onChange={(modified) => set({ modified })} refused={refused} />
+        <TextField form={form} path={f("fields.published")} label={t("Publication date field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "date")} value={a.published} onChange={(published) => set({ published })} refused={refused} />
+        <TextField form={form} path={f("fields.modified")} label={t("Last update field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "updated_at")} value={a.modified} onChange={(modified) => set({ modified })} refused={refused} />
       </FormRow>
       <FormRow>
         <TextField
@@ -258,7 +258,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           path={f("fields.eventDate")}
           label={t("Event date field (optional)")}
           spellCheck={false}
-          placeholder="start_date"
+          placeholder={t("e.g. {0}", "start_date")}
           value={a.eventDate}
           onChange={(eventDate) => set({ eventDate })}
           hint={t("Lets the assistant list and count the events of a period.")}
@@ -270,7 +270,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           path={f("fields.eventEnd")}
           label={t("Event end field (optional)")}
           spellCheck={false}
-          placeholder="end_date"
+          placeholder={t("e.g. {0}", "end_date")}
           value={a.eventEnd}
           onChange={(eventEnd) => set({ eventEnd })}
           hint={t("When the API gives the event's last day in a field of its own.")}
@@ -282,7 +282,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
         path={f("eventsUrl")}
         label={t("Events page (optional)")}
         type="url"
-        placeholder="https://www.example.com/events"
+        placeholder={t("e.g. {0}", "https://www.example.com/events")}
         value={a.eventsUrl}
         onChange={(eventsUrl) => set({ eventsUrl })}
         hint={t("The assistant gives it when a period has more events than it lists.")}
@@ -319,10 +319,10 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
         path={f("urlTemplate")}
         label={t("URL template (optional)")}
         spellCheck={false}
-        placeholder="https://example.com/news/{{id}}"
         value={a.urlTemplate}
         onChange={(urlTemplate) => set({ urlTemplate })}
-        hint={t("For items without their own address.")}
+        // The example in the hint, whole on a phone, where a placeholder would cut its {{id}}.
+        hint={t("For items without their own address, e.g. {0}", "https://example.com/news/{{id}}")}
         refused={refused}
       />
       <AreaField
@@ -331,7 +331,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
         label={t("Document template (optional)")}
         rows={3}
         spellCheck={false}
-        placeholder={"# {{title}}\n\n{{body}}"}
+        placeholder={t("e.g. {0}", "# {{title}}\n\n{{body}}")}
         value={a.template}
         onChange={(template) => set({ template })}
         hint={t("Empty: the title, then the content fields.")}
@@ -341,7 +341,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
       <FormRow whole={pagings.map(([, l]) => l)}>
         <SelectField form={form} path={f("pagination.type")} label={t("Pagination")} value={a.pagination} onChange={(pagination) => set({ pagination })} options={pagings} refused={refused} />
         {paged ? (
-          <TextField form={form} path={f("pagination.param")} label={t("Query parameter (optional)")} spellCheck={false} placeholder={a.pagination} value={a.param} onChange={(param) => set({ param })} refused={refused} />
+          <TextField form={form} path={f("pagination.param")} label={t("Query parameter (optional)")} spellCheck={false} placeholder={a.pagination} data-placeholder="default" value={a.param} onChange={(param) => set({ param })} refused={refused} />
         ) : a.pagination === "nextUrl" ? (
           <TextField
             form={form}
@@ -349,7 +349,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
             label={t("Next page field")}
             required
             spellCheck={false}
-            placeholder="links.next"
+            placeholder={t("e.g. {0}", "links.next")}
             value={a.nextPath}
             onChange={(nextPath) => set({ nextPath })}
             refused={refused}
@@ -358,7 +358,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
       </FormRow>
       {paged ? (
         <FormRow>
-          <TextField form={form} path={f("pagination.sizeParam")} label={t("Page size parameter (optional)")} spellCheck={false} placeholder="per_page" value={a.sizeParam} onChange={(sizeParam) => set({ sizeParam })} refused={refused} />
+          <TextField form={form} path={f("pagination.sizeParam")} label={t("Page size parameter (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "per_page")} value={a.sizeParam} onChange={(sizeParam) => set({ sizeParam })} refused={refused} />
           <TextField
             form={form}
             path={f("pagination.size")}
@@ -382,7 +382,7 @@ export function ApiAdvanced({ form, value: a, onChange, refused }: Pick<Props<Ap
           label={t("Cursor field")}
           required
           spellCheck={false}
-          placeholder="meta.next_cursor"
+          placeholder={t("e.g. {0}", "meta.next_cursor")}
           value={a.cursorPath}
           onChange={(cursorPath) => set({ cursorPath })}
           refused={refused}
@@ -422,7 +422,7 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
       />
       <FormRow>
         <ItemsPathField form={form} path={f("itemsPath")} value={fd.itemsPath} onChange={(itemsPath) => set({ itemsPath })} refused={refused} />
-        <TextField form={form} path={f("fields.text")} label={t("Text field")} required spellCheck={false} placeholder="title" value={fd.text} onChange={(text) => set({ text })} hint={t("The phrase visitors see.")} refused={refused} />
+        <TextField form={form} path={f("fields.text")} label={t("Text field")} required spellCheck={false} placeholder={t("e.g. {0}", "title")} value={fd.text} onChange={(text) => set({ text })} hint={t("The phrase visitors see.")} refused={refused} />
       </FormRow>
       {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
           until a result arrives. */}
@@ -487,7 +487,7 @@ export function FeedAdvanced({ form, value: fd, onChange, refused }: Pick<Props<
   return (
     <>
       <FormRow>
-        <TextField form={form} path={f("fields.language")} label={t("Language field (optional)")} spellCheck={false} placeholder="lang" value={fd.language} onChange={(language) => set({ language })} refused={refused} />
+        <TextField form={form} path={f("fields.language")} label={t("Language field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "lang")} value={fd.language} onChange={(language) => set({ language })} refused={refused} />
         <TextField
           form={form}
           path={f("language")}
@@ -501,17 +501,17 @@ export function FeedAdvanced({ form, value: fd, onChange, refused }: Pick<Props<
         />
       </FormRow>
       <FormRow>
-        <TextField form={form} path={f("fields.rank")} label={t("Rank field (optional)")} spellCheck={false} placeholder="data.rank" value={fd.rank} onChange={(rank) => set({ rank })} hint={t("Lower first. Empty: the order of the list.")} refused={refused} />
-        <TextField form={form} path={f("fields.url")} label={t("Page field (optional)")} spellCheck={false} placeholder="data.target.url" value={fd.url} onChange={(url) => set({ url })} hint={t("The page people chose for it.")} refused={refused} />
+        <TextField form={form} path={f("fields.rank")} label={t("Rank field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "data.rank")} value={fd.rank} onChange={(rank) => set({ rank })} hint={t("Lower first. Empty: the order of the list.")} refused={refused} />
+        <TextField form={form} path={f("fields.url")} label={t("Page field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "data.target.url")} value={fd.url} onChange={(url) => set({ url })} hint={t("The page that should answer the question: the check of the sources notes whether the answer quotes it.")} refused={refused} />
       </FormRow>
       <FormRow>
-        <TextField form={form} path={f("fields.id")} label={t("ID field (optional)")} spellCheck={false} placeholder="id" value={fd.id} onChange={(id) => set({ id })} refused={refused} />
+        <TextField form={form} path={f("fields.id")} label={t("ID field (optional)")} spellCheck={false} placeholder={t("e.g. {0}", "id")} value={fd.id} onChange={(id) => set({ id })} refused={refused} />
         <TextField
           form={form}
           path={f("pagination.nextPath")}
           label={t("Next page field (optional)")}
           spellCheck={false}
-          placeholder="next"
+          placeholder={t("e.g. {0}", "next")}
           value={fd.nextPath}
           onChange={(nextPath) => set({ nextPath })}
           hint={t("Empty: one request.")}

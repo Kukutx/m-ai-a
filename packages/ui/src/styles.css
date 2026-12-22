@@ -20,6 +20,12 @@
    screen (180 px) does not. */
 @custom-variant tall (@media (min-height: 18rem));
 
+/* roomy: a screen with room for a dialog to keep its header in view as well (dialog.tsx): its header and footer
+   together take up to about 16rem (a title and a description on two lines each, the buttons stacked on a phone), so at
+   30rem the fields keep about half. 480 px at 16 px text, 600 px at 20 px (125 %): a phone held upright (844 px) keeps
+   the header, the same phone at 200 % text (960 px) and a short window do not. */
+@custom-variant roomy (@media (min-height: 30rem));
+
 /* touch-target: on a touch screen a button also answers a finger just outside it, by half of gap-1: the smallest gap
    the kit and the pages put between two controls, so the areas of two neighbours never meet (e2e touch check). It
    looks the same. Its box must be positioned (relative). Rows and segments are taller there instead (min-h of

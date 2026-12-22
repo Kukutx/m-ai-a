@@ -57,7 +57,22 @@ const revisionOf = (a: VerifiedAnswer | null): number | undefined => {
 
 type View = { kind: "list" } | { kind: "edit"; answer: VerifiedAnswer | null };
 
-export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source: KnowledgeSource; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
+/**
+ * `answerId`: opened on one answer («See the answer», from Conversations and Insights, as the classic console's
+ * openAnswer): in the editor for those who may change it, else the list searched for its first question; one deleted
+ * meanwhile is said above the list.
+ */
+export function AnswersDialog({
+  source: s,
+  answerId,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  source: KnowledgeSource;
+  answerId?: string;
+  onClose: () => void;
+  onCloseAutoFocus: (e: Event) => void;
+}) {
   const { t, lang } = useI18n();
   const key = useQueryKey();
   const queryClient = useQueryClient();
@@ -76,6 +91,8 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
   const latest = React.useRef(draft);
   latest.current = draft;
   const guard = useUnsavedGuard(dirty);
+  /** The answer it was opened on, once the answers are read: found (and opened in the editor if it may be changed), or gone. */
+  const [onOne, setOnOne] = React.useState<{ answer: VerifiedAnswer | null } | null>(null);
 
   const finish = () => {
     // The list of sources counts the answers again.
@@ -97,6 +114,14 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
     changed.current = true;
     await queryClient.invalidateQueries({ queryKey: key("sources", s.id, "answers") });
   };
+
+  React.useEffect(() => {
+    if (!answerId || onOne || !answers.data) return;
+    const a = answers.data.find((x) => x.id === answerId) ?? null;
+    setOnOne({ answer: a });
+    // Once, on the answers first read: a later refresh leaves the person where they are.
+    if (a && rights.edit) edit(a);
+  }, [answerId, answers.data]);
 
   React.useEffect(() => {
     if (view.kind !== "list" || !focusNext || !body.current) return;
@@ -161,6 +186,8 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
                   <AnswerList
                     source={s}
                     items={answers.data ?? []}
+                    gone={!!onOne && !onOne.answer}
+                    initialFilter={onOne?.answer && !rights.edit ? firstQuestion(onOne.answer.question) : ""}
                     write={rights.edit}
                     saved={saved}
                     onAdd={() => edit(null)}
@@ -191,6 +218,8 @@ export function AnswersDialog({ source: s, onClose, onCloseAutoFocus }: { source
 function AnswerList({
   source: s,
   items,
+  gone,
+  initialFilter,
   write,
   saved,
   onAdd,
@@ -200,6 +229,10 @@ function AnswerList({
 }: {
   source: KnowledgeSource;
   items: VerifiedAnswer[];
+  /** The answer the window was opened on was deleted meanwhile. */
+  gone: boolean;
+  /** The search it opens with: one answer's first question, for those who only read. */
+  initialFilter: string;
   write: boolean;
   saved: boolean;
   onAdd: () => void;
@@ -208,13 +241,19 @@ function AnswerList({
   onImported: () => Promise<void>;
 }) {
   const { t, lang } = useI18n();
-  const [filter, setFilter] = React.useState("");
+  const [filter, setFilter] = React.useState(initialFilter);
   const [deleting, setDeleting] = React.useState<VerifiedAnswer | null>(null);
   const q = filter.trim().toLowerCase();
   const shown = q ? items.filter((a) => `${a.question}\n${a.answer}`.toLowerCase().includes(q)) : items;
   const num = formats(lang).num;
   return (
     <>
+      {gone ? (
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden="true" />
+          <AlertDescription>{t("This answer was deleted meanwhile.")}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         {/* The search of a list, as Conversations' (GitHub's and Linear's lists): a magnifier, no label above it. */}
         <InputGroup icon={<Search />} className="sm:w-72">
@@ -581,7 +620,7 @@ function AnswerEditor({
             rows={3}
             maxLength={VERIFIED_QUESTION_MAX}
             dir="auto"
-            placeholder={t("How do I reset my password?")}
+            placeholder={t("e.g. {0}", t("How do I reset my password?"))}
             value={draft.question}
             onChange={(question) => setDraft((d) => ({ ...d, question }))}
             hint={t(QUESTION_LINES)}

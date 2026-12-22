@@ -12,9 +12,11 @@ import { I18nProvider, type Lang } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 
 const api = vi.hoisted(() => vi.fn());
+/** Whether the person may change the knowledge (an editor), or only read it. */
+const rights = vi.hoisted(() => ({ write: true }));
 vi.mock("../src/session/api", async (orig) => ({ ...(await orig<typeof import("../src/session/api")>()), api }));
 vi.mock("../src/session/session", () => ({
-  useSession: () => ({ can: () => true }),
+  useSession: () => ({ can: (p: string) => rights.write || !p.endsWith(":write") }),
   useQueryKey: () => (...parts: unknown[]) => ["tenant", "me", ...parts],
 }));
 const { AnswersDialog } = await import("../src/pages/knowledge/answers/AnswersDialog");
@@ -23,6 +25,7 @@ const { accessText } = await import("../src/pages/knowledge/sourceWords");
 
 beforeEach(() => {
   api.mockReset();
+  rights.write = true;
 });
 afterEach(cleanup);
 
@@ -69,6 +72,39 @@ describe("the answers window", () => {
     show(<AnswersDialog source={source} onClose={noop} onCloseAutoFocus={noop} />, "it");
     expect(await screen.findByRole("dialog", { name: "Risposte dell'anagrafe" })).toBeTruthy();
   });
+
+  describe("opened on one answer («See the answer», as the classic console's openAnswer)", () => {
+    const at = "2026-12-20T10:00:00Z";
+    const ANSWERS = [
+      { id: "va_1", question: "When is the office open?", answer: "Monday to Friday, 9 to 12.", updatedAt: at, updatedBy: null, questionFromVisitor: false },
+      { id: "va_2", question: "How do I renew my ID card?\nID card renewal", answer: "Book at the front desk.", updatedAt: at, updatedBy: null, questionFromVisitor: false },
+    ];
+
+    it("shows it in the editor to those who may change it", async () => {
+      api.mockResolvedValue(ANSWERS);
+      show(<AnswersDialog source={source} answerId="va_2" onClose={noop} onCloseAutoFocus={noop} />);
+      const question = (await screen.findByRole("textbox", { name: "Question" })) as HTMLTextAreaElement;
+      expect(question.value).toBe("How do I renew my ID card?\nID card renewal");
+    });
+
+    it("lists it, searched for by its first question, to those who only read", async () => {
+      rights.write = false;
+      api.mockResolvedValue(ANSWERS);
+      show(<AnswersDialog source={source} answerId="va_2" onClose={noop} onCloseAutoFocus={noop} />);
+      const search = (await screen.findByRole("searchbox", { name: "Search the answers" })) as HTMLInputElement;
+      expect(search.value).toBe("How do I renew my ID card?");
+      const list = screen.getByRole("list", { name: "Verified answers" });
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(screen.queryByRole("textbox", { name: "Question" })).toBeNull();
+    });
+
+    it("says that one deleted meanwhile is gone, above the whole list", async () => {
+      api.mockResolvedValue(ANSWERS);
+      show(<AnswersDialog source={source} answerId="va_9" onClose={noop} onCloseAutoFocus={noop} />, "it");
+      expect(await screen.findByText("Nel frattempo questa risposta è stata eliminata.")).toBeTruthy();
+      expect(within(screen.getByRole("list", { name: "Risposte verificate" })).getAllByRole("listitem")).toHaveLength(2);
+    });
+  });
 });
 
 describe("who can read a source", () => {
@@ -90,12 +126,12 @@ describe("who can read a source", () => {
   });
 });
 
-describe("«Prova» of an API or a feed", () => {
+describe("«Prova la lettura» of an API or a feed", () => {
   for (const type of ["api", "suggestions"]) {
     it(`is never off: with no address it marks the URL field and focuses it (${type})`, async () => {
       show(<SourceDialog source={null} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />, "it");
       fireEvent.change(await screen.findByRole("combobox", { name: "Tipo" }), { target: { value: type } });
-      const test = screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement;
+      const test = screen.getByRole("button", { name: "Prova la lettura" }) as HTMLButtonElement;
       expect(test.disabled).toBe(false);
       fireEvent.click(test);
       const url = screen.getByRole("textbox", { name: "URL" });
