@@ -16,7 +16,8 @@
 -- Locks: SHARE ROW EXCLUSIVE on each table, one after the other in the order the server's transactions write them (so
 -- one still running finishes instead of crossing this): reads go on, writes wait until the commit; each lock is waited
 -- for at most 5 s. No table is read or rewritten, no column added.
--- Safe to run twice: functions and triggers are replaced. Rollback: they stay, and an older version runs with them.
+-- Safe to run twice: functions and triggers are replaced (dropped and created: OR REPLACE for a trigger needs
+-- PostgreSQL 14; dropping one that is there makes reads wait too, one that is not there does not). Rollback: they stay, and an older version runs with them.
 
 SET LOCAL lock_timeout = '5s';
 
@@ -34,25 +35,32 @@ BEGIN
   RETURN NULL;
 END $$;
 
-CREATE OR REPLACE TRIGGER messages_status_final BEFORE UPDATE OF status ON messages FOR EACH ROW
+DROP TRIGGER IF EXISTS messages_status_final ON messages;
+CREATE TRIGGER messages_status_final BEFORE UPDATE OF status ON messages FOR EACH ROW
   WHEN (OLD.status IN ('complete', 'failed', 'cancelled') AND NEW.status NOT IN ('complete', 'failed', 'cancelled'))
   EXECUTE FUNCTION refuse_state_going_back('status');
-CREATE OR REPLACE TRIGGER runs_status_final BEFORE UPDATE OF status ON runs FOR EACH ROW
+DROP TRIGGER IF EXISTS runs_status_final ON runs;
+CREATE TRIGGER runs_status_final BEFORE UPDATE OF status ON runs FOR EACH ROW
   WHEN (OLD.status IN ('completed', 'failed', 'cancelled') AND NEW.status NOT IN ('completed', 'failed', 'cancelled'))
   EXECUTE FUNCTION refuse_state_going_back('status');
-CREATE OR REPLACE TRIGGER channel_inbound_state_final BEFORE UPDATE OF state ON channel_inbound FOR EACH ROW
+DROP TRIGGER IF EXISTS channel_inbound_state_final ON channel_inbound;
+CREATE TRIGGER channel_inbound_state_final BEFORE UPDATE OF state ON channel_inbound FOR EACH ROW
   WHEN (OLD.state IN ('asked', 'posted', 'late', 'told', 'paused', 'dropped') AND NEW.state NOT IN ('asked', 'posted', 'late', 'told', 'paused', 'dropped'))
   EXECUTE FUNCTION refuse_state_going_back('state');
 -- A text not delivered (failed) can be sent again by hand, so failed is not final here.
-CREATE OR REPLACE TRIGGER channel_outbound_state_final BEFORE UPDATE OF state ON channel_outbound FOR EACH ROW
+DROP TRIGGER IF EXISTS channel_outbound_state_final ON channel_outbound;
+CREATE TRIGGER channel_outbound_state_final BEFORE UPDATE OF state ON channel_outbound FOR EACH ROW
   WHEN (OLD.state IN ('sent', 'cancelled') AND NEW.state NOT IN ('sent', 'cancelled'))
   EXECUTE FUNCTION keep_final_state('state');
-CREATE OR REPLACE TRIGGER eval_runs_status_final BEFORE UPDATE OF status ON eval_runs FOR EACH ROW
+DROP TRIGGER IF EXISTS eval_runs_status_final ON eval_runs;
+CREATE TRIGGER eval_runs_status_final BEFORE UPDATE OF status ON eval_runs FOR EACH ROW
   WHEN (OLD.status IN ('completed', 'failed', 'cancelled') AND NEW.status NOT IN ('completed', 'failed', 'cancelled'))
   EXECUTE FUNCTION refuse_state_going_back('status');
-CREATE OR REPLACE TRIGGER topic_reports_status_final BEFORE UPDATE OF status ON topic_reports FOR EACH ROW
+DROP TRIGGER IF EXISTS topic_reports_status_final ON topic_reports;
+CREATE TRIGGER topic_reports_status_final BEFORE UPDATE OF status ON topic_reports FOR EACH ROW
   WHEN (OLD.status IN ('completed', 'failed') AND NEW.status NOT IN ('completed', 'failed'))
   EXECUTE FUNCTION refuse_state_going_back('status');
-CREATE OR REPLACE TRIGGER jobs_status_final BEFORE UPDATE OF status ON jobs FOR EACH ROW
+DROP TRIGGER IF EXISTS jobs_status_final ON jobs;
+CREATE TRIGGER jobs_status_final BEFORE UPDATE OF status ON jobs FOR EACH ROW
   WHEN (OLD.status IN ('succeeded', 'failed') AND NEW.status NOT IN ('succeeded', 'failed'))
   EXECUTE FUNCTION refuse_state_going_back('status');

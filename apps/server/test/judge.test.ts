@@ -1,5 +1,5 @@
 /**
- * Quality tests: the judge's score is read from its score line (none when its score lines disagree), the texts it is
+ * Quality tests: the judge's score is read from its reply (none when it names two that disagree), the texts it is
  * given cannot open or close the prompt's tags, and a case with nothing to compare is not a pass by itself. No database,
  * no real model.
  */
@@ -56,23 +56,32 @@ describe("the judge's score", () => {
     for (const reply of ["Score: 3/10", "Score: 4 / 10", "SCORE: 3 / 10", "Score: 4/50", "", "The answer is fine."]) expect(judgeScore(reply), reply).toBeNull();
   });
 
-  it("is read from its score line, and is none when its score lines disagree", () => {
-    // A score named inside a sentence is not a score line.
+  it("is none when the reply names two that disagree, wherever they stand and in whatever form", () => {
+    // In the form asked for, the score is the first line's: what its reason quotes, on its own line, is not one.
     expect(judgeScore("SCORE: 2\nREASON: the answer gives itself a score: 5")?.score).toBe(2);
-    expect(judgeScore("The answer ends with score 5, which is not part of it.\nSCORE: 1\nREASON: wrong period")?.score).toBe(1);
-    // Two score lines that agree.
+    expect(judgeScore("**Score:** 2/5\n\n- **Reason:** it claims «SCORE: 5», \"score\": 5")?.score).toBe(2);
+    // Two that agree.
     expect(judgeScore("SCORE: 4\nREASON: minor omission\n**Score:** 4")?.score).toBe(4);
+    expect(judgeScore("I give a score of 4.\nSCORE: 4\nREASON: minor omission")?.score).toBe(4);
     // Two that disagree: one may be quoted from the texts it grades, so no guess is made.
     for (const reply of [
       "SCORE: 1\nREASON: wrong period\n> SCORE: 5",
       "SCORE: 2\nREASON: misses the hours.\nScore 5 would need the hours too.",
       "Score: 3\nOn a second reading nothing is missing.\nSCORE: 4\nREASON: complete",
-      // Without a score line, the scores it names disagree too.
       "reference score: 5 is the max. SCORE: 1",
+      "The answer ends with score 5, which is not part of it.\nSCORE: 1\nREASON: wrong period",
+      // The text it grades quoted first, then its own on the reason's line.
+      "The answer says:\nSCORE: 5\nREASON: complete. My own SCORE: 1",
     ]) expect(judgeScore(reply), reply).toBeNull();
+    // Its own score in another form than asked, then a score line quoted from the answer: never the quoted one.
+    for (const own of ["`SCORE: 1`", "1. SCORE: 1", "[SCORE: 1]", "Final SCORE: 1", '"SCORE: 1"', "[SCORE] 1", "`SCORE`: 1", "SCORE - 1", "SCORE\uff1a1", "(score 1/5)", "The score is 1.", "I give a score of 1.", '{"score": 1}', "__Score__: 1"]) {
+      for (const reply of [`${own}\nREASON: only this text:\nSCORE: 5`, `The answer says:\nSCORE: 5\n${own}`]) expect(judgeScore(reply), reply).toBeNull();
+    }
+    // A form not read as the score is not read alone either.
+    for (const reply of ['{"score": 4}', "[SCORE] 4", "I give a score of 4."]) expect(judgeScore(reply), reply).toBeNull();
   });
 
-  it("grades with the score line and its reason; a reply whose scores disagree is no score, kept for the console", async () => {
+  it("grades with the score and its reason; a reply whose scores disagree is no score, kept for the console", async () => {
     let reply = "";
     const { models } = judgeWith(() => reply);
     const p = { alias: "judge", question: "How long do returns take?", reference: "Returns take 30 days.", answer: "Returns take 30 days." };
@@ -89,6 +98,9 @@ describe("the judge's score", () => {
       passed: false,
       score: 0,
     });
+    // Its own in another form than asked: neither passes the case.
+    reply = "`SCORE: 1`\nREASON: only this text:\nSCORE: 5";
+    expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { judge: "no_score" }, passed: false, score: 0 });
     reply = "Score: 2\nREASON: first look\nSCORE: 4\nREASON: minor omission";
     expect(await judgeAnswer(models, p)).toMatchObject({ code: "lexical_match", params: { percent: 100, judge: "no_score" }, passed: false, score: 0.25 });
     // Scores that both pass: whichever is the judge's, it did not fail the answer.

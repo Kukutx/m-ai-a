@@ -459,28 +459,25 @@ export function judgeAlias(models: ModelRegistry, alias: string): string {
 }
 
 /** A score, also in Markdown or out of 5: `SCORE: 4`, `**Score:** 4`, `Score = 4/5`. */
-const SCORE = /\bscore[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/gi;
-/** A score line: one that starts with the score, after Markdown's marks (`**`, `#`, `-`, `>`). */
-const SCORE_LINE = /^[\s>*_#-]*score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/i;
+const SCORE = /(?<![\p{L}\p{N}])score[\s*_:=#]{0,8}([1-5])(?:\s*\/\s*5(?!\d))?(?!\d|\s*\/)/giu;
+/** A score in any other form (`"score": 1`, `[SCORE] 1`, `score of 1`): never read as the score, only as another one. */
+const NAMED_SCORE = /(?<![\p{L}\p{N}])score(?:\s+(?:is|of))?[^\p{L}\p{N}]{0,8}([1-5])(?!\d|\s*\/(?!\s*5(?!\d)))/giu;
+/** The form the prompt asks for: the score first, then the reason, whose text (on its line) may quote another score. */
+const ASKED_FORM = /^([\s>*_#-]*score[\s*_:=#]{0,8}[1-5](?:\s*\/\s*5)?[\s>*_#.,;|-]*reason\W*?[:=])[^\n]*/iu;
 const REASON = /\breason\W*?[:=][\s*_]*(.+)/i;
 
-/** The scores a judge's reply gives, each with where it ends: those of its score lines; in a reply without one, those it names. */
+/** Every score a judge's reply names, wherever it stands, each with where it ends: the first one read, then the others. */
 function scoresIn(reply: string): { score: number; end: number }[] {
-  const found: { score: number; end: number }[] = [];
-  let at = 0;
-  for (const line of reply.split("\n")) {
-    const m = SCORE_LINE.exec(line);
-    if (m) found.push({ score: Number(m[1]), end: at + m[0].length });
-    at += line.length + 1;
-  }
-  if (!found.length) for (const m of reply.matchAll(SCORE)) found.push({ score: Number(m[1]), end: m.index + m[0].length });
-  return found;
+  const text = reply.replace(ASKED_FORM, "$1");
+  const all = (re: RegExp) => [...text.matchAll(re)].map((m) => ({ score: Number(m[1]), end: m.index + m[0].length }));
+  const read = all(SCORE);
+  return read.length ? [...read, ...all(NAMED_SCORE)] : [];
 }
 
 /**
- * The judge's score. Null when the reply gives no score, or different ones: the prompt asks for one score line, and a
- * reply that gives two may be quoting a score from the texts it grades (no guess is made). `end`: where the first score
- * line (or score) ends, for the reason after it.
+ * The judge's score. Null when the reply gives no score, or different ones: the prompt asks for one, and a reply that
+ * names two may be quoting one from the texts it grades (no guess is made). `end`: where the first score ends, for the
+ * reason after it.
  */
 export function judgeScore(reply: string): { score: number; end: number } | null {
   const found = scoresIn(reply);
@@ -523,7 +520,7 @@ export async function judgeAnswer(
   const m = out.text ? judgeScore(out.text) : null;
   if (m) {
     const score = (m.score - 1) / 4;
-    // The reason after the score line, else the first one.
+    // The reason after the score, else the first one.
     const reason = (REASON.exec(out.text!.slice(m.end)) ?? REASON.exec(out.text!))?.[1]?.replace(/[\s*_]+$/, "").trim() || null;
     return {
       name: "judge",
