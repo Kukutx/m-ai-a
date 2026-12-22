@@ -343,6 +343,41 @@ describe("a total only when nothing on the page can make it wrong", () => {
     expect(total(page(T11.replace("</table>", `<tfoot><tr><td colspan="2"><a href="/servizi/2"><img src="/next.svg" alt=""></a></td></tr></tfoot></table>`)))).toBeNull();
   });
 
+  it("states none beside another part that is no list-like table by the old measure, or a pager of plain numbers", () => {
+    const cases: Record<string, string> = {
+      // Two linked rows make a list, with a header or not, whatever the columns.
+      fewLinks: page(`${T11}${table(12, 6, cats3, "<th>Titolo</th><th>Esito</th>").replace(/<a href="\/servizi\/x\/s(1[3-6])">(Servizio \d+)<\/a>/g, "$2")}`),
+      noHead3Columns: page(`${T11}<table><tbody>${Array.from({ length: 6 }, (_, k) => `<tr><td><a href="/servizi/x/m${k}">Servizio M${k}</a></td><td>Tributi</td><td>Nota</td></tr>`).join("")}</tbody></table>`),
+      // A header and one linked row of two.
+      halfLinked: page(`${T11}<table><thead><tr><th>Documento</th><th>Formato</th><th>Data</th></tr></thead><tbody><tr><td><a href="/doc/1.pdf">Modulo 1</a></td><td>PDF</td><td>-</td></tr><tr><td>Modulo 2</td><td>-</td><td>-</td></tr></tbody></table>`),
+      ulPart: page(`<h2>A-L</h2>${T11}<h2>M-Z</h2><ul>${Array.from({ length: 6 }, (_, k) => `<li><a href="/servizi/x/m${k}">Servizio M${k}</a></li>`).join("")}</ul>`),
+      hiddenUlPart: page(`<div class="tab-content"><div class="tab-pane active">${T11}</div><div class="tab-pane" hidden><ul><li><a href="/servizi/x/m1">Servizio M1</a></li><li><a href="/servizi/x/m2">Servizio M2</a></li></ul></div></div>`),
+      templatePart: page(`${T11}<template>${table(12, 8)}</template>`),
+      spanPager: page(`${T11}<div class="pages"><span data-p="1">1</span><span data-p="2">2</span></div>`),
+      textPager: page(`${T11}<p>1 2 3 … 9</p>`),
+      liSpanPager: page(`${T11}<ul class="js-pages"><li><span>1</span></li><li><span>2</span></li></ul>`),
+    };
+    for (const [name, html] of Object.entries(cases)) expect(total(html), name).toBeNull();
+  });
+
+  it("reads a heading's count however long its words", () => {
+    expect(total(page(`<h2>${"Servizi comunali per cittadini e imprese ".repeat(8)}(57)</h2>${T11}`))).toBeNull();
+    expect(total(page(`<h2>${"<span>Servizi</span> ".repeat(60)}(57)</h2>${T11}`))).toBeNull();
+  });
+
+  it("keeps it beside what is no part of the list", () => {
+    // Italian "ha" is no Portuguese "há"; a row's own numbers are no pager; a small table in each row is the row's.
+    expect(total(page(`<p>Il comune ha 5 frazioni e ha 30 giorni per rispondere</p>${T11}`))).toBe("Totale: 11");
+    expect(total(page(table(1, 11, cats3, "<th>Atto</th><th>Anno</th>").replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, '<td><a href="/anni/2024">2024</a></td>').replace(/>Servizio (\d+)</g, ">$1<")))).toBe("Totale: 11");
+    expect(total(page(T11.replace(/<td>(Tributi|Anagrafe|Ambiente)<\/td>/g, "<td>$1<table><tr><td>Tel</td><td>06 1</td></tr></table></td>")))).toBe("Totale: 11");
+    // A layout table around it, one linked box of one column, menus, the page's foot, cards that are no list.
+    expect(total(page(`<table><tr><td>${T11}</td></tr></table>`))).toBe("Totale: 11");
+    expect(total(page(`${T11}<table><tr><td><a href="/contatti">Contatti dell'ufficio</a></td></tr></table>`))).toBe("Totale: 11");
+    expect(total(page(`<nav aria-label="breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/servizi">Servizi</a></li></ol></nav>${T11}<footer><ul><li><a href="/privacy">Privacy</a></li><li><a href="/note-legali">Note legali</a></li></ul></footer>`))).toBe("Totale: 11");
+    expect(total(page(`<div class="card-wrapper">${Array.from({ length: 3 }, (_, k) => `<div class="card"><a href="/servizi/x/s${k + 1}">Servizio ${k + 1}</a></div>`).join("")}</div>${T11}`))).toBe("Totale: 11");
+    expect(total(page(`${T11}<p>Piano <span>1</span>, stanza <span>2</span></p>`))).toBe("Totale: 11");
+  });
+
   it("still states it when nothing on the page can make it wrong", () => {
     expect(total(page(T11))).toBe("Totale: 11");
     for (const [lang, line] of [["en", "Total: 11"], ["de", "Gesamt: 11"], ["ro", "Număr de elemente: 11"], ["zh", "合计: 11"]]) expect(total(page(T11, lang)), lang).toBe(line);

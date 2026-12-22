@@ -211,8 +211,10 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const stated = totals ? statedCounts(root) : [];
   const lang = root.querySelector("html")?.getAttribute("lang") ?? undefined;
   const main = contentRoot(root, html);
-  // Every table of the content, those in hidden tab or accordion panels too (they go with DROP below).
-  const allTables = totals ? main.querySelectorAll("table").filter((t) => !t.closest("template, script, noscript")) : [];
+  // Every table of the content, those in hidden tab or accordion panels or a script's template too (DROP removes them
+  // below), and every list of links with the elements around it (a hidden one is cut off from them by DROP).
+  const allTables = totals ? main.querySelectorAll("table") : [];
+  const allLists = totals ? main.querySelectorAll("ul, ol").filter((l) => linkedItems(l) >= 2 && !l.closest(NOT_CONTENT)).map((l) => ({ list: l, around: outer(l) })) : [];
   removeAll(selectInside(main, DROP));
   dropPageIndexes(main, baseUrl);
   // One list split into several tables (A-L and M-Z, one a year, one a tab): any other table of the content with the
@@ -222,6 +224,8 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   if (totals) {
     const listed = main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null);
     if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && listLike(o))))) totals = false;
+    // A list of links beside it (the rest as "M-Z" items, cards in a list) may be another part too.
+    if (listed.some((t) => { const r = region(t, main); return allLists.some((l) => !l.around.includes(t) && l.around.includes(r)); })) totals = false;
   }
   const out = new Written();
   walk(main, out, { ...ctx, lang, totals, stated });
@@ -742,7 +746,7 @@ const STATED_COUNT = new RegExp(
     // "Totale: 57", "Totale servizi: 57", "Numero di servizi: 57", "合计：57" (not an amount: "Totale: 16,00 €").
     String.raw`(?<![\p{L}])(?:(?:totale|totali|total|gesamt|insgesamt|totaal|ukupno|skupaj|gjithsej|всього|усього|合计|总计|合計|総計)(?:\s+\p{L}+)?|(?:numero|número|nombre|number|anzahl|numărul|število|numri|кількість)\s+(?:\p{L}+\s+)?\p{L}+)\s*[:：]?\s*(\d{1,6})(?![\p{N}]|[.,]\d|\s*(?:€|\$|£|%|eur(?:o|os)?(?![\p{L}])))`,
     // "Ci sono 57 servizi", "There are 57", "Es gibt 57", "Il y a 57", "Hay 57", "Se encontraron 57", "Elenco dei 57 servizi".
-    String.raw`(?<![\p{L}])(?:sono|there\s+are|es\s+gibt|il\s+y\s+a|hay|se\s+encontraron|existem|h[áa]|exist[ăa]|(?:elenco|lista|list)\s+(?:de[il]|degli|delle|of|of\s+the|de|des|der|die))\s+(\d{1,6})(?![\p{N}]|[.,]\d)`,
+    String.raw`(?<![\p{L}])(?:sono|there\s+are|es\s+gibt|il\s+y\s+a|hay|se\s+encontraron|existem|há|exist[ăa]|(?:elenco|lista|list)\s+(?:de[il]|degli|delle|of|of\s+the|de|des|der|die))\s+(\d{1,6})(?![\p{N}]|[.,]\d)`,
     // "共57项", "57 services".
     String.raw`共\s*(\d{1,6})\s*[项條条个個件]|(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:servizi|services|servicios|serviços|dienstleistungen|dienste|servicii|storitev|shërbime|послуг)(?![\p{L}])`,
   ].join("|"),
@@ -761,20 +765,17 @@ function visibleText(root: HTMLElement): string {
   return plain(out.join(" "));
 }
 
-/** INLINE_WORDS_MAX characters at most of an element's words, its inline parts included; null when it holds more. */
-const INLINE_WORDS_MAX = 200;
-function inlineWords(el: HTMLElement): string | null {
+/** An element's words, those of its inline parts (three deep) included: no block in it, so no heading left open. */
+function inlineWords(el: HTMLElement): string {
   let out = "";
-  let nodes = 0;
   const visit = (n: Node, depth: number): boolean => {
-    if (++nodes > 50 || out.length > INLINE_WORDS_MAX) return false;
     if (n.nodeType === NodeType.TEXT_NODE) out += n.text;
     else if (n.nodeType === NodeType.ELEMENT_NODE && depth < 3 && /^(span|small|strong|b|em|i|a|sup|abbr|mark)$/i.test((n as HTMLElement).tagName ?? "")) {
       for (const c of n.childNodes) if (!visit(c, depth + 1)) return false;
     } else out += " ";
     return true;
   };
-  for (const c of el.childNodes) if (!visit(c, 0)) return null;
+  for (const c of el.childNodes) visit(c, 0);
   return plain(out);
 }
 
@@ -790,10 +791,10 @@ export function statedCounts(root: HTMLElement): number[] {
   // (46)". Its own words and those of its inline parts only, a few: a heading left open holds the rest of the page.
   for (const h of root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=tab]")) {
     const words = inlineWords(h);
-    const m = words === null ? null : /\((\d{1,6})\)$/u.exec(words);
+    const m = /\((\d{1,6})\)$/u.exec(words);
     // A badge: the last part, an inline element of a number only ("Bandi 2026" as text is no count).
     const last = h.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE || n.text.trim()).at(-1);
-    const badge = last && last.nodeType === NodeType.ELEMENT_NODE && /^(span|small|strong|b|em|sup|mark)$/i.test((last as HTMLElement).tagName) ? /^\(?(\d{1,6})\)?$/u.exec(inlineWords(last as HTMLElement) ?? "") : null;
+    const badge = last && last.nodeType === NodeType.ELEMENT_NODE && /^(span|small|strong|b|em|sup|mark)$/i.test((last as HTMLElement).tagName) ? /^\(?(\d{1,6})\)?$/u.exec(inlineWords(last as HTMLElement)) : null;
     if (m) counts.push(Number(m[1]));
     else if (badge) counts.push(Number(badge[1]));
   }
@@ -805,6 +806,26 @@ function inBodyRow(el: HTMLElement): boolean {
   const row = el.closest("tr");
   const part = (row?.parentNode as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
   return !!row && part !== "thead" && part !== "tfoot";
+}
+
+/** Small numbers one after another as an element's plain words ("1 2 3", "<span>1</span><span>2</span>"). */
+function numberRun(el: HTMLElement): boolean {
+  const kids = el.childNodes;
+  if (kids.length > 40) return false;
+  const words: string[] = [];
+  for (const c of kids) {
+    if (c.nodeType === NodeType.ELEMENT_NODE) {
+      // A child of plain words, or of a few such parts ("<li><span>2</span></li>").
+      const inner = c.childNodes.filter((g) => g.nodeType === NodeType.ELEMENT_NODE);
+      if (inner.length > 3 || inner.some((g) => g.childNodes.some((x) => x.nodeType === NodeType.ELEMENT_NODE))) return false;
+    }
+    words.push(plain(c.text));
+    // A few short words only: page numbers are.
+    if (words.at(-1)!.length > 40 || words.length > 40) return false;
+  }
+  const nums = words.join(" ").split(/\s+/).filter((w) => w && !/^[«»‹›<>←→…|·.-]+$/u.test(w));
+  if (nums.length < 2 || !nums.every((w) => /^\d{1,3}$/u.test(w))) return false;
+  return nums.some((w, i) => i > 0 && Number(w) === Number(nums[i - 1]) + 1);
 }
 
 /** Whether an element is in a carousel (by its or an outer element's class, or a label that says slide). */
@@ -838,6 +859,11 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   const path = page.pathname.replace(/\/+$/, "");
   /** Page numbers to click, by the element around them: two in one are a pager's run. */
   const numbers = new Map<HTMLElement | null, number>();
+  const heads = new Map<HTMLElement | null, boolean>();
+  const headed = (table: HTMLElement | null) => {
+    if (!heads.has(table)) heads.set(table, !!table && !!tableHead(table).names.replace(/\|/g, ""));
+    return heads.get(table)!;
+  };
   for (const el of root.querySelectorAll("*")) {
     const tag = el.tagName.toLowerCase();
     const attr = (name: string) => el.getAttribute(name) ?? "";
@@ -853,7 +879,11 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
       if (/pag|seite/i.test(`${attr("name")} ${attr("id")} ${attr("class")} ${attr("aria-label")}`) || (options.filter((o) => /^\d{1,3}$/.test(o)).length >= 2 && options.filter((o) => /^\d{1,3}$/.test(o)).length * 2 >= options.length)) return false;
     }
     const current = /^(page|true)$/i.test(attr("aria-current"));
-    if (!control && !current) continue;
+    // Page numbers as plain text side by side ("1 2 3", a script's pager of spans).
+    if (!control && !current) {
+      if (numberRun(el) && !inBodyRow(el) && !el.closest("sup") && !inCarousel(el)) return false;
+      continue;
+    }
     const text = plain(tag === "input" ? attr("value") : el.text);
     const label = plain(attr("aria-label") || attr("title"));
     if (control && (MORE_WORDS.test(text) || MORE_WORDS.test(label))) return false;
@@ -886,6 +916,8 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
     if (control && /^(?:\d{1,3}|(?:19|20)\d\d)$/u.test(text) && !inBodyRow(el)) return false;
     // Two page numbers in one element are a pager's run, in a table's row too (a layout table).
     const around = el.closest("tr, ul, ol, nav, p, div, section, footer, header, aside, form");
+    // Not the numbers of a list's own row ("Atto 12", "2024"): a body row of a table with a header.
+    if (around && /^tr$/i.test(around.tagName) && inBodyRow(el) && headed(around.closest("table"))) continue;
     const seen = (numbers.get(around) ?? 0) + 1;
     if (seen >= 2) return false;
     numbers.set(around, seen);
@@ -926,18 +958,46 @@ function tableHead(table: HTMLElement): { names: string; width: number } {
   return { names: head ? cellsOf(head).map((c) => plain(c.text).toLowerCase()).join("|") : "", width: Math.max(0, ...rows.map((r) => cellsOf(r).length)) };
 }
 
+/** Where lists of links are no part of the content: menus, the page's head and foot, sidebars, forms. */
+const NOT_CONTENT = "template, noscript, nav, footer, header, aside, form, [role=navigation], [role=menu], [role=menubar], [role=toolbar], [role=banner], [role=contentinfo], [role=complementary], [role=search], [role=form]";
+
+/** The items of a list with a link to a page (not "#", mail, phone or a script) in it, two levels deep at most. */
+function linkedItems(list: HTMLElement): number {
+  const links = (el: HTMLElement, depth: number): boolean =>
+    el.childNodes.some((n) => {
+      if (n.nodeType !== NodeType.ELEMENT_NODE) return false;
+      const c = n as HTMLElement;
+      if (/^a$/i.test(c.tagName)) return !/^\s*(#|mailto:|tel:|javascript:|$)/i.test(c.getAttribute("href") ?? "#");
+      return depth < 2 && !/^(ul|ol)$/i.test(c.tagName) && links(c, depth + 1);
+    });
+  return list.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE && /^li$/i.test((n as HTMLElement).tagName) && links(n as HTMLElement, 0)).length;
+}
+
+/** The elements around one, innermost first. */
+function outer(el: HTMLElement): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (let e = el.parentNode as HTMLElement | null; e; e = e.parentNode as HTMLElement | null) out.push(e);
+  return out;
+}
+
+/** The part of the content a table is in: the first element around it that holds something else too. */
+function region(table: HTMLElement, main: HTMLElement): HTMLElement {
+  let r = table.parentNode as HTMLElement | null;
+  while (r && r !== main && r.parentNode && r.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE).length === 1) r = r.parentNode as HTMLElement;
+  return r ?? main;
+}
+
 /** Whether `inner` is inside `outer`. */
 function nestedIn(inner: HTMLElement, outer: HTMLElement): boolean {
   for (let e = inner.parentNode as HTMLElement | null; e; e = e.parentNode as HTMLElement | null) if (e === outer) return true;
   return false;
 }
 
-/** A table that lists things: a header row and a link to a page in most of its other rows, however many. */
+/** A table that lists things: two rows or more that link to a page, or a header row and a link in most other rows. */
 function listLike(table: HTMLElement): boolean {
-  if (!tableHead(table).names.replace(/\|/g, "")) return false;
   const rows = table.querySelectorAll("tr").filter((tr) => tr.closest("table") === table && tr.querySelector("td"));
   const linked = rows.filter((tr) => tr.querySelectorAll("a[href]").some((a) => a.closest("table") === table && !/^\s*(#|mailto:|tel:|javascript:)/i.test(a.getAttribute("href")!)));
-  return linked.length > 0 && linked.length * 2 >= rows.length;
+  return linked.length >= 2 || (linked.length > 0 && linked.length * 2 >= rows.length && !!tableHead(table).names.replace(/\|/g, ""));
 }
 
 /** Whether `other` is another part of the list `table` is: the same column names, or none named and as many columns. */
