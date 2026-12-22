@@ -110,11 +110,11 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
   };
   return (
     <Dialog open onOpenChange={(open) => open || close()}>
-      <DialogContent>
+      {/* The whole screen on a phone, as the window that writes the answer beside it: at large text every field and hint
+          is in sight above the footer as it opens. */}
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Add to a test set")}</DialogTitle>
-          {/* Three lines on a phone at large text, not four: with the field's short label, every field and hint is in
-              sight above the footer as the window opens. */}
           <DialogDescription>{t("Each run of the test set asks the question again and checks the answer.")}</DialogDescription>
         </DialogHeader>
         {suites.isPending ? (
@@ -221,7 +221,7 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
   };
   return (
     <Dialog open onOpenChange={(open) => open || close()}>
-      <DialogContent>
+      <DialogContent size="reader" className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("Add to suggested questions")}</DialogTitle>
           {/* Where the question goes; the language only when there is one to choose. What saving does to the text is

@@ -1,6 +1,6 @@
 // The actions of a row in Conversations and Insights (the new console, preview at /console/, e2e/preview.js;
 // shell/IconTip.tsx): one drawn as an icon says its name on hover and on keyboard focus and has it for a screen reader,
-// is as tall as the button beside it, and answers a finger 44 px around it that reaches no neighbour. The main action
+// is as tall as the button beside it, and has 44 px of its own for a finger, none of them a neighbour's. The main action
 // keeps its word at every size, and Delete is a word at the end of its menu.
 import { devices } from "@playwright/test";
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
@@ -103,24 +103,30 @@ for (const text of [1, 1.25]) {
       ["conversations", `Altre azioni per ${QUESTION}`],
       ["insights", `Aggiungi a una serie di test: ${QUESTION}`],
     ])
-      test(`${id}: a finger 21 px from the icon's middle reaches it, and the button beside it keeps its own`, async ({ page, request, baseURL }) => {
+      test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its own to 1 px outside it`, async ({ page, request, baseURL }) => {
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await open(page, request, baseURL, id);
         const icon = page.getByRole("button", { name, exact: true });
         await icon.scrollIntoViewIfNeeded();
         await expect(icon).toHaveText("");
-        const reached = await icon.evaluate((el) => {
+        const own = await icon.evaluate((el) => {
           const r = el.getBoundingClientRect();
           const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-          return [[0, -21], [0, 21], [-21, 0], [21, 0]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
+          const reach = (dx, dy) => {
+            let n = 0;
+            while (el.contains(document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)))) n++;
+            return n;
+          };
+          return { across: reach(-1, 0) + reach(1, 0) + 1, down: reach(0, -1) + reach(0, 1) + 1 };
         });
-        expect(reached).toEqual([true, true, true, true]);
+        expect(own.across, JSON.stringify(own)).toBeGreaterThanOrEqual(43);
+        expect(own.down, JSON.stringify(own)).toBeGreaterThanOrEqual(43);
         const beside = await icon.evaluate((el) =>
           [...(el.parentElement?.querySelectorAll("button") ?? [])]
             .filter((b) => b !== el)
             .map((b) => {
               const r = b.getBoundingClientRect();
-              return [[r.left + 1, r.top + r.height / 2], [r.right - 1, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1], [r.left + r.width / 2, r.bottom - 1]].every(([x, y]) => b.contains(document.elementFromPoint(x, y)));
+              return [[r.left - 1, r.top + r.height / 2], [r.right + 1, r.top + r.height / 2], [r.left + r.width / 2, r.top - 1], [r.left + r.width / 2, r.bottom + 1]].every(([x, y]) => b.contains(document.elementFromPoint(x, y)));
             }),
         );
         expect(beside).toEqual(beside.map(() => true));
