@@ -62,6 +62,15 @@ export const ACROSS = /* css */ `
 .ga-panel.ga-short:not(.ga-inline) .ga-wait-more{display:none}
 .ga-panel.ga-short:not(.ga-inline) :is(.ga-wait-text,.ga-banner-text){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ga-panel.ga-short:not(.ga-inline) .ga-wait .ga-link-btn{min-height:28px}
+/* On a window that low too (a landscape phone; 1.0.56): the name on one line, the subtitle after it where it fits whole,
+   else not shown (it wraps onto a second line, which is hidden), and less room around the button and the message box. At
+   200 % text the header's two lines left the waiting line a sliver at 170px, and the conversation as little at 200px. */
+@media (max-height:480px){
+  .ga-panel.ga-short:not(.ga-inline) .ga-title-text{flex-flow:wrap;align-items:baseline;gap:0 10px;max-height:calc(var(--ga-fs-title) * 1.25);overflow:hidden}
+  .ga-panel.ga-short:not(.ga-inline) .ga-title h2{-webkit-line-clamp:1}
+  .ga-panel.ga-short:not(.ga-inline) .ga-composer{padding-block:2px}
+  .ga-panel.ga-short:not(.ga-inline) .ga-wait .ga-link-btn{padding-block:0}
+}
 @supports selector(:has(a)){.ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
   .ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
