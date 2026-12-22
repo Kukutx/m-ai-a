@@ -28,6 +28,8 @@ export interface Column<T> {
   numeric?: boolean;
   /** A value of several parts or lines: on phones it sits under its label, not beside it. */
   stack?: boolean;
+  /** A value of any number of parts (what needs a look): under its row it has a line of its own, as wide as the row. */
+  line?: boolean;
   /** Left out on phones, where opening the row's subject says it. */
   wide?: boolean;
   /** The row's menu («⋯»): at the row's end, without a heading in sight. */
@@ -42,8 +44,11 @@ export interface Column<T> {
 
 /** Without a heading in sight, a corner column's cells end where the row does. */
 const CORNER = "w-px text-end";
-/** Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card. */
-const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:whitespace-normal";
+/**
+ * Where a value has a line of its own, under its row or on a phone, a long badge wraps instead of leaving its card: a
+ * rounded box then, whose corners leave its words whole.
+ */
+const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:rounded-lg [&_[data-slot=badge]]:whitespace-normal";
 
 /** Beside or under its label, a figure of two lines starts where the label's value does, not at the right. */
 const START = "[&>.items-end]:items-start";
@@ -200,7 +205,7 @@ export function DataTable<T>({
                         {/* Its own words never widen the columns above it (contain); every row has the same places. */}
                         <dl className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(--spacing(56),100%),1fr))] gap-x-5 gap-y-1 [contain:inline-size]", WRAPS)}>
                           {facts.filter((f) => moved.has(f)).map((f) => (
-                            <div key={f.head} className="flex min-w-0 gap-1.5">
+                            <div key={f.head} className={cn("flex min-w-0 gap-1.5", f.line && "col-span-full")}>
                               <dt className="shrink-0 text-muted-foreground">{f.head}</dt>
                               <dd className={cn("min-w-0", START)}>{f.cell(r)}</dd>
                             </div>

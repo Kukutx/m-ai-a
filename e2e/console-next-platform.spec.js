@@ -447,6 +447,48 @@ test.describe("the provider console's customers", () => {
     expect(Object.values(customers.starts).every((n) => n === 1), JSON.stringify(customers.starts)).toBe(true);
   });
 
+  test("with larger text the list keeps each value by its label and inside its row, on computers and on a phone", async ({ page }) => {
+    const text = await page.context().newCDPSession(page);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    for (const width of [1366, 1526]) {
+      await page.setViewportSize({ width, height: 768 });
+      await go(page, "/console/platform?view=list");
+      await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
+      const seen = await page.locator("main table").first().evaluate((table) => {
+        const lines = (el) => {
+          const words = document.createRange();
+          words.selectNodeContents(el);
+          return new Set([...words.getClientRects()].filter((r) => r.width > 2).map((r) => Math.round(r.top))).size;
+        };
+        const far = [...table.querySelectorAll("dl > div")]
+          .map((pair) => [...pair.children].map((el) => el.getBoundingClientRect()))
+          .filter(([label, value]) => value.left - label.right > 12 && value.top < label.bottom).length;
+        const tall = [...table.querySelectorAll("[data-slot=badge]")].filter((badge) => lines(badge) > 1).map((badge) => badge.textContent);
+        return { under: table.querySelectorAll("dl > div").length, far, tall, scrolls: table.parentElement.scrollWidth - table.parentElement.clientWidth };
+      });
+      expect(seen, `${width} px`).toEqual({ under: expect.any(Number), far: 0, tall: [], scrolls: 0 });
+      expect(seen.under, "values under the rows").toBeGreaterThan(0);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    const rows = page.getByRole("list", { name: /^(Customers|Clienti)$/ }).locator(":scope > li");
+    await expect(rows.first()).toBeVisible();
+    const outside = () =>
+      rows.evaluateAll((items) =>
+        items.flatMap((li) => {
+          const row = li.getBoundingClientRect();
+          const edge = Math.min(row.right, document.documentElement.clientWidth);
+          return [li, ...li.querySelectorAll("*")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1 && (el.getBoundingClientRect().right > edge + 1 || el.getBoundingClientRect().left < row.left - 1)).map((el) => el.textContent.trim());
+        }),
+      );
+    expect(await outside(), "closed").toEqual([]);
+    for (const opener of await rows.locator("button[aria-expanded]").all()) await opener.click();
+    expect(await outside(), "open").toEqual([]);
+  });
+
   test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
     // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
     await page.setViewportSize({ width: 390, height: 420 });
