@@ -268,6 +268,10 @@ describe("quotes and the glossary", () => {
     // They give nothing: the glossary's passage with its term in its heading is quoted, not one with it in its text only.
     const elsewhere = passage("Certificates", "Ask the municipality.", { glossary: true, equivalents: municipality });
     expect(quotablePassages([elsewhere, found], { query: "registry", floor: 0.25 }).map((p) => p.title)).toEqual(["Municipality office"]);
+    // Nor one quotable by the question's other words alone: without its term in its title or heading it may be another service's page.
+    const another = passage("Certificate cost", "Pay at the municipality.", { glossary: true, equivalents: municipality });
+    expect(quotablePassages([another], { query: "certificate cost registry", floor: 0.25 })).toEqual([]);
+    expect(quotablePassages([{ ...another, title: "Municipality certificate cost", heading: "Municipality certificate cost" }], { query: "certificate cost registry", floor: 0.25 })).toHaveLength(1);
   });
 
   it("never quotes a verified answer only the glossary found alone", async () => {
@@ -652,6 +656,16 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     ]);
     expect((await t.save([group(["civil records", "registry office"])])).status).toBe(200);
     expect(marked(await find(t.tenantId, "civil records telephone"))).toEqual(["Civil records", "+Registry office contacts"]);
+  });
+
+  it("adds no page that holds fewer than half the question's other words, even with places free", async () => {
+    const t = await tenant([
+      { title: "Passport renewal", content: "Passport renewal: the fee and the deadline are on the national portal." },
+      { title: "Municipality office parking", content: "Municipality office: the parking fee at the town hall." },
+    ]);
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    // Through the glossary the parking page covers the question (the office and «fee»), but holds one of its four other words.
+    expect(marked(await find(t.tenantId, "registry passport renewal fee deadline"))).toEqual(["Passport renewal"]);
   });
 
   it("moves a page up by its terms only without a ranking by meaning: after a reranker's it stays where the reranker put it", async () => {
