@@ -702,7 +702,7 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       for (const [how, asks, body] of [
         ["No or Delete", "handoff", {}],
         ["Stop keeping", "handoff", {}],
-        ["No or Delete", "contact", { email: "visitor@example.org" }],
+        ["No or Delete", "handoff/contact", { email: "visitor@example.org" }],
       ] as const) {
         const { v, id, other } = await twoTabs();
         const owner = await ownerOf(v.anonymousId);

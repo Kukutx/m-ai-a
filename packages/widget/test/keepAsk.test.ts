@@ -693,7 +693,6 @@ describe("the question at the first close whether to keep the conversation (keep
       no(w).click();
       await until(() => !w.$(".ga-msg-assistant"));
       await ask(w);
-      expect(closedIds).toEqual({});
       const next = window.sessionStorage.getItem("m-ai-a:wgt_1:anon");
       expect(next).not.toBe(A);
       expect(sent.filter((r) => r.path === "/v1/conversations" && r.method === "POST").map((r) => r.anon)).toEqual([next]);

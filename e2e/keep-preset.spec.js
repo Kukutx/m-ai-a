@@ -289,6 +289,7 @@ for (const choice of ["No", "Sì, conserva"])
       await expect(panel2.locator(".ga-greet")).toBeVisible();
       await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
       await history(panel2);
+      await expect(panel2.locator(".ga-history .ga-empty")).toHaveText("Ancora nessuna conversazione.");
       await expect(panel2.locator(".ga-history-open")).toHaveCount(0);
       await daysOver(id);
       expect(await reaches(request, w.id, anon)).toBe("identity_ended");
