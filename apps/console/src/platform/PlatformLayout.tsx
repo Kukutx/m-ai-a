@@ -235,7 +235,7 @@ function OperatorMenu({ platform }: { platform: PlatformMe }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <AccountDetails name={label} email={platform.email} role={role} />
+              <AccountDetails name={label} email={platform.email} />
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>

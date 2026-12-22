@@ -266,8 +266,7 @@ function render(error) {
           { class: "account" },
           h(
             "summary",
-            // Both lines are cut at the card's edge: the whole of them in its tip and in the card's menu, the e-mail beside
-            // a person's name.
+            // The card grows with a long name or role; its tip has the e-mail beside a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
             h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
@@ -276,8 +275,6 @@ function render(error) {
           h(
             "div",
             { class: "account-menu" },
-            // Who is signed in, whole: the card shows a line of each.
-            h("div", { class: "account-who" }, h("div", { class: "strong", text: who }), !isKey && me.email && me.email !== who ? h("div", { text: me.email }) : null, h("div", { text: role }), org ? h("div", { dir: "auto", text: org }) : null),
             organizations(),
             field(tx("Language"), langSelect()),
             field(tx("Theme"), themeSelect()),

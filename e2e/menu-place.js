@@ -116,6 +116,34 @@ export async function expectScrollsWhole(page, where) {
   await expect(side).not.toHaveAttribute("data-more");
 }
 
+/**
+ * The account card with a 40-character name and the longest role: whole, on as many lines as they take, inside the card;
+ * with short words it keeps its height, 51 to 53 px. The long words stay for what the test measures next.
+ */
+export async function expectCardWhole(page, where, { label }) {
+  const seen = await page.locator(where.card).evaluate((card, [name, role]) => {
+    const [first, second] = card.querySelectorAll(".who-text > span, [data-slot=avatar] ~ span > span");
+    const read = () => {
+      const c = card.getBoundingClientRect();
+      const cut = [first, second].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || r.left < c.left || r.right > c.right || r.top < c.top || r.bottom > c.bottom;
+      });
+      return { height: c.height, cut: cut.map((el) => el.textContent) };
+    };
+    [first.textContent, second.textContent] = ["Sam", "Owner"];
+    const short = read();
+    [first.textContent, second.textContent] = [name, role];
+    const long = read();
+    return { short, long };
+  }, ["Maria Example Long-Surname Of-The-Office", "Proprietario della piattaforma"]);
+  expect(seen.short.cut, label).toEqual([]);
+  expect(seen.short.height, label).toBeGreaterThan(50);
+  expect(seen.short.height, label).toBeLessThan(54);
+  expect(seen.long.cut, label).toEqual([]);
+  expect(seen.long.height, label).toBeGreaterThan(seen.short.height + 10);
+}
+
 /** The entries' names, and where each starts below the first, in whole pixels. */
 export const entryPlaces = (page, { entries }) =>
   page.locator(entries).evaluateAll((els) => {

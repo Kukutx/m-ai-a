@@ -82,8 +82,8 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
 .who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
-/* A long e-mail or name stays on one line, cut with an ellipsis; the whole of it is in the title and read out. */
-.who .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A long name, e-mail or role goes on to the next line: the card grows, nothing is cut. */
+.who .name{font-weight:600;overflow-wrap:anywhere}
 /* Signed in with a key: a key in the circle, not a letter. */
 .who .avatar .icon,.account[open] .who .avatar .icon{margin:0;color:inherit;transform:none}
 .who .role{font-size:.75rem;color:var(--muted)}

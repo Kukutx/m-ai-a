@@ -196,7 +196,7 @@ function AccountMenu({ me }: { me: Me }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>
-              <AccountDetails name={label} email={me.email} role={role} place={place} />
+              <AccountDetails name={label} email={me.email} />
             </DropdownMenuLabel>
             {!key ? (
               <>

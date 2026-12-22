@@ -43,10 +43,7 @@
 .account>.who{padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow-xs)}
 .account>.who:hover,.account[open]>.who{background:var(--panel);border-color:var(--border-strong)}
 .account>.who .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
-/* Who is signed in and as what, a line each, cut at the end (the whole text is in the card's tip and in its menu). */
-.account>.who .role{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.account-who{padding-bottom:var(--space-2);border-bottom:1px solid var(--border);font-size:var(--text-xs);color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
-.account-who>.strong{font-size:.8125rem;font-weight:600;color:var(--fg)}
+.account>.who .role{overflow-wrap:anywhere}
 
 /* ---------------------------------------------------------------- page header: slim, it stays at the top while the
    page scrolls, with a line under it once something passes beneath. */

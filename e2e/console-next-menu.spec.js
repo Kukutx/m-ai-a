@@ -2,8 +2,8 @@
 // same places; a landmark of its own whose lists have their group's name; names that wrap; a drawer that opens on the page
 // open now.
 import AxeBuilder from "@axe-core/playwright";
-import { clearSignInLimits, expect, expectAccessible, seed, signIn as signInClassic, test } from "./helpers.js";
-import { APP, CLASSIC, entryPlaces, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
+import { APP, CLASSIC, entryPlaces, expectCardWhole, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -47,6 +47,23 @@ for (const frame of [true, false]) {
     await expectAccessible(page, { include: '[data-slot="sidebar"]' });
   });
 }
+
+test("the account card shows a long name and role whole, and stays in sight with them", async ({ page, request }) => {
+  for (const frame of [false, true]) {
+    await setFrame(request, frame);
+    await page.setViewportSize({ width: 1526, height: 780 });
+    await signIn(page);
+    await longPage(page, APP);
+    await expectCardWhole(page, APP, { label: `frame ${frame}` });
+    for (const [width, height] of [[1526, 780], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      await expectOnePiece(page, APP, { fits: true, label: `${width}x${height}, a long name and role` });
+    }
+    await page.setViewportSize({ width: 1093, height: 614 });
+    await expectScrollsWhole(page, APP);
+    await clearSignInLimits(preview.database);
+  }
+});
 
 test("both consoles have one menu: the same pages, in the same places", async ({ page, request }) => {
   await setFrame(request, false);
@@ -113,6 +130,7 @@ test.describe("on a phone", () => {
     await expect(drawer.getByRole("link", { name: "Overview" })).toBeFocused();
     const rows = await drawer.locator('[data-slot="sidebar-menu-button"]').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
+    await expectCardWhole(page, { ...APP, card: `[role="dialog"] ${APP.card}` }, { label: "phone" });
     await expectAccessible(page, { include: '[role="dialog"]' });
   });
 });

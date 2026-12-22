@@ -1,8 +1,8 @@
 // The classic console's side menu (1.0.56): the pages, Help and the account in one piece. Beside a long page it moves with
 // it, then stays, down to the window's bottom, with the frame on and off; nothing in it scrolls by itself unless the window
-// is shorter than the menu, and then the whole of it does. The account card says in its menu what its two lines cut.
+// is shorter than the menu, and then the whole of it does. The account card grows with a long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { CLASSIC, expectCardWhole, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -48,31 +48,49 @@ test("a page's entry below a short window's edge comes into sight in the menu, a
   expect(seen).toEqual({ page: 0, inMenu: true });
 });
 
-test("the account card keeps two lines, and its menu says the whole of them", async ({ page, request }) => {
+test("the account card shows a long name and role whole, and stays in sight with them", async ({ page, request }) => {
+  for (const frame of [false, true]) {
+    await setFrame(request, frame);
+    await page.setViewportSize({ width: 1526, height: 780 });
+    await signIn(page);
+    await longPage(page, CLASSIC);
+    await expectCardWhole(page, CLASSIC, { label: `frame ${frame}` });
+    for (const [width, height] of [[1526, 780], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      await expectOnePiece(page, CLASSIC, { fits: true, label: `${width}x${height}, a long name and role` });
+    }
+    await page.setViewportSize({ width: 1093, height: 614 });
+    await expectScrollsWhole(page, CLASSIC);
+  }
+});
+
+test("in the account's menu everything starts on one line down its side, and nothing goes past it", async ({ page, request }) => {
   await setFrame(request, false);
-  const organization = "Example office with a name longer than the card";
-  const had = (await (await request.get("/v1/admin/settings", { headers: { authorization: `Bearer ${seed().adminKey}` } })).json()).brand?.name ?? null;
-  await signInAs(page, "admin");
-  const card = page.locator(CLASSIC.card);
-  const who = page.locator(".account-who");
-  await expect(card.locator(".name")).toHaveText("Admin Example");
-  await expect(who).toBeHidden();
-  // A role line longer than the card is cut there, on one line.
-  await card.locator(".role").evaluate((el, text) => (el.textContent = `Administrator · ${text}`), organization);
-  const role = await card.locator(".role").evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)) }));
-  expect(role).toEqual({ cut: true, lines: 1 });
-  await card.click();
-  await expect(who).toBeVisible();
-  await expect(who).toContainText("Admin Example");
-  await expect(who).toContainText("Administrator");
-  await expect(who).toContainText(/@example\.com/);
-  // Everything in the menu starts on one line down its left side, and nothing is wider than it.
-  const lines = await page.locator(".account-menu").evaluate((menu) => {
-    const starts = [...menu.querySelectorAll(".account-who, label > span, .btn > .icon")].filter((el) => el.offsetParent !== null || el.tagName === "svg").map((el) => Math.round(el.getBoundingClientRect().left));
-    return { apart: Math.max(...starts) - Math.min(...starts), wide: menu.scrollWidth > menu.clientWidth };
+  await signInAs(page, "admin", { lang: "it" });
+  await page.locator(CLASSIC.card).click();
+  const menu = page.locator(".account-menu");
+  await expect(menu).toBeVisible();
+  const seen = await menu.evaluate((el) => {
+    const [r, style] = [el.getBoundingClientRect(), getComputedStyle(el)];
+    const right = r.right - parseFloat(style.paddingRight);
+    const starts = [...el.querySelectorAll("label, .btn > .icon")].map((e) => e.getBoundingClientRect().left);
+    const range = document.createRange();
+    const past = [...el.querySelectorAll("label, .btn")].filter((e) => (range.selectNodeContents(e), range.getBoundingClientRect().right > right + 0.5));
+    return { apart: Math.max(...starts) - Math.min(...starts), past: past.map((e) => e.textContent) };
   });
-  expect(lines.wide).toBe(false);
-  expect(lines.apart).toBeLessThanOrEqual(3);
+  expect(seen.apart).toBeLessThanOrEqual(1);
+  expect(seen.past).toEqual([]);
   await expectAccessible(page, { include: ".side" });
-  expect(had).toBe(null);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+
+  test("the drawer shows the account card whole", async ({ page, request }) => {
+    await setFrame(request, false);
+    await signIn(page);
+    await page.locator(".mobilebar .btn").first().click();
+    await expect(page.locator(CLASSIC.card)).toBeVisible();
+    await expectCardWhole(page, CLASSIC, { label: "phone" });
+  });
 });
