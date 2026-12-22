@@ -12,7 +12,8 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import type { SendResult } from "../src/channels/adapter.js";
-import { simulator, simulatorLog } from "../src/channels/adapters/simulator.js";
+import { adapterOf } from "../src/channels/adapters/index.js";
+import { simulatorLog } from "../src/channels/adapters/simulator.js";
 import { loadConfig } from "../src/config.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
 import { createSql, type Sql } from "../src/db/pool.js";
@@ -313,6 +314,7 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
   let widgetId: string;
   let secret: string;
   let seq = 0;
+  const simulator = adapterOf("simulator")!;
   const really = simulator.send;
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await app.request(`/v1/admin${path}`, {
