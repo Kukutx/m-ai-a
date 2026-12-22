@@ -426,7 +426,8 @@ for (const width of [1366, 2576]) {
     await expect(dialog.getByRole("button", { name: "Test the reading" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Test the reading" }).click();
     await expect(url).toBeFocused();
-    await expect(url).toHaveAccessibleDescription("Write the URL to test.");
+    // Its hint (the API's own) and then what is missing, in that order (GOV.UK: aria-describedby="hint error").
+    await expect(url).toHaveAccessibleDescription("An address that answers a GET request with JSON. Write the URL to test.");
     expect(await audit(dialog)).toEqual([]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     const leave = page.getByRole("button", { name: "Leave without saving" });
