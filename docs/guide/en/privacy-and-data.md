@@ -4,7 +4,7 @@ A sheet for the data protection officer (DPO) or privacy officer of the organiza
 
 > **This is information to support your own assessment, not legal advice.** It describes the software as delivered (version 1.0.46). Your installation may differ in where it runs, which providers it uses and how long backups are kept: technical support can confirm the details.
 
-Contents: [At a glance](#at-a-glance) · [What data is processed](#what-data-is-processed) · [Automatic masking](#automatic-masking-and-its-limits) · [Where data is stored](#where-data-is-stored) · [Who receives data](#who-receives-data) · [Retention](#retention) · [Requests from the people concerned](#requests-from-the-people-concerned) · [Access control and audit log](#access-control-and-audit-log) · [Security measures](#security-measures) · [In the visitor's browser](#in-the-visitors-browser) · [AI transparency](#ai-transparency) · [Checklist for the DPO](#checklist-for-the-dpo) · [Decisions for the organization](#what-the-organization-must-decide) · [Privacy notice template](#privacy-notice-template)
+Contents: [At a glance](#at-a-glance) · [What data is processed](#what-data-is-processed) · [Automatic masking](#automatic-masking-and-its-limits) · [Where data is stored](#where-data-is-stored) · [Who receives data](#who-receives-data) · [Retention](#retention) · [Requests from the people concerned](#requests-from-the-people-concerned) · [Access control and audit log](#access-control-and-audit-log) · [Security measures](#security-measures) · [In the visitor's browser](#in-the-visitors-browser) · [AI transparency](#ai-transparency) · [Checklist for the DPO](#checklist-for-the-dpo) · [Decisions for the organization](#what-the-organization-must-decide) · [What to write in your privacy notice](#what-to-write-in-your-privacy-notice)
 
 ## At a glance
 
@@ -59,7 +59,7 @@ The AI never sees the hidden data, so it cannot pass it on: if it tries to send 
 - what your other systems return (actions, MCP servers) reaches the AI model as it is, not masked;
 - the option is **off** on a blank assistant (some templates turn it on).
 
-So the chat should also tell visitors not to enter personal data they do not need to (see the [template](#privacy-notice-template)), and operators should not ask for it.
+So the chat should also tell visitors not to enter personal data they do not need to (see the [template](#template)), and operators should not ask for it.
 
 ## Where data is stored
 
@@ -168,7 +168,7 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 - The chat always shows **AI** in the visitor's language (IA, KI…) under every answer of the assistant ("Virtual assistant · AI · 11:39"); screen readers read "Assistant powered by artificial intelligence", also when the chat opens. The header has no tag, because a person on your team may be the one answering. It cannot be turned off. Replies written by people on your team show their name, without the tag.
 - The chat's title is the assistant's name: a name such as "Virtual assistant" helps.
 - **Privacy notice** (**Widgets → Edit**) adds a link to your notice at the bottom of the chat.
-- **Ask visitors to confirm they have read the privacy notice** (same place, off by default) shows a short text with the link and an **I have read** button before the first question: once per visitor and widget, again when the notice address or the text that visitor reads changes (a text in one language asks again only the visitors who read it), or after a number of days you choose. Until then, questions, files, requests for a person and messages to them are refused and not stored. Searches and new conversations wait for it only if you tick them under **Also ask before** (both off by default; your DPO decides): otherwise the words searched are kept for statistics and go to the search service, like any search (see [What data is processed](#what-data-is-processed) and [Who receives data](#who-receives-data)). Each conversation records when it started with the acknowledgement; the moment the visitor first gave it in their browser is not stored on the server. It is an acknowledgement, not a consent, and no legal basis for processing. The default text is "I have read the privacy notice" in the visitor's language; you can write your own per language, with links to more pages, or a variant for minors that your DPO approves. The AI notice stays visible outside it.
+- **Ask visitors to confirm they have read the privacy notice** (same place, off by default) shows a short text with the link and an **I have read** button before the first question: once per visitor and widget, again when the notice address or the text that visitor reads changes (a text in one language asks again only the visitors who read it), or after a number of days you choose. Until then, questions, files, requests for a person and messages to them are refused and not stored. Searches and new conversations wait for it only if you tick them under **Also ask before** (both off by default): otherwise the words searched are kept for statistics and go to the search service, like any search (see [What data is processed](#what-data-is-processed) and [Who receives data](#who-receives-data)). Each conversation records when it started with the acknowledgement; the moment the visitor first gave it in their browser is not stored on the server. It is an acknowledgement, not a consent, and no legal basis for processing. The default text is "I have read the privacy notice" in the visitor's language; you can write your own per language, with links to more pages, or a variant for minors that your DPO approves. The AI notice stays visible outside it.
 - Answers show their sources, and those based on answers checked by your team are marked "Verified by the team".
 
 ## Checklist for the DPO
@@ -180,7 +180,7 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 - [ ] **Record of processing activities** (Art. 30) updated.
 - [ ] **Vendor details** filled in (**Settings → Vendor details**: who supplies and runs the installation, contacts, support period, hosting provider and country), for the record of processing and tenders.
 - [ ] **Retention** decided and set in **Settings**; backup retention known.
-- [ ] **Privacy notice** updated (see the template below) and linked in the widget.
+- [ ] **Privacy notice** updated (see [What to write in your privacy notice](#what-to-write-in-your-privacy-notice)) and linked in the widget.
 - [ ] **AI transparency**: the default disclaimer, or your own, in every assistant.
 - [ ] **Masking** turned on; choices made on attachments, voice input and memory.
 - [ ] **Data protection impact assessment** (Art. 35): assess whether it is needed. Points to weigh: new technology (AI), the number of people concerned, signed-in services handling personal data, possibly vulnerable people, the national authority's list of processing that requires one.
@@ -208,9 +208,25 @@ Visitors must know they are talking to an AI system: the EU AI Act (Regulation (
 | Which knowledge is public and which reserved | **Who can read it**, per source | **Knowledge** |
 | Server location, disk encryption, backups, logs | Per hosting | Technical support |
 
-## Privacy notice template
+## What to write in your privacy notice
 
-A starting point for the section of your privacy notice about the assistant. Replace the parts in square brackets and adapt it with your DPO.
+The privacy notice of your site needs a section about the assistant: start from the [template](#template) below. When you turn on one of these features, add the line that covers it.
+
+| If you turn on | Say in the privacy notice |
+| --- | --- |
+| An AI model that processes the data outside the EU | The provider's name, the country where it processes the data and the safeguards in its contract |
+| **Attachments** | That visitors can attach files and images, that the assistant reads them to answer and that they are kept with the conversation |
+| **Files to the team** | That files sent to a person of the team are seen by your staff and kept with the conversation |
+| **Voice input** | That the browser recognizes the speech: Chrome and Edge send the audio to their maker's online service. The assistant receives only the text |
+| **Leave-a-contact form** | That the e-mail address or phone number left is used by your staff to reply and is deleted with the conversation |
+| Talking to a person | That your staff read the conversation |
+| The **Telegram**, **WhatsApp**, **Messenger** and **Instagram** channels | The name of the service (Telegram or Meta): it receives every message and keeps it by its own terms |
+| **Remember signed-in users across conversations** | That the assistant remembers short facts a user shares, which they can see and delete |
+| The search of official websites | That the words searched go to the AI model's provider, which uses them for a web search |
+
+### Template
+
+Replace the parts in square brackets and adapt the text to your organization.
 
 > **Virtual assistant**
 >

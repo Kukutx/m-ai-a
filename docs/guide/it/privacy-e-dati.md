@@ -4,7 +4,7 @@ Scheda per il responsabile della protezione dei dati (RPD/DPO) o per il referent
 
 > **Le informazioni che seguono servono a supportare la tua valutazione e non costituiscono una consulenza legale.** Descrivono il software così come viene fornito (versione 1.0.46). La tua installazione può differire per luogo di esecuzione, fornitori utilizzati e durata dei backup: l'assistenza tecnica può confermarti i dettagli.
 
-Indice: [In sintesi](#in-sintesi) · [Dati trattati](#quali-dati-vengono-trattati) · [Oscuramento automatico](#oscuramento-automatico-e-suoi-limiti) · [Dove sono conservati](#dove-sono-conservati-i-dati) · [Chi riceve i dati](#chi-riceve-i-dati) · [Conservazione](#tempi-di-conservazione) · [Richieste degli interessati](#richieste-degli-interessati) · [Accessi e registro](#controllo-degli-accessi-e-registro-delle-attività) · [Misure di sicurezza](#misure-di-sicurezza) · [Nel browser](#nel-browser-del-visitatore) · [Trasparenza sull'IA](#trasparenza-sulluso-dellia) · [Lista di controllo](#lista-di-controllo-per-il-rpddpo) · [Decisioni](#che-cosa-deve-decidere-lorganizzazione) · [Testo per l'informativa](#testo-di-esempio-per-linformativa)
+Indice: [In sintesi](#in-sintesi) · [Dati trattati](#quali-dati-vengono-trattati) · [Oscuramento automatico](#oscuramento-automatico-e-suoi-limiti) · [Dove sono conservati](#dove-sono-conservati-i-dati) · [Chi riceve i dati](#chi-riceve-i-dati) · [Conservazione](#tempi-di-conservazione) · [Richieste degli interessati](#richieste-degli-interessati) · [Accessi e registro](#controllo-degli-accessi-e-registro-delle-attività) · [Misure di sicurezza](#misure-di-sicurezza) · [Nel browser](#nel-browser-del-visitatore) · [Trasparenza sull'IA](#trasparenza-sulluso-dellia) · [Lista di controllo](#lista-di-controllo-per-il-rpddpo) · [Decisioni](#che-cosa-deve-decidere-lorganizzazione) · [Che cosa scrivere nell'informativa](#che-cosa-scrivere-nellinformativa)
 
 ## In sintesi
 
@@ -59,7 +59,7 @@ L'IA non vede mai il dato oscurato, quindi non può trasmetterlo: se prova a inv
 - ciò che restituiscono i vostri altri sistemi (azioni, server MCP) arriva al modello di IA così com'è, senza oscuramento;
 - l'opzione è **disattivata** nell'assistente da zero (alcuni modelli di partenza la attivano).
 
-Per questo la chat dovrebbe anche invitare i visitatori a non inserire dati personali non necessari (vedi il [testo di esempio](#testo-di-esempio-per-linformativa)) e gli operatori non dovrebbero chiederli.
+Per questo la chat dovrebbe anche invitare i visitatori a non inserire dati personali non necessari (vedi il [testo di esempio](#testo-di-esempio)) e gli operatori non dovrebbero chiederli.
 
 ## Dove sono conservati i dati
 
@@ -168,7 +168,7 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 - La chat mostra sempre la dicitura **IA** nella lingua del visitatore (AI, KI…) sotto ogni risposta dell'assistente («Assistente virtuale · IA · 11:39»); i lettori di schermo leggono «Assistente con intelligenza artificiale», anche all'apertura della chat. L'intestazione non ha la dicitura, perché a rispondere può essere un operatore. Non si può disattivare. I messaggi scritti dagli operatori riportano il loro nome, senza la dicitura.
 - Il titolo della chat è il nome dell'assistente: un nome come «Assistente virtuale» aiuta.
 - **Informativa privacy** (**Widget → Modifica**) aggiunge in fondo alla chat il collegamento alla vostra informativa.
-- **Chiedi ai visitatori di confermare di aver letto l'informativa privacy** (stesso punto, spenta di default) mostra prima della prima domanda un breve testo con il link e il pulsante **Confermo**: una volta per visitatore e widget, di nuovo quando cambiano l'indirizzo dell'informativa o il testo che quel visitatore legge (un testo in una lingua viene chiesto di nuovo solo a chi lo legge), oppure dopo i giorni che scegliete. Fino ad allora domande, file, richieste di un operatore e messaggi all'operatore vengono rifiutati e non vengono salvati. Ricerche e nuove conversazioni la attendono solo se le spuntate in **Chiedila anche prima di** (entrambe spente di default; decide il RPD/DPO): altrimenti le parole cercate sono conservate a fini statistici e vanno al servizio di ricerca, come ogni ricerca (vedi [Dati trattati](#quali-dati-vengono-trattati) e [Chi riceve i dati](#chi-riceve-i-dati)). Ogni conversazione registra quando è iniziata con la presa visione; il momento in cui il visitatore l'ha data la prima volta nel browser non viene salvato sul server. È una presa visione, non un consenso, e non è una base giuridica del trattamento. Il testo predefinito è «Ho letto l'informativa privacy» nella lingua del visitatore; potete scriverne uno vostro per ogni lingua, con link ad altre pagine, oppure una variante per i minori approvata dal RPD/DPO. L'avviso sull'intelligenza artificiale resta visibile fuori dal riquadro.
+- **Chiedi ai visitatori di confermare di aver letto l'informativa privacy** (stesso punto, spenta di default) mostra prima della prima domanda un breve testo con il link e il pulsante **Confermo**: una volta per visitatore e widget, di nuovo quando cambiano l'indirizzo dell'informativa o il testo che quel visitatore legge (un testo in una lingua viene chiesto di nuovo solo a chi lo legge), oppure dopo i giorni che scegliete. Fino ad allora domande, file, richieste di un operatore e messaggi all'operatore vengono rifiutati e non vengono salvati. Ricerche e nuove conversazioni la attendono solo se le spuntate in **Chiedila anche prima di** (entrambe spente di default): altrimenti le parole cercate sono conservate a fini statistici e vanno al servizio di ricerca, come ogni ricerca (vedi [Dati trattati](#quali-dati-vengono-trattati) e [Chi riceve i dati](#chi-riceve-i-dati)). Ogni conversazione registra quando è iniziata con la presa visione; il momento in cui il visitatore l'ha data la prima volta nel browser non viene salvato sul server. È una presa visione, non un consenso, e non è una base giuridica del trattamento. Il testo predefinito è «Ho letto l'informativa privacy» nella lingua del visitatore; potete scriverne uno vostro per ogni lingua, con link ad altre pagine, oppure una variante per i minori approvata dal RPD/DPO. L'avviso sull'intelligenza artificiale resta visibile fuori dal riquadro.
 - Le risposte indicano le fonti, e quelle basate su risposte controllate dalla redazione sono contrassegnate come «Verificata dal team» («Verificata dalla redazione» per una pubblica amministrazione).
 
 ## Lista di controllo per il RPD/DPO
@@ -180,7 +180,7 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 - [ ] **Registro delle attività di trattamento** (art. 30) aggiornato.
 - [ ] **Dati del fornitore** compilati (**Impostazioni → Dati del fornitore**: chi fornisce e gestisce l'installazione, contatti, periodo di supporto, fornitore e paese dell'hosting), per il registro dei trattamenti e le gare.
 - [ ] **Conservazione** decisa e impostata in **Impostazioni**; nota la durata dei backup.
-- [ ] **Informativa** aggiornata (vedi il testo di esempio più sotto) e collegata nel widget.
+- [ ] **Informativa** aggiornata (vedi [Che cosa scrivere nell'informativa](#che-cosa-scrivere-nellinformativa)) e collegata nel widget.
 - [ ] **Trasparenza sull'IA**: l'avvertenza predefinita, o una vostra, in ogni assistente.
 - [ ] **Oscuramento** attivato; decisi allegati, dettatura vocale e memoria.
 - [ ] **Valutazione d'impatto** (DPIA, art. 35): valuta se è necessaria. Elementi da considerare: l'uso di una tecnologia nuova (l'IA), il numero di persone coinvolte, i servizi con accesso che trattano dati personali, la possibile presenza di persone vulnerabili, l'elenco dei trattamenti soggetti a valutazione pubblicato dall'autorità di controllo nazionale.
@@ -208,9 +208,25 @@ Le persone devono sapere che stanno interagendo con un sistema di intelligenza a
 | Contenuti pubblici e riservati | **Chi può leggerla**, per ogni fonte | **Base di conoscenza** |
 | Ubicazione del server, cifratura dei dischi, backup, log | Secondo l'hosting | Assistenza tecnica |
 
-## Testo di esempio per l'informativa
+## Che cosa scrivere nell'informativa
 
-Un punto di partenza per la sezione dell'informativa dedicata all'assistente. Sostituisci le parti tra parentesi quadre e adatta il testo con il tuo RPD/DPO.
+Nell'informativa privacy del sito serve una sezione sull'assistente: parti dal [testo di esempio](#testo-di-esempio) qui sotto. Quando attivi una di queste funzioni, aggiungi la riga che la riguarda.
+
+| Se attivi | Scrivi nell'informativa |
+| --- | --- |
+| Un modello di IA che tratta i dati fuori dall'UE | Il nome del fornitore, il paese in cui tratta i dati e le garanzie previste dal contratto |
+| **Allegati** | Che i visitatori possono allegare file e immagini, che l'assistente li legge per rispondere e che restano con la conversazione |
+| **File agli operatori** | Che i file inviati a un operatore li vede il personale dell'ufficio e che restano con la conversazione |
+| **Dettatura vocale** | Che la voce viene riconosciuta dal browser: Chrome ed Edge inviano l'audio al servizio online del produttore. L'assistente riceve solo il testo |
+| **Modulo per lasciare un recapito** | Che l'indirizzo e-mail o il telefono lasciato serve al personale per rispondere e viene cancellato con la conversazione |
+| Il passaggio a un operatore | Che la conversazione viene letta dal personale incaricato |
+| I canali **Telegram**, **WhatsApp**, **Messenger** e **Instagram** | Il nome del servizio (Telegram o Meta): riceve tutti i messaggi e li conserva secondo le proprie condizioni |
+| **Ricorda gli utenti autenticati tra una conversazione e l'altra** | Che l'assistente ricorda brevi informazioni condivise dall'utente, che può vederle e cancellarle |
+| La ricerca nei siti ufficiali | Che le parole cercate vanno al fornitore del modello di IA, che le usa per la ricerca sul web |
+
+### Testo di esempio
+
+Sostituisci le parti tra parentesi quadre e adatta il testo al vostro ente.
 
 > **Assistente virtuale**
 >

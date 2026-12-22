@@ -1934,8 +1934,10 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await expect(review).toContainText("Confirmed by");
     await expect(review).toContainText("DPO opinion of 3 December");
     await review.getByRole("button", { name: "Withdraw" }).click();
-    // Open again: advice by default (1.0.55; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»).
-    await expect(panel.locator('[data-check="privacy_review"]')).toContainText("Advice");
+    // Open again: for later by default (1.0.56; READINESS_PRIVACY_REVIEW=block makes it blocking, «To do»), in a group
+    // of its own after the list.
+    await expect(panel.getByRole("group", { name: "When you sign the contract" }).locator('[data-check="privacy_review"]')).toContainText("For later");
+    await expect(panel.locator(".rd-list").first().locator('[data-check="privacy_review"]')).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).first().click();
 
     // Saving a widget with something blocking open shows what is missing, with a link to the fix.
@@ -2054,7 +2056,7 @@ async function readyButTheNotice(page, name) {
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
   const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
-  // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
+  // What a person decides (the DPO's review, for later by default since 1.0.56; quotes only while no model answers),
   // confirmed as shown.
   for (const i of (await get(`/widgets/${widget.id}/readiness`)).items) {
     if (i.state !== "todo" || (i.severity !== "blocking" && i.id !== "privacy_review") || i.id === "ai_disclosure") continue;
@@ -2221,7 +2223,7 @@ test("wraps a long address in the readiness list instead of cutting it off", asy
   try {
     await signIn(page);
     await page.goto(`/admin/#/widgets?readiness=${widget.id}`);
-    const list = page.locator("dialog[open] section.readiness .rd-list");
+    const list = page.locator("dialog[open] section.readiness .rd-list").first();
     await expect(list).toContainText(url);
     expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await list.locator('[data-check="privacy_notice"]').scrollIntoViewIfNeeded();

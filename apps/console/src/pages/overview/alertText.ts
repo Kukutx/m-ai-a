@@ -195,7 +195,7 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
       return {
         title: t("A model outside your network answers the alias \"{0}\" first", p.alias),
         meaning: t("By the saved order, its questions go first to an outside service trusted with private data."),
-        action: t("In AI models put a model on your network first, unless your data-protection officer wants the trusted service to answer first."),
+        action: t("To have a model on your network answer first, move it to the top of the order in AI models."),
         link: MODELS,
       };
     case "model_unreachable":
@@ -215,9 +215,9 @@ export function alertText(w: Words, f: Formats, a: CapacityAlert, days: number):
         action:
           p.source === "server"
             ? t(
-                "It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if your data-protection officer accepted this provider, to mark it as trusted with private data.",
+                "It is set in the server's configuration: ask whoever manages the server to take it off this alias or, if this provider may receive private data, to mark it as trusted with private data.",
               )
-            : t("Remove the alias from this model or, if your data-protection officer accepted this provider, mark it as trusted with private data."),
+            : t("Remove the alias from this model or, if this provider may receive private data, mark it as trusted with private data."),
         link: MODELS,
       };
     case "model_order_ignored":

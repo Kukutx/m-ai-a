@@ -1285,7 +1285,7 @@ export const PrivacyAckSettings = z.object({
   /**
    * What else waits for the acknowledgement (1.0.46), besides questions, requests for a person, messages to them and
    * uploads, which always do: `conversation` (starting one), `search` (POST /v1/search and the help center's search).
-   * Absent or empty = neither; the data protection officer decides. Not part of the version: visitors are not asked again.
+   * Absent or empty = neither. Not part of the version: visitors are not asked again.
    */
   alsoBefore: z
     .array(z.enum(PRIVACY_ACK_ALSO_BEFORE))
@@ -2660,8 +2660,8 @@ export const ModelConnection = z.object({
   contextTokens: z.number().int().nullable(),
   enabled: z.boolean(),
   /**
-   * An outside service trusted with the data of `private` assistants: a contracted provider your
-   * data-protection officer accepted. Without it, a model outside this network cannot serve `private`. It holds for
+   * An outside service trusted with the data of `private` assistants: a contracted provider that
+   * may receive them. Without it, a model outside this network cannot serve `private`. It holds for
    * the provider and origin it was given for: a change of either drops it, unless the change sets it again (1.0.55); and for
    * the key saved then: a change that sends another key (a new one, or `null` to remove it) drops it too, unless it sets it again; the
    * key stored sent again changes nothing (1.0.55).
@@ -5283,7 +5283,7 @@ export const ReadinessConfirmation = z.object({
   /**
    * True when what it confirmed has changed since (the notice's text, the privacy address, the models the
    * assistant uses…, as each check lists in docs/operations.md): the item is open again until a person confirms it
-   * again. Absent before 1.0.43.
+   * again; one for later (`later`) stays confirmed. Absent before 1.0.43.
    */
   outdated: z.boolean().optional(),
 });
@@ -5306,6 +5306,11 @@ export const ReadinessItem = z.object({
   params: z.record(z.string(), z.unknown()),
   /** Where it is fixed: a console page (`#/<page>`) and the item to open there, if any. */
   fix: z.object({ page: z.string(), id: z.string().nullable() }),
+  /**
+   * For later (1.0.56): nothing waits for it. Shown apart from the rest, never counted in `open`, and once confirmed it
+   * stays `confirmed` (`confirmation.outdated` still says when what it covered has changed since). Absent: an ordinary item.
+   */
+  later: z.boolean().optional(),
   /** The confirmation that holds (state `confirmed`), or one that no longer does (`outdated: true`, state `todo`); null otherwise. */
   confirmation: ReadinessConfirmation.nullable(),
   /**
@@ -5331,7 +5336,7 @@ export const WidgetReadiness = z.object({
   /** No blocking item is open. */
   ready: z.boolean(),
   open: z.object({ blocking: z.number().int(), advice: z.number().int() }),
-  /** Open blocking items first, then open advice, then the rest; each group in the checks' order. */
+  /** Open blocking items first, then open advice, then the rest, then those for later; each group in the checks' order. */
   items: z.array(ReadinessItem),
   checkedAt: Timestamp,
 });

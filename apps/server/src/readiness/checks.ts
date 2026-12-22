@@ -289,6 +289,11 @@ export interface CheckDef {
   tags?: string[];
   /** Decided by a person: no evaluate, open until confirmed. */
   manual?: boolean;
+  /**
+   * For later (ReadinessItem.later, 1.0.56), while it says so: listed apart, never counted as open, and a confirmation
+   * holds whatever changes after it (`outdated` still says that something it covered has changed).
+   */
+  later?: () => boolean;
   /** An open result an admin may accept as intended. */
   confirmable?: boolean;
   /**
@@ -413,8 +418,9 @@ const byLines = (lines: LanguageLine[], done: Record<string, unknown>): CheckRes
 
 /**
  * What the data-protection officer's review covers (privacy_review): the settings that change how visitors'
- * personal data is processed. A change to any of them opens the item again; anything else (texts, tone, sources,
- * the look, a save that changes nothing) keeps the confirmation.
+ * personal data is processed. A change to any of them makes the confirmation outdated, and opens the item again where
+ * the installation makes it blocking (READINESS_PRIVACY_REVIEW=block); anything else (texts, tone, sources, the look,
+ * a save that changes nothing) does neither.
  */
 export const PRIVACY_REVIEW_COVERS: Readonly<Record<string, (ctx: ReadinessContext) => unknown>> = {
   /** The assistant whose processing was reviewed. */
@@ -829,13 +835,14 @@ export const CHECKS: CheckDef[] = [
     page: "settings",
     evaluate: (ctx) => (!ctx.installation.securityContact ? todo("not_set") : !ctx.installation.publicHttps ? todo("not_https") : ok()),
   },
-  // D13 item 7: the data-protection officer has reviewed what this site does with visitors' data. A person decides,
-  // for the settings in PRIVACY_REVIEW_COVERS. Advice unless the installation makes it blocking (1.0.55,
-  // READINESS_PRIVACY_REVIEW=block): whether going live waits for it is the data-protection officer's or a manager's call.
+  // D13 item 7: a note of who reviewed what this site does with visitors' data (PRIVACY_REVIEW_COVERS), for the
+  // documents of the contract. For later (1.0.56): no feature waits for it, and it is asked once. An installation that
+  // wants it before going live makes it blocking (1.0.55, READINESS_PRIVACY_REVIEW=block): then it opens again on a change.
   {
     id: "privacy_review",
     severity: "advice",
     severityNow: () => (privacyReviewMode === "block" ? "blocking" : "advice"),
+    later: () => privacyReviewMode !== "block",
     manual: true,
     scope: "widget",
     page: "widgets",
@@ -872,7 +879,7 @@ export function applies(def: CheckDef, ctx: ReadinessContext): boolean {
  */
 export type StoredConfirmation = Omit<ReadinessConfirmation, "outdated"> & { fingerprint: string | null; recipients?: string[] | null };
 
-/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) does not. */
+/** READINESS_PRIVACY_REVIEW (1.0.55): `block` makes the privacy review a blocking item; `advice` (the default) leaves it for later. */
 let privacyReviewMode: "block" | "advice" = "advice";
 
 /** Sets READINESS_PRIVACY_REVIEW for this process (services start-up). */
@@ -908,12 +915,16 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   const current = byPerson && r.state === "todo" ? fingerprint(def, ctx, r.reason ?? null) : null;
   // A confirmation counts while the item is open for what it covered (or fewer recipients); once that changed it is outdated.
   const stored = current ? (confirmations.get(def.id) ?? null) : null;
-  const holds = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
-  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !holds } : null;
+  const same = !!stored && (stored.fingerprint === current || fewerRecipients(def, ctx, r.reason ?? null, stored));
+  // An item for later is asked once: its confirmation holds, and says when what it covered has changed since.
+  const later = def.later?.() === true;
+  const holds = same || (later && !!stored);
+  const confirmation = stored ? { by: stored.by, at: stored.at, note: stored.note, scope: stored.scope, outdated: !same } : null;
   const item: ReadinessItem = {
     id: def.id,
     severity: r.severity ?? def.severityNow?.() ?? def.severity,
     state: holds ? "confirmed" : r.state,
+    ...(later ? { later } : {}),
     manual: def.manual === true,
     confirmable: def.confirmable === true && r.state === "todo",
     tags: def.tags?.filter((t) => ctx.tags.has(t)) ?? [],
@@ -928,9 +939,9 @@ export function assess(def: CheckDef, ctx: ReadinessContext, confirmations: Conf
   return { item, fingerprint: current, recipients: current && def.recipients ? [...def.recipients.of(ctx)].sort() : null };
 }
 
-/** The items of the checks that apply, open blocking first, then open advice, then the rest. */
+/** The items of the checks that apply, open blocking first, then open advice, then the rest, then those for later. */
 export function evaluate(ctx: ReadinessContext, confirmations: Confirmations, checks: CheckDef[] = CHECKS, revisions: Revisions = new Map()): ReadinessItem[] {
   const items = checks.filter((def) => applies(def, ctx)).map((def) => assess(def, ctx, confirmations, revisions).item);
-  const rank = (i: ReadinessItem) => (i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
+  const rank = (i: ReadinessItem) => (i.later ? 3 : i.state !== "todo" ? 2 : i.severity === "blocking" ? 0 : 1);
   return items.map((item, n) => ({ item, n })).sort((a, b) => rank(a.item) - rank(b.item) || a.n - b.n).map((x) => x.item);
 }

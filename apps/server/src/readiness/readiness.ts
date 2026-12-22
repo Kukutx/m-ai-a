@@ -271,7 +271,8 @@ export interface ReadinessFilter {
 export async function widgetReadiness(d: ReadinessDeps, tenantId: string, filter: ReadinessFilter = {}): Promise<WidgetReadiness[]> {
   return (await contexts(d, tenantId, filter)).map(({ w, a, ctx, confirmations, revisions }) => {
     const items = evaluate(ctx, confirmations, undefined, revisions);
-    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev).length;
+    // What is for later (ReadinessItem.later) is not counted.
+    const open = (sev: string) => items.filter((i) => i.state === "todo" && i.severity === sev && !i.later).length;
     return {
       widgetId: w.id,
       widgetName: w.name,

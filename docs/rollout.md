@@ -45,7 +45,7 @@ In the console (`/admin`; sign in with the admin key the script printed, then in
 
 ## 5. Add it to the site
 
-First open **Widgets → Embed**: its [readiness check](operations.md#readiness-check) lists what is still missing (allowed websites, privacy notice, retention period, a person who receives handoff requests…), each with a link to where it is fixed, and the items a person decides, such as the data-protection officer's review.
+First open **Widgets → Embed**: its [readiness check](operations.md#readiness-check) lists what is still missing (allowed websites, privacy notice, retention period, a person who receives handoff requests…), each with a link to where it is fixed, and the items a person decides. The data protection officer's review is listed apart, for when the contract is signed.
 
 One tag before `</body>`, on every page where it should appear:
 

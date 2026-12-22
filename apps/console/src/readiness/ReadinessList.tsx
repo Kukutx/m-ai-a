@@ -52,18 +52,22 @@ function useRefreshReadiness() {
   return () => client.invalidateQueries({ queryKey: key("readiness") });
 }
 
-type Tone = "success" | "attention" | "warning";
+type Tone = "success" | "attention" | "warning" | "neutral";
 const STATE: Record<string, [Tone, string]> = {
   ok: ["success", msg("Done")],
   confirmed: ["success", msg("Confirmed")],
   blocking: ["attention", msg("To do")],
   advice: ["warning", msg("Advice")],
+  later: ["neutral", msg("For later")],
 };
 
 /** The list of one widget's items, with its summary line. */
 export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) {
   const { t, plural } = useI18n();
   const advice = r.open.advice ? t("Advice to consider: {0}.", r.open.advice) : null;
+  // What nothing waits for (ReadinessItem.later): under its own words after the list, never among the things to do.
+  const later = r.items.filter((item) => item.later);
+  const laterId = React.useId();
   return (
     <section aria-label={t("Readiness check")} className="flex flex-col gap-3">
       <p className={r.ready ? "text-sm text-success" : "text-sm text-attention"}>
@@ -74,10 +78,21 @@ export function ReadinessList({ readiness: r }: { readiness: WidgetReadiness }) 
       </p>
       {/* From the phone's width up, the states are one column: every title starts at the same place. */}
       <ul className="flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
-        {r.items.map((item) => (
-          <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
-        ))}
+        {r.items.map((item) => (item.later ? null : <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />))}
       </ul>
+      {later.length ? (
+        <div role="group" aria-labelledby={laterId} className="mt-1 flex flex-col gap-1">
+          <p id={laterId}>
+            <strong className="font-semibold text-heading">{t("When you sign the contract")}</strong>
+          </p>
+          <p className="text-sm text-muted-foreground">{t("For the contract's documents: the chat works without it.")}</p>
+          <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-card sm:grid sm:grid-cols-[auto_1fr]">
+            {later.map((item) => (
+              <ReadinessRow key={item.id} widgetId={r.widgetId} item={item} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -87,7 +102,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
   const { can } = useSession();
   const installation = useInstallation().data;
   const refresh = useRefreshReadiness();
-  const [tone, label] = STATE[item.state === "todo" ? item.severity : item.state] ?? ["warning", item.state];
+  const [tone, label] = STATE[item.state === "todo" ? (item.later ? "later" : item.severity) : item.state] ?? ["warning", item.state];
   const c = item.confirmation;
   const canWrite = can("config:write");
   const [confirming, setConfirming] = React.useState(false);
@@ -130,7 +145,7 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
         </p>
         {c && item.state === "confirmed" ? (
           <p className="text-sm text-muted-foreground" dir="auto">
-            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
+            {sentences(lang, t("Confirmed by {0} on {1}.", c.by ?? "—", dateTime(lang, c.at)), c.outdated ? t("Some of the chat's settings have changed since.") : null, c.scope === "tenant" ? t("Applies to every widget.") : null, c.note)}
           </p>
         ) : null}
         {c?.outdated && item.state === "todo" ? (

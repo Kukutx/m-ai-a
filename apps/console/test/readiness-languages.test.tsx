@@ -75,7 +75,7 @@ describe("readiness in words", () => {
       "Last sync failed: Website, Guide. Open the source to see why and sync it again.",
     );
     expect(describeItem(en, installation, item("privacy_review", null))).toBe(
-      "A person confirms that the data protection officer has reviewed the privacy notice and how this chat processes visitors' data.",
+      "Note here who reviewed the privacy notice and how this chat processes visitors' data.",
     );
     // A count that is not {0} still takes each language's singular or plural.
     const lines = (n: number) => item("assistant_languages", "missing", { lines: [{ reason: "missing", language: "de", texts: Array(n).fill("greeting") }] });
@@ -158,6 +158,34 @@ describe("readiness list", () => {
     expect(open.getAttribute("target")).toBe(opensHere(fix) ? null : "_blank");
     expect(within(items[1]!).getByText("Done")).toBeTruthy();
     expect(within(items[1]!).queryByRole("button")).toBeNull();
+  });
+
+  it("lists what is for later in a group of its own, after the things to do, and never counts it", async () => {
+    const outdated = { by: "Ada", at: "2026-12-01T10:00:00Z", note: "Opinion 12", scope: "widget", outdated: true } as ReadinessItem["confirmation"];
+    const items = [{ id: "retention", manual: false, reason: "forever", fingerprint: null }, { severity: "advice" as const, later: true }];
+    const view = show(<ReadinessList readiness={readiness(items)} />);
+    const group = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(group).getByText("For later")).toBeTruthy();
+    expect(within(group).getByText("For the contract's documents: the chat works without it.")).toBeTruthy();
+    expect(within(group).getByRole("button", { name: "Confirm…" })).toBeTruthy();
+    const [todo, later] = screen.getAllByRole("list");
+    expect(todo!.querySelector('[data-check="privacy_review"]')).toBeNull();
+    expect(todo!.querySelector('[data-check="retention"]')).toBeTruthy();
+    expect(later!.querySelector('[data-check="privacy_review"]')).toBeTruthy();
+    view.unmount();
+    // Confirmed, then a setting changed: said, not asked again.
+    show(<ReadinessList readiness={readiness([items[0]!, { severity: "advice", later: true, state: "confirmed", confirmation: outdated, fingerprint: null }])} />);
+    const done = await screen.findByRole("group", { name: "When you sign the contract" });
+    expect(within(done).getByText("Confirmed")).toBeTruthy();
+    expect(done.textContent).toContain("Some of the chat's settings have changed since. Opinion 12");
+    expect(within(done).queryByRole("button", { name: "Confirm…" })).toBeNull();
+    expect(done.textContent).not.toContain("confirm it again");
+  });
+
+  it("has no group when nothing is for later", async () => {
+    show(<ReadinessList readiness={readiness([{}])} />);
+    expect(await screen.findByText("To do")).toBeTruthy();
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
   it("confirms with the item's fingerprint and revision, and shows it again when it changed meanwhile, keeping the note", async () => {

@@ -22,7 +22,7 @@ import { createLogger } from "../src/lib/log.js";
 import { availabilityOf, daysUntil, todayIn } from "../src/models/expiry.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { AI_SHORT_FORMS, AI_TERMS, saysAi } from "../src/readiness/aiNotice.js";
-import { checkById, evaluate, fingerprint, PRIVACY_REVIEW_COVERS, type ReadinessContext, type StoredConfirmation } from "../src/readiness/checks.js";
+import { checkById, evaluate, fingerprint, PRIVACY_REVIEW_COVERS, setPrivacyReviewMode, type ReadinessContext, type StoredConfirmation } from "../src/readiness/checks.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
 import { LOCALES, STRINGS } from "../../../packages/widget/src/i18n/index.js";
@@ -178,7 +178,11 @@ describe("confirmations hold for what they covered", () => {
     expect(itemIn(withAssistant({ moderation: false, disclaimer: "Altro testo" }), "safeguards", c).state).toBe("confirmed");
   });
 
+  // Where the installation makes it blocking (READINESS_PRIVACY_REVIEW=block) it opens again on a change; by default
+  // it stays confirmed and only says so (readiness.test.ts).
   describe("the data-protection review: how visitors' data is processed (PRIVACY_REVIEW_COVERS)", () => {
+    beforeAll(() => setPrivacyReviewMode("block"));
+    afterAll(() => setPrivacyReviewMode("advice"));
     const ctx = ready();
     const c = confirmedOn(ctx, "privacy_review");
     const { widget: w, assistant: a, dataFlows: f } = ctx;
@@ -292,8 +296,8 @@ describe("confirmations hold for what they covered", () => {
 
   it("a confirmation from before fingerprints counts once more only after a person confirms again", () => {
     const ctx = ready();
-    const legacy = new Map([["privacy_review", { by: "DPO", at: "2026-12-01T10:00:00.000Z", note: null, scope: "widget" as const, fingerprint: null }]]);
-    expect(itemIn(ctx, "privacy_review", legacy)).toMatchObject({ state: "todo", confirmation: { by: "DPO", outdated: true } });
+    const legacy = new Map([["minors_safeguards", { by: "DPO", at: "2026-12-01T10:00:00.000Z", note: null, scope: "widget" as const, fingerprint: null }]]);
+    expect(itemIn(ctx, "minors_safeguards", legacy)).toMatchObject({ state: "todo", confirmation: { by: "DPO", outdated: true } });
   });
 
   it("another reason to be open is another item: a confirmation of one does not hold for the other", () => {
@@ -389,7 +393,8 @@ describe.skipIf(!DB)("readiness review: API (postgres)", () => {
     sql = createSql(DB!, 5);
     await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
     await migrate(sql);
-    const cfg = loadConfig({ SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", MODEL_EXPIRY_WARNING_DAYS: "30" });
+    // The privacy review opens again on a change where the installation makes it blocking (readiness.test.ts: the default).
+    const cfg = loadConfig({ READINESS_PRIVACY_REVIEW: "block", SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", MODEL_EXPIRY_WARNING_DAYS: "30" });
     const models = new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"], fast: ["extractive"] } });
     s = createServices(cfg, { sql, log: createLogger("silent"), models });
     app = createApp(s);

@@ -52,7 +52,7 @@ How the console's own passwords and second factors ([access.md](access.md)) hold
 
 - An e-mail with a password in several organizations on one server is checked against each of them (at most 5), one argon2 hash each, so its answer can take longer than for other e-mails and can show that it has a password in more than one organization. Accepted: it needs the e-mail, says nothing about any password, and the per-address limits still apply.
 - While passwords are off, an owner can still change the single sign-on client id and secret, since secrets must be rotated. A wrong one stops single sign-on until it is fixed with an admin key or `console-access passwords-on` ([operations](operations.md#console-access)); the console says to try a change in a private window before signing out.
-- Sign-in records keep the person's IP address and browser for `AUDIT_RETENTION_DAYS` (400 days by default), as single sign-on records already did. Whether that suits your staff privacy notice is for your data protection officer to decide; lower the setting if needed.
+- Sign-in records keep the person's IP address and browser for `AUDIT_RETENTION_DAYS` (400 days by default), as single sign-on records already did. Lower the setting if your staff privacy notice states a shorter time.
 - People who sign in with single sign-on get no second factor from the console: require multi-factor authentication at your identity provider.
 
 ## Host pages and Content Security Policy
