@@ -235,7 +235,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        allowed("config:write") ? act("plus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);

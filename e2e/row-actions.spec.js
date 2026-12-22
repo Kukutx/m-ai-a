@@ -55,7 +55,8 @@ for (const [width, height, small] of [
           expect(rows.length, view).toBeGreaterThan(0);
           for (const row of rows) {
             const own = row.filter((a) => !a.menu);
-            expect(own.map((a) => a.name), view).toEqual(names);
+            // A widget another test left paused offers the way back.
+            expect(own.map((a) => a.name.replace("Resume", "Pause")), view).toEqual(names);
             for (const a of own) {
               const keepsWord = a.name === "Delete";
               expect({ name: a.name, word: a.word, icon: a.icon }, view).toEqual({ name: a.name, word: keepsWord || !small, icon: small && !keepsWord });
@@ -117,6 +118,27 @@ for (const [width, small] of [
     await page.keyboard.press("Tab");
     await button.focus();
     await expect(name).toHaveCSS("opacity", "1");
+  });
+
+for (const [width, small] of [
+  [1366, true],
+  [1526, false],
+])
+  test(`Insights: every question's actions have their icon and their word at ${width} px`, async ({ page }) => {
+    const insights = await (await page.request.get("/v1/admin/insights?days=7", { headers: headers() })).json();
+    const at = "2026-12-20T08:00:00Z";
+    await page.route("**/v1/admin/insights?*", (route) => route.fulfill({ json: {
+      ...insights,
+      knowledgeGaps: [{ question: "Where do I pay the waste tax?", count: 4, gapKey: "gap-1", lastAskedAt: at, assistantIds: [] }],
+      topQuestions: [{ question: "When is the office open?", count: 9 }],
+      downvoted: [{ messageId: "m-1", question: "Can I book online?", answer: "I could not find it.", comment: null, createdAt: at, assistantId: null, corrected: null }],
+    } }));
+    await page.setViewportSize({ width, height: 790 });
+    await signIn(page);
+    await openPage(page, "insights");
+    const rows = (await actions(page)).filter((row) => row.length);
+    expect(rows.map((row) => row.map((a) => a.name))).toEqual([["Write the answer", "Add to a test set"], ["Correct this answer"], ["Add to suggested questions"]]);
+    for (const a of rows.flat()) expect({ name: a.name, icon: a.icon, word: a.word, drawn: a.drawn }).toEqual({ name: a.name, icon: small, word: !small, drawn: true });
   });
 
 test.describe("with the keyboard on a small laptop", () => {
