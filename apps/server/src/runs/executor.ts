@@ -1141,7 +1141,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: text, sources, signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(text), sources, signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });

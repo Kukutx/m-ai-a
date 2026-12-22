@@ -20,6 +20,7 @@ import { localizedDefault, messages, selfTranslatingTexts } from "../src/i18n/me
 import { withPageNames } from "../src/i18n/phrases.js";
 import { publicTexts } from "../src/i18n/versions.js";
 import { createLogger } from "../src/lib/log.js";
+import { piiPlaceholderIn } from "../src/lib/pii.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest, SourcePassage } from "../src/models/types.js";
 import { suggestFollowUps } from "../src/runs/assist.js";
@@ -108,11 +109,25 @@ describe("texts in the language and form of address (unit)", () => {
       sq: /(t'ju|\bju\b|provoni|lexoni|drejtojuni)/i,
       ar: /يمكنك|إليك|لديك/,
       uk: /(Спробуйте|зверніться|\sвам\s|\sвас\s)/,
+      it: /\b(ti|tuo|tua|tuoi|puoi|vuoi|prova|riprova|rivolgiti|provi|riprovi|si rivolga|scrivi|chiedi|invia)\b/i,
     };
     for (const [l, words] of Object.entries(second)) {
       const m = LANGUAGE_FILES[l as keyof typeof LANGUAGE_FILES].messages;
       for (const key of ["refusal", "extractiveNothing", "lawNotRead", "lawNotReadLink"] as const) expect(m[key], `${l} ${key}`).not.toMatch(words);
     }
+    // Italian (1.0.55): every text visitors read addresses nobody, whatever the form of address; the take-over greeting is
+    // written by the person, in the team's form.
+    const it = LANGUAGE_FILES.it.messages;
+    const visitors = { ...it, takeoverGreeting: "", filesOnly: "", draftPlaceholder: "", draftNeedsModel: "", draftNoVisitor: "", draftNothingNew: "" };
+    const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+    for (const [key, value] of Object.entries(visitors)) if (!key.startsWith("draft")) for (const text of strings(value)) expect(text, `it ${key}`).not.toMatch(second.it!);
+  });
+
+  it("takes a label before the detail itself for a label, and a label alone for a placeholder", () => {
+    for (const value of ["【电话】010-12345678", "【手机】13812345678", "【邮箱】info@example.org", "【電話】03-1234-5678", "【電話番号】03-1234-5678", "【联系电话】0471-123456", "[Telefon] +49 30 1234567", "[email]: info@example.org"])
+      expect(piiPlaceholderIn({ contact: value }), value).toBeNull();
+    for (const [value, hit] of [["【电话】", "[phone]"], ["[Telefon]", "[phone]"], ["[邮箱] 请联系", "[email]"], ["Chiamare [telefono] entro le 12", "[phone]"], ["[phone] 12", "[phone]"]] as const)
+      expect(piiPlaceholderIn({ contact: value }), value).toBe(hit);
   });
 
   it("ends a lost or paused run in the widget's answer language", () => {
@@ -367,6 +382,15 @@ describe.skipIf(!DB)("answer languages and form of address in runs (postgres)", 
       await admin("POST", `/conversations/${conv}/draft`, undefined, 200);
       expect(model.requests.length).toBeGreaterThan(asked);
       expect(model.requests.at(-1)!.system).toContain("in the first person, in Italian, as plain text");
+      // The draft reads the AI's answer without the note the server put before it (stored with it).
+      expect(JSON.stringify(model.requests.at(-1)!.messages)).toContain("Lo sportello apre");
+      expect(JSON.stringify(model.requests.at(-1)!)).not.toContain("Ich antworte nur");
+      const [stored] = await sql<{ content: string }[]>`SELECT content FROM messages WHERE conversation_id = ${conv} AND role = 'assistant' AND author_name IS NULL ORDER BY created_at LIMIT 1`;
+      expect(stored!.content).toContain("Ich antworte nur");
+      // The person who takes over greets the visitor in the same language.
+      await admin("POST", `/conversations/${conv}/assign`, { displayName: "Marco" }, 200);
+      const [greeting] = await sql<{ content: string }[]>`SELECT content FROM messages WHERE conversation_id = ${conv} AND author_name = 'Marco' ORDER BY created_at DESC LIMIT 1`;
+      expect(greeting!.content).toBe(LANGUAGE_FILES.it.messages.takeoverGreeting.replace("{operator}", "Marco"));
       // In the visitor's language without a list.
       await admin("PATCH", `/widgets/${widgetId}`, { answerLanguages: visitor() }, 200);
       const de = await converse(GERMAN);

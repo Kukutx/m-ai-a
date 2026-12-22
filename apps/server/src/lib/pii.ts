@@ -177,6 +177,14 @@ function markdownLink(s: string, at: number, end: number, defined: Set<string>):
   return false;
 }
 
+/**
+ * A label right before the detail itself («【电话】010-12345678», «[Telefon] +49 30 1234567», «[email]: info@example.org»):
+ * the value is there, so the label is no placeholder in its place.
+ */
+const LABELLED: Partial<Record<string, RegExp>> = {
+  "[phone]": /^[ \t]*[:：]?[ \t]*\+?\d[\d \t./()-]{4,}\d/,
+  "[email]": /^[ \t]*[:：]?[ \t]*[^\s@\]]+@[^\s@]+\.[^\s@]+/,
+};
 function placeholderInText(text: string): string | null {
   // URL-encoded (also more than once), HTML entities, escapes and other square brackets count too.
   let s = text;
@@ -189,7 +197,7 @@ function placeholderInText(text: string): string | null {
   let defined: Set<string> | null = null;
   for (const m of s.matchAll(BRACKETED)) {
     const hit = placeholderNamed(m[1]!);
-    if (!hit) continue;
+    if (!hit || LABELLED[hit]?.test(s.slice(m.index + m[0].length, m.index + m[0].length + 80))) continue;
     defined ??= new Set([...s.matchAll(LINK_DEFINITION)].map((d) => d[1]!.trim().toLowerCase()));
     if (!markdownLink(s, m.index, m.index + m[0].length, defined)) return hit;
   }

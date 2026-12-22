@@ -7,7 +7,7 @@
 
 ### Fixes
 
-- **Texts added to an answer address nobody** in German, French, Romanian, Spanish and Portuguese: the article link after a law check, the refusal and the «nothing found» text, so an answer in the other form of address is not followed by a line in the usual one.
+- **Texts added to an answer address nobody** in German, French, Romanian, Spanish, Portuguese, Slovenian, Albanian, Arabic and Ukrainian: the article link after a law check, the refusal and the «nothing found» text, so an answer in the other form of address is not followed by a line in the usual one.
 - **A quoted source keeps its own words.** The model is told to keep a source's wording inside quotation marks and put a translation after them, never its translation as the source's words.
 - **The model does not read the server's lines back.** Earlier answers reach the model, and the operator's draft, without the language note and the «Official text in …» lines.
 - **More translated placeholders are caught** in tool arguments: short and owned forms in German, French, Spanish, Portuguese and Chinese («[Telefon]», «[votre adresse e-mail]», «[correo]», «[您的电话号码]») and the names in the other languages of the chat.
