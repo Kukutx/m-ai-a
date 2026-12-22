@@ -1527,12 +1527,13 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     other.channels!.start({ timing: { quietMs: 250, batchMaxMs: 1200 } });
     model.requests = [];
     await Promise.all([play([msg("+390016", "Part one")]), play([msg("+390016", "part two")], { app: otherApp })]);
-    await waitFor(() => sentTo("+390016").length === 1);
+    // Asked as one question, or as two when the second message arrives after the moment of quiet: each part once.
+    const asked = () => model.requests.flatMap((r) => r.question.split("\n")).sort();
+    await waitFor(() => asked().length >= 2 && sentTo("+390016").length === model.requests.length);
     await sleep(600);
     expect(await sql`SELECT 1 FROM channel_threads WHERE address = '+390016'`).toHaveLength(1);
     expect(await sql`SELECT 1 FROM conversations WHERE subject_id = (SELECT 'channel:' || id FROM channel_threads WHERE address = '+390016')`).toHaveLength(1);
-    expect(model.requests).toHaveLength(1);
-    expect(model.requests[0]!.question.split("\n").sort()).toEqual(["Part one", "part two"]);
+    expect(asked()).toEqual(["Part one", "part two"]);
     await other.channels!.stop();
     await other.executor.shutdown(100);
   });
