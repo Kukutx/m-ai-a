@@ -880,6 +880,7 @@
 "I have saved them": "Li ho salvati",
 "The current password or code is wrong.": "La password attuale o il codice sono errati.",
 "You are signed in with an admin key: it has no account of its own.": "Hai effettuato l'accesso con una chiave di amministrazione: non ha un account proprio.",
+"You work here for the provider: your own password and two-step verification are in the provider's console.": "Lavori qui per conto del fornitore: la tua password e la verifica in due passaggi si gestiscono nella console del fornitore.",
 "Password and two-step verification": "Password e verifica in due passaggi",
 "Your organization's sign-in service handles your password and two-step verification.": "La password e la verifica in due passaggi sono gestite dal servizio di accesso della tua organizzazione.",
 "Current password": "Password attuale",
