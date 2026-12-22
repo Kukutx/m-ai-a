@@ -8,8 +8,11 @@
   --radius:calc(var(--radius-base) * 1.4);--radius-control:var(--radius-base);
   --radius-small:calc(var(--radius-base) * .6);--radius-large:calc(var(--radius-base) * 2.4);
   --shadow:var(--shadow-sm);
-  /* 248 px up to text of 125 %; with larger text the menu widens with it, so its words stay whole. */
-  --side-w:max(248px,min(12.4rem,30vw));
+  /* The side menu beside the page (1.0.57, lib/side.js): 248 px, or as wide as it was pulled in this browser (--side-set),
+     from 200 to 320 px and, in a window under 1280 px, to a quarter of it. With text larger than 125 % it widens with it,
+     so its words stay whole. Folded it is a rail of its icons (--rail-w). */
+  --side-least:max(200px,min(12.4rem,30vw));--side-most:max(var(--side-least),min(320px,max(248px,25vw)));--rail-w:max(60px,3.125rem);
+  --side-w:max(var(--side-least),min(var(--side-set,248px),var(--side-most)));
   /* One scale of space (1.0.54): steps of the tokens' unit (--spacing, 0.25rem), for the paddings, gaps and margins of
      the shell, pages, cards, dialogs and settings. A theme that sets --spacing makes the whole console denser or roomier. */
   --spacing:.25rem;
@@ -20,6 +23,11 @@
   /* The main column's padding; the Inbox's height counts its top (28 px, 24 below 1100 px). */
   --main-pad-top:calc(var(--spacing) * 7);--main-pad-x:var(--space-8);
 }
+/* Registered as lengths, so lib/side.js reads them worked out, in pixels. */
+@property --side-least{syntax:"<length>";inherits:true;initial-value:200px}
+@property --side-most{syntax:"<length>";inherits:true;initial-value:320px}
+@property --side-w{syntax:"<length>";inherits:true;initial-value:248px}
+@property --rail-w{syntax:"<length>";inherits:true;initial-value:60px}
 *{box-sizing:border-box}
 /* The scroll bar keeps its room, so nothing moves sideways when a page grows past the
    window or gets shorter, nor from one page to another. */

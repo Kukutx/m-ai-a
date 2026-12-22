@@ -17,6 +17,12 @@ try {
   const theme = localStorage.getItem("m-ai-a-admin-theme");
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
 } catch {}
+// The side menu as wide as it was left in this browser, or folded to its icons, before the page paints (lib/side.js).
+try {
+  const side = JSON.parse(localStorage.getItem("m-ai-a-admin-side") || "{}");
+  if (Number.isFinite(side.width)) document.documentElement.style.setProperty("--side-set", `${side.width}px`);
+  if (side.rail === true && matchMedia("(min-width: 901px)").matches) document.documentElement.dataset.side = "rail";
+} catch {}
 // Applies the last brand (accent colours, tab icon, name) before the page paints; lib/brand.js keeps it.
 // Loaded after admin.css, so the brand's colours come later and win.
 try {

@@ -283,6 +283,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/alerts/sw.js", "`m-ai-a-${id}`", "inbox notification tag, per request, in the worker"],
   ["apps/server/static/admin/lib/brand.js", '"m-ai-a-admin-brand"', "console brand cache in the browser"],
   ["apps/server/static/admin/lib/waiting.js", '"m-ai-a-admin-inbox-alerts"', "console inbox alerts in the browser"],
+  ["apps/server/static/admin/lib/side.js", '"m-ai-a-admin-side"', "console menu's width in the browser"],
   ["apps/server/static/admin/lib/readiness.js", '"m-ai-a-admin-readiness-shown"', "readiness check already shown, in the browser"],
   // User agents not covered above.
   ["apps/server/src/http/routes/adminAgent.ts", 'userAgent: "m-ai-a-webhooks/1.0"', "user agent of the console's test webhook"],
@@ -302,6 +303,7 @@ const LITERALS: [file: string, literal: string, why: string][] = [
   ["apps/server/static/admin/theme.js", 'localStorage.getItem("m-ai-a-admin-theme")', "console theme, read before the page paints"],
   ["apps/server/static/admin/theme.js", 'localStorage.getItem("m-ai-a-admin-brand")', "console brand cache, read before the page paints"],
   ["apps/server/static/admin/theme.js", 'sessionStorage.getItem("m-ai-a-admin-key")', "console sign-in, read before the page paints"],
+  ["apps/server/static/admin/theme.js", 'localStorage.getItem("m-ai-a-admin-side")', "console menu's width, read before the page paints"],
   ["apps/server/static/admin/lib/waiting.js", "`m-ai-a-admin-waiting:${", "console inbox waiting state per tenant and person"],
   ["apps/server/static/admin/views/inbox.js", "`m-ai-a-admin-visitor-name:${", "console visitor names per person"],
   // Installed servers and releases (each old name next to its new one, the alias's row says until when): the image they

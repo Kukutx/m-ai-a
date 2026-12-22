@@ -63,6 +63,8 @@ Everyone signs in with a personal account: with e-mail and password (owners and 
 
 The menu on the left groups the pages: **Overview**; **Activity** (Inbox, Conversations, Insights); **Build** (Assistants, AI models, Knowledge, Actions, Playbooks, MCP servers, Quality tests); **Deploy** (Widgets, Webhooks); **Administration** (Team and sign-in, Audit log, Settings).
 
+On a computer you can give the page more room. Drag the menu's edge to make it wider or narrower; a double click on the edge gives the first width back. The button beside **Help** (**Collapse the menu**) leaves the icons alone: the name of each shows when you point at it, and the same button opens the menu again. Dragging the edge all the way to the left collapses it too. With the keyboard, reach the edge with Tab: the arrow keys change the width, Enter collapses and expands. The choice stays in that browser.
+
 ## First steps after installation
 
 Work through these in order. The **Getting started** card on the **Overview** page ticks off the first five by itself.
