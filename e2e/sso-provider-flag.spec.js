@@ -33,11 +33,14 @@ test("an owner sees the switch off, with its hint, and Save sends what is ticked
   await expect(flag(page)).toBeEnabled();
   await expect(flag(page)).toHaveAccessibleDescription(HINT);
   // «?» opens how it works.
-  const more = ssoForm(page).locator(".help-block", { has: page.locator("#sso-email-verified-hint") }).getByRole("button", { name: "Read more" });
+  const more = ssoForm(page).locator(".fm-check", { hasText: LABEL.en }).getByRole("button", { name: "Read more" });
   await more.click();
   await expect(ssoForm(page).getByText(/Some never say it: tick this for them/)).toBeVisible();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await expectAccessible(page);
+  // In line with the tick box under it.
+  const left = async (box) => (await box.boundingBox()).x;
+  expect(await left(flag(page))).toBe(await left(ssoForm(page).getByRole("checkbox", { name: "Single sign-on enabled" })));
 
   await flag(page).check();
   await ssoForm(page).getByRole("button", { name: "Save" }).click();
