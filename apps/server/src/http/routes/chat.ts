@@ -50,7 +50,7 @@ import {
   type Owner,
   type RunRow,
 } from "../../db/store.js";
-import { ApiError, badRequest, conflictBecause, forbidden, notFound, widgetPaused } from "../../lib/errors.js";
+import { ApiError, badRequest, conflictBecause, forbidden, notFound, requestWaiting, widgetPaused } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { pageUrlOnly, redactPii } from "../../lib/pii.js";
 import { ackAccepts, ackGiven, ackNotice, ackVersion, privacyAckOf, privacyAckRequired, requireAckBefore } from "../../lib/privacyAck.js";
@@ -410,14 +410,19 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "anonymous id ends, closed to the conversation or not, and is never opened again. It gets no session any more " +
         "(POST /v1/sessions answers 409 with `details.reason` `identity_ended`) and its sessions are refused on every " +
         "route (401 `unauthorized`, `details.reason` `identity_ended`; open event streams end), so a copy of it reads " +
-        "nothing. The conversation stays on the server under the site's rules. 403 for a signed-in user.",
+        "nothing. The conversation stays on the server under the site's rules. 409 with `details.reason` " +
+        "`request_waiting` (1.0.56) while a request for a person waits, or a person answers, in the conversation, or one was " +
+        "asked for in another conversation of the id: the reply is read with that id, so it ends later, after the widget's " +
+        "days kept on the device (`features.keepDays`) or when its closure says. Until then it starts no other " +
+        "conversation, and an id that has this one only is closed to it, as by close-identity. 403 for a " +
+        "signed-in user.",
       auth: "session",
       response: { status: 204, description: "Ended" },
     },
     async (c) => {
       if (c.get("session").subjectKind !== "anonymous") throw forbidden("only an anonymous visitor's id is ended");
       const conv = await ownedConversationOr404(c, param(c, "id"));
-      await revokeIdentity(sql, owner(c), conv.id);
+      if (!(await revokeIdentity(sql, owner(c), conv.id, c.get("widget").features.keepDays ?? KEEP_DAYS_DEFAULT))) throw requestWaiting();
       return c.body(null, 204);
     },
   );
@@ -923,6 +928,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           reason: body.reason ? (assistant.redact_pii ? redactPii(body.reason) : body.reason) : (proposal?.reason ?? null),
           trigger: proposal ? "assistant" : "visitor",
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+          asker: owner(c),
           locales: [sess.locale, widget.default_locale],
           // The group chosen on the card (1.0.55); absent: no card with groups was shown.
           teamId: body.teamId,
@@ -997,6 +1003,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           reason: null,
           trigger: "visitor",
           subject: { id: sess.subjectId, kind: sess.subjectKind, name: sess.subjectName, email: sess.subjectEmail ?? null },
+          asker: owner(c),
           locales: [sess.locale, widget.default_locale],
           contact: {
             email: body.email ?? null,

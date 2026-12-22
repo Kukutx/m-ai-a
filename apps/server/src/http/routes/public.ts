@@ -14,7 +14,7 @@ import {
 } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, moveIdentity, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, offeredTeams, teamsNow } from "../../inbox/teams.js";
@@ -26,7 +26,7 @@ import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
-import { ApiError, conflictBecause, notFound, signInRequired } from "../../lib/errors.js";
+import { ApiError, conflictBecause, notFound, requestWaiting, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
@@ -358,7 +358,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         // Group changes on the host side take effect within an hour at most.
         maxExp = Math.floor(Date.now() / 1000) + USER_SESSION_MAX_SECONDS;
       } else {
-        // Each conversation may start under a new anonymous id (features.keepAsk), with fresh limits per visitor.
+        // Each conversation may start under a new anonymous id (features.keep), with fresh limits per visitor.
         await s.limiter.hit(`sess:anon:${widget.id}:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET, 3600);
         subjectId = `anon:${body.anonymousId ?? randomToken(18)}`;
         subjectKind = "anonymous";
@@ -396,7 +396,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         token,
         expiresAt: expiresAt.toISOString(),
         subject: { id: subjectId, kind: subjectKind, name: subjectName },
-        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId ?? null } : {}),
+        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId || null } : {}),
       };
       c.header("Cache-Control", "no-store");
       return c.json(res, 201);
@@ -414,7 +414,15 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "1.0.55: what POST /v1/conversations/{id}/revoke-identity does, for anonymous id `anonymousId` of the widget and " +
         "its conversation `conversationId`, without a session: the id is the visitor's own secret. Takes a plain-text " +
         "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
-        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation.",
+        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation. With " +
+        "`nextAnonymousId` (1.0.56) the conversation goes on under that new id, in the tab that still shows it: the id " +
+        "kept on the device ends, and nothing is lost for the visitor. Where the id was closed to the conversation, the " +
+        "new one is too, until the same end. Only while the id owns that conversation and no other, and the new one was " +
+        "never used: otherwise 409 `conflict` and nothing changes. With or without it, 409 with `details.reason` " +
+        "`request_waiting` (1.0.56) while a request for a person waits, or a person answers, in the conversation, or one was " +
+        "asked for in another conversation of the id: the reply is read with that id, so it ends later, after the widget's " +
+        "days kept on the device (`features.keepDays`) or when its closure says. Until then it starts no other " +
+        "conversation, and an id that has this one only is closed to it, as by close-identity.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },
@@ -427,7 +435,13 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
       const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
       if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
-      await revokeIdentity(s.sql, owner, body.conversationId);
+      const days = widget.features.keepDays ?? KEEP_DAYS_DEFAULT;
+      const why = body.nextAnonymousId
+        ? await moveIdentity(s.sql, owner, body.conversationId, `anon:${body.nextAnonymousId}`, days)
+        : (await revokeIdentity(s.sql, owner, body.conversationId, days))
+          ? null
+          : "request_waiting";
+      if (why) throw why === "request_waiting" ? requestWaiting() : conflictBecause("this visitor id has other conversations, or the new one was used before", why);
       return c.body(null, 204);
     },
   );

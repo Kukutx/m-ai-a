@@ -329,7 +329,8 @@ export const PublicWidgetConfig = z.object({
     storage: WidgetStorage.optional(),
     /**
      * With `storage: "session"` (1.0.49): the visitor may keep a conversation on their device for `keepDays` days from
-     * when they choose it (localStorage), so it reopens after the browser is closed. Absent before 1.0.49 = false.
+     * when they choose it (localStorage), so it reopens after the browser is closed. One at a time; since 1.0.56 each
+     * conversation has an anonymous id of its own, which the server closes to it before it is kept. Absent before 1.0.49 = false.
      */
     keep: z.boolean().optional(),
     keepDays: z.number().int().positive().optional(),
@@ -479,7 +480,7 @@ export const CreateSessionRequest = z.object({
   locale: z.string().max(35).optional(),
   /**
    * 1.0.55: the session token of the anonymous id this tab used before `anonymousId` (each conversation under a new id,
-   * `features.keepAsk`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
+   * `features.keep`). Only to count one visitor once; ignored unless it is a valid anonymous session of the widget.
    */
   previousSession: z.string().max(4096).optional(),
 });
@@ -487,12 +488,21 @@ export type CreateSessionRequest = z.infer<typeof CreateSessionRequest>;
 
 /**
  * 1.0.55: end anonymous visitor id `anonymousId` of a widget, the one of conversation `conversationId` (POST
- * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`).
+ * /v1/sessions/end): sent as a plain-text body, so a page being left still sends it (no preflight, `keepalive`). While a
+ * person is asked for in a conversation of the id (1.0.56, 409 `request_waiting`) it ends later, after the widget's days.
  */
 export const EndIdentityRequest = z.object({
   widgetId: Id,
   anonymousId: z.string().regex(/^[A-Za-z0-9_-]{22,64}$/),
   conversationId: Id,
+  /**
+   * 1.0.56: the conversation goes on under this new anonymous id, never used before (the visitor keeps it on the device no
+   * more, and goes on with it in the open tab). Absent: no id reaches it any more.
+   */
+  nextAnonymousId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{22,64}$/)
+    .optional(),
 });
 export type EndIdentityRequest = z.infer<typeof EndIdentityRequest>;
 

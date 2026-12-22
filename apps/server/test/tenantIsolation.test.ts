@@ -96,6 +96,7 @@ const FIELD: Record<string, Kind> = {
 /** Id-like fields that name no object of an organisation, with the reason. */
 const NOT_AN_OBJECT: Record<string, string> = {
   anonymousId: "the visitor's own random id, chosen by the widget",
+  nextAnonymousId: "the visitor's next random id, chosen by the widget",
   callId: "a tool call of the run named in the path",
   proposalId: "a handoff proposal of the conversation named in the path",
   externalId: "the caller's own key for a document, within the source named in the path",

@@ -2,7 +2,7 @@ import type { HandoffContactLeft, HandoffResult, OperatorHours, PageContext } fr
 import type { Logger } from "pino";
 import type { Actor } from "../auth/permissions.js";
 import type { Sql } from "../db/pool.js";
-import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow } from "../db/store.js";
+import { assignmentOf, assistantOfWidget, getAssistant, handoffOf, identityClosure, operatorOnline, tenantOperatorHours, toConversation, waitExpiry, widgetPausedNow, type AssistantRow, type ConversationRow, type Owner } from "../db/store.js";
 import type { ModelRegistry } from "../models/registry.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { queueOperatorAlert } from "../inbox/alerts.js";
@@ -13,7 +13,7 @@ import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, typ
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
 import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
-import { conflictBecause } from "../lib/errors.js";
+import { conflictBecause, identityEnded } from "../lib/errors.js";
 import { contactsOfTeam, heldTeam, hoursForTeam, logTeamEvent, mayOffer, offeredTeams, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
@@ -27,6 +27,11 @@ export interface HandoffParams {
   /** Who asked: the visitor (button) or the assistant (tool call). */
   trigger: "visitor" | "assistant";
   subject: { id: string; kind: "anonymous" | "user"; name: string | null; email?: string | null };
+  /**
+   * The visitor who asks, by their session (1.0.56); absent: the conversation's own. Once that id has ended nothing is
+   * recorded, as no reply would reach it: refused for a session, else null as with `onlyOpen` (an answer still written).
+   */
+  asker?: Owner | undefined;
   context?: PageContext | null | undefined;
   /** The visitor's language when the caller knows it (a run); else read from the visitor's messages and these locales. */
   language?: VisitorLanguage | undefined;
@@ -213,6 +218,11 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
         GREATEST(handoff_notified_at, handoff_at) < now() - ${RENOTIFY_AFTER}::interval AS due
       FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId} FOR UPDATE`;
     if (!conv) return null;
+    // Read on the locked row: an id ending now locks it too (store.ts personAsked), so one of the two sees the other.
+    if ((await identityClosure(tx, p.asker ?? { tenantId: p.tenantId, widgetId: conv.widget_id, subjectId: conv.subject_id }))?.ended) {
+      if (p.asker) throw identityEnded();
+      return "none" as const;
+    }
     if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
     d.group = await requestTeam(tx, p, conv);
     d.team = await teamNow(tx, p.tenantId, now, d.group, conv.widget_id);
