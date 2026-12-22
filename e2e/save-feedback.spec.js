@@ -168,7 +168,7 @@ test("the type of organization is saved as the other forms of Settings are, with
 
 test("a message goes with its page, not with the page's filters; one with a button stays", async ({ page }) => {
   await signIn(page);
-  await openPage(page, "overview");
+  await openPage(page, "insights");
   /** What the message says right after the address changes to `hash`. */
   const after = (hash, action = false) =>
     page.evaluate(async ([hash, action]) => {
@@ -180,10 +180,10 @@ test("a message goes with its page, not with the page's filters; one with a butt
       });
       return toastText();
     }, [hash, action]);
-  expect(await after("#/overview?days=30")).toBe("Saved.");
+  expect(await after("#/insights?days=30")).toBe("Saved.");
   expect(await after("#/hours")).toBe("");
   await expect(shown(page)).toHaveAttribute("data-route", /^#\/hours/);
-  expect(await after("#/overview", true)).toBe("Saved.");
+  expect(await after("#/settings", true)).toBe("Saved.");
 });
 
 test("leaving a changed form offers Save: a refused save stays on the page with the reason, Save saves and leaves", async ({ page }) => {
