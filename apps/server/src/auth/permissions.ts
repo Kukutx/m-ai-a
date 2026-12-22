@@ -79,18 +79,42 @@ export const keyActor = (k: { id: string; name: string | null; tenant_id: string
 });
 
 /**
+ * The `/me` routes of the platform organization's own console, `METHOD /path` below /v1/admin: who is signed in, their
+ * password, second factors and sessions (My account), and what both consoles read about them. A `/me` route that is not
+ * listed is refused, including every one added later (test/platformRoutes.test.ts asks to decide on each). Not listed
+ * on purpose: alerts on a computer, e-mail reminders about waiting requests, read marks on conversations and the away
+ * switch, for people who answer requests (the platform organization has none).
+ */
+const PLATFORM_ORGANIZATION_ME: ReadonlySet<string> = new Set([
+  "GET /me",
+  "PUT /me/public-name",
+  "GET /me/security",
+  "PUT /me/password",
+  "POST /me/totp",
+  "POST /me/totp/confirm",
+  "DELETE /me/totp",
+  "POST /me/recovery-codes",
+  "POST /me/passkeys/options",
+  "POST /me/passkeys",
+  "PATCH /me/passkeys/{id}",
+  "DELETE /me/passkeys/{id}",
+  "DELETE /me/sessions",
+  "GET /me/whats-new",
+  "POST /me/whats-new/seen",
+  // The new console's banner asks on every page: 404 outside a support session.
+  "GET /me/support-session",
+]);
+
+/**
  * The platform organization's own console: `/v1/admin` routes its people may call. Never widgets, assistants,
- * sources, conversations, visitors, alerts and reminders about requests, read marks or the away switch; never invitations or role
+ * sources, conversations, visitors, or the `/me` routes for people who answer requests (above); never invitations or role
  * changes (only through /v1/platform).
  */
 export function platformOrganizationAllows(method: string, path: string): boolean {
   const rel = path.replace(/^\/v1\/admin/, "").replace(/:(\w+)/g, "{$1}");
   const m = method.toUpperCase();
-  // Alerts on a computer, e-mail reminders about waiting requests, read marks on conversations and the away switch are
-  // for people who answer requests: the platform organization has none.
-  const answering = ["/me/alerts", "/me/reminders", "/me/reads", "/me/presence"];
-  if (answering.some((p) => rel === p || rel.startsWith(`${p}/`))) return false;
-  if (rel === "/me" || rel.startsWith("/me/") || rel === "/session" || rel.startsWith("/session/") || rel === "/logout") return true;
+  if (rel === "/me" || rel.startsWith("/me/")) return PLATFORM_ORGANIZATION_ME.has(`${m} ${rel}`);
+  if (rel === "/session" || rel.startsWith("/session/") || rel === "/logout") return true;
   if (m !== "GET") return rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings";
   return rel === "/users" || rel === "/audit-log" || rel === "/sso" || rel.startsWith("/sso/") || rel === "/settings" || rel === "/settings/vendor";
 }
