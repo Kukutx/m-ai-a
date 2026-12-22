@@ -1838,7 +1838,7 @@ describe("nobody from the team can answer now (1.0.54)", () => {
     // The office's contacts named in Italian, as the server gives them in each language (1.0.54).
     contacts: { page: IT.contactPage, call: IT.contactCall, mail: IT.contactMail, newTab: IT.newTab },
   };
-  const SOON = "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.";
+  const SOON = "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.";
   const CLOSED = "Al momento non c'è nessuno del team disponibile. Il team torna domani alle 9:00.";
   /** Within the hours with nobody online: a request is still taken and waits with its limit. */
   const nobody = (extra: Json = {}, page = IT.contactPage) => {

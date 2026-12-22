@@ -45,11 +45,11 @@ describe("operator hours' texts in the assistant's form of address", () => {
     }
   });
 
-  it("Italian in the formal form: a request taken while nobody answers says «sua» and «le» (1.0.55)", () => {
-    expect(messages("it", "formal").handoffRecordedSoon).toBe(
-      "Ho inoltrato la sua richiesta al team. Al momento non c'è nessuno disponibile. Il team le risponderà qui quando qualcuno sarà disponibile.",
-    );
-    expect(messages("it", "informal").handoffRecordedSoon).toBe(messages("it").handoffRecordedSoon);
+  it("Italian: a request taken while nobody answers addresses nobody, so it fits either form (1.0.55)", () => {
+    const text = messages("it").handoffRecordedSoon;
+    expect(text).toBe("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
+    expect(text).not.toMatch(/\b(tu|ti|te|tua|tuo|lei|sua|suo)\b/i);
+    expect(messages("it", "formal").handoffRecordedSoon).toBe(text);
   });
 
   it("none given: the language's usual texts, as before", () => {

@@ -4,13 +4,7 @@ import type { ServerLanguage } from "./types.js";
 export default {
   name: "Italiano",
   englishName: "Italian",
-  address: {
-    default: "informal",
-    formal: {
-      takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?",
-      handoffRecordedSoon: "Ho inoltrato la sua richiesta al team. Al momento non c'è nessuno disponibile. Il team le risponderà qui quando qualcuno sarà disponibile.",
-    },
-  },
+  address: { default: "informal", formal: { takeoverGreeting: "Buongiorno, sono {operator}. Come posso aiutarla?" } },
   messages: {
     extractiveIntro: "Ecco cosa ho trovato nelle fonti disponibili:",
     extractiveNothing:
@@ -62,7 +56,7 @@ export default {
     availableNow: "Una persona del team è disponibile ora.",
     availableUntil: "Una persona del team è disponibile fino alle {time}.",
     handoffRecorded: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile: il team torna {when} e ti risponderà qui.",
-    handoffRecordedSoon: "Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.",
+    handoffRecordedSoon: "Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.",
     when: {
       at: { today: "oggi alle {time}", tomorrow: "domani alle {time}", weekday: "{weekday} alle {time}", date: "{weekday} {date} alle {time}" },
       atOne: { today: "oggi all'{time}", tomorrow: "domani all'{time}", weekday: "{weekday} all'{time}", date: "{weekday} {date} all'{time}" },

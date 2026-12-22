@@ -10,7 +10,7 @@
 
 ### Changed
 
-- **The texts on hours for visitors are read in the assistant's form of address.** A request outside the hours, or within them with nobody online, and the start screen's and the cards' lines on hours read their texts in the assistant's form of address. Italian has the formal text for a request taken while nobody answers («Ho inoltrato la sua richiesta al team… Il team le risponderà qui…»); the other texts on hours have no second person in any language today, and are ready for texts of their own in the other form.
+- **The texts on hours for visitors are read in the assistant's form of address.** A request outside the hours, or within them with nobody online, and the start screen's and the cards' lines on hours read their texts in the assistant's form of address, for the languages with texts of their own in it. The Italian text for a request taken while nobody answers addresses nobody («Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.»), so it fits either form.
 - **The office e-mail counts away as not there.** Its subject, heading and test e-mail, the guides and the API say that it goes when nobody who answers is online and available, no longer «nobody has the console open».
 
 ## Per i clienti

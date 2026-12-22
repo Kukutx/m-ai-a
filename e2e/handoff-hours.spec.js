@@ -222,7 +222,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     await expect(card.getByRole("button")).toHaveText(["Lascia la richiesta al team", "Continua con l'assistente"]);
     await expectAccessible(page);
     await card.getByRole("button", { name: "Lascia la richiesta al team" }).click();
-    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la tua richiesta al team. Al momento non c'è nessuno disponibile. Il team ti risponderà qui quando qualcuno sarà disponibile.");
+    await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
     await expect(panel.getByText("Hai lasciato la richiesta al team.")).toBeVisible();
     // The office's contacts follow the notice, in the card's look; the card itself gave way to the answer chosen.
     await expect(panel.locator(".ga-handoff").last().locator(".ga-contacts .ga-link-card")).toHaveCount(3);
