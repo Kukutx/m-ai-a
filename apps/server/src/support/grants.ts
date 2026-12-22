@@ -414,9 +414,16 @@ export function endManagedSupport(tx: Tx, tenantId: string, by: Party, all: bool
  * any operator, ends with it (`ended`, `management_paused`), with its sessions.
  */
 export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by: Party }): Promise<{ grant: GrantRow; paused: boolean; ended: GrantRow[] }> {
-  // The customer first, then the grant, in the order an entry takes them (managedGrant): never waiting on each other.
+  // The customer first, then the grants, in the order an entry takes them (managedGrant): never waiting on each other.
   await tx`SELECT 1 FROM tenants WHERE id = ${p.tenantId} FOR NO KEY UPDATE`;
-  const g = await getGrant(tx, p.grantId, { tenantId: p.tenantId, lock: true });
+  // The grant and every open grant the management approved here, in one go and in id order, as an operator being
+  // disabled or removed takes theirs (endOperatorSupport): neither holds one the other waits for.
+  await tx`
+    SELECT g.id FROM support_grants g
+    WHERE g.tenant_id = ${p.tenantId} AND (g.id = ${p.grantId} OR (g.instruction->>'by' = 'management' AND
+      ((g.status = 'requested' AND g.request_expires_at > now()) OR (g.status = 'approved' AND g.expires_at > now()))))
+    ORDER BY g.id FOR UPDATE`;
+  const g = await getGrant(tx, p.grantId, { tenantId: p.tenantId });
   if (!g) throw notFound("support grant");
   if (statusOf(g) !== "active") throw conflictBecause("only an active grant can be revoked (deny a request)", "not_active", { status: statusOf(g) });
   await tx`
