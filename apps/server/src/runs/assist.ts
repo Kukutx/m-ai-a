@@ -434,15 +434,19 @@ const aboutWord = (w: string, language: string | null) => (x: SourcePassage) =>
 const titledWord = (w: string, language: string | null) => (x: SourcePassage) => searchTokens(aboutText(x)).some((d) => sameWord(w, d, language) || pluralOf(w, d));
 /**
  * Whether a page's title or heading, whole or by its head ("Sportello TARI", "TARI - Tassa sui rifiuti"), is about a word
- * the follow-up names: it has the word, and at least half of its own subject words are the follow-up's. With a head part
- * only the head counts: a heading that lists other things or is a path ("Vedi anche: IMU", "Documenti › Passaporto") is not.
+ * the follow-up names: it has the word, and at least half of its own subject words are the follow-up's. A heading with a
+ * head part counts only by its head: one that lists other things or is a path ("Vedi anche: IMU", "Documenti ›
+ * Passaporto") is not.
  */
 const headAbout = (w: string, language: string | null, mine: string[]) => (x: SourcePassage) =>
   x.verified
     ? titledWord(w, language)(x)
-    : [x.title, x.heading ?? ""].some((t) => {
+    : [x.title, x.heading ?? ""].some((t, i) => {
         const head = t.split(/\s[-–—|›>»/]\s|\s?:\s|\s?\(/)[0]!.trim();
-        return (head !== t.trim() ? [head] : [t]).some((part) => {
+        // A section heading with a head part counts by its head only ("Vedi anche: IMU", "Documenti › Passaporto"); a
+        // page's title whole too, since its other part may name the same office in another language ("Ufficio
+        // Anagrafe - Meldeamt").
+        return (i === 1 && head !== t.trim() ? [head] : [t, head]).some((part) => {
           if (!searchTokens(part).some((d) => sameWord(w, d, language) || pluralOf(w, d))) return false;
           const own = ownSubject(askedIn(part).subject);
           return 2 * own.filter((o) => mine.some((k) => sameWord(o, k, language))).length >= own.length;
