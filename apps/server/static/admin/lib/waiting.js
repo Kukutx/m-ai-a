@@ -60,7 +60,7 @@ function writeShared(state) {
   } catch {}
 }
 
-/** The count in the tab title and on the Inbox menu item; nothing when nobody waits. */
+/** The count in the tab title and on the Inbox menu item (there «99+» at most, and in full to a screen reader); nothing when nobody waits. */
 function show(state) {
   const n = watching() && state ? state.ids.length : 0;
   const text = n ? `${fmtNumber(n)}${state.more ? "+" : ""}` : "";
@@ -68,7 +68,7 @@ function show(state) {
   const item = document.querySelector('.nav [data-view="inbox"]');
   if (!item) return;
   item.querySelector(".nav-count")?.remove();
-  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
+  if (n) item.append(h("span", { class: "nav-count" }, h("span", { "aria-hidden": "true", text: n > 99 ? "99+" : text }), srOnly(plural(n, tx("{0} request waiting", text), tx("{0} requests waiting", text)))));
 }
 
 /** A short two-note chime, made in the browser (no sound file). */
@@ -150,8 +150,8 @@ function saidElsewhere(alert) {
 /**
  * Says that a request came (`request`) or that a visitor wrote in one the person handles (`message`): the sound when on;
  * a notification when alerts are on here and no tab of this person is in front or shows the request; words for a screen
- * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `asked`: another tab
- * handed it to this one, in front.
+ * reader in the tab in front. No visitor text: notifications can show on a locked or shared screen. `key`: what it is
+ * about, as the server's push names it (inbox/alerts.ts, `event`). `asked`: another tab handed it to this one, in front.
  */
 async function alertHere(kind, conversationId, widgetId, key, asked = false) {
   if (!answers()) return;
@@ -165,7 +165,7 @@ async function alertHere(kind, conversationId, widgetId, key, asked = false) {
     if (front) announce([title, site].filter(Boolean).join(": "));
     return;
   }
-  await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind });
+  await showAlert(title, { body: site, conversationId, view: kind === "message" ? "mine" : "waiting", kind, event: key });
 }
 
 /** A waiting request as alerts tell it apart (1.0.55): moved to another group, it is new to that group's people. */
@@ -182,7 +182,7 @@ export const freshRequests = (items, prev) => {
 };
 
 function announceNew(fresh) {
-  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.waitingSince ?? ""}`);
+  for (const c of fresh.slice(0, 3)) void alertHere("request", c.id, c.widgetId, `request:${requestKey(c)}:${c.assignment ?? ""}:${c.handoffNotifiedAt ?? ""}`);
 }
 
 let running = null;
@@ -237,7 +237,7 @@ let soon = null;
  * what it keeps by the others (`told`); a visitor's message to this person said at once.
  */
 function changed(e, told = false) {
-  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.conversationId}:${e.id ?? Date.now()}`);
+  if (e?.kind === "message" && e.conversationId) void alertHere("message", e.conversationId, e.widgetId, `message:${e.messageId ?? `${e.conversationId}:${e.id ?? Date.now()}`}`);
   clearTimeout(soon);
   soon = setTimeout(() => check(!told), told ? 1500 : 400);
 }

@@ -40,6 +40,18 @@ export async function withTestDatabase(fn, database = process.env.E2E_DATABASE_U
 }
 
 /**
+ * The same in one transaction with the triggers off, to put a row back from a final state: the database refuses that, or
+ * leaves the row as it is (migration 107).
+ */
+export const withTriggersOff = (fn) =>
+  withTestDatabase((sql) =>
+    sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return fn(tx);
+    }),
+  );
+
+/**
  * Clears the per-address limits of signing in (auth/limits.ts PER_IP): password sign-ins and code steps, set-password
  * links, the ways to sign in, and the console's cookie (asking who it is, setting it, confirming again). Every sign-in of
  * the run comes from one address, so a spec that signs in starts each test with them unused, also when it is repeated
@@ -374,8 +386,11 @@ export async function openCategory(page, name) {
  */
 export const consolePages = () => {
   const src = join(import.meta.dirname, "..", "apps", "console", "src");
-  return [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: \w+, perm: /g)].map(([, id]) => ({
+  const pages = [...readFileSync(join(src, "shell", "nav.ts"), "utf8").matchAll(/\{ id: "([\w-]+)", title: msg\("[^"]*"\), icon: [^,]+, perm: /g)].map(([, id]) => ({
     id,
     built: existsSync(join(src, "pages", id, "page.ts")),
   }));
+  // A menu written another way would leave the tests with nothing to look at, and green.
+  if (pages.length < 15) throw new Error(`consolePages: only ${pages.length} pages found in apps/console/src/shell/nav.ts`);
+  return pages;
 };

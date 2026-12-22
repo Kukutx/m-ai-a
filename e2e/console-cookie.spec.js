@@ -86,6 +86,12 @@ async function cookieOf(context, baseURL, email) {
 
 /** Who the classic console's menu names. */
 const named = (page) => page.locator("details.account summary .name");
+/**
+ * The waiting count, which the console reads on its own, answers as before whatever happens to the session: read in the
+ * moment between a session ended elsewhere and the next sign-in there, it would find the ended one first and ask to
+ * sign in again over the page (as it does for a session that just ended), not what these tests look at.
+ */
+const steadyCount = (page) => page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
 /** The tab is looked at again. */
 const lookAgain = (page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
@@ -130,6 +136,16 @@ test("an admin key moves into the cookie; the classic console runs on it, and a 
   await expect(title(page)).toHaveText(/Assistants/);
   await expect(page.locator(".login")).toHaveCount(0);
   expect(await page.evaluate((k) => sessionStorage.getItem(k), KEY)).toBeNull();
+  // The way back to the new console is in the menu, beside Help, and no longer an offer in the account's menu.
+  const back = page.locator(".side").getByRole("button", { name: "New console" });
+  await expect(back).toHaveAttribute("title", "Back to the new console");
+  await page.locator("details.account summary").click();
+  await expect(page.getByRole("button", { name: "Try the new console" })).toBeHidden();
+  await page.locator("details.account summary").click();
+  await back.click();
+  await page.waitForURL(/\/console\//);
+  await page.goBack();
+  await expect(title(page)).toHaveText(/Assistants/);
   // A write that gives no way in.
   const made = await pageApi(page, "POST", "/assistants", { name: "Cookie assistant" });
   expect(made.name).toBe("Cookie assistant");
@@ -250,6 +266,7 @@ test("the same person signed in again after their role or sites were lowered: an
   const site = (await (await admin(request, "POST", "/widgets", { assistantId, name: "One site" })).json()).widget.id;
   const menu = (view) => page.locator(`.nav [data-view="${view}"]`);
   const seen = () => page.evaluate(() => import("/admin/lib/auth.js").then(({ me }) => ({ role: me?.role, widgetScope: me?.widgetScope ?? null })));
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/overview");
   await expect(title(page)).toHaveText(/Overview/);
@@ -344,6 +361,7 @@ async function sitesChangedWhileTyping({ page, context, request, baseURL }, scop
     prompts.push(d.type());
     return leave ? d.accept() : d.dismiss();
   });
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/knowledge");
   await expect(title(page)).toHaveText(/Knowledge/);
@@ -414,7 +432,7 @@ test("a tab's own sign-in ends while someone else of the organization is in the 
   // p2 signs in in this browser (the cookie); p1's own sign-in ends; p1 clicks Add. The waiting count read in the
   // background answers as before, so the change of person comes from Add, not from a read that found p1's sign-in
   // ended first (which the console meets the same way).
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await cookieOf(context, baseURL, p2);
   await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = (SELECT id FROM console_users WHERE email = ${p1})`, preview.database);
   await form.getByRole("button", { name: "Add", exact: true }).click();
@@ -440,6 +458,7 @@ test("the same person's save sent on their new session while the page asks who t
     prompts.push(d.type());
     return d.dismiss();
   });
+  await steadyCount(page);
   await cookieOf(context, baseURL, email);
   await page.goto("/admin/#/knowledge");
   await expect(title(page)).toHaveText(/Knowledge/);
@@ -578,7 +597,7 @@ test("on the cookie, Sign in again closed with Esc comes back at the next Create
   // Until the first «Sign in again», the waiting count read in the background (the console reads it again once the
   // inbox's stream opens, and at each change) answers as before: the first one comes from Create, not from a read that
   // found the ended session first, which the console meets the same way.
-  await page.route(WAITING, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await steadyCount(page);
   await withTestDatabase((sql) => sql`UPDATE console_sessions SET expires_at = now() - interval '1 second' WHERE carrier = 'cookie' AND key_id = ${mine.apiKey.id}`, preview.database);
   const again = page.getByRole("dialog", { name: "Sign in again" });
   for (let i = 0; i < 2; i++) {

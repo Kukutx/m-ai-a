@@ -22,6 +22,9 @@ export const withNoticeBefore = (text: string): string =>
 /** A public config as text with the colour a widget got before 1.0.56 when none was chosen, a change made on purpose since. */
 export const withAccentBefore = (text: string): string => text.replace(`"accentColor":"${DEFAULT_ACCENT_COLOR}"`, '"accentColor":"#2563eb"');
 
+/** A public config as text without where a new widget shows the AI notice (not at all since 1.0.56), a change made on purpose since. */
+export const withPlaceBefore = (text: string): string => text.replace(',"aiNotice":"off"', "");
+
 /** An assistant and a widget, as created through the admin API. */
 export const PUBLIC_CASES: Record<string, { assistant: Record<string, unknown>; widget: Record<string, unknown> }> = {
   defaults: { assistant: { name: "A" }, widget: {} },

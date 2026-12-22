@@ -6,7 +6,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
@@ -39,6 +39,8 @@ const dir = join(temp, "dist", "admin");
 const bundle = (...args: string[]) => execFileSync(process.execPath, [join(SERVER, "scripts", "bundleConsole.mjs"), ...args], { stdio: "pipe" });
 const read = (file: string) => readFileSync(join(dir, file), "utf8");
 /** What stands between each `<script>` of a page and its end. */
+/** The hash a tag or the script names a file with: a browser refuses a file with other content, one cut on its way too. */
+const integrity = (content: string | Buffer) => `sha384-${createHash("sha384").update(content).digest("base64")}`;
 const inlineScripts = (html: string) => html.split("<script>").slice(1).map((rest) => rest.slice(0, rest.indexOf("</script")));
 let page = "";
 let css = "";
@@ -49,7 +51,7 @@ beforeAll(() => {
   built.dir = dir;
   page = read("index.html");
   css = /href="\.\/(console\.[0-9a-f]{10}\.css)"/.exec(page)?.[1] ?? "";
-  js = /<script type="module" src="\.\/(console\.[0-9a-f]{10}\.js)">/.exec(page)?.[1] ?? "";
+  js = /<script type="module" src="\.\/(console\.[0-9a-f]{10}\.js)"/.exec(page)?.[1] ?? "";
 }, 60_000);
 
 describe("the console's bundle", () => {
@@ -63,12 +65,18 @@ describe("the console's bundle", () => {
   });
 
   it("holds the translations under the names the script asks for", () => {
-    const names = JSON.parse(/\{it:"[^}]*\}/.exec(read(js))![0].replace(/(\w+):/g, '"$1":')) as Record<string, string>;
+    const names = JSON.parse(/\{it:\["[^}]*\}/.exec(read(js))![0].replace(/(\w+):/g, '"$1":')) as Record<string, [string, string]>;
     expect(Object.keys(names).sort()).toEqual(["it", "zh"]);
-    for (const [lang, file] of Object.entries(names)) {
+    for (const [lang, [file, hash]] of Object.entries(names)) {
       expect(file).toMatch(/\.[0-9a-f]{10}\.json$/);
+      expect(hash, file).toBe(integrity(read(file)));
       expect(JSON.parse(read(file))).toEqual(JSON.parse(readFileSync(join(SOURCE, "i18n", `${lang}.json`), "utf8")));
     }
+  });
+
+  it("names the stylesheet and the script with the hash of their content", () => {
+    expect(page).toContain(`<link rel="stylesheet" href="./${css}" integrity="${integrity(read(css))}">`);
+    expect(page).toContain(`<script type="module" src="./${js}" integrity="${integrity(read(js))}"></script>`);
   });
 
   it("takes a classic script whatever its name, and stops at a tag it does not understand", () => {
@@ -129,7 +137,10 @@ describe("serving the bundle", () => {
       expect(res.headers.get("vary")).toBe("accept-encoding");
       expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
       const body = Buffer.from(await res.arrayBuffer());
-      expect((encoding === "br" ? brotliDecompressSync(body) : encoding ? gunzipSync(body) : body).toString("utf8")).toBe(read(js));
+      const content = encoding === "br" ? brotliDecompressSync(body) : encoding ? gunzipSync(body) : body;
+      expect(content.toString("utf8")).toBe(read(js));
+      // What a browser hashes, whatever the form it came in.
+      expect(page).toContain(`integrity="${integrity(content)}"`);
     }
   });
 
@@ -197,6 +208,34 @@ describe("the server's page", () => {
     expect(resolveConsoleBundle(true, log, join(temp, "none", "admin"))).toBeNull();
     expect(log.warn).toHaveBeenCalledTimes(1);
   });
+
+  it("gives the sources when a file of the bundle is missing or damaged, and names it at start", async () => {
+    const copy = join(temp, "copy", "admin");
+    cpSync(dir, copy, { recursive: true });
+    const translation = readdirSync(dir).find((f) => /^it\..*\.json$/.test(f))!;
+    for (const file of [css, js, `${css}.br`, `${js}.br`, `${js}.gz`, translation]) {
+      const log = { warn: vi.fn() };
+      const path = join(copy, file);
+      renameSync(path, `${path}.away`);
+      expect(resolveConsoleBundle(true, log, copy), file).toBeNull();
+      expect(log.warn.mock.calls, file).toEqual([[expect.stringContaining(`dist/admin/${file} `)]]);
+      // Cut short, as by a copy that was stopped.
+      const whole = readFileSync(`${path}.away`);
+      writeFileSync(path, whole.subarray(0, whole.length >> 1));
+      expect(resolveConsoleBundle(true, log, copy), file).toBeNull();
+      expect(log.warn, file).toHaveBeenCalledTimes(2);
+      renameSync(`${path}.away`, path);
+      expect(resolveConsoleBundle(true, log, copy), file).toBe(copy);
+      expect(log.warn, file).toHaveBeenCalledTimes(2);
+    }
+    renameSync(join(copy, js), join(copy, "away"));
+    built.dir = copy;
+    try {
+      expect(await (await server({}).request("/admin/")).text()).toContain('src="./admin.js"');
+    } finally {
+      built.dir = dir;
+    }
+  });
 });
 
 describe("a read refused by a busy host", () => {
@@ -205,9 +244,14 @@ describe("a read refused by a busy host", () => {
     vi.unstubAllGlobals();
   });
   const refused = (status = 508) => new Response("<html>Resource Limit Is Reached</html>", { status, headers: { "content-type": "text/html" } });
-  const answers = (...list: Response[]) => {
+  /** The answers of a server, one after the other; an error is a request without one. */
+  const answers = (...list: (Response | Error)[]) => {
     vi.useFakeTimers();
-    const fetch = vi.fn(async () => list.shift()!);
+    const fetch = vi.fn(async () => {
+      const next = list.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
     vi.stubGlobal("fetch", fetch);
     return fetch;
   };
@@ -226,6 +270,19 @@ describe("a read refused by a busy host", () => {
     const fetch = answers(refused(), refused(), refused(), refused(), Response.json({}));
     expect((await settled(fetchRead("/x"))).status).toBe(508);
     expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  const lost = () => new TypeError("Failed to fetch");
+
+  it("is asked again when the connection was lost, and given up with that error after three more times", async () => {
+    const once = answers(lost(), refused(), lost(), Response.json({ ok: true }));
+    expect(await (await settled(fetchRead("/x"))).json()).toEqual({ ok: true });
+    expect(once).toHaveBeenCalledTimes(4);
+    const always = answers(lost(), lost(), lost(), lost(), Response.json({}));
+    const failed = expect(fetchRead("/x")).rejects.toThrow("Failed to fetch");
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(always).toHaveBeenCalledTimes(4);
   });
 
   it("is an answer when it comes from the application itself, or is any other error", async () => {
@@ -247,6 +304,18 @@ describe("a read refused by a busy host", () => {
     await failed;
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("is not asked again when it was cancelled on its way, whatever the reason given", async () => {
+    for (const [reason, error] of [[undefined, new DOMException("aborted", "AbortError")], [new Error("closed"), new Error("closed")]] as const) {
+      const stop = new AbortController();
+      const fetch = answers(error, Response.json({}));
+      const failed = expect(fetchRead("/x", { signal: stop.signal })).rejects.toBe(error);
+      stop.abort(reason);
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
 });
 
 describe("a request of whoever is signed in, refused by a busy host", () => {
@@ -254,21 +323,26 @@ describe("a request of whoever is signed in, refused by a busy host", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  /** Sends it to a server that answers the first request with `status` (0: the connection is lost) and does the next. */
   const send = async (method: string | undefined, status: number) => {
     vi.useFakeTimers();
-    const fetch = vi.fn(async () => (fetch.mock.calls.length > 1 ? Response.json({ done: true }) : new Response("<html>Resource Limit Is Reached</html>", { status, headers: { "content-type": "text/html" } })));
+    const fetch = vi.fn(async () => {
+      if (fetch.mock.calls.length > 1) return Response.json({ done: true });
+      if (!status) throw new TypeError("Failed to fetch");
+      return new Response("<html>Resource Limit Is Reached</html>", { status, headers: { "content-type": "text/html" } });
+    });
     vi.stubGlobal("fetch", fetch);
     const answer = requestAs("/v1/admin/x", { ...(method ? { method } : {}), body: method && method !== "GET" ? "{}" : undefined }, (r: Response) => r.json());
     await vi.runAllTimersAsync();
-    return { status: (await answer).res.status, sent: fetch.mock.calls.length };
+    return { status: (await answer).res?.status ?? 0, sent: fetch.mock.calls.length };
   };
 
   it("is never sent twice when it saves or changes something", async () => {
-    for (const status of [503, 508]) for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(await send(method, status), `${method} ${status}`).toEqual({ status, sent: 1 });
+    for (const status of [503, 508, 0]) for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(await send(method, status), `${method} ${status}`).toEqual({ status, sent: 1 });
   });
 
   it("is sent again when it only reads", async () => {
-    for (const status of [503, 508]) for (const method of ["GET", undefined]) expect(await send(method, status), `${method} ${status}`).toEqual({ status: 200, sent: 2 });
+    for (const status of [503, 508, 0]) for (const method of ["GET", undefined]) expect(await send(method, status), `${method} ${status}`).toEqual({ status: 200, sent: 2 });
   });
 });
 

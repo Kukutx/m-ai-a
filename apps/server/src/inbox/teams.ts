@@ -4,13 +4,14 @@
  *
  * A group has a name, one sentence on what it handles, members, its hours (or the organization's) and the contacts a
  * visitor gets when nobody of it can answer. The assistant proposes a group on the card of a request for a person and the
- * visitor chooses with a tap: nothing is assigned without their tap. What was proposed, chosen and moved later is logged
- * (team_events), so the share of right proposals is known.
+ * visitor chooses with a tap: nothing is assigned without their tap, unless the organization lets a request go to the
+ * group that clearly fits it (1.0.56, team_settings.choice; autoTeam.ts). What was proposed, chosen, assigned and moved
+ * later is logged (team_events), so the share of right proposals is known.
  */
-import type { OperatorHours, Team, TeamContacts, TeamEvent, TeamHours, TeamLabel } from "@m-ai-a/protocol";
+import type { HandoffConfig, OperatorHours, Team, TeamChoice, TeamContacts, TeamEvent, TeamHours, TeamLabel } from "@m-ai-a/protocol";
 import { TeamContacts as TeamContactsSchema, TeamHours as TeamHoursSchema } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { ONLINE_WITHIN, operatorOnline, tenantOperatorHours } from "../db/store.js";
+import { handoffOf, ONLINE_WITHIN, operatorOnline, tenantOperatorHours, type AssistantRow } from "../db/store.js";
 import { eligible } from "./eligible.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
@@ -23,6 +24,8 @@ export interface TeamRow {
   tenant_id: string;
   name: string;
   description: string;
+  /** The topics an administrator named (108). */
+  topics: string[];
   hours: unknown;
   contacts: unknown;
   position: number;
@@ -36,6 +39,7 @@ export const toTeam = (r: TeamRow, status: Team["status"]): Team => ({
   id: r.id,
   name: r.name,
   description: r.description,
+  topics: r.topics,
   hours: hoursOfTeam(r),
   contacts: contactsOfTeam(r),
   memberIds: r.member_ids ?? [],
@@ -84,16 +88,32 @@ export async function heldTeam(tx: Tx, tenantId: string, id: string): Promise<Te
   return held ? getTeam(tx, tenantId, id) : null;
 }
 
-/** Whether the organization has any group: without one, every path is as before 1.0.55. */
-export async function hasTeams(sql: Tx, tenantId: string): Promise<boolean> {
-  const [r] = await sql<{ any: boolean }[]>`SELECT EXISTS (SELECT 1 FROM teams WHERE tenant_id = ${tenantId}) AS any`;
-  return r?.any ?? false;
+/**
+ * Whether an assistant with these handoff settings may offer group `id`: only while it asks first (the card shows groups
+ * only then) or requests find their group by themselves (`auto`, 1.0.56), any group unless it is limited to some
+ * (`teamIds`, 1.0.56).
+ */
+export const mayOffer = (handoff: HandoffConfig, id: string, auto = false): boolean => {
+  const { confirm, teamIds } = handoffOf(handoff);
+  return (auto || !!confirm) && (!teamIds || teamIds.includes(id));
+};
+
+/**
+ * The groups an assistant offers, in the organization's order (1.0.56): the one list for the widget's settings, the card
+ * of a run and of a channel, the model's choice and the automatic one (`auto`: also when it does not ask first);
+ * requestTeam (runs/handoff.ts) accepts the same with mayOffer. None: every path is as without groups, and a request goes
+ * to the general queue.
+ */
+export async function offeredTeams(sql: Tx, assistant: Pick<AssistantRow, "tenant_id" | "handoff">, auto = false): Promise<TeamRow[]> {
+  const { confirm, teamIds } = handoffOf(assistant.handoff);
+  if (!(auto || confirm) || teamIds?.length === 0) return [];
+  return (await listTeams(sql, assistant.tenant_id)).filter((t) => mayOffer(assistant.handoff, t.id, auto));
 }
 
-/** The word the console uses for groups (`groups` unless the organization chose `offices`). */
-export async function teamLabel(sql: Tx, tenantId: string): Promise<TeamLabel> {
-  const [r] = await sql<{ label: TeamLabel }[]>`SELECT label FROM team_settings WHERE tenant_id = ${tenantId}`;
-  return r?.label ?? "groups";
+/** The word the console uses for groups (`groups` unless the organization chose `offices`) and who chooses one (1.0.56). */
+export async function teamSettings(sql: Tx, tenantId: string): Promise<{ label: TeamLabel; choice: TeamChoice }> {
+  const [r] = await sql<{ label: TeamLabel; choice: TeamChoice }[]>`SELECT label, choice FROM team_settings WHERE tenant_id = ${tenantId}`;
+  return r ?? { label: "groups", choice: "visitor" };
 }
 
 /**
@@ -155,55 +175,6 @@ export async function teamsNow(sql: Tx, tenantId: string, rows: TeamRow[], now =
   return out;
 }
 
-// ---------------------------------------------------------------- the proposal
-
-/** Words that say nothing about a subject, in the languages the server has texts for. */
-const STOP = new Set(
-  (
-    "a ad al alla alle allo agli ai all che chi ci con da dal dalla dei del della delle dello di e ed gli i il in io la le lo mi mia mio nel nella nei " +
-    "non o per più piu poi quale quali se si sono su sul sulla un una uno vorrei voglio volevo posso devo come dove quando cosa ho ha hanno essere fare " +
-    "parlare persona operatore operatrice ufficio uffici servizio servizi informazioni informazione richiesta richieste grazie buongiorno salve ciao comune " +
-    "the an and or of to for in on at with from by is are be can could would like want need please talk speak someone person human operator office team " +
-    "about how what where when which my me i you your it this that help hello thanks " +
-    "el la los las de del y o en con para por un una que quiero hablar oficina le les des du et ou en avec pour par je veux parler bureau der die das und " +
-    "oder mit für ich möchte sprechen büro o os as do da e com para um uma quero falar"
-  ).split(" "),
-);
-
-/** Lower case, without accents and apostrophes. */
-const fold = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/['’`]/g, " ");
-
-/** The words of a text that may name a subject: at least three letters, not a stop word. */
-function subjectWords(s: string): string[] {
-  return (fold(s).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
-}
-
-/** Two words of the same family: equal, or one starting with the other's first five letters («anagrafe», «anagrafica»). */
-const sameFamily = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
-
-/**
- * The group a visitor's words point to (1.0.55), or null when none clearly does: the words of each group's name count
- * twice, those of its sentence once; a group wins with at least one word and at least twice the next group's score. No
- * guess on a tie or on nothing: the visitor then chooses among the groups with none marked.
- */
-export function proposeTeam(teams: Pick<TeamRow, "id" | "name" | "description">[], texts: string[]): string | null {
-  const said = new Set(texts.flatMap(subjectWords));
-  if (!said.size || !teams.length) return null;
-  const words = [...said];
-  const hits = (list: string[]) => new Set(list.filter((w) => words.some((s) => sameFamily(s, w)))).size;
-  const scored = teams
-    .map((t) => ({ id: t.id, score: 2 * hits(subjectWords(t.name)) + hits(subjectWords(t.description)) }))
-    .sort((a, b) => b.score - a.score);
-  const [first, second] = scored;
-  if (!first || first.score === 0) return null;
-  return !second || first.score >= 2 * second.score ? first.id : null;
-}
-
 // ---------------------------------------------------------------- the log
 
 interface EventRow {
@@ -225,7 +196,8 @@ export interface TeamEventInput {
   conversationId: string;
   kind: TeamEvent["kind"];
   team: { id: string; name: string } | null;
-  from?: { id: string; name: string } | null;
+  /** Where it was before a move or the visitor's change (1.0.56); `{ id: null, name: "" }`: changed from the general queue. */
+  from?: { id: string | null; name: string } | null;
   proposedTeamId?: string | null;
   messageId?: string | null;
   actor?: { id: string | null; name: string } | null;
@@ -262,6 +234,26 @@ export async function proposedOn(sql: Tx, tenantId: string, messageId: string): 
   const [r] = await sql<{ team_id: string | null }[]>`
     SELECT team_id FROM team_events WHERE tenant_id = ${tenantId} AND message_id = ${messageId} AND kind = 'proposed' ORDER BY created_at DESC LIMIT 1`;
   return r?.team_id ?? null;
+}
+
+/**
+ * Per group, the requests first sent to it in the last `days` days (the visitor's choice or automatically) and how many
+ * stayed there: until the conversation's next request, no person moved them and the visitor changed nothing (1.0.56).
+ */
+export async function teamRequests(sql: Tx, tenantId: string, days: number): Promise<Map<string, { sent: number; stayed: number }>> {
+  const rows = await sql<{ team_id: string; sent: number; stayed: number }[]>`
+    WITH sent AS (
+      SELECT id, conversation_id, team_id, created_at, lead(created_at) OVER (PARTITION BY conversation_id ORDER BY created_at, id) AS next
+      FROM team_events
+      WHERE tenant_id = ${tenantId} AND kind IN ('chosen', 'assigned') AND from_team_name IS NULL AND created_at > now() - ${days}::int * interval '1 day')
+    SELECT s.team_id, count(*)::int AS sent,
+      (count(*) FILTER (WHERE NOT EXISTS (
+        SELECT 1 FROM team_events m
+        WHERE m.tenant_id = ${tenantId} AND m.conversation_id = s.conversation_id AND m.created_at > s.created_at AND (s.next IS NULL OR m.created_at < s.next)
+          AND (m.kind = 'transferred' OR (m.kind = 'chosen' AND m.from_team_name IS NOT NULL))
+      )))::int AS stayed
+    FROM sent s WHERE s.team_id IS NOT NULL GROUP BY s.team_id`;
+  return new Map(rows.map((r) => [r.team_id, { sent: r.sent, stayed: r.stayed }]));
 }
 
 // ---------------------------------------------------------------- who is told

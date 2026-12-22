@@ -85,20 +85,12 @@ function texts(o: WidgetOptions, base: Strings, lang: string, chosen = false): {
   const own = o.strings;
   if (!own) return { t: base, lang, aiLang: lang };
   const t = { ...base };
-  // The AI notice stays the widget's own (it must not be renamed or blanked).
-  for (const [k, v] of Object.entries(own)) if (k in t && k !== "aiTag" && k !== "aiAssistant" && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
+  // The page's own AI notice shows as written: no short line before it, unless the page gives one too (ai-notice.ts).
+  if (own.disclaimerDefault) t.disclaimerShort = "";
+  // The AI tag stays the widget's own (it must not be renamed or blanked): aiTag, aiAssistant.
+  for (const [k, v] of Object.entries(own)) if (k in t && !/^ai/.test(k) && typeof v === "string" && v.trim()) (t as unknown as Record<string, string>)[k] = v.slice(0, 500);
   const asked = o.locale?.toLowerCase().split(/[-_]/)[0];
   return { t, lang: !chosen && asked && /^[a-z]{2,3}$/.test(asked) ? asked : lang, aiLang: lang };
-}
-
-/** A kept record (Client.keep) held anonymous id `a`. */
-function heldIn(record: string | null, a: string | null): boolean {
-  try {
-    const v: unknown = JSON.parse(record ?? "[]");
-    return !!a && Array.isArray(v) && v.some((k: { a?: unknown } | null) => k?.a === a);
-  } catch {
-    return false;
-  }
 }
 
 class App {
@@ -159,6 +151,8 @@ class App {
 
   // Built on first open
   private composer!: Composer;
+  /** The privacy notice in the menu (1.0.56): its link may not be under the input box (theme.aiNotice). */
+  private privacyItem!: HTMLElement;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
   /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
@@ -191,6 +185,8 @@ class App {
   private clearBtn!: HTMLButtonElement;
   /** The card asking whether to keep the conversation on this device, while it shows (features.keepAsk, 1.0.55). */
   private keepCard: HTMLElement | null = null;
+  /** Writes that card's line again, as the conversation is now (1.0.56). */
+  private keepLine = () => {};
   /** This tab's id was the one of a conversation kept on this device when the page was hidden (onPageShow). */
   private heldKept = false;
   /** This tab's anonymous id and identity tag when the page was hidden (onPageShow): "-" before it ever was. */
@@ -461,10 +457,9 @@ class App {
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
+      asks: (id) => this.tabs?.asks(id),
       modeChanged: () => {
         if (!this.built) return;
-        // A person answers, or a request for one waits: nothing asked about keeping (leave).
-        if (this.helped()) this.dropKeepCard();
         this.composer.syncPlaceholder();
         this.composer.syncNotice();
         this.syncHandoff();
@@ -793,15 +788,24 @@ class App {
     this.keepCard = null;
   }
 
-  /** A person is asked for (also a request still on its way) or answers in the conversation on screen. */
+  /**
+   * A person is waited for (also a request still on its way) or answers in the conversation on screen. Not a request left
+   * while nobody could answer (1.0.56): nobody is waited for then.
+   */
   private helped(): boolean {
     const { human } = this.chat;
-    return human.mode === "human" || human.pending || human.requesting;
+    return human.mode === "human" || human.requesting > 0 || (human.pending && !human.left);
+  }
+
+  /** A request for a person is open in this tab's conversation, also one left or on its way, or a person answers. */
+  private personHere(): boolean {
+    const { human, conversationId } = this.chat;
+    return human.mode === "human" || human.pending || human.requesting > 0 || (!!conversationId && human.note()?.c === conversationId);
   }
 
   /** The question removed with the banners of a view the visitor left: a Yes still waiting writes nothing. */
   private keepCardGone() {
-    if (this.keepCard && !this.keepCard.isConnected) this.keepCard = null;
+    if (!this.keepCard?.isConnected) this.keepCard = null;
   }
 
   /** Full screen: a history entry, so the phone's Back button closes the chat instead of leaving the page. */
@@ -842,8 +846,9 @@ class App {
     if (e.key === this.client.key("offers")) this.chat.human.answersKept();
     // Gone from this device in another tab, or someone else's now: the way back to it goes too.
     if (e.key === null || ["hidden", "kept", "who"].some((k) => e.key === this.client.key(k))) this.syncPrevious();
-    // This tab's conversation deleted from this device in another tab: nothing of it stays here either.
-    if (e.key === this.client.key("kept") && this.client.isolated && heldIn(e.oldValue, this.client.get("anon")) && !this.client.holdsKept()) this.dropHere();
+    // This tab's conversation deleted from this device, or kept no more, in another tab: its id has ended, so nothing of it
+    // stays here either. Another conversation kept instead ends nothing: this one goes on.
+    if (e.key === this.client.key("kept") && !e.newValue && e.oldValue?.includes(`"${this.client.get("anon")}"`)) this.dropHere();
     const id = this.chat.conversationId;
     if (e.key === this.client.key("hidden") && id && !this.client.listed(id)) this.dropHere(false);
     if (e.key !== this.client.key("privacyAck")) return;
@@ -855,9 +860,11 @@ class App {
 
   /**
    * The conversation on screen went from this device in another tab: it goes here too, with its words not sent, what
-   * follows it and, where it had its own (`id`), this tab's visitor id and session.
+   * follows it and, where it had its own (`id`), this tab's visitor id and session. Not while a person is asked for or
+   * answers here (1.0.56): the server ends no id then, and the reply comes to this tab.
    */
   private dropHere(id = true) {
+    if (id && this.personHere()) return;
     if (id) this.client.dropIdentity();
     if (this.built) this.composer.discard();
     this.newChat();
@@ -875,7 +882,7 @@ class App {
     if (this.heldId !== "-" && this.heldId !== this.idNow()) {
       this.client.reread();
       this.dropHere(false);
-    } else if (this.heldKept && this.client.isolated && !this.client.holdsKept()) this.dropHere();
+    } else if (this.heldKept && !this.client.holdsKept()) this.dropHere();
     else if (id && !this.client.listed(id)) this.dropHere(false);
     this.syncPrevious();
   };
@@ -1022,16 +1029,18 @@ class App {
     const { ctx, env, nav, chat, client } = this;
     // Answers the other tabs: this conversation is on screen here while the panel is open on the chat with its messages:
     // not while this open decides, nor on Home, History, Help, the paused or sign-in screen, nor held behind the question.
-    this.tabs = tabProbe(client.key("tabs"), () =>
-      this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null,
+    this.tabs = tabProbe(
+      client.key("tabs"),
+      () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
+      (id) => chat.human.heard(id),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
 
     const title = (this.titleText = h("h2", { text: "" }));
     this.subtitle = h("p", { class: "ga-subtitle", hidden: true });
-    // Read out when the chat opens: an AI assistant. Not shown in the header, where a person may be answering;
-    // every AI answer carries the visible tag (EU AI Act, art. 50).
+    // Read out when the chat opens: an AI assistant. Every AI answer carries the visible tag (EU AI Act, art. 50); with
+    // the AI notice off, the name in the header too, before the first answer (syncSubtitle).
     this.aiDesc = h("span", { class: "ga-sr", id: "ga-ai" });
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
@@ -1039,8 +1048,9 @@ class App {
     // A headset: a lone figure reads as a personal area or a sign-in on many sites.
     this.handoffBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.headset, hidden: true });
     // "More" menu: new conversation, history and the language, so the title keeps its room.
-    this.newBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.compose }, h("span"));
-    this.historyBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.history }, h("span"));
+    const item = (html: string, hidden?: boolean) => h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html, hidden }, h("span"));
+    this.newBtn = item(I.compose);
+    this.historyBtn = item(I.history);
     this.keepBtn = h(
       "button",
       // Named by its first line only: the line under it is its description (else read twice).
@@ -1048,9 +1058,10 @@ class App {
       h("span", { class: "ga-menu-text" }, h("span", { id: "ga-keep-text" }), h("span", { class: "ga-menu-hint", id: "ga-keep-hint" })),
     );
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
-    this.downloadBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.download, hidden: true }, h("span"));
-    this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.langGroup);
+    this.downloadBtn = item(I.download, true);
+    this.clearBtn = item(I.trash, true);
+    this.privacyItem = h("div");
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.privacyItem, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -1145,10 +1156,13 @@ class App {
       this.live,
     );
     // A name cut by CSS (title, subtitle, a person's name under a reply) is shown whole on hover; nothing more is read
-    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts).
+    // out. The assistant's name under an answer is never cut: whole or not shown (styles/messages.ts). No title when whole:
+    // an empty one would hide the tag's (syncSubtitle), set around the name.
     this.panel.addEventListener("pointerover", (ev) => {
       const e = ev.target as HTMLElement;
-      if (e.matches("h2,.ga-subtitle,.ga-meta-person b")) e.title = e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? e.textContent! : "";
+      if (!e.matches("h2,.ga-subtitle,.ga-meta-person b")) return;
+      if (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight) e.title = e.textContent!;
+      else e.removeAttribute("title");
     });
     // What has the focus in the panel; none once the visitor moves it out (what had it is still there, see showPaused).
     // Checked once the change is over: Chromium tells the removal of what had it as a focusout too.
@@ -1200,7 +1214,7 @@ class App {
         else this.syncPrevious();
       },
       askPerson: () => void this.requestHandoff(),
-      personAsked: () => chat.human.pending || chat.human.mode === "human",
+      personAsked: () => chat.human.open,
     });
     this.list = new MessageView(body, {
       env,
@@ -1254,6 +1268,7 @@ class App {
       this.closeMenu(false);
       this.confirmClear();
     });
+    this.privacyItem.addEventListener("click", () => this.closeMenu(true));
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.menu.hidden) {
@@ -1301,8 +1316,8 @@ class App {
     const id = this.chat.conversationId;
     const days = this.client.keepDays;
     const until = id && days ? this.client.keptUntil(id) : null;
-    // With the close question on, offered once the server said this tab's id owns the conversation alone.
-    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && this.client.asksKeep && !this.client.isSole(id));
+    // Offered once the server said this tab's id owns the conversation alone.
+    this.keepBtn.hidden = !id || !days || this.nav.view !== "chat" || (!until && !this.client.isSole(id));
     this.clearBtn.hidden = !id || this.nav.view !== "chat";
     // Download: once the conversation on screen has words to put in the file.
     this.downloadBtn.hidden = this.nav.view !== "chat" || !this.chat.messages.some((m) => m.role !== "notice" && !m.error && !!(m.content.trim() || m.images?.length));
@@ -1320,12 +1335,13 @@ class App {
     let said: string;
     let kept = false;
     if (client.keptUntil(id) !== null) {
-      client.unkeep(id);
       client.asked(id); // chosen: not asked at the close
+      // The conversation goes on in this tab, under another id (Client.stopKeeping).
+      void client.stopKeeping(id).catch(() => {});
       // Gone from this device only: the server's own keeping is said here, where it could be taken for a deletion.
       said = `${t.unkept} ${t.keepServer}`;
     } else {
-      // With the close question on, the server closes this tab's id to it first (Client.keep); one kept on this device.
+      // The server closes this tab's id to it first (Client.keep); one kept on this device.
       const replaces = client.replacesKept(id);
       client.asked(id); // chosen: not asked at the close, also while the server answers
       // Written only while the visitor is still on it when the server answers, and no request for a person began meanwhile
@@ -1400,10 +1416,10 @@ class App {
   }
 
   private openMenu(last = false) {
-    // Kept or not may have changed in another tab; with the close question on, keeping waits for the server's count.
+    // Kept or not may have changed in another tab; keeping waits for the server's count.
     this.syncKeep();
     const id = this.chat.conversationId;
-    if (id && this.client.asksKeep && !this.client.isSole(id) && this.client.keptUntil(id) === null)
+    if (id && this.client.keepDays && !this.client.isSole(id) && this.client.keptUntil(id) === null)
       void this.client.soleConversation(id).then(() => this.built && this.syncKeep());
     const items = this.menuItems();
     if (!items.length) return;
@@ -1563,6 +1579,8 @@ class App {
     this.newBtn.lastElementChild!.textContent = t.newChat;
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.downloadBtn.lastElementChild!.textContent = t.download;
+    const privacy = webUrl(env.cfg?.theme.privacyUrl);
+    this.privacyItem.replaceChildren(privacy ? link(t, privacy, "plain", { class: "ga-menu-item", role: "menuitem", tabindex: "-1", html: I.info }, t.privacy) : "");
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();
@@ -1586,7 +1604,7 @@ class App {
   private teamClock(now = false) {
     clearTimeout(this.teamTimer);
     const { human } = this.chat;
-    const shown = () => this.opened && !document.hidden && !human.pending && human.mode !== "human" && !!availability(this.env);
+    const shown = () => this.opened && !document.hidden && !human.open && !!availability(this.env);
     if (shown()) this.teamTimer = setTimeout(() => void (shown() && this.freshSettings().then(() => this.syncHandoff())), now ? 0 : 60500 - (this.client.now() % 60e3));
   }
 
@@ -1594,14 +1612,17 @@ class App {
   private syncHandoff() {
     if (!this.built) return;
     const { human } = this.chat;
-    const requested = human.pending || human.mode === "human";
+    // A person answers, or one is waited for: nothing asked about keeping (leave). A request left or ended, also in
+    // another tab: the card says so from now on.
+    if (this.keepCard && !human.requesting) this.helped() ? this.dropKeepCard() : this.keepLine();
+    const requested = human.open;
     // Asked for: in the request's language (1.0.54), as the strip and the header.
     const [t, l] = requested ? this.env.in(human.lang) : [this.env.t, this.env.lang];
     this.handoffBtn.lang = l;
     // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
     const team = requested ? null : availability(this.env);
     const name = this.env.cfg?.handoff?.label || t.talkToHuman;
-    label(this.handoffBtn, requested ? t.handoffRequested : team ? `${name}. ${team.text}` : name);
+    label(this.handoffBtn, requested ? t.handoffRequested : team?.lang === l ? `${name}. ${team!.text}` : name);
     if (team) this.handoffBtn.dataset.open = String(team.open);
     else delete this.handoffBtn.dataset.open;
     if (requested) {
@@ -1623,8 +1644,9 @@ class App {
    */
   private syncWait() {
     const since = this.waitShown();
+    const { human } = this.chat;
     // In the request's language (1.0.54), as its notice: the settings' cancel text says the server can cancel one.
-    const [t, l] = this.env.in(this.chat.human.lang);
+    const [t, l] = this.env.in(human.lang);
     const cancel = handoffTexts(this.env) && t.cancelRequest;
     if (since === null) {
       clearInterval(this.waitTick);
@@ -1639,16 +1661,16 @@ class App {
     // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.54):
     // the request is left for the team, nobody is waited for: one line (its notice says the team answers here once someone
     // is there), and outside the hours when the team is back.
-    const team = availability(this.env);
-    const closed = team && !team.open ? team.text : null;
-    const left = this.chat.human.left;
-    const text = left ? t.requestLeft : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
+    const { left } = human;
+    const text = left ? human.leftText(t) : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
     Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    // The settings' availability is in the interface's language.
-    const more = left ? this.raw?.handoff?.availability?.opensAt && closed : (closed ?? t.handoffMeanwhile);
-    this.waitMore.textContent = more || "";
-    this.waitMore.lang = more === closed ? this.env.lang : l;
+    // When someone is back where the request went, by its own hours and in its language (1.0.56): the server's line; no
+    // other one's, and not once that time has passed with the chat open. For a request left only with an opening known: its
+    // notice says the rest.
+    const back = this.env.cfg?.handoff?.returns?.find((r) => r.teams.includes(human.team ?? null) && (r.at ? Date.parse(r.at) > this.client.now() : !left));
+    const more = back?.texts[l] || (left ? "" : t.handoffMeanwhile);
+    this.waitMore.textContent = more;
     this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
@@ -1697,13 +1719,26 @@ class App {
       ? null
       : human.mode === "human" && human.agentName
         ? t.handoffWith.replace("{name}", human.agentName)
-        : (human.pending || human.mode === "human") && this.waitShown() === null
+        : human.open && this.waitShown() === null
           ? human.left
             ? // Short enough for the header on a phone with large text, in every language (1.0.54).
               t.handoffRequested
             : t.handoffWaiting
           : null;
-    const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
+    const theme = env.cfg?.theme;
+    const text = main ? (status ?? theme?.subtitle?.trim() ?? "") : "";
+    // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
+    // name (drawn by styles/panel.ts), but not while a person answers; its meaning on hover, as on the answers' tag. What
+    // is read out is that meaning (aiDesc), with the tag as without it.
+    const name = this.titleText;
+    const tag = main && human.mode !== "human" && theme?.aiNotice === "off";
+    if (tag) name.dataset.ai = env.t.aiTag;
+    else delete name.dataset.ai;
+    name.parentElement!.title = tag ? env.t.aiAssistant : "";
+    // In a right-to-left chat the name is written in its own direction, and so the gap after its tag.
+    name.dir = this.panel.dir === "rtl" ? "auto" : "";
+    // A name of more than one line in a narrow header: with the tag it is a step smaller, so it stays as whole as without.
+    name.classList.toggle("ga-long", name.textContent!.length > 24);
     this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;
@@ -1714,7 +1749,9 @@ class App {
   /** Header buttons, title, composer and tab bar for the current view. */
   /**
    * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
-   * the open menu. The shadow at the bottom of the body: in every view, while anything is below the fold.
+   * the open menu, nor where the conversation is lower than the button with its margin (54 px, styles/panel.ts): it
+   * would lie under the header, and show through a transparent one behind Close. The shadow at the bottom of the body: in
+   * every view, while anything is below the fold.
    */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;
@@ -1724,7 +1761,7 @@ class App {
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
       this.panel.classList.toggle("ga-below", below > 2);
-      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && this.menu.hidden;
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && b.clientHeight >= 54 && this.menu.hidden;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
       if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });
@@ -1941,7 +1978,7 @@ class App {
     const { chat, body } = this;
     const { human } = chat;
     const row = body.querySelector(":scope > .ga-end");
-    const busy = this.nav.view !== "chat" || this.deciding || chat.isHeld || !!chat.running || chat.sendWaiting || human.pending || human.mode === "human";
+    const busy = this.nav.view !== "chat" || this.deciding || chat.isHeld || !!chat.running || chat.sendWaiting || human.open;
     const now = Date.now();
     const last = chat.messages[chat.messages.length - 1];
     const key = last?.status === "complete" ? `${last.id}|${last.createdAt}` : "";
@@ -1968,7 +2005,9 @@ class App {
    * The visitor closes the chat (`close`) or starts a new conversation (1.0.55, features.keepAsk). The first time for a
    * conversation with a question and its answer, a card in the panel asks whether to keep it on this device: Yes keeps it
    * (as the menu does), No is Delete conversation (this device only; the server keeps it under the site's rules); either
-   * then goes on. Never while a request for a person waits or a person answers, once kept, or asked before: closing again
+   * then goes on. While a request left for the team waits (nobody could answer; 1.0.56) it asks too, as the reply comes
+   * into this conversation: No then only goes on, and the conversation and the request stay as they are. Never while a
+   * person is waited for or answers, once kept, or asked before: closing again
    * without choosing goes on at once. Nor while the open still decides, on the paused screen, or in a widget in the page.
    * Each conversation is kept on its own: asked only once the server says this tab's id owns it alone (a moment; pressed
    * again meanwhile, it goes on). A tab or browser closed asks nothing: the storage setting decides.
@@ -2009,11 +2048,9 @@ class App {
       this.nav.view !== "paused" &&
       !!id &&
       !chat.isHeld &&
-      chat.human.mode !== "human" &&
-      !chat.human.pending &&
-      !chat.human.requesting &&
+      !this.helped() &&
       // An answer (the assistant's or a person's) means a question before it.
-      chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && !!v.content) &&
+      (chat.human.left || chat.messages.some((v) => v.role === "assistant" && v.status === "complete" && v.content)) &&
       this.client.mayAskKeep(id)
     );
   }
@@ -2030,8 +2067,23 @@ class App {
     const privacy = webUrl(theme?.privacyUrl);
     // The site's own texts in the visitor's language where it set them (theme.keepAsk…); the server's line always.
     const own = (v: string | null | undefined) => v?.trim() || null;
-    const question = own(theme?.keepAskQuestion)?.replace("{n}", String(days)) ?? (days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", String(days)));
-    const line = [own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`, ...(client.replacesKept(id) ? [this.replacesText()] : []), t.keepServer].join(" ");
+    const question = own(theme?.keepAskQuestion)?.replace("{n}", `${days}`) ?? (days === 1 ? t.keepAskOne : t.keepAsk.replace("{n}", `${days}`));
+    const { human } = chat;
+    const line = new Text();
+    (this.keepLine = () => {
+      const { contactGiven } = human;
+      // Also while it is not known how another tab's request stands: No deletes nothing then.
+      const left = human.left || human.elsewhere;
+      line.data = [
+        own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`,
+        client.replacesKept(id) && this.replacesText(),
+        t.keepServer,
+        left && t.keepAskLeft,
+        left && !contactGiven && t.keepAskTab,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    })();
     const yes = h("button", { class: "ga-btn ga-btn-primary", type: "button", text: own(theme?.keepAskYes) ?? t.keepAskYes, "aria-describedby": "ga-keep-d" });
     const no = h("button", { class: "ga-btn", type: "button", text: own(theme?.keepAskNo) ?? t.keepAskNo });
     const card = (this.keepCard = h(
@@ -2041,19 +2093,20 @@ class App {
         "div",
         { class: "ga-keep-text" },
         h("p", { class: "ga-resume-q", id: "ga-keep-q", text: question }),
-        h("p", { class: "ga-keep-d", id: "ga-keep-d" }, line, privacy ? " " : null, privacy ? link(t, privacy, "inline", {}, t.privacy) : null),
+        h("p", { class: "ga-keep-d", id: "ga-keep-d" }, line, privacy && " ", privacy && link(t, privacy, "inline", {}, t.privacy)),
       ),
       h("div", { class: "ga-confirm-row" }, yes, no),
     ));
     let saving = false;
-    // Requests for a person begun so far: one begun while the card asks (also one on its way, failed or ended) decides.
-    const began = chat.human.began;
+    // Requests for a person begun so far: No deletes nothing once one began while the card asks (also one that failed or ended).
+    const { began } = human;
     yes.addEventListener("click", () => {
       if (saving) return;
       saving = true;
+      const { began } = human;
       // Written only while this choice stands when the server answers: the card still asks (not after No, a close, New
       // conversation, a request for a person or another view), about this conversation.
-      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped() && chat.human.began === began;
+      const current = () => this.keepCard === card && chat.conversationId === id && !this.helped() && human.began === began;
       void client.keep(id, current).then((until) => {
         saving = false;
         if (!current()) return;
@@ -2069,13 +2122,17 @@ class App {
       });
     });
     no.addEventListener("click", () => {
-      // A person took it up meanwhile, or was asked for: it stays.
-      const human = this.helped() || chat.human.began !== began;
-      if (!human && chat.conversationId === id) this.clearChat();
+      // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
+      // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
+      // Nothing is kept, and the server ends its id after the same days.
+      if (human.elsewhere || (this.personHere() && !human.requesting)) return client.endLater(id), go();
+      // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
+      if (human.began === began && chat.conversationId === id) this.clearChat();
+      else client.endLater(id);
       if (close) this.close();
       // A Yes still waiting for the server writes nothing now.
-      if (this.keepCard === card) this.dropKeepCard();
-      else card.remove();
+      card.remove();
+      this.keepCardGone();
     });
     // A banner belongs to its view (chrome): so does the card, gone when the visitor moves on.
     this.bannerMoves = this.nav.moves;
@@ -2106,8 +2163,9 @@ class App {
     this.newChat();
     if (!gone) return void this.showBanner(this.env.t.errorTryAgain); // the browser took none of it, not even the id's removal
     this.announce(this.env.t.chatCleared);
-    // The server could not be told to end the conversation's id: said, as a copy of it (another tab) may still open it.
-    void ended?.then((ok) => ok || this.chat.destroyed || this.showBanner(this.env.t.chatClearedHere));
+    // The server did not end the conversation's id (Client.endIdentity): said, as a copy of it (another tab) may still open
+    // it, while the chat is open: after No closed it nobody reads it, and it would come up at the next opening.
+    void ended?.then((ok) => ok || !this.opened || this.showBanner(this.env.t.chatClearedHere));
   }
 
   /**
@@ -2219,7 +2277,7 @@ class App {
     const minutes = theme?.resumeAfterMinutes ?? 30;
     const mode = theme?.resumeConversation ?? "new";
     // Never left for a new one by itself while a person handles it or a request for one waits (it may take hours).
-    const human = chat.human.mode === "human" || chat.human.pending || chat.human.note()?.c === id;
+    const human = this.personHere();
     if (!human && minutes > 0 && at > 0 && Date.now() - at > minutes * 60_000) {
       chat.reset(false);
       this.markActive();
@@ -2322,16 +2380,16 @@ class App {
     }
     this.handoffBtn.setAttribute("aria-disabled", "true");
     try {
-      await this.ask();
+      await this.ask(undefined, undefined, this.pointerInput);
     } finally {
       this.syncHandoff();
     }
   }
 
-  /** Asks for a person (`offer`: the card answered Yes); a failure shows, unless the visitor waits by now. True when asked. */
-  private async ask(offer?: ViewMessage, team?: string | null): Promise<boolean> {
+  /** Asks for a person (`offer`: the card answered Yes; `quiet`: a card shown first draws no outline); a failure shows, unless the visitor waits by now. True when asked. */
+  private async ask(offer?: ViewMessage, team?: string | null, quiet?: boolean): Promise<boolean> {
     try {
-      return await this.chat.human.request(offer, team);
+      return await this.chat.human.request(offer, team, quiet);
     } catch (err) {
       // Paused, and no conversation to ask in yet (the server takes a request in one already started).
       if (err instanceof ApiError && err.code === "widget_paused") this.pausedByServer();

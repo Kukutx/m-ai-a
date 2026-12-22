@@ -233,7 +233,11 @@ describe("a file of the admin API (downloads, exports, attachments) on the brows
     const now = ui.downloadFile("/conversations/export", "export.json");
     last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
     expect(await outcome(now)).toMatchObject({ error: { status: 401, code: "session_ended" } });
-    expect(told).toEqual(["ses_a", "ses_a2"]);
+    // The exports the page makes itself, and a visitor's file, the same way.
+    const own = ui.requestFile("/conversations/export?days=30", read, true);
+    last().answer({ status: 401, body: { error: { code: "unauthorized", message: "refused" } } });
+    expect(await outcome(own)).toMatchObject({ error: { status: 401, code: "session_ended" } });
+    expect(told).toEqual(["ses_a", "ses_a2", "ses_a2"]);
     expect(reloads).toBe(0);
   });
 });
@@ -288,5 +292,46 @@ describe("the keep-alive, when the tab is looked at again", () => {
   it("is not sent when the tab runs on its own credential", () => {
     lookAgain();
     expect(keepAlive()).toHaveLength(0);
+  });
+
+  it("a refused code of an authenticator app is its own error, not the end of the session; any other 401 is", async () => {
+    const ended: unknown[] = [];
+    ui.onSessionEnd((key: unknown) => (ended.push(key), true));
+    for (const reason of ["code_wrong", "code_used"]) {
+      const p = ui.api("POST", "/me/totp/confirm", { code: "123456" });
+      last().answer({ status: 401, body: { error: { code: "unauthorized", message: "the code is wrong", details: { reason } } } });
+      const { error } = (await outcome(p)) as { error: { status: number; details: { reason: string } } };
+      expect([error.status, error.details.reason]).toEqual([401, reason]);
+    }
+    expect(ended).toEqual([]);
+    for (const body of [{ error: { code: "unauthorized", details: { reason: "session_ended" } } }, { error: { code: "unauthorized", message: "missing or invalid credentials" } }, undefined]) {
+      const p = ui.api("GET", "/me");
+      last().answer({ status: 401, body });
+      expect(((await outcome(p)) as { error: { code: string } }).error.code).toBe("session_ended");
+    }
+    expect(ended).toHaveLength(3);
+  });
+
+  it("a page's refresh waits while this tab is signed out under it, and goes on once signed in again", async () => {
+    // @ts-expect-error plain browser module without types
+    const nav = await import("../static/admin/lib/nav.js");
+    let ran = 0;
+    const KEY = "m-ai-a-admin-key";
+    sessionStorage.removeItem(KEY);
+    nav.refreshLater(() => ran++, 20);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ran).toBe(0);
+    sessionStorage.setItem(KEY, "ga_cs_again");
+    await new Promise((r) => setTimeout(r, 100));
+    sessionStorage.removeItem(KEY);
+    expect(ran).toBe(1);
+    // Opening a page still cancels one that waits.
+    nav.refreshLater(() => ran++, 20);
+    await new Promise((r) => setTimeout(r, 60));
+    nav.cancelRefresh();
+    sessionStorage.setItem(KEY, "ga_cs_again");
+    await new Promise((r) => setTimeout(r, 100));
+    sessionStorage.removeItem(KEY);
+    expect(ran).toBe(1);
   });
 });

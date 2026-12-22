@@ -912,10 +912,17 @@ export function addressOf(a: Pick<AssistantTexts, "style">): AddressForm {
 /** The handoff message for a visitor (see handoffFor). */
 export const handoffMessage = (a: AssistantTexts, visitor: VisitorLanguage): string => handoffFor(a, visitor).message;
 
-/** The handoff confirmation for a visitor, in parts (see HandoffShown). */
-export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage): HandoffShown {
+/** A text with the name of a group in it, as the organization wrote it. */
+export const inTeamName = (text: string, team: string): string => text.replace("{team}", () => team);
+
+/**
+ * The handoff confirmation for a visitor, in parts (see HandoffShown). `team` (1.0.56): the group they chose, named in
+ * place of a built-in or template text; a text the admin wrote stays as written.
+ */
+export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage, team?: string): HandoffShown {
   const { message, lang, lead } = handoffFor(a, visitor);
-  return { message, ...(lang ? { lang } : {}), ...(lead ? { lead } : {}) };
+  const named = team && lang && translatesItself(message, "handoff") ? inTeamName(messages(lang, addressOf(a)).handoffTo.sent, team) : message;
+  return { message: named, ...(lang ? { lang } : {}), ...(lead ? { lead } : {}) };
 }
 
 /**
@@ -924,7 +931,8 @@ export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage): Hando
  */
 export function handoffForeign(a: AssistantTexts, visitor: VisitorLanguage, message: string): boolean {
   const h = handoffFor(a, visitor);
-  return h.foreign && h.message === message;
+  // The group a request went to by itself is named before it (1.0.56).
+  return h.foreign && message.endsWith(h.message);
 }
 
 /**

@@ -399,6 +399,10 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
   }
 }
 
+/** What the list says of a customer: its row, with the line under it where the columns that do not fit stand. */
+const said = (page, name) =>
+  page.getByRole("row").filter({ hasText: name }).first().evaluate((tr) => tr.textContent + (tr.nextElementSibling?.querySelector("dl") ? tr.nextElementSibling.textContent : ""));
+
 test.describe("the provider console's customers", () => {
   test.use({ locale: "it-IT" });
 
@@ -407,13 +411,100 @@ test.describe("the provider console's customers", () => {
     await signIn(page, "/console/");
     await go(page, "/console/platform?view=list");
     const row = (name) => page.getByRole("row").filter({ hasText: name }).first();
-    await expect(row("Comune di esempio")).toContainText("1 proprietario senza verifica in due passaggi");
-    await expect(row("Comune di esempio")).toContainText("1 sito non pronto");
-    await expect(row("Azienda sanitaria di esempio")).toContainText("Verifica non disponibile");
-    await expect(row("Unione dei comuni di esempio")).toContainText("Tutto in ordine");
-    await row("Comune di esempio").getByRole("link", { name: "1 sito non pronto" }).click();
+    await expect.poll(() => said(page, "Comune di esempio")).toContain("1 proprietario senza verifica in due passaggi");
+    await expect.poll(() => said(page, "Comune di esempio")).toContain("1 sito non pronto");
+    await expect.poll(() => said(page, "Azienda sanitaria di esempio")).toContain("Verifica non disponibile");
+    await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Tutto in ordine");
+    await page.getByRole("table", { name: "Clienti" }).getByRole("link", { name: "1 sito non pronto" }).first().click();
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
+  });
+
+  test("on a computer a table that fits stays whole; where columns stand under each row, each value starts at one place", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    /** Where each value under the rows starts, by its label; whether the table passes its box, or its names are held wide. */
+    const drawn = (path) => async () => {
+      await go(page, path);
+      await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
+      return page.locator("main table").first().evaluate((table) => {
+        const starts = {};
+        for (const value of table.querySelectorAll("dl > div")) {
+          const [label, text] = [value.querySelector("dt"), value.querySelector("dd")];
+          (starts[label.textContent] ??= new Set()).add(Math.round(text.getBoundingClientRect().left));
+        }
+        const { left, right } = table.parentElement.getBoundingClientRect();
+        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0 };
+      });
+    };
+    for (const [path, columns] of [["/console/platform/operators", 5], ["/console/platform/access", 5]]) {
+      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, held: false });
+    }
+    const customers = await drawn("/console/platform?view=list")();
+    expect(customers.past).toBe(false);
+    expect(Object.keys(customers.starts).length, "columns under the row").toBeGreaterThan(0);
+    expect(Object.values(customers.starts).every((n) => n === 1), JSON.stringify(customers.starts)).toBe(true);
+  });
+
+  test("with larger text the list keeps each value by its label and inside its row, on computers and on a phone", async ({ page }) => {
+    const text = await page.context().newCDPSession(page);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    for (const width of [1366, 1526]) {
+      await page.setViewportSize({ width, height: 768 });
+      await go(page, "/console/platform?view=list");
+      await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
+      const seen = await page.locator("main table").first().evaluate((table) => {
+        const lines = (el) => {
+          const words = document.createRange();
+          words.selectNodeContents([...el.childNodes].findLast((node) => node.nodeType === Node.TEXT_NODE) ?? el);
+          return new Set([...words.getClientRects()].filter((r) => r.width > 2).map((r) => Math.round(r.top))).size;
+        };
+        const far = [...table.querySelectorAll("dl > div")]
+          .map((pair) => [...pair.children].map((el) => el.getBoundingClientRect()))
+          .filter(([label, value]) => value.left - label.right > 12 && value.top < label.bottom).length;
+        const tall = [...table.querySelectorAll("[data-slot=badge]")].filter((badge) => lines(badge) > 1).map((badge) => badge.textContent);
+        return { under: table.querySelectorAll("dl > div").length, far, tall, scrolls: table.parentElement.scrollWidth - table.parentElement.clientWidth };
+      });
+      expect(seen, `${width} px`).toEqual({ under: expect.any(Number), far: 0, tall: [], scrolls: 0 });
+      expect(seen.under, "values under the rows").toBeGreaterThan(0);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await text.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    const rows = page.getByRole("list", { name: /^(Customers|Clienti)$/ }).locator(":scope > li");
+    await expect(rows.first()).toBeVisible();
+    const outside = () =>
+      rows.evaluateAll((items) =>
+        items.flatMap((li) => {
+          const row = li.getBoundingClientRect();
+          const edge = Math.min(row.right, document.documentElement.clientWidth);
+          return [li, ...li.querySelectorAll("*")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 1 && (el.getBoundingClientRect().right > edge + 1 || el.getBoundingClientRect().left < row.left - 1)).map((el) => el.textContent.trim());
+        }),
+      );
+    expect(await outside(), "closed").toEqual([]);
+    for (const opener of await rows.locator("button[aria-expanded]").all()) await opener.click();
+    expect(await outside(), "open").toEqual([]);
+  });
+
+  test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
+    // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
+    await page.setViewportSize({ width: 390, height: 420 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform?view=list");
+    await expect(page.getByRole("link", { name: "Unione dei comuni di esempio" })).toBeVisible();
+    const name = page.getByRole("list", { name: "Clienti" }).getByRole("link").first();
+    const under = await name.evaluate((link) => {
+      const middle = () => link.getBoundingClientRect().top + link.getBoundingClientRect().height / 2;
+      scrollBy({ top: middle() - 28, behavior: "instant" });
+      const { left, top } = link.getBoundingClientRect();
+      return { middle: Math.round(middle()), pressed: link.contains(document.elementFromPoint(left + 10, top + 10)) };
+    });
+    expect(Math.abs(under.middle - 28), "the name is behind the bar").toBeLessThanOrEqual(1);
+    expect(under.pressed).toBe(false);
   });
 });
 
@@ -447,7 +538,7 @@ test.describe("how the provider looks after each customer", () => {
     await expect(page.getByRole("link", { name: "Comune di esempio", exact: true })).toHaveCount(0);
     // The list says it too.
     await page.getByRole("radio", { name: "Elenco" }).click();
-    await expect(page.getByRole("row").filter({ hasText: "Unione dei comuni di esempio" })).toContainText("Solo stato");
+    await expect.poll(() => said(page, "Unione dei comuni di esempio")).toContain("Solo stato");
   });
 
   test("an operator changes it: opening the customer's console to us asks for a code, closing it does not", async ({ page }) => {

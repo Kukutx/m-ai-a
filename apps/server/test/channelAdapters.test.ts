@@ -318,6 +318,47 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
       }
     });
 
+    it("keeps a person's data when they press Yes after a No: a press has no time of its own", async () => {
+      const chat = 7070;
+      const words = messages("it").channel.more;
+      const settings = (dataCommands: boolean) => admin("PUT", `/widgets/${widgetId}/channel`, { provider: "telegram", settings: { apiBaseUrl: `http://127.0.0.1:${TELEGRAM_PORT}`, dataCommands } }, 200);
+      const mine = () => sends().filter((c) => c.body?.chat_id === String(chat));
+      /** What the bot has said once there are `n` messages, and no pass is at work. */
+      const said = async (n: number) => {
+        await waitFor(() => mine().length >= n, 10_000, `${n} messages`);
+        await s.channels!.idle();
+        return mine().map((c) => String(c.body!.text));
+      };
+      /** A press on the question's Yes, as Telegram sends it: the only date in it is the question's. */
+      const pressYes = (question: Call) => {
+        const rows = (question.body!.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
+        const from = { id: chat, is_bot: false, first_name: "Ada" };
+        const data = rows.flat().find((b) => b.text === words.eraseYes)!.callback_data;
+        return update({ update_id: ++nextUpdate, callback_query: { id: String(nextUpdate), from, message: { message_id: nextUpdate, chat: { id: chat, type: "private" }, date: Math.floor(Date.now() / 1000) }, chat_instance: "1", data } });
+      };
+      await settings(true);
+      try {
+        await update(text(chat, "Quando apre l'ufficio?"));
+        await said(1);
+        await update(text(chat, "cancella i miei dati"));
+        await said(2);
+        await update(text(chat, "No"));
+        expect((await said(3)).slice(2)).toEqual([words.eraseKept]);
+        // The No may have been typed after the press that arrives now.
+        expect((await pressYes(mine()[1]!)).status).toBe(200);
+        expect((await said(4)).slice(2)).toEqual([words.eraseKept, words.eraseKept]);
+        expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(1);
+        // Asked again, the Yes erases.
+        await update(text(chat, "cancella i miei dati"));
+        await said(5);
+        await pressYes(mine()[4]!);
+        expect((await said(6)).at(-1)).toBe(words.erased);
+        expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(0);
+      } finally {
+        await settings(false);
+      }
+    });
+
     it("makes a new webhook secret when the Bot API address moves, so the old one no longer passes", async () => {
       const other = provider((c) =>
         c.path.endsWith("/getMe") ? { status: 200, body: { ok: true, result: { id: 7000000002, is_bot: true, username: "other_bot" } } } : { status: 200, body: { ok: true, result: true } },
@@ -483,7 +524,14 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         await admin("POST", `/widgets/${id}/resume`, undefined, 200);
         const first = t.hooks.get("555000111")!.secret;
         const raw = (n: number) => JSON.stringify(text(4242, `hello ${n}`));
-        const call = (n: number) => req("POST", `/v1/channels/${id}/webhook`, { raw: raw(n), headers: { "x-telegram-bot-api-secret-token": t.hooks.get("555000111")!.secret } });
+        // Over once its answer reached Telegram: the token changes after it, and a send with a token revoked meanwhile
+        // fails and leaves its error in place of the one looked for.
+        const call = async (n: number) => {
+          const before = t.calls("sendMessage");
+          const res = await req("POST", `/v1/channels/${id}/webhook`, { raw: raw(n), headers: { "x-telegram-bot-api-secret-token": t.hooks.get("555000111")!.secret } });
+          if (res.status === 200) await waitFor(() => t.calls("sendMessage") > before, 10_000, "the answer to the bot's call");
+          return res;
+        };
         expect((await call(1)).status).toBe(200);
         // The form saved again unchanged: nothing is registered, and the bot keeps its address.
         expect((await save({})).register).toBeNull();

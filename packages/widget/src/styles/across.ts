@@ -1,3 +1,8 @@
+/** A panel short of room that is not part of the page (1.0.55): written once, as the bundle's size counts. */
+const S = ".ga-panel.ga-short:not(.ga-inline)";
+/** A panel over the page: floating, or full screen. Written once too. */
+const F = ".ga-panel:not(.ga-inline)";
+
 /**
  * Rules that span areas, after all of them: icons turned in a right-to-left panel, fields large enough that phones do
  * not zoom, very short viewports, and forced colours. A rule for one area goes in that area's file.
@@ -32,17 +37,17 @@ export const ACROSS = /* css */ `
    Keep the full-screen query in sync with FULLSCREEN in app.ts. */
 @media (max-height:600px){.ga-notes-btn{display:grid}.ga-disclaimer:not(.ga-notes-open){display:none}}
 @media (max-width:640px),(max-height:500px){
-  .ga-panel:not(.ga-inline){height:100dvh;transition-property:opacity,transform}
-  .ga-panel:not(.ga-inline) .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
-  .ga-panel:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
-  .ga-panel:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
+  ${F}{height:100dvh;transition-property:opacity,transform}
+  ${F} .ga-input{max-height:max(calc(1.5em + 12px),min(150px,calc(var(--ga-vv-height,100vh) - 160px)))}
+  ${F} .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px)}
+  ${F} .ga-composer{position:sticky;bottom:0;z-index:1}
   .ga-panel.ga-vv:not(.ga-inline){top:var(--ga-vv-top,0px);bottom:auto;height:var(--ga-vv-height,100dvh)}
   /* Short of room: one line of what is being written at least, at any text size. */
-  .ga-panel.ga-short:not(.ga-inline) .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
-  @supports selector(:has(a)){.ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
-    .ga-panel:not(.ga-inline):has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
-    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
-    .ga-panel:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
+  ${S} .ga-input{max-height:max(calc(1.5em + 12px),calc(var(--ga-vv-height,100vh) - 180px))}
+  @supports selector(:has(a)){${F}:has(.ga-composer:focus-within) .ga-notes-btn{display:grid}
+    ${F}:has(.ga-composer:focus-within) .ga-disclaimer:not(.ga-notes-open){display:none}
+    ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
+    ${F} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 }
 /* Short of room (.ga-short, viewport-fit.ts): a full-screen panel under 320px, and any panel not part of the page,
    floating too, whose header, lines above the message box and footer would leave the conversation less than two lines
@@ -50,20 +55,29 @@ export const ACROSS = /* css */ `
    each, the cancel button kept beside the first; the footer gives its room first, down to the message box's row (it
    scrolls, the row at its bottom, as full screen), then they give theirs (the error before the waiting line), and
    take it back while one of their buttons has the focus. */
-.ga-panel.ga-short:not(.ga-inline) .ga-body{padding-block:2px}
-.ga-panel.ga-short:not(.ga-inline) .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px);
+${S} .ga-body{padding-block:2px}
+${S} .ga-footer{flex:0 1 auto;min-height:var(--ga-footer-min,0px);overflow-y:auto;overscroll-behavior:contain;scroll-padding-bottom:var(--ga-row,0px);
   padding-top:2px;padding-bottom:calc(4px + env(safe-area-inset-bottom,0px))}
-.ga-panel.ga-short:not(.ga-inline) .ga-composer{position:sticky;bottom:0;z-index:1}
-.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner-slot){flex-shrink:.01;min-height:0;overflow:hidden}
-.ga-panel.ga-short:not(.ga-inline) .ga-banner-slot{flex-shrink:.02}
-.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner-slot):focus-within{flex-shrink:0}
-.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait,.ga-banner){margin-top:2px;padding-block:2px}
-.ga-panel.ga-short:not(.ga-inline) .ga-wait{flex-wrap:nowrap}
-.ga-panel.ga-short:not(.ga-inline) .ga-wait-more{display:none}
-.ga-panel.ga-short:not(.ga-inline) :is(.ga-wait-text,.ga-banner-text){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ga-panel.ga-short:not(.ga-inline) .ga-wait .ga-link-btn{min-height:28px}
-@supports selector(:has(a)){.ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
-  .ga-panel.ga-short:not(.ga-inline) .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
+${S} .ga-composer{position:sticky;bottom:0;z-index:1}
+${S} :is(.ga-wait,.ga-banner-slot){flex-shrink:.01;min-height:0;overflow:hidden}
+${S} .ga-banner-slot{flex-shrink:.02}
+${S} :is(.ga-wait,.ga-banner-slot):focus-within{flex-shrink:0}
+${S} :is(.ga-wait,.ga-banner){margin-top:2px;padding-block:2px}
+${S} .ga-wait{flex-wrap:nowrap}
+${S} .ga-wait-more{display:none}
+${S} :is(.ga-wait-text,.ga-banner-text){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+${S} .ga-wait .ga-link-btn{min-height:28px}
+/* On a window that low too (a landscape phone; 1.0.56): the name on one line, the subtitle after it where it fits whole,
+   else not shown (it wraps onto a second line, which is hidden), and less room around the button and the message box. At
+   200 % text the header's two lines left the waiting line a sliver at 170px, and the conversation as little at 200px. */
+@media (max-height:480px){
+  ${S} .ga-title-text{flex-flow:wrap;align-items:baseline;gap:0 10px;max-height:calc(var(--ga-fs-title) * 1.25);overflow:hidden}
+  ${S} .ga-title h2{-webkit-line-clamp:1}
+  ${S} .ga-composer{padding-block:2px}
+  ${S} .ga-wait .ga-link-btn{padding-block:0}
+}
+@supports selector(:has(a)){${S} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)){scroll-padding-bottom:0}
+  ${S} .ga-footer-tight:focus-within:not(:has(.ga-composer:focus-within)) .ga-composer{position:relative}}
 /* Windows high-contrast and other forced-colour modes: keep shapes and focus visible. */
 @media (forced-colors: active){.ga-panel,.ga-composer,.ga-suggestion,.ga-followup,.ga-notice,.ga-link-card,.ga-ask,.ga-team,.ga-search,.ga-file,.ga-menu,.ga-msg-user .ga-bubble,.ga-signin-btn,.ga-ack,.ga-to-latest{border:1px solid CanvasText}
   .ga-tab[aria-current=page],.ga-actions [aria-pressed=true],.ga-rate-btn[aria-pressed=true]{outline:2px solid Highlight;outline-offset:1px}
@@ -81,7 +95,7 @@ export const ACROSS = /* css */ `
   .ga-actions .ga-icon-btn::before{content:none}
   .ga-actions:not(.ga-actions-text){gap:0;margin-inline-start:-13px}
   .ga-actions:not(.ga-actions-text)>.ga-meta{margin-inline-start:13px;max-width:calc(100% - 13px)}
-  .ga-link-btn,.ga-confirm-row .ga-btn{min-height:44px}
+  .ga-link-btn,.ga-confirm-row .ga-btn,.ga-handoff>.ga-btn{min-height:44px}
   .ga-banner .ga-icon-btn{width:44px;height:44px;margin-block:-9px}
   .ga-cite{position:relative}
   .ga-cite::before{content:"";position:absolute;inset:-6px -2px}

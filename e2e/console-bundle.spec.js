@@ -1,7 +1,11 @@
 // The classic console as the built server gives it (consoleBundle.ts): a first visit asks for few files, a second for
 // none of them, and a server too busy to take a request (HTTP 508 from a shared host, 503 from a proxy) is asked again
-// instead of leaving the page blank or without its look; when it stays busy the page says so, with a button. Every other
-// spec runs on the bundle too, but for the tests that call fromSources.
+// instead of leaving the page blank or without its look; when it stays busy the page says so, with a button. So is a file
+// that came cut in the middle, or not at all. Every other spec runs on the bundle too, but for the tests that call
+// fromSources.
+import { existsSync } from "node:fs";
+import { createServer, request as ask } from "node:http";
+import { chromium, firefox } from "@playwright/test";
 import { allowConsoleError, expect, fromSources, seed, signIn, test, title } from "./helpers.js";
 
 const busy = { status: 508, contentType: "text/html", body: "<h1>508 Resource Limit Is Reached</h1>" };
@@ -10,6 +14,7 @@ const FILES = {
   theme: /\/admin\/theme\.[\w.]*js(\?|$)/,
   script: /\/admin\/console\.[0-9a-f]+\.js(\?|$)/,
   stylesheet: /\/admin\/console\.[0-9a-f]+\.css(\?|$)/,
+  translation: /\/admin\/it\.[0-9a-f]+\.json(\?|$)/,
 };
 const COMBINATIONS = [["script"], ["stylesheet"], ["theme", "script"], ["theme", "stylesheet"], ["script", "stylesheet"], ["theme", "script", "stylesheet"]];
 
@@ -26,9 +31,12 @@ async function refuse(page, files, times) {
   return { asked, up: () => (left = 0) };
 }
 const said = (page) => page.getByRole("alert").filter({ hasText: "Il server è molto occupato e la pagina non si è caricata del tutto." });
-/** The console is there with its look, and nothing over it. */
+const retry = (page) => page.getByRole("button", { name: "Riprova" });
+/** The console is there in the reader's language, with its look and the focus in its first field, and nothing over it. */
 async function opened(page) {
   await expect(page.locator(".login")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".login h1")).toHaveText("Accedi");
+  await expect(page.locator(".login input:focus")).toHaveCount(1);
   await expect(said(page)).toHaveCount(0);
   expect(await page.evaluate(() => [...document.styleSheets].some((s) => /console\./.test(s.href ?? "") && s.cssRules.length > 100))).toBe(true);
 }
@@ -94,7 +102,7 @@ for (const files of COMBINATIONS) {
     await expect(said(page)).toBeVisible();
     await expect(page.locator(".login")).toBeHidden();
     // Still busy: the message stays, and not the host's error page.
-    const again = said(page).getByRole("button", { name: "Riprova" });
+    const again = retry(page);
     await again.click();
     await expect.poll(() => pages).toBe(2);
     await expect(again).toBeEnabled();
@@ -127,9 +135,133 @@ test("from the source files too, a stylesheet refused every time never leaves th
   await page.clock.install();
   await page.goto("/admin/", { waitUntil: "commit" });
   await until(page, asked, 4);
-  await expect(said(page).getByRole("button", { name: "Riprova" })).toBeVisible();
+  await expect(said(page)).toBeVisible();
+  await expect(retry(page)).toBeVisible();
   await expect(page.locator(".login")).toBeHidden();
 });
+
+test("the script there and the stylesheet still missing: nothing half drawn shows meanwhile", async ({ page }) => {
+  await italian(page);
+  const { asked, up } = await refuse(page, ["stylesheet"], Infinity);
+  await refuse(page, ["script"], 1);
+  await page.goto("/admin/", { waitUntil: "commit" });
+  // Drawn by the script that came at its second try, and hidden while the stylesheet is asked for again.
+  await page.locator(".login").waitFor({ state: "attached", timeout: 15_000 });
+  await expect.poll(() => asked.stylesheet, { timeout: 15_000 }).toBeGreaterThan(1);
+  await expect(page.locator(".login")).toBeHidden();
+  await expect(said(page)).toBeVisible();
+  up();
+  await opened(page);
+});
+
+test("from the keyboard: Try again keeps the focus while it asks and when it fails, and a try that fails is said again", async ({ page }) => {
+  await italian(page);
+  const { asked, up } = await refuse(page, ["script"], Infinity);
+  // The page itself comes the first time; asked for again it is refused, when `answer` says so.
+  let pages = 0;
+  let pageBusy = true;
+  let answer = null;
+  await page.route((url) => url.pathname === "/admin/", async (route) => {
+    if (!pages++ || !pageBusy) return route.continue();
+    await new Promise((done) => (answer = done));
+    return route.fulfill(busy);
+  });
+  await page.clock.install();
+  await page.goto("/admin/", { waitUntil: "commit" });
+  await until(page, asked, 4);
+  await page.keyboard.press("Tab");
+  await expect(retry(page)).toBeFocused();
+  for (const time of [2, 3]) {
+    await said(page).evaluate((alert) => (alert.dataset.read = "true"));
+    await page.keyboard.press("Enter");
+    await expect.poll(() => pages).toBe(time);
+    // Asks once, also when it is pressed again meanwhile.
+    await expect(retry(page)).toBeDisabled();
+    await expect(retry(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    answer();
+    await expect(retry(page)).toBeEnabled();
+    await expect(retry(page)).toBeFocused();
+    expect(pages).toBe(time);
+    // Another alert than the one read out already.
+    await expect(said(page)).toHaveCount(1);
+    await expect(said(page)).not.toHaveAttribute("data-read");
+  }
+  pageBusy = false;
+  up();
+  await page.keyboard.press("Enter");
+  await opened(page);
+});
+
+for (const [how, lose] of [
+  ["refused", (route) => route.fulfill(busy)],
+  ["lost with its connection", (route) => route.abort("connectionreset")],
+]) {
+  test(`the translation ${how} once: the console opens in the reader's language`, async ({ page }) => {
+    allowConsoleError(page, /508|ERR_CONNECTION_RESET|integrity/);
+    await italian(page);
+    let asked = 0;
+    await page.route(FILES.translation, (route) => (asked++ ? route.continue() : lose(route)));
+    await page.goto("/admin/", { waitUntil: "commit" });
+    await opened(page);
+    expect(asked).toBe(2);
+  });
+
+  test(`the installation's name and language ${how} once: a first visit has both`, async ({ browser }) => {
+    // A browser in a language the console does not have: the page's language is the installation's.
+    const context = await browser.newContext({ locale: "de-DE" });
+    const page = await context.newPage();
+    const own = await (await context.request.get("/auth/brand")).json();
+    let asked = 0;
+    await page.route("**/auth/brand", (route) => (asked++ ? route.fulfill({ json: { ...own, name: "Marchio E2E", language: "it" } }) : lose(route)));
+    await page.goto("/admin/", { waitUntil: "commit" });
+    await opened(page);
+    await expect(page).toHaveTitle("Accedi · Marchio E2E");
+    expect(asked).toBe(2);
+    await context.close();
+  });
+}
+
+// Each file cut in the middle on its way, twice: with the connection closed, in the form the browser takes, or as a whole
+// answer nothing tells is short. Chromium takes the first for a file that did not come, Firefox over HTTP/1.1 for a whole
+// one (tried where it is installed; CI has Chromium alone). The browser keeps what comes, as with a real server.
+for (const engine of [chromium, firefox])
+  for (const how of ["the connection closed", "nothing telling"])
+    test(`${engine.name()}: each file cut in the middle twice, ${how}: the console opens by itself, whole`, async ({ baseURL, launchOptions }) => {
+      test.skip(engine !== chromium && !existsSync(engine.executablePath()), "not installed");
+      const asked = {};
+      const { hostname, port } = new URL(baseURL);
+      const host = createServer((req, res) => {
+        const file = Object.keys(FILES).find((name) => FILES[name].test(req.url));
+        const cut = file && (asked[file] = (asked[file] ?? 0) + 1) <= 2;
+        const headers = { ...req.headers, ...(how === "nothing telling" ? { "accept-encoding": "identity" } : {}) };
+        const up = ask({ hostname, port, path: req.url, method: req.method, headers }, async (from) => {
+          const chunks = [];
+          for await (const chunk of from) chunks.push(chunk);
+          const body = Buffer.concat(chunks);
+          const half = body.subarray(0, body.length >> 1);
+          const sent = cut && how === "nothing telling" ? half : body;
+          const { "transfer-encoding": _, ...given } = from.headers;
+          res.writeHead(from.statusCode, { ...given, "content-length": sent.length });
+          if (cut && sent === body) res.write(half, () => setTimeout(() => res.destroy(), 100));
+          else res.end(sent);
+        });
+        up.on("error", () => res.destroy());
+        req.pipe(up);
+      });
+      await new Promise((done) => host.listen(0, "127.0.0.1", done));
+      const browser = await engine.launch(engine === chromium ? launchOptions : {});
+      try {
+        const page = await browser.newPage({ locale: "it-IT" });
+        await page.goto(`http://127.0.0.1:${host.address().port}/admin/`, { waitUntil: "commit" });
+        await opened(page);
+        expect(asked).toEqual({ script: 3, stylesheet: 3, translation: 3 });
+      } finally {
+        await browser.close();
+        host.closeAllConnections();
+        host.close();
+      }
+    });
 
 const assistants = /\/v1\/admin\/assistants(\?|$)/;
 

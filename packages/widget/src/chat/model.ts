@@ -4,8 +4,8 @@ import type { Citation, Message } from "@m-ai-a/protocol";
 export interface ToolChip {
   callId: string;
   title: string;
-  /** `stopped`: still under way or waiting when the answer was stopped (not done). */
-  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped";
+  /** `stopped`: still under way or waiting when the answer was stopped (not done). `unknown`: it may have been done or not. */
+  state: "running" | "waiting" | "done" | "error" | "declined" | "stopped" | "unknown";
 }
 
 /**
@@ -29,6 +29,11 @@ export interface ProposalTexts {
   teams?: TeamChoice[];
   proposedTeamId?: string | null;
   teamTexts?: TeamWords;
+  /** Only the card that changes the group a request went to by itself (1.0.56): the words of the button that opens it. */
+  label?: string;
+  /** The card naming one group (1.0.56): the card with every group, for a visitor who wants another one before saying Yes, and its button's words. */
+  change?: ProposalTexts;
+  changeLabel?: string;
 }
 
 /** A group on the card (1.0.55): `open`, whether someone of it can answer now. */
@@ -38,12 +43,13 @@ export interface TeamChoice {
   open: boolean;
 }
 
-/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue. */
+/** The card's words for groups (1.0.55): the line over them, the proposed one's mark, a closed one's, and the general queue; `back` (1.0.56): when each closed one is back, by its name. */
 export interface TeamWords {
   pick: string;
   suggested: string;
   unavailable: string;
   any: string;
+  back?: Record<string, string>;
 }
 
 /** The words of the office's contacts (1.0.54): the contact page, a phone call, an e-mail, a link that opens a new tab. */
@@ -139,10 +145,12 @@ export interface Handoff {
   contacts?: { phone: string | null; email: string | null };
   /** The group chosen on the card that asked (1.0.55; null: none): a contact left under it goes there too. Absent: no card with groups. */
   team?: string | null;
+  /** The request went to a group by itself (1.0.56): the card to change it, while nobody has taken it. */
+  change?: ProposalTexts | undefined;
 }
 
 /** The handoff as the server sent it: only the parts it has; `team`, the group it was asked for on a card with groups. */
-export const handoffOf = (r: Handoff, team?: string | null): Handoff => ({
+export const handoffOf = (r: Omit<Handoff, "team">, team?: string | null): Handoff => ({
   message: r.message,
   url: r.url,
   ...(r.lang ? { lang: r.lang } : {}),
@@ -151,6 +159,7 @@ export const handoffOf = (r: Handoff, team?: string | null): Handoff => ({
   ...(r.available === false ? { available: false } : {}),
   ...(r.contacts ? { contacts: { phone: r.contacts.phone ?? null, email: r.contacts.email ?? null } } : {}),
   ...(team !== undefined ? { team } : {}),
+  change: r.change,
 });
 
 /** The visitor's language in a request's notice (1.0.54): its line before a text in another language, else its text's. */

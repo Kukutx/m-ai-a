@@ -20,10 +20,10 @@ import { adminGetConversation, assignmentOf, channelProvider, getAssistant, hand
 import { endWait } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
-import { operatorName, teamNow } from "../../runs/handoff.js";
+import { movedAway, operatorName } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
-import { contactsOfTeam, heldTeam, logTeamEvent, teamEvents, type TeamRow } from "../../inbox/teams.js";
+import { heldTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { queueEscalation } from "../../inbox/escalation.js";
 import { preferredLanguage } from "../../i18n/messages.js";
@@ -125,22 +125,10 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   }
 
-  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>>): Promise<void> {
+  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>> | null): Promise<void> {
     const conversation = toConversation(row);
     if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
     await s.bus.appendConversation(row.id, "conversation.updated", { conversation });
-  }
-
-  /**
-   * A request just moved to `team` (null: the general queue), while nobody of it can answer now (1.0.55): told to the
-   * visitor with the move, as a request made then is: nobody can answer now, when they are back, and the group's page and
-   * contacts (none: the assistant's). Nothing while someone of it can.
-   */
-  async function movedTo(row: ConversationRow, team: TeamRow | null) {
-    const now = await teamNow(sql, row.tenant_id, new Date(), team, row.widget_id);
-    if (!now || now.status.open) return undefined;
-    const own = team ? contactsOfTeam(team) : null;
-    return { available: false, opensAt: now.status.opensAt?.toISOString() ?? null, url: own?.url ?? null, ...(own ? { contacts: { phone: own.phone, email: own.email } } : {}) };
   }
 
   /** Take over the locked conversation (409 when someone else handles it, unless `force`). */
@@ -241,7 +229,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
               held = wait;
               late.add(skipped);
               // Written earlier, seen after the cursor went past it: sent now, out of order (the console keeps each id once).
-              const lateIds = late.ids();
+              const lateIds = late.ids(last);
               const shown = lateIds.length
                 ? await sql<{ id: string; conversation_id: string; type: string; data: unknown; created_at: Date }[]>`
                     SELECT id, conversation_id, type, data, created_at FROM conversation_events WHERE id = ANY(${lateIds}) ORDER BY id`
@@ -264,6 +252,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
                 last = Math.max(last, e.id);
                 const sent: ConversationEvent & { id: string } = { ...e, id: ids.event(conv.tenant_id, e.id) };
                 await stream.writeSSE({ id: ids.position(conv.tenant_id, last), event: e.type, data: JSON.stringify(sent) });
+                late.found(e.id);
                 lastWrite = Date.now();
               }
               if (ended) break;
@@ -435,7 +424,7 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
         "history (`/teams`) for the next group to read. It waits in that group's queue without a limit (a person handling it leaves it; a limit set " +
         "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation; on the move's event, while nobody of the new group can answer, " +
-        "also `available` false, `opensAt`, `url` and `contacts`), not that it was handed back. 409 `not_open` without an open request, " +
+        "also `available` false, `opensAt`, `url`, `contacts` and, 1.0.56, the line that says so, `message`, in the conversation's language `lang`), not that it was handed back. 409 `not_open` without an open request, " +
         "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
         "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
@@ -484,8 +473,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       });
       if (conv.mode === "human") await stopRuns(row.id);
       // The visitor reads that it was passed on, and that the wait has no limit now; while nobody of the new group can
-      // answer, also that, with its contacts (the widget's leave-a-contact form follows them).
-      await announce(row, await movedTo(row, team));
+      // answer, also that and when someone is back, with its contacts (the widget's leave-a-contact form follows them).
+      await announce(row, await movedAway(sql, row, team));
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       // Its administrators too if nobody takes it in time.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });

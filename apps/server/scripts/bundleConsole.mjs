@@ -1,5 +1,7 @@
 // Bundles the classic console for production: `dist/admin/` gets one stylesheet, one script and the translations, named
-// by their content, and the page that loads them, with its small classic scripts (theme.js) written in it. In the sources
+// by their content, and the page that loads them, with its small classic scripts (theme.js) written in it. The page and
+// the script name each file with the hash of its whole content (integrity), so a browser takes one cut on its way for
+// one that did not come, and the console asks for it again; not every browser notices the cut by itself. In the sources
 // the console stays plain ES modules with no build step (static/admin/), which is what development loads; served that
 // way, a first visit asks for about 80 files, and a server or a shared host that takes few requests at once refuses some
 // of them (HTTP 503 or 508).
@@ -43,14 +45,14 @@ export async function bundleConsole(out, source = SOURCE) {
 
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
-  /** Writes a file under a name made from its content, with its compressed forms beside it. */
+  /** Writes a file under a name made from its content, with its compressed forms beside it: its name and its integrity. */
   const write = async (name, ext, code) => {
     const file = `${name}.${createHash("sha256").update(code).digest("hex").slice(0, 10)}.${ext}`;
     const params = { [constants.BROTLI_PARAM_SIZE_HINT]: code.length, [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT };
     await writeFile(join(out, file), code);
     await writeFile(join(out, `${file}.br`), brotliCompressSync(code, { params }));
     await writeFile(join(out, `${file}.gz`), gzipSync(code, { level: 9 }));
-    return file;
+    return [file, `sha384-${createHash("sha384").update(code).digest("base64")}`];
   };
 
   const css = await build({
@@ -61,7 +63,7 @@ export async function bundleConsole(out, source = SOURCE) {
     // The fonts stay where the server has them: a browser downloads one only when the theme's stack uses it.
     plugins: [{ name: "fonts", setup: (b) => b.onResolve({ filter: /\.woff2$/ }, ({ path }) => ({ path: `./fonts/${path.replace(/^\.\//, "")}`, external: true })) }],
   });
-  // The translations, whose names the script holds (lib/i18n.js).
+  // The translations, whose names and integrity the script holds (lib/i18n.js).
   const catalogs = {};
   for (const file of (await readdir(join(source, "i18n"))).filter((f) => f.endsWith(".json"))) {
     const lang = file.slice(0, -".json".length);
@@ -76,8 +78,8 @@ export async function bundleConsole(out, source = SOURCE) {
     external: ["/widget/*", "/admin/*"],
     define: { "import.meta.catalogs": JSON.stringify(catalogs) },
   });
-  const cssFile = await write("console", "css", Buffer.from(css.outputFiles[0].contents));
-  const jsFile = await write("console", "js", Buffer.from(js.outputFiles[0].contents));
+  const [cssFile, cssHash] = await write("console", "css", Buffer.from(css.outputFiles[0].contents));
+  const [jsFile, jsHash] = await write("console", "js", Buffer.from(js.outputFiles[0].contents));
   // The classic scripts run before the first paint: in the page they need no request a busy server could refuse.
   const plain = {};
   for (const rel of scripts) plain[rel] = await small(await readFile(sourceOf(rel), "utf8"));
@@ -86,9 +88,9 @@ export async function bundleConsole(out, source = SOURCE) {
   const page = parts
     .map((part, i) => inline[i] + part)
     .join("<script>")
-    .replace(STYLESHEET, () => (first ? ((first = false), `<link rel="stylesheet" href="./${cssFile}">\n`) : ""))
+    .replace(STYLESHEET, () => (first ? ((first = false), `<link rel="stylesheet" href="./${cssFile}" integrity="${cssHash}">\n`) : ""))
     .replace(SCRIPT, (_, rel) => `<script>${plain[rel]}</script>`)
-    .replace(MODULE, `<script type="module" src="./${jsFile}"></script>`);
+    .replace(MODULE, `<script type="module" src="./${jsFile}" integrity="${jsHash}"></script>`);
   await writeFile(join(out, "index.html"), page);
   return { styles, css: cssFile, js: jsFile, bytes: { css: css.outputFiles[0].contents.length, js: js.outputFiles[0].contents.length } };
 }
