@@ -226,7 +226,7 @@ function Keys({ keys }: { keys: ApiKey[] }) {
         </>
       ),
     },
-    { head: t("Last used"), cell: (k) => (k.lastUsedAt ? date(k.lastUsedAt) : t("never")) },
+    { head: t("Last used"), glance: "label", cell: (k) => (k.lastUsedAt ? date(k.lastUsedAt) : t("never")) },
   ];
   return (
     <Section title={t("API keys")}>
