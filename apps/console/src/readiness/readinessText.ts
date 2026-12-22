@@ -21,6 +21,8 @@ export const CHECK_TITLES: Record<string, string> = {
   safeguards: msg("Safeguards of the template"),
   handoff: msg("Someone receives requests for a person"),
   paused: msg("The chat is not paused"),
+  actions_confirm: msg("Actions that may change data ask the visitor first"),
+  actions_channel: msg("Actions can be performed on this channel"),
   model_expiry: msg("End dates of the AI models"),
   output_marking: msg("Answers marked as AI-generated"),
   official_sources: msg("Official websites can be searched"),
@@ -43,6 +45,7 @@ export const checkTitle = (t: I18n["t"], id: string): string => (CHECK_TITLES[id
 export const FIX_PAGES: Record<string, string> = {
   widgets: msg("Widgets"),
   assistants: msg("Assistants"),
+  actions: msg("Actions"),
   models: msg("AI models"),
   knowledge: msg("Knowledge"),
   settings: msg("Settings"),
@@ -224,6 +227,14 @@ export function describeItem(w: Words, d: AdminDefaults | null | undefined, item
       return t("Requests are sent to your helpdesk by webhook.");
     case "paused:paused":
       return say(pauseText(w, { at: str(p.since), by: (p.by as string | null) ?? null, mode: str(p.mode) }), t("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking":
+      return t("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_confirm:ok":
+      return t("Every action that may change data asks the visitor first.");
+    case "actions_channel:cannot_ask":
+      return t("A channel cannot ask people to confirm, so these actions are never performed here: {0}. Whoever asks is sent to the website. Under Actions, turn off Ask the visitor before each call where an action may run without asking, or confirm this list if they are meant for the website.", listOf(lang, (Array.isArray(p.actions) ? (p.actions as P[]) : []).map((x) => t("{0} ({1})", str(x.title), str(x.method)))));
+    case "actions_channel:ok":
+      return t("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return say(...(Array.isArray(p.models) ? (p.models as P[]) : []).map((m) => modelLine(w, m)), t("Connect the next model before that date, then run the quality tests."));

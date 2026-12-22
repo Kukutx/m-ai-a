@@ -143,6 +143,8 @@ const TITLES = () => ({
   safeguards: tx("Safeguards of the template"),
   handoff: tx("Someone receives requests for a person"),
   paused: tx("The chat is not paused"),
+  actions_confirm: tx("Actions that may change data ask the visitor first"),
+  actions_channel: tx("Actions can be performed on this channel"),
   model_expiry: tx("End dates of the AI models"),
   output_marking: tx("Answers marked as AI-generated"),
   official_sources: tx("Official websites can be searched"),
@@ -174,6 +176,7 @@ const PAGES = () => ({
   widgets: tx("Widgets"),
   channels: tx("Channels"),
   assistants: tx("Assistants"),
+  actions: tx("Actions"),
   models: tx("AI models"),
   knowledge: tx("Knowledge"),
   settings: tx("Settings"),
@@ -193,6 +196,9 @@ const names = (list) => (Array.isArray(list) ? list.join(", ") : "");
 export const gap = () => (/^(zh|ja)/.test(LANG) ? "" : " ");
 /** Sentences one after the other. */
 export const sentences = (...parts) => parts.filter(Boolean).join(gap());
+
+/** Actions by their title, with their method. */
+const actionList = (actions) => new Intl.ListFormat(LANG, { type: "conjunction" }).format((actions ?? []).map((x) => tx("{0} ({1})", x.title, x.method)));
 
 /** Models that may write the answers, with how they mark them (open items only list unmarked or not stated). */
 const markingList = (models) =>
@@ -347,6 +353,10 @@ function describe(item) {
     case "handoff:operators": return tx("Team members who answer in the Inbox: {0}.", p.count);
     case "handoff:webhook": return tx("Requests are sent to your helpdesk by webhook.");
     case "paused:paused": return sentences(pauseText({ at: p.since, by: p.by, mode: p.mode }), tx("Questions are refused until it is resumed: open the widget to resume it."));
+    case "actions_confirm:not_asking": return tx("These actions may change data and run without asking the visitor first: {0}. Under Actions, turn on Ask the visitor before each call, or confirm this list if they only read.", actionList(p.actions));
+    case "actions_confirm:ok": return tx("Every action that may change data asks the visitor first.");
+    case "actions_channel:cannot_ask": return tx("A channel cannot ask people to confirm, so these actions are never performed here: {0}. Whoever asks is sent to the website. Under Actions, turn off Ask the visitor before each call where an action may run without asking, or confirm this list if they are meant for the website.", actionList(p.actions));
+    case "actions_channel:ok": return tx("No action of the assistant needs a confirmation, which a channel cannot show.");
     case "model_expiry:expiring":
     case "model_expiry:expired":
       return sentences(...(p.models ?? []).map(modelLine), tx("Connect the next model before that date, then run the quality tests."));
