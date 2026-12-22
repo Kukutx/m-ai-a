@@ -1,49 +1,9 @@
-import { FetchBlockedError } from "../knowledge/safeFetch.js";
-
 /**
  * What became of a tool call that acts elsewhere (an action, an MCP tool, a page tool): done, not done, or unknown.
- * Unknown: the request may have reached the other side, but no clear answer came back (a time-out, a dropped
+ * Unknown: the request went out (SafeFetchOptions.onSent), but no clear answer came back (a time-out, a dropped
  * connection, a server error). It may have been done, so it is never repeated by itself.
  */
 export type ToolOutcome = "done" | "not_done" | "unknown";
-
-/** Failures from before a request reaches the other side: the name did not resolve, nobody listened, the certificate was refused. */
-const NOT_SENT = new Set([
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "EAI_NONAME",
-  "EAI_FAIL",
-  "ECONNREFUSED",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "EADDRNOTAVAIL",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_INVALID_ARG",
-  "ERR_INVALID_URL",
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "ERR_SSL_WRONG_VERSION_NUMBER",
-]);
-
-/**
- * Whether a request that failed with `err` may have reached the other side. Only failures known to come before
- * the request was sent say no; anything else (a time-out, a reset, an answer too large to read) may have arrived.
- */
-export function mayHaveArrived(err: unknown): boolean {
-  let e: unknown = err;
-  for (let depth = 0; e && depth < 5; depth++) {
-    if (e instanceof FetchBlockedError) return e.afterResponse;
-    const code = (e as { code?: unknown }).code;
-    if (typeof code === "string" && NOT_SENT.has(code)) return false;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return true;
-}
 
 /**
  * What the widget answers for a page tool whose end it does not know (packages/widget/src/chat/controller.ts): the page
@@ -68,3 +28,16 @@ export function unknownOutcome(detail: string): string {
 export const NOT_REPEATED =
   "Not sent again: the same request, with the same details, was sent earlier in this answer and its outcome is unknown. " +
   "Tell the user that it is not known whether it was done, and that they can check it before asking for it again.";
+
+/** For the model: a call the answer before made, when the same question is sent again (callsToHold, executor.ts). */
+export const HELD = {
+  unknown:
+    "Not sent again: the same request, with the same details, was sent in the answer before this one and its outcome is unknown. " +
+    "Tell the user that it is not known whether it was done and that they can check it; if they still want it, they can tell you to do it again.",
+  done:
+    "Not sent again: the same request, with the same details, was already done in the answer before this one, which ended before it could say so. Its result is no longer available here. " +
+    "Tell the user that it was done; if they want it done once more, they can tell you to do it again.",
+  other:
+    "Not performed: the answer before this one, to the same question, already used this tool, and this request has other details. This chat cannot ask the user whether they want it as well. " +
+    "Tell the user what was done or may have been done, and that they can tell you to do this one too.",
+} as const;

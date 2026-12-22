@@ -1023,7 +1023,7 @@ export const RunEvent = z.discriminatedUnion("type", [
     type: z.literal("run.failed"),
     data: z.object({ code: z.string(), message: z.string() }),
   }),
-  /** Stopped before it finished: not a failure. With `reason` (and `message`, safe to show, in the answer's language) when the server stopped it. */
+  /** Stopped before it finished: not a failure. With `reason` when the server stopped it. `message` is safe to show, in the answer's language: why, and (1.0.56) the steps it had done or may have done. */
   z.object({ ...base, type: z.literal("run.cancelled"), data: z.object({ reason: z.string().optional(), message: z.string().optional() }) }),
   /** A tool started running (server-side). `title` is a human-readable label. */
   z.object({

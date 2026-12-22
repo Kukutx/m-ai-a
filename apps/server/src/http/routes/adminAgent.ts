@@ -676,7 +676,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
               ORDER BY updated_at DESC`.cursor(50);
             for await (const batch of cursor) {
               const ids = batch.map((b) => b.id);
-              const msgs = await sql<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: unknown; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
+              const msgs = await sql<{ conversation_id: string; id: string; role: string; content: string; citations: unknown; feedback: string | null; feedback_comment: string | null; tool_calls: { name: string; isError: boolean; declined?: true; outcome?: string }[]; status: string; author_name: string | null; handoff_proposed: boolean; created_at: Date }[]>`
                 SELECT conversation_id, id, role, content, citations, feedback, feedback_comment, tool_calls, status, author_name, ${proposalMark(sql)}, created_at
                 FROM messages WHERE tenant_id = ${tenantId} AND conversation_id = ANY(${ids}) ORDER BY created_at, id`;
               const byConv = new Map<string, unknown[]>();
@@ -684,8 +684,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
                 const list = byConv.get(m.conversation_id) ?? [];
                 // author: the person who wrote a reply from the inbox; null for the assistant's answers and the visitor's messages.
                 // handoffProposed (1.0.47): the answer offered the visitor a person (the card), so an empty one reads as what it was.
+                // What the server keeps with a call for its own use (the arguments' digest, say) stays here.
+                const tools = m.tool_calls.map(({ name, isError, declined, outcome }) => ({ name, isError, declined, outcome }));
                 list.push({
-                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools: m.tool_calls, status: m.status,
+                  id: m.id, role: m.role, content: m.content, citations: m.citations, feedback: m.feedback, feedbackComment: m.feedback_comment, tools, status: m.status,
                   author: m.author_name ? { type: "human", name: m.author_name } : null, ...(m.handoff_proposed ? { handoffProposed: true } : {}), createdAt: iso(m.created_at),
                 });
                 byConv.set(m.conversation_id, list);

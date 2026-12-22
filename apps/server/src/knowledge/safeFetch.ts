@@ -1,7 +1,7 @@
 import { injectTraceHeaders } from "../lib/telemetry.js";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP } from "node:net";
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, type Dispatcher, fetch as undiciFetch } from "undici";
 
 /**
  * SSRF-safe fetch for ingestion. Every DNS answer is checked against private,
@@ -134,13 +134,11 @@ const refused = (address: string, allowPrivate: boolean) => isMetadataAddress(ad
 
 /**
  * The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called.
- * `afterResponse`: refused once the other side had answered (an answer too large), so the request itself reached it.
  */
 export class FetchBlockedError extends Error {
   constructor(
     message: string,
     readonly always = false,
-    readonly afterResponse = false,
   ) {
     super(message);
   }
@@ -176,6 +174,8 @@ export interface SafeFetchOptions {
   userAgent?: string;
   /** Called before each request, redirects included; throwing stops before it is sent (a limit of requests). */
   onRequest?: (url: URL) => void;
+  /** Called when a request starts to go out on a connection that is made. Not called: nothing of it reached the other side. */
+  onSent?: () => void;
 }
 
 export interface FetchedDocument {
@@ -243,6 +243,26 @@ export function guardedFetch(allowPrivate: boolean): typeof fetch {
   }) as typeof fetch;
 }
 
+/**
+ * The agent, saying when a request starts to go out: on a connection that is made, TLS included. Without it, the name did
+ * not resolve, nobody took the connection, or the certificate was refused, and nothing of the request reached anyone.
+ */
+const tellingWhenSent = (agent: Agent, onSent: () => void): Dispatcher =>
+  agent.compose(
+    (dispatch) => (options, handler) =>
+      dispatch(
+        options,
+        Object.create(handler, {
+          onRequestStart: {
+            value(this: Dispatcher.DispatchHandler, ...args: Parameters<NonNullable<Dispatcher.DispatchHandler["onRequestStart"]>>) {
+              onSent();
+              handler.onRequestStart?.apply(this, args);
+            },
+          },
+        }) as Dispatcher.DispatchHandler,
+      ),
+  );
+
 const decoded = (bytes: Buffer) => ({ bytes, body: bytes.toString("utf8") });
 
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise<FetchedDocument> {
@@ -259,7 +279,7 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     if (why) throw new FetchBlockedError(why, refusedBeforeLookup(url, true) !== null);
     opts.onRequest?.(url);
     const res = await undiciFetch(url, {
-      dispatcher: agent,
+      dispatcher: opts.onSent ? tellingWhenSent(agent, opts.onSent) : agent,
       redirect: "manual",
       method,
       signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? 20_000)]) : AbortSignal.timeout(opts.timeoutMs ?? 20_000),
@@ -282,14 +302,14 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     const declared = Number(res.headers.get("content-length") ?? 0);
     if (declared > maxBytes) {
       await res.body?.cancel();
-      throw new FetchBlockedError(`response too large (${declared} bytes)`, false, true);
+      throw new FetchBlockedError(`response too large (${declared} bytes)`);
     }
     let received = 0;
     const chunks: Uint8Array[] = [];
     if (res.body) {
       for await (const chunk of res.body) {
         received += chunk.byteLength;
-        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`, false, true);
+        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
         chunks.push(chunk);
         // Leaving the loop cancels the stream (servers may keep an SSE stream open).
         if (opts.stopWhen && opts.stopWhen(Buffer.concat(chunks).toString("utf8"))) break;

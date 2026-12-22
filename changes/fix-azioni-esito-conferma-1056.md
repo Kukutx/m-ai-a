@@ -3,6 +3,7 @@
 - **A new action that writes asks the visitor first, unless told otherwise.** `POST /v1/admin/actions` without `confirm` now follows the method: POST, PUT, PATCH and DELETE ask, GET does not. A script that creates a POST action meant to run without asking (one that only reads, say) sends `confirm: false`. Actions already saved keep their setting.
   - On a channel (WhatsApp, Telegram and the like) nobody can be asked, so an action that asks is never performed there: one meant to run on a channel needs `confirm: false`.
   - Changing the method of a saved action from GET to one that writes, without `confirm` in the same save, makes it ask.
+- **An action that only reads with POST counts as one that writes.** There is no setting yet that says otherwise. When it gets no answer in time, its outcome is now «not known»: the model does not call it again in the same answer, where before it could. Once it was done, «Try again» does not call it again either and has no result to show: the visitor asks in other words. Use GET where the other system offers it.
 - **Going back to 1.0.55 loses nothing.** Actions keep the setting they were saved with. 1.0.55 does not read the outcome kept with an answer's steps: it shows an unknown one as failed, and may call an action again after a time-out, as before.
 
 ### New
@@ -15,8 +16,11 @@
 
 ### Fixes
 
-- **An action that may have been done is not repeated by itself.** When a call that writes gets no clear answer (no answer in time, a dropped connection, a server error, an answer too large to read), the model is told that the outcome is unknown, not to call it again, and to tell the visitor how to check. The same call with the same details is not sent again in that answer. This holds for actions, tools of MCP servers and page tools, also when the page was closed or reloaded meanwhile. What only reads may still be tried again: a GET, or a tool its server marks read-only that a person approved to run without asking.
-- **An answer cut short keeps what it did.** Each call is written to the answer as it starts and as it ends, so the next question's model knows what was done and what may have been, instead of doing it again.
+- **An action that may have been done is not repeated by itself.** When a call that writes went out and gets no clear answer (no answer in time, a dropped connection, a server error, a redirect that does not say, an answer too large to read), the model is told that the outcome is unknown, not to call it again, and to tell the visitor how to check. The same call with the same details is not sent again in that answer. This holds for actions, tools of MCP servers and page tools, also when the page was closed or reloaded meanwhile. What only reads may still be tried again: a GET, or a tool its server marks read-only that a person approved to run without asking.
+- **An answer cut short keeps what it did.** Each call is written to the answer as it starts and as it ends, so the next question's model knows what was done and what may have been, instead of doing it again. A call is not made any more once the visitor has stopped the answer, whichever server took the stop.
+- **The visitor is told what was done when the answer could not say it.** After a failure, a stop, or with quotes or a refusal in place of the answer, a line in the chat's language names the steps done and those whose outcome is not known, and how to have one done again.
+- **«Try again» does not book twice.** The same question sent again does not repeat a call done, or perhaps done, by the answer that was cut short. The same action with other details asks the visitor first, whatever its setting; on a channel it is not performed. Asked for in other words, it is.
+- **A call that never left is a plain error.** When no connection could be made (also when the wait for it ran out), nothing was sent, so the step counts as not done and may be tried again.
 
 ## Per i clienti
 
@@ -35,4 +39,5 @@
 ### Correzioni
 
 - **Un'azione che potrebbe essere già stata eseguita non viene ripetuta da sola.** Se il sistema collegato non risponde in tempo o dà un errore, l'assistente dice al visitatore che l'esito non è noto e come verificarlo, invece di riprovare e rischiare una doppia prenotazione o un doppio invio.
-- **Una risposta interrotta ricorda ciò che ha già fatto,** così alla domanda successiva l'assistente non lo ripete.
+- **Una risposta interrotta dice che cosa è già stato fatto.** Il visitatore legge quali operazioni sono state eseguite e di quali non si conosce l'esito; alla domanda successiva l'assistente ne tiene conto.
+- **«Riprova» non ripete un'operazione già eseguita.** Se la risposta si interrompe dopo una prenotazione o un invio, premere «Riprova» non lo esegue una seconda volta. Per ripeterlo basta chiederlo con altre parole.

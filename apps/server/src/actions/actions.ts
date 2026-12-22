@@ -6,7 +6,6 @@ import { encrypt } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import { safeFetch } from "../knowledge/safeFetch.js";
-import { mayHaveArrived } from "../runs/outcome.js";
 import { shownAddress } from "../lib/addresses.js";
 import { badRequest, refuseOlderRevision } from "../lib/errors.js";
 import { isUnreadable, readSecret, SECRET_ORIGIN_CHANGED, SECRET_UNREADABLE, secretMoves, secretOriginChanged } from "../lib/storedSecrets.js";
@@ -183,8 +182,8 @@ export interface ActionOutcome {
    */
   code?: typeof SECRET_UNREADABLE | typeof PLACEHOLDER_IN_HOST | typeof SECRET_ORIGIN_CHANGED;
   /**
-   * A call that writes (any method but GET) may have reached the site, but no clear answer came back: a time-out, a
-   * dropped connection, or a server error (5xx). It may have been done (decision rule: never repeated by itself).
+   * A call that writes (any method but GET) went out, but no clear answer came back: a time-out, a dropped connection, a
+   * server error (5xx), or a redirect that does not say. It may have been done (decision rule: never repeated by itself).
    */
   unknown?: true;
 }
@@ -267,9 +266,12 @@ export async function callAction(
   for (const k of ["conversation-id", "user-id", "user-email", "user-name", "user-groups", "signature"]) {
     if (headers[`ga-${k}`] !== undefined) headers[`ea-${k}`] = headers[`ga-${k}`]!; // alias until 1.0.48
   }
+  const write = writes(a.method);
+  let sent = false;
   try {
     const res = await safeFetch(url, {
       allowPrivate: o.allowPrivate,
+      onSent: () => (sent = true),
       method: a.method,
       headers,
       ...(body !== undefined ? { body } : {}),
@@ -278,9 +280,12 @@ export async function callAction(
       accept: "application/json, text/plain;q=0.9, */*;q=0.5",
       userAgent: "m-ai-a-action/1.0",
     });
-    const isError = res.status >= 400;
-    const unknown = writes(a.method) && res.status >= 500;
-    let output = res.body.trim();
+    // A redirect to a write is not followed. 303: done, its result is elsewhere. 307 and 308: to be sent again elsewhere, so not done.
+    const redirected = write && res.status >= 300 && res.status < 400 && res.status !== 303;
+    const refused = res.status === 307 || res.status === 308;
+    const isError = res.status >= 400 || redirected;
+    const unknown = write && (res.status >= 500 || (redirected && !refused));
+    let output = redirected ? `the address answered with a redirect, which is not followed${refused ? "; the request was not carried out" : ""}` : res.body.trim();
     if (/json/i.test(res.contentType)) {
       try {
         output = JSON.stringify(JSON.parse(output));
@@ -291,7 +296,7 @@ export async function callAction(
     if (output.length > MAX_OUTPUT) output = `${output.slice(0, MAX_OUTPUT)}… (truncated)`;
     return { status: res.status, isError, output: isError ? `HTTP ${res.status}: ${output.slice(0, 2000)}` : output, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   } catch (err) {
-    const unknown = writes(a.method) && mayHaveArrived(err);
+    const unknown = write && sent;
     return { status: 0, isError: true, output: `request failed: ${(err as Error).message}`, durationMs: Date.now() - started, ...(unknown ? { unknown } : {}) };
   }
 }

@@ -50,7 +50,7 @@ import {
   type RunTool,
 } from "./tools.js";
 import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
-import { NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
+import { HELD, NOT_REPEATED, pageDoesNotKnow, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import {
@@ -237,29 +237,105 @@ export function answerTextLanguage(
   return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
 }
 
-/** One tool call of an answer, as saved on its message (`tool_calls`). `outcome` for calls that act elsewhere (an action, an MCP tool, a page tool). */
+/** One tool call of an answer, as saved on its message (`tool_calls`). */
 interface ToolLogEntry {
   name: string;
   isError: boolean;
   declined?: true;
+  /** For calls that act elsewhere (an action, an MCP tool, a page tool). */
   outcome?: ToolOutcome;
+  /** The step as the visitor saw it, for calls that act elsewhere and do not only read. */
+  title?: string;
+  /** Beside `title`: its arguments, as a digest (callKey), to know the same call in a later answer. */
+  args?: string;
+  /** While such a call is under way (left when the run ended first): it holds the conversation (ask.ts), and its step has no end yet. */
+  callId?: string;
+  /** On the last entry: the server's line on the steps (stepsLine), as it stands at the end of the answer's text. */
+  line?: string;
 }
 
-/** A call as the server tells repeats apart: the tool and its exact arguments. */
-const callKey = (call: ToolCall): string => `${call.name}\n${digestOf(call.input)}`;
+/** Elsewhere: an action, an MCP tool, a page tool. */
+const actsElsewhere = (tool: RunTool): boolean => tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client";
 
-/** For the model, in place of an answer cut short after it acted elsewhere: what it did, and what may have been done. */
-export function interruptedNote(calls: ToolLogEntry[]): string {
+/** A call as the server tells repeats apart: the tool and its exact arguments. */
+const callKey = (call: ToolCall): string => keyOf(call.name, digestOf(call.input));
+const keyOf = (name: string, args: string): string => `${name}\n${args}`;
+
+/** Writing calls of the answers before, to a question sent again: by call (callKey), and the names of their tools. */
+interface HeldCalls {
+  outcomes: Map<string, "done" | "unknown">;
+  tools: Set<string>;
+}
+
+/**
+ * The calls not to make again by themselves when the same question is sent again right after (the widget's «Try again»
+ * sends the same words as a new question): those whose outcome is unknown, and those done while no model has finished an
+ * answer to it, so that nobody told the person. In other words the question is a new one: the person has said so.
+ * `rows`: the conversation before the question, newest first.
+ */
+export function callsToHold(question: string, rows: readonly { role: string; content: string; status: string; tool_calls: ToolLogEntry[] | null }[]): HeldCalls {
+  const held: HeldCalls = { outcomes: new Map(), tools: new Set() };
+  let answers: typeof rows[number][] = [];
+  let finished = false;
+  for (const r of rows) {
+    if (r.role !== "user") {
+      answers.push(r);
+      continue;
+    }
+    if (r.content.trim() !== question.trim()) break;
+    for (const { status, tool_calls } of answers) {
+      const calls = tool_calls ?? [];
+      if (status === "complete" && !calls.at(-1)?.line) finished = true;
+      for (const c of calls) {
+        if (!c.args || !(c.outcome === "unknown" || (c.outcome === "done" && !finished))) continue;
+        held.tools.add(c.name);
+        const key = keyOf(c.name, c.args);
+        if (!held.outcomes.has(key)) held.outcomes.set(key, c.outcome);
+      }
+    }
+    answers = [];
+  }
+  return held;
+}
+
+const outcomesOf = (calls: readonly ToolLogEntry[]): string => {
   const names = (o: ToolOutcome) => [...new Set(calls.filter((c) => c.outcome === o).map((c) => c.name))].join(", ");
   const done = names("done");
   const unknown = names("unknown");
-  return (
-    "[This answer was cut short before it was finished." +
-    (done ? ` Already done: ${done}.` : "") +
-    (unknown ? ` Outcome unknown, so not to be repeated by itself: ${unknown}.` : "") +
-    "]"
-  );
+  return (done ? ` Already done: ${done}.` : "") + (unknown ? ` Outcome unknown, so not to be repeated by itself: ${unknown}.` : "");
+};
+
+/** For the model, in place of an answer cut short after it acted elsewhere: what it did, and what may have been done. */
+export const interruptedNote = (calls: readonly ToolLogEntry[]): string => `[This answer was cut short before it was finished.${outcomesOf(calls)}]`;
+
+/** An answer's text without the server's line on the steps at its end. */
+export function withoutStepsLine(text: string, calls: readonly ToolLogEntry[]): string {
+  const line = calls.at(-1)?.line;
+  return line && text.endsWith(line) ? text.slice(0, -line.length).trimEnd() : text;
 }
+
+/** For the model, after an earlier complete answer: its calls that write. The text may not say them (quotes or a refusal in its place). */
+export function writesNote(calls: readonly ToolLogEntry[]): string {
+  const outcomes = outcomesOf(calls.filter((c) => c.title));
+  return outcomes && `[Calls of this answer to other systems.${outcomes}]`;
+}
+
+/**
+ * For the visitor, under an answer that no model finished after it acted elsewhere: the steps done, and those that may
+ * have been. Empty when there are none.
+ */
+export function stepsLine(t: Pick<Messages, "stepsDone" | "stepsUnknown" | "stepsAgain">, calls: readonly ToolLogEntry[]): string {
+  const line = (outcome: ToolOutcome, text: string) => {
+    // A title is plain text: nothing in it is read as Markdown (a link, say).
+    const titles = calls.flatMap((c) => (c.outcome === outcome && c.title ? [c.title.replace(/[[\]<>*_`\\]+/g, " ").replace(/\s+/g, " ").trim()] : []));
+    return titles.length ? [text.replace("{steps}", () => [...new Set(titles)].join(", "))] : [];
+  };
+  const said = [...line("done", t.stepsDone), ...line("unknown", t.stepsUnknown)];
+  return said.length ? [...said, t.stepsAgain].join(" ") : "";
+}
+
+/** `text`, then the line on the steps (stepsLine) when there is one. */
+const withSteps = (text: string, line: string, gap = "\n\n"): string => (line && text.trim() ? `${text}${gap}${line}` : line || text);
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
 export function lostRunMessage(r: EndedRun): string {
@@ -434,7 +510,7 @@ export class RunExecutor {
    * closed as cancelled. Safe on every instance: each run is updated by one of them only.
    */
   async reapStale(staleMs = LOST_AFTER_MS): Promise<number> {
-    const rows = await this.sql<({ id: string; status: string; assistant_message_id: string | null } & EndedRun)[]>`
+    const rows = await this.sql<({ id: string; status: string; assistant_message_id: string | null; tool_calls: ToolLogEntry[] | null } & EndedRun)[]>`
       UPDATE runs SET
         status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'failed' END,
         error_code = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'executor_lost' END,
@@ -443,6 +519,7 @@ export class RunExecutor {
       WHERE finished_at IS NULL AND status IN ('queued', 'running', 'cancelled')
         AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})
       RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
+        (SELECT tool_calls FROM messages WHERE id = assistant_message_id AND status = 'streaming') AS tool_calls,
         (SELECT content FROM messages WHERE id = user_message_id) AS question,
         (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale,
         (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
@@ -451,9 +528,20 @@ export class RunExecutor {
     // its final event is still ended for the visitor by its stream (status already set above).
     for (const r of rows) {
       try {
-        if (r.assistant_message_id) await this.sql`UPDATE messages SET status = ${r.status === "cancelled" ? "cancelled" : "failed"} WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
-        if (r.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", {});
-        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(r) });
+        // What it did, or may have done, elsewhere (its journal): said to the visitor, whose text of the answer is lost.
+        const steps = stepsLine(endedRunTexts(r), r.tool_calls ?? []);
+        const open = r.tool_calls?.find((c) => c.callId);
+        // The step under way when its server was lost ends here: whether it was done is not known.
+        if (open && !(await this.sql`SELECT 1 FROM run_events WHERE run_id = ${r.id} AND type = 'tool.completed' AND data->>'callId' = ${open.callId!}`).length) {
+          await this.bus.appendNext(r.id, "tool.completed", { callId: open.callId!, name: open.name, isError: true, outcome: "unknown" });
+        }
+        if (r.assistant_message_id) {
+          await this.sql`
+            UPDATE messages SET status = ${r.status === "cancelled" ? "cancelled" : "failed"}, content = CASE WHEN content = '' THEN ${steps} ELSE content END
+            WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
+        }
+        if (r.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", steps ? { message: steps } : {});
+        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: withSteps(lostRunMessage(r), steps, " ") });
       } catch (err) {
         this.log.error({ err, run: r.id }, "failed to record a lost run's end");
       }
@@ -578,14 +666,17 @@ export class RunExecutor {
     const signal = controller.signal;
 
     // Heartbeat; it also notices a cancel from another instance, and a run ended elsewhere.
+    type RunState = { status: string; finished: boolean };
+    const endedElsewhere = (r: RunState | undefined) => {
+      if (r && !r.finished && r.status === "cancelled") controller.abort(new Error("cancelled"));
+      else if (!r || r.finished || (r.status !== "queued" && r.status !== "running")) controller.abort(new RunTakenOver(r?.status ?? "deleted"));
+    };
     let beating = true;
     const heartbeat = setInterval(() => {
-      void sql<{ status: string; finished: boolean }[]>`
+      void sql<RunState[]>`
         UPDATE runs SET heartbeat_at = now() WHERE id = ${job.runId} RETURNING status, finished_at IS NOT NULL AS finished`
         .then(([r]) => {
-          if (!beating) return;
-          if (r && !r.finished && r.status === "cancelled") controller.abort(new Error("cancelled"));
-          else if (!r || r.finished || (r.status !== "queued" && r.status !== "running")) controller.abort(new RunTakenOver(r?.status ?? "deleted"));
+          if (beating) endedElsewhere(r);
         })
         .catch(() => {});
     }, HEARTBEAT_MS);
@@ -610,6 +701,8 @@ export class RunExecutor {
     let usageCounted = false;
     let firstTokenMs: number | null = null;
     const toolLog: ToolLogEntry[] = [];
+    /** A call that may change something elsewhere, from its start until its end is logged. */
+    const underWay: { call: (ToolLogEntry & { callId: string }) | null } = { call: null };
     /** The tool-call ids given in this run (runCallId). */
     const callIds = new Set<string>();
     /** Calls (tool and arguments) whose outcome is unknown: not sent again in this run. */
@@ -618,10 +711,25 @@ export class RunExecutor {
      * The answer's journal: its tool calls, written to its message as each call that acts elsewhere starts (as unknown)
      * and ends, so an answer cut short (failed, stopped, its server lost) still says what was done or may have been.
      */
-    const journal = async (starting?: string) => {
+    const journal = async (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => {
       if (!assistantMsg) return;
-      const entries: ToolLogEntry[] = starting ? [...toolLog, { name: starting, isError: true, outcome: "unknown" }] : toolLog;
-      await sql`UPDATE messages SET tool_calls = ${sql.json(entries)} WHERE id = ${assistantMsg.id}`;
+      if (!starting) {
+        await sql`UPDATE messages SET tool_calls = ${sql.json(toolLog)} WHERE id = ${assistantMsg.id}`;
+        return;
+      }
+      signal.throwIfAborted();
+      const call = { ...starting, isError: true, outcome: "unknown" as const };
+      // Stopped through another server meanwhile: the call does not start (the heartbeat would notice only later). FOR
+      // SHARE: a stop waits for this, or this for the stop, so once a stop has returned the call is journaled or never made.
+      const [going] = await sql`
+        WITH going AS (SELECT id FROM runs WHERE id = ${job.runId} AND status = 'running' FOR SHARE)
+        UPDATE messages m SET tool_calls = ${sql.json([...toolLog, call])} FROM going WHERE m.id = ${assistantMsg.id} RETURNING m.id`;
+      if (!going) {
+        const [run] = await sql<RunState[]>`SELECT status, finished_at IS NOT NULL AS finished FROM runs WHERE id = ${job.runId}`;
+        endedElsewhere(run);
+        throw signal.reason ?? new RunTakenOver(run?.status ?? "deleted");
+      }
+      underWay.call = call;
     };
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
@@ -675,10 +783,12 @@ export class RunExecutor {
         FROM messages
         WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id}
           AND (status = 'complete'
-            -- An answer cut short after it acted elsewhere: what it did (or may have done) is kept for the model.
-            OR (role = 'assistant' AND status IN ('failed', 'cancelled')
+            -- An answer cut short after it acted elsewhere: what it did (or may have done) is kept for the model. Still
+            -- 'streaming' when it was stopped through another server and a call of it has not come back yet.
+            OR (role = 'assistant' AND status IN ('failed', 'cancelled', 'streaming')
               AND (tool_calls @> '[{"outcome": "done"}]'::jsonb OR tool_calls @> '[{"outcome": "unknown"}]'::jsonb)))
         ORDER BY created_at DESC, id DESC LIMIT 40`;
+      const held = callsToHold(job.userMessage.content, historyRows);
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
       // What the models see of what people wrote (the visitor, the team): masked when the assistant masks personal data.
@@ -691,7 +801,9 @@ export class RunExecutor {
           content:
             r.status !== "complete"
               ? interruptedNote(r.tool_calls ?? [])
-              : (r.role === "assistant" && !r.author_name ? withoutCitationMarks(withoutServerLines(r.content)) : r.content) + attachedNote(r.attachments ?? []),
+              : (r.role === "assistant" && !r.author_name
+                  ? withSteps(withoutCitationMarks(withoutServerLines(withoutStepsLine(r.content, r.tool_calls ?? []))), writesNote(r.tool_calls ?? []))
+                  : r.content) + attachedNote(r.attachments ?? []),
           author_name: r.author_name,
         })),
       );
@@ -1239,8 +1351,11 @@ export class RunExecutor {
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
         for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, journal });
-          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome } : {}) });
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, held, journal });
+          const tool = tools.get(call.name);
+          const title = tool && actsElsewhere(tool) && !tool.reads ? tool.title : undefined;
+          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome, ...(title ? { title, args: digestOf(call.input) } : {}) } : {}) });
+          underWay.call = null;
           if (r.outcome) await journal();
           if (r.outcome === "unknown") unknownCalls.add(callKey(call));
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
@@ -1252,7 +1367,8 @@ export class RunExecutor {
       }
       // "Let me look that up." before a search reads oddly in the saved answer; keep it only
       // when nothing followed the tool call (e.g. a handoff after the answer).
-      if (answerStart && !answerTerm && text.slice(answerStart).trim()) text = text.slice(answerStart).replace(/^\s+/, "");
+      const concluded = Boolean(text.slice(answerStart).trim());
+      if (answerStart && !answerTerm && concluded) text = text.slice(answerStart).replace(/^\s+/, "");
       if (quotedHandoff) await onHandoff(visitor.question.slice(0, 500));
       if (blocked) await push(blocked.message);
       else if (answerTerm) {
@@ -1268,10 +1384,12 @@ export class RunExecutor {
       // Stopped by a blocked term: nothing more of the text goes out.
       await flush(!answerTerm);
       const guardrail = blocked ? { kind: blocked.kind, detail: blocked.detail } : answerTerm ? { kind: "answer_term" as const, detail: answerTerm } : null;
+      let withheld = false;
       // An act or article the run did not read, or a number its law passages do not state, does not stay in the answer.
       // A refusal written after part of an answer is checked too: what was held back goes only as the check leaves it.
       if (lawProvider && !guardrail && !builtin && text.trim()) {
         const checked = lawChecked(text, { sources: cited ?? sources, provider: lawProvider, language });
+        withheld = checked.dropped.length > 0;
         if (checked.dropped.length) this.log.info({ run: job.runId, dropped: checked.dropped.length }, "law check took parts out of the answer");
         text = checked.text;
       }
@@ -1290,6 +1408,13 @@ export class RunExecutor {
           await languageNoteGiven(sql, job.tenantId, job.conversationId);
         }
         text += officialTextLines(spokenIn.policy, { citations, passages: cited ?? sources, answerCode: spokenIn.choice.code, language });
+      }
+      // Ended by something else than a model that knew the steps (quotes, a refusal, a blocked term, no words), or with
+      // part of its words withheld: the server says what was done, and what may have been.
+      const steps = builtin || refused || guardrail || withheld || !concluded ? stepsLine(t, toolLog) : "";
+      if (steps) {
+        text = withSteps(text, steps);
+        toolLog.at(-1)!.line = steps;
       }
       if (toolLog.length) await sql`UPDATE messages SET tool_calls = ${sql.json(toolLog)} WHERE id = ${assistantMsg.id}`;
       // Stored with the answer: it only quotes the sources, and why.
@@ -1331,7 +1456,7 @@ export class RunExecutor {
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
         // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(text), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
+        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(withoutStepsLine(text, toolLog)), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
           if (err instanceof WidgetPaused) return [];
           throw err;
         });
@@ -1405,6 +1530,8 @@ export class RunExecutor {
               ? "timeout"
               : "internal_error";
         const code = paused ? "widget_paused" : cancelled ? "cancelled" : failure;
+        const open = underWay.call;
+        const steps = answered ? "" : stepsLine(t, open ? [...toolLog, open] : toolLog);
         try {
           // Only while no other instance ended the run (e.g. marked it lost after a database stall).
           const total = withHelpers(usage, timings);
@@ -1417,15 +1544,19 @@ export class RunExecutor {
           if (ended) {
             usageCounted = true;
             this.logEnd(job, status, code, deploymentId, timings, cancelled ? undefined : err);
+            // The step under way ends with the run: whether it was done is not known.
+            if (open) await send("tool.completed", { callId: open.callId, name: open.name, isError: true, outcome: "unknown" }).catch(() => {});
             // The text held back for its numbers goes out first: the widget keeps what is stored.
             if (assistantMsg && !answered) await sendRest?.().catch(() => {});
+            // A stopped answer shows no error text, so what it did follows its words; a failed one's error text says it.
+            if (assistantMsg && cancelled && steps) await send("message.delta", { messageId: assistantMsg.id, text: withSteps(text, steps).slice(text.trim() ? text.length : 0) }).catch(() => {});
             // A complete answer stays as it is (the run ended while adding suggestions).
             // Stored without citations, so without their markers too.
-            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, citedAnswer(lawGate && text.trim() ? lawGate(text) : text, passages, false).text, [], cancelled ? "cancelled" : "failed");
+            if (assistantMsg && !answered) await finishMessage(sql, job.tenantId, assistantMsg.id, withSteps(citedAnswer(lawGate && text.trim() ? lawGate(text) : text, passages, false).text, steps), [], cancelled ? "cancelled" : "failed");
             // After the run's real last event, whatever failed before.
             await appending;
-            if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: t.paused } : {});
-            else await bus.appendNext(job.runId, "run.failed", { code, message: t.failed[failure] });
+            if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: withSteps(t.paused, steps, " ") } : steps ? { message: steps } : {});
+            else await bus.appendNext(job.runId, "run.failed", { code, message: withSteps(t.failed[failure], steps, " ") });
           } else {
             takenOver = new RunTakenOver("finished");
           }
@@ -1536,8 +1667,8 @@ export class RunExecutor {
     placeholders: boolean,
     /** The tool-call ids given so far in this run. */
     callIds: Set<string>,
-    /** Calls whose outcome is unknown so far, and the answer's journal (written as a call that acts elsewhere starts). */
-    effects: { unknownCalls: Set<string>; journal: (starting?: string) => Promise<void> },
+    /** Calls whose outcome is unknown so far, those of the answer before (callsToHold), and the answer's journal (written as a call that acts elsewhere starts). */
+    effects: { unknownCalls: Set<string>; held: HeldCalls; journal: (starting?: Required<Pick<ToolLogEntry, "name" | "title" | "args" | "callId">>) => Promise<void> },
   ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
@@ -1550,17 +1681,32 @@ export class RunExecutor {
       return refusal;
     }
     /** It acts elsewhere: an action, an MCP tool, a page tool. Its outcome is journaled, and an unknown one is not sent again. */
-    const acts = tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client";
+    const acts = actsElsewhere(tool);
     if (acts && effects.unknownCalls.has(callKey(call))) {
       metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
       return { content: NOT_REPEATED, isError: true, outcome: "not_done" };
     }
+    // The same question again, not the person's word for it: the outcome stays the one of the answer before. What a page
+    // tool did is on the person's page, and what it gave back is needed again.
+    const before = acts ? effects.held.outcomes.get(callKey(call)) : undefined;
+    if (before === "unknown" || (before === "done" && tool.kind !== "client")) {
+      metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
+      return { content: HELD[before], isError: before === "unknown", outcome: before };
+    }
+    // The same tool with other details may be the same thing in other words (a note the model writes anew), or another
+    // thing asked for with it: the person says which, also where the tool does not ask.
+    const again = (tool.kind === "action" || tool.kind === "mcp") && !tool.reads && effects.held.tools.has(call.name);
+    if (again && job.textOnly) {
+      metrics.tools.inc({ tool: tool.kind, status: "error" });
+      return { content: HELD.other, isError: true, outcome: "not_done" };
+    }
+    const asks = tool.confirm || again;
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
     const callId = runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
-    if ((tool.kind === "client" || tool.confirm) && job.textOnly) {
+    if ((tool.kind === "client" || asks) && job.textOnly) {
       // Nothing on a text-only channel can confirm an action or run a tool of the page.
       await send("tool.started", { callId, name: call.name, title: tool.title });
       await send("tool.completed", { callId, name: call.name, isError: true });
@@ -1574,7 +1720,7 @@ export class RunExecutor {
         outcome: "not_done",
       };
     }
-    if (tool.kind === "client" || tool.confirm) {
+    if (tool.kind === "client" || asks) {
       const kind = tool.kind === "client" ? "client" : "confirmation";
       const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
       // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
@@ -1596,7 +1742,7 @@ export class RunExecutor {
       // A confirmation names the arguments as the tool's schema titles them, for the visitor's card.
       const labels = kind === "confirmation" ? argumentLabels(tool.def, call.input) : undefined;
       // A page tool runs as soon as the page has the question: journaled first, as unknown until the page answers.
-      if (kind === "client") await effects.journal(call.name);
+      if (kind === "client") await effects.journal({ callId, name: call.name, title: tool.title, args: digestOf(call.input) });
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1641,7 +1787,7 @@ export class RunExecutor {
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }
     // Journaled before it is sent: an answer cut short during the call keeps it, as unknown (a read did nothing).
-    if (acts && !tool.reads) await effects.journal(call.name);
+    if (acts && !tool.reads) await effects.journal({ callId, name: call.name, title: tool.title, args: digestOf(call.input) });
     let out: { content: string; isError: boolean; unknown?: true };
     try {
       out = await withSpan(
