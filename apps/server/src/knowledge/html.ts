@@ -217,10 +217,11 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   dropPageIndexes(main, baseUrl);
   // One list split into several tables (A-L and M-Z, one a year, one a tab): any other table of the content with the
   // same columns, or none named and as many, or that lists things itself (a header and links in most rows), whatever
-  // its own rows, columns or panel, may be another part; a total for one part would read as the list's.
+  // its own rows, columns, panel or place (around this one or inside it), may be another part; a total for one part
+  // would read as the list's.
   if (totals) {
     const listed = main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null);
-    if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && !nestedIn(o, t) && !nestedIn(t, o) && listLike(o))))) totals = false;
+    if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && listLike(o))))) totals = false;
   }
   const out = new Written();
   walk(main, out, { ...ctx, lang, totals, stated });
@@ -741,7 +742,7 @@ const STATED_COUNT = new RegExp(
     // "Totale: 57", "Totale servizi: 57", "Numero di servizi: 57", "合计：57" (not an amount: "Totale: 16,00 €").
     String.raw`(?<![\p{L}])(?:(?:totale|totali|total|gesamt|insgesamt|totaal|ukupno|skupaj|gjithsej|всього|усього|合计|总计|合計|総計)(?:\s+\p{L}+)?|(?:numero|número|nombre|number|anzahl|numărul|število|numri|кількість)\s+(?:\p{L}+\s+)?\p{L}+)\s*[:：]?\s*(\d{1,6})(?![\p{N}]|[.,]\d|\s*(?:€|\$|£|%|eur(?:o|os)?(?![\p{L}])))`,
     // "Ci sono 57 servizi", "There are 57", "Es gibt 57", "Il y a 57", "Hay 57", "Se encontraron 57", "Elenco dei 57 servizi".
-    String.raw`(?<![\p{L}])(?:ci\s+sono|sono|there\s+are|es\s+gibt|il\s+y\s+a|hay|se\s+encontraron|existem|h[áa]|exist[ăa]|(?:elenco|lista|list)\s+(?:de[il]|degli|delle|of|of\s+the|de|des|der|die))\s+(\d{1,6})(?![\p{N}]|[.,]\d)`,
+    String.raw`(?<![\p{L}])(?:sono|there\s+are|es\s+gibt|il\s+y\s+a|hay|se\s+encontraron|existem|h[áa]|exist[ăa]|(?:elenco|lista|list)\s+(?:de[il]|degli|delle|of|of\s+the|de|des|der|die))\s+(\d{1,6})(?![\p{N}]|[.,]\d)`,
     // "共57项", "57 services".
     String.raw`共\s*(\d{1,6})\s*[项條条个個件]|(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:servizi|services|servicios|serviços|dienstleistungen|dienste|servicii|storitev|shërbime|послуг)(?![\p{L}])`,
   ].join("|"),
@@ -790,11 +791,11 @@ export function statedCounts(root: HTMLElement): number[] {
   for (const h of root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=tab]")) {
     const words = inlineWords(h);
     const m = words === null ? null : /\((\d{1,6})\)$/u.exec(words);
-    // A badge: the last part, an inline element of a number only, after words ("Bandi 2026" as text is no count).
+    // A badge: the last part, an inline element of a number only ("Bandi 2026" as text is no count).
     const last = h.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE || n.text.trim()).at(-1);
     const badge = last && last.nodeType === NodeType.ELEMENT_NODE && /^(span|small|strong|b|em|sup|mark)$/i.test((last as HTMLElement).tagName) ? /^\(?(\d{1,6})\)?$/u.exec(inlineWords(last as HTMLElement) ?? "") : null;
     if (m) counts.push(Number(m[1]));
-    else if (badge && words && /\p{L}/u.test(words)) counts.push(Number(badge[1]));
+    else if (badge) counts.push(Number(badge[1]));
   }
   return counts;
 }
@@ -943,8 +944,7 @@ function listLike(table: HTMLElement): boolean {
 function sameList(table: HTMLElement, other: HTMLElement): boolean {
   if (other === table) return false;
   // A table inside the other is its own.
-  for (let e = other.parentNode as HTMLElement | null; e; e = e.parentNode as HTMLElement | null) if (e === table) return false;
-  for (let e = table.parentNode as HTMLElement | null; e; e = e.parentNode as HTMLElement | null) if (e === other) return false;
+  if (nestedIn(other, table) || nestedIn(table, other)) return false;
   const a = tableHead(table);
   const b = tableHead(other);
   return b.width > 0 && (a.names === b.names || (!b.names && b.width === a.width));
