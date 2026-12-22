@@ -4,7 +4,8 @@
 // Filters (site, assistant, search) and saved views for teams with many sites; everything else stays behind a click.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, ask, busy, busySubmit, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { announce, api, ask, busy, busySubmit, changedWhileSaving, confirmAction, errorNotice, errorText, field, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, icon, maskedText, modal, notice, present, safely, showError } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { presenceBox } from "../lib/presence.js";
 import { alertSettings, checkWaitingNow, chime, saveAlertSettings } from "../lib/waiting.js";
@@ -125,11 +126,11 @@ export function nameForm(onSaved = () => {}, { dialog = false } = {}) {
           out.replaceChildren();
           try {
             Object.assign(me, await api("PUT", "/me/public-name", { publicName: input.value.trim() || null }));
-            input.value = me.publicName ?? "";
+            if (!changedWhileSaving(form, input)) input.value = me.publicName ?? "";
             input.placeholder = first();
             help.textContent = hint();
             saved();
-            announce(tx("Saved."));
+            toast(tx("Saved at {0}", clock()));
             onSaved();
           } catch (err) {
             out.replaceChildren(errorNotice(err, form));
@@ -226,8 +227,16 @@ function savedViews() {
     return [];
   }
 }
+/** How many views a person keeps in this browser. */
+const VIEWS_MAX = 30;
+/** Keeps `list` in this browser: false when it refuses (storage off or full), and then nothing changed. */
 function storeViews(list) {
-  try { localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, 30))); } catch {}
+  try {
+    localStorage.setItem(viewsKey(), JSON.stringify(list.slice(0, VIEWS_MAX)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Alerts on this computer and the sound, in a dialog behind a click (1.0.55: the notification is the person's, per computer). */
@@ -557,7 +566,7 @@ export async function inbox(main) {
         }
         selected.clear();
         checkWaitingNow();
-        announce(done(ok));
+        toast(done(ok));
         if (failed.length) showError(failed[0]);
         route();
       });
@@ -634,7 +643,9 @@ export async function inbox(main) {
     const since = (view.id === "waiting" || view.id === "unanswered") && c.waitingSince ? waitedSince(c) : null;
     const age = since ? Date.now() - Date.parse(since) : null;
     const time = since ? fmtElapsed(age) : shortWhen(c.updatedAt);
-    const ended = since ? null : endedText(c);
+    // In the list's short form (a time today, a day this year), as the row's time: with who closed it, the whole date
+    // would be cut; the whole text is its tip.
+    const ended = since ? null : endedText(c, shortWhen);
     const from = fromText(src, c);
     // Where it came from, only where the list can hold more than one (1.0.54): with a channel or an assistant chosen,
     // or only one of them, the same name on every row is noise.
@@ -675,7 +686,7 @@ export async function inbox(main) {
         // Who handles it; not in Mine, where it is always you.
         c.mode === "human" && view.id !== "mine" ? h("span", { class: c.assignee?.name ? "badge ok as-is" : "badge ok", title: c.assignee?.name ?? tx("person"), text: c.assignee?.name ?? tx("person") }) : null,
         // Cut with «…» where the column is narrow (a tablet with larger text): whole in its tip, as the title and reason.
-        ended ? h("span", { class: endedBadge(c), title: ended, text: ended }) : null,
+        ended ? h("span", { class: endedBadge(c), title: endedText(c), text: ended }) : null,
         // How long the person waited, on a request that ended without anyone joining (1.0.47).
         ended && waitedText(c) ? h("span", { class: "ib-waited", title: waitedText(c), text: waitedText(c) }) : null,
         // The person left an e-mail or a phone (1.0.49): the team gets back to them. The most useful badge, shown first.
@@ -736,8 +747,17 @@ export async function inbox(main) {
       e.preventDefault();
       const name = saveName.value.trim();
       if (!name) return saveName.focus();
-      storeViews([...savedViews().filter((v) => v.name !== name), { name, tab: view.id, site, assistant, q }]);
-      announce(tx("View saved."));
+      const others = savedViews().filter((v) => v.name !== name);
+      // Said «saved» only once it is: a view past the limit, or one the browser refuses, keeps the name typed.
+      if (others.length >= VIEWS_MAX) {
+        toast(tx("You have {0} views: remove one before saving another.", VIEWS_MAX), { tone: "warn" });
+        return saveName.focus();
+      }
+      if (!storeViews([...others, { name, tab: view.id, site, assistant, q }])) {
+        toast(tx("The view could not be saved: this browser keeps no more data for the console."), { tone: "warn" });
+        return saveName.focus();
+      }
+      toast(tx("View saved."));
       route();
     } },
     saveName,
@@ -1407,7 +1427,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
               h("span", { dir: "auto", text: who(m) }),
               h("time", { datetime: m.createdAt, title: fmtDate(m.createdAt), text: timeOf(m.createdAt) }),
               // The answer's buttons as one group: on a narrow screen they go under who wrote together, not one by one.
-              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id))),
+              answerActions(traceButton(traces.get(m.id)), correctButton(msgs.items, i, state?.assistantId, traces.get(m.id), msgs.corrections)),
             ),
             h("div", { class: "ib-msg-body" }, messageBody(m, traces.get(m.id)), attachmentThumbs(id, m)),
             slot,

@@ -1326,10 +1326,22 @@ export class ChatController {
     return undefined;
   }
 
-  /** Built-in steps in the widget's language; the server's titles are in English. */
+  /**
+   * Built-in steps in the widget's language: the server's titles are in the answer's language (in English before
+   * 1.0.55), which a visitor who writes in another language than the widget's would see mixed with the widget's.
+   */
   private stepTitle(name: string, title: string): string {
     const t = this.d.env.t;
-    const builtin: Record<string, string> = { search_knowledge: t.stepSearch, handoff_to_human: t.stepHandoff, open_playbook: t.stepPlaybook, read_source_page: t.stepPage, remember: t.memoryUpdated, forget: t.memoryUpdated };
+    const builtin: Record<string, string> = {
+      search_knowledge: t.stepSearch,
+      handoff_to_human: t.stepHandoff,
+      open_playbook: t.stepPlaybook,
+      read_source_page: t.stepPage,
+      search_official_sources: t.stepOfficial,
+      read_law_article: t.stepLaw,
+      remember: t.memoryUpdated,
+      forget: t.memoryUpdated,
+    };
     return builtin[name] ?? title;
   }
 
