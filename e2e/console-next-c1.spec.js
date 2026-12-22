@@ -516,7 +516,8 @@ test.describe("Conversations in the new console", () => {
       await expect(page.locator("#main")).toContainText("No conversation matches.");
       // The delete is said where the list's status is read, in sight as well.
       await expect(page.locator("#main").getByRole("status").filter({ hasText: "Conversation deleted." })).toBeVisible();
-      await signIn(page, `/console/conversations?q=${visitorId}-gone`);
+      // Loaded anew: still signed in, and still gone.
+      await page.goto(`/console/conversations?q=${visitorId}-gone`);
       await expect(page.locator("#main")).toContainText("No conversation matches.");
 
       // The keyboard reaches every control of the page in order, each with a visible ring.
