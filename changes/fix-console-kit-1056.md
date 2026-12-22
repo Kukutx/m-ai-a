@@ -17,7 +17,8 @@
 - **The new console (preview): what floats over the page is lighter.** A tooltip was a dark chip and a menu a flat card.
   Both are now on the panel's colour with the page showing through a little, blurred, with a thin edge and a soft shadow, in
   light and dark and in every theme. Their text keeps 4.5:1 over anything behind them, and they are solid for a person
-  who asks for less transparency, more contrast or a contrast theme, and where the browser cannot blur. A menu cut by
+  who asks for less transparency, more contrast or a contrast theme, and where the browser cannot blur. «Aiuto» in the bar
+  at the top and its panel's «Chiudi» say their names in the same tooltip. A menu cut by
   the screen shows a shade where more of it is hidden.
 - **The new console (preview): 44 px for a finger.** On a touch screen buttons with words, fields, lists to choose from and
   toggles are 44 px tall; a button without words keeps its look and answers over 44 × 44 px; a tick box, a radio or a

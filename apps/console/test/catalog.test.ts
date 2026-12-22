@@ -192,6 +192,12 @@ describe("the look lives in the tokens", () => {
     expect(scan((line, file) => !/[\\/]moment\.ts$/.test(file) && apart(line))).toEqual([]);
   });
 
+  it("names a button that is only an icon by the kit's tooltip (IconButton, RowAction), not the browser's", () => {
+    const browsers = (line: string) => /<\w*Button\b.*\bsize="icon"/.test(line) && /\btitle=/.test(line);
+    expect(browsers('<Button size="icon" aria-label={t("Help")} title={t("Help")}>')).toBe(true);
+    expect(scan(browsers)).toEqual([]);
+  });
+
   it("names no font family: the stacks are each theme's, and a font file loads only when its theme names it", () => {
     // The family names any theme's stacks hold ("Poppins", "Outfit", "Segoe UI" …): written in a component or a
     // stylesheet they would stay when an installation picks another theme.

@@ -317,3 +317,29 @@ test("a menu cut by the screen scrolls, and shows a shade only where more of it 
   expect(box.y).toBeGreaterThanOrEqual(7.5);
   expect(box.y + box.height).toBeLessThanOrEqual(view.height - 7.5);
 });
+
+test("Help and its panel's Close say their names as a row's button does; one Escape still closes the panel", async ({ page }) => {
+  // The bar at the top, and the panel beside the page.
+  await page.setViewportSize({ width: 820, height: 800 });
+  await openGallery(page);
+  const help = page.locator("header").getByRole("button", { name: "Help", exact: true });
+  const side = page.getByRole("complementary", { name: "Help" });
+  const shut = side.getByRole("button", { name: "Close", exact: true });
+  await help.hover();
+  await expect(tooltip(page)).toHaveText("Help");
+  for (const twice of ["title", "aria-describedby"]) await expect(help).not.toHaveAttribute(twice);
+  await help.click();
+  await expect(side.getByLabel("Your question")).toBeFocused();
+  await expect(tooltip(page)).toHaveCount(0);
+  await shut.hover();
+  await expect(tooltip(page)).toHaveText("Close");
+  for (const twice of ["title", "aria-describedby"]) await expect(shut).not.toHaveAttribute(twice);
+  await page.mouse.move(400, 500);
+  await expect(tooltip(page)).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(shut).toBeFocused();
+  await expect(tooltip(page)).toHaveText("Close");
+  await page.keyboard.press("Escape");
+  await expect(side).toBeHidden();
+  await expect(help).toBeFocused();
+});

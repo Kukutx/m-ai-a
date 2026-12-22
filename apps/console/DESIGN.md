@@ -255,6 +255,9 @@ On a phone, where nothing hovers to name an icon, a row with a menu keeps outsid
 clear alone (edit, sync, upload); a row that needs its menu only there gives it `phoneOnly`. A page's main action, a
 dialog's buttons and an action that acts at once on something important keep their words.
 
+**A button that is only an icon**, outside a row, is an `IconButton` (`icon-button.tsx`): its `name` is its tooltip and
+its accessible name, as a row's; the browser's own tooltip (`title`) is not used for it.
+
 **A row with more than a name** (`apps/console/src/shell/ListRow.tsx`): the actions stand beside the name, and what else
 is said has the whole width under both; from 24rem of the row's own width they stand beside all of it. Insights' three
 lists of questions share one row: the question across, then a line with the date, the count and the actions at its end.

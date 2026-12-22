@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOAT } from "@m-ai-a/tokens";
+import { IconButton } from "../src/components/ui/icon-button";
 import { ACTION_ICONS, RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 
@@ -274,5 +275,20 @@ describe("a row's other actions", () => {
     expect(screen.queryByRole("separator")).toBeNull();
     rerender(<RowMenu label="More actions for Site" actions={[]} />);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("a button that is only an icon, outside a row", () => {
+  it("has its name once, from its tooltip, and what the page gives it", () => {
+    render(
+      <IconButton name="Help" id="help" aria-expanded={false}>
+        <svg />
+      </IconButton>,
+    );
+    focusShown(true);
+    act(() => button("Help").focus());
+    expect(tip()).toBe("Help");
+    for (const twice of ["title", "aria-describedby"]) expect(button("Help").getAttribute(twice)).toBeNull();
+    expect(["id", "type", "aria-expanded"].map((a) => button("Help").getAttribute(a))).toEqual(["help", "button", "false"]);
   });
 });

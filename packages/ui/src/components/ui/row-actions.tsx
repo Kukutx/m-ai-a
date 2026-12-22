@@ -5,8 +5,9 @@ import { cn } from "../../lib/utils"
 import { Check } from "lucide-react"
 import { kitText } from "../../i18n"
 import { ACTION_ICONS, CLEAR_ALONE, type ActionName } from "./action-icons"
-import { Button } from "./button"
+import type { Button } from "./button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./dropdown-menu"
+import { NamedButton } from "./icon-button"
 import { Spinner } from "./spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 
@@ -29,11 +30,6 @@ function RowActions({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 type RowButtonProps = Omit<React.ComponentProps<typeof Button>, "variant" | "size" | "wrap" | "asChild" | "children" | "name" | "aria-describedby">
-
-/** The tooltip would also describe its button, and a screen reader say the same words twice: they are its name. */
-function NamedButton({ "aria-describedby": _tooltip, ...props }: React.ComponentProps<typeof Button>) {
-  return <Button type="button" {...props} />
-}
 
 /**
  * One action. `action`: what it does, which gives its icon. `name`: its tooltip, and its accessible name unless
