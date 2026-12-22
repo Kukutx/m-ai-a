@@ -428,7 +428,8 @@ export async function expectCardWhole(page, where, { label }) {
     return { short, long };
   }, ["Maria Example Long-Surname Of-The-Office", "Proprietario della piattaforma"]);
   expect(seen.short.cut, label).toEqual([]);
-  expect(seen.short.height, label).toBeGreaterThan(50);
+  // (The classic one is a little lower in a low window.)
+  expect(seen.short.height, label).toBeGreaterThan(44);
   expect(seen.short.height, label).toBeLessThan(54);
   expect(seen.long.cut, label).toEqual([]);
   expect(seen.long.height, label).toBeGreaterThan(seen.short.height + 10);
