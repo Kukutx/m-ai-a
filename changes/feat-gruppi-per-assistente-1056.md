@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- **Going back to 1.0.55 offers every group again.** No migration: the choice of groups is a new field in the assistant's handoff settings (`handoff.teamIds`), and assistants saved before read as «every group». 1.0.55 ignores the field, so after going back an assistant limited to some groups offers all of them. The choice is there again after the next upgrade, except for an assistant whose handoff settings were saved on 1.0.55 meanwhile: choose its groups again.
+- **Going back to 1.0.55 offers every group again.** No migration: the choice of groups is a new field in the assistant's handoff settings (`handoff.teamIds`), and assistants saved before read as «every group». 1.0.55 ignores the field, so after going back an assistant limited to some groups offers all of them. The choice is there again after the next upgrade, except for an assistant saved in the console on 1.0.55 meanwhile (each save sends all its settings): choose its groups again.
 
 ### New
 

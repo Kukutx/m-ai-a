@@ -7,12 +7,14 @@
  * recreated) for all but the proposal; skipped otherwise.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AssistantInput } from "@m-ai-a/protocol";
+import { changedFields } from "../src/assistants/versions.js";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, getAssistant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, getAssistant, handoffOf, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { alertRecipients } from "../src/inbox/alerts.js";
@@ -37,6 +39,14 @@ describe("the groups an assistant may offer (no database, 1.0.56)", () => {
     expect(mayOffer(HANDOFF, "team_a")).toBe(true);
     expect(mayOffer({ ...h, confirm: false }, "team_a")).toBe(false);
     expect(mayOffer({ ...h, confirm: false, teamIds: ["team_a"] }, "team_a")).toBe(false);
+  });
+
+  it("a version saved before the setting reads as every group: no change in the history until it is limited", () => {
+    const { changeNote: _note, ...config } = AssistantInput.parse({ name: "A", handoff: HANDOFF });
+    const saved = { ...config, handoff: HANDOFF };
+    const now = (teamIds: string[] | null) => ({ ...config, handoff: { ...handoffOf(HANDOFF), teamIds } });
+    expect(changedFields(saved, now(null))).toEqual([]);
+    expect(changedFields(saved, now([]))).toEqual(["handoff"]);
   });
 });
 
