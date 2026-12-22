@@ -147,7 +147,9 @@ export function sectorCard(st) {
           try {
             await api("PATCH", "/settings", { sector: sector.value });
             saved();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            // Every save says what it did (1.0.55).
+            toast(tx("Saved."));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
