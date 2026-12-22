@@ -2,14 +2,14 @@
  * Migration 107: a final state never turns back into a waiting or running one, whatever query writes the row. Tried for
  * each state of each table with one; then the migration itself (rows in an odd state, run twice, beside a server still
  * running), and a channel's sending pass that marks a text failed after another pass sent it, as 1.0.55 does by the
- * text's id alone. Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
+ * text's id alone, or sends one another pass marked as not delivered or withdrawn: sent always wins. Needs TEST_DATABASE_URL (the schema is dropped and recreated); skipped otherwise.
  */
 import { createHmac } from "node:crypto";
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import type { SendResult } from "../src/channels/adapter.js";
 import { adapterOf } from "../src/channels/adapters/index.js";
@@ -155,6 +155,17 @@ describe.skipIf(!DB)("a final state never turns back (postgres)", () => {
     await sql`UPDATE channel_outbound SET state = 'failed', attempts = ${5}, error = ${"HTTP 500"} WHERE id = 'out2'`;
     expect(await sql`SELECT state, attempts, error, provider_message_id FROM channel_outbound WHERE id = 'out2'`).toEqual([{ state: "sent", attempts: 1, error: null, provider_message_id: "pm2" }]);
   });
+
+  for (const was of ["failed", "cancelled"]) {
+    it(`${was} -> sent is written, with all that goes with it: the provider took the text`, async () => {
+      const id = `out-${was}`;
+      await sql`INSERT INTO channel_outbound (id, tenant_id, widget_id, thread_id, source, kind, text, state, error, attempts) VALUES (${id}, 't', 'wid', 'thr', ${`msg:${was}`}, 'text', 'Taken', ${was}, 'HTTP 500', 1)`;
+      notices.length = 0;
+      await sql`UPDATE channel_outbound SET state = 'sent', sent_at = now(), provider_message_id = ${"pm3"}, attempts = attempts + 1, error = NULL WHERE id = ${id}`;
+      expect(await sql`SELECT state, attempts, error, provider_message_id, sent_at IS NOT NULL AS at FROM channel_outbound WHERE id = ${id}`).toEqual([{ state: "sent", attempts: 2, error: null, provider_message_id: "pm3", at: true }]);
+      expect(notices).toEqual([]);
+    });
+  }
 });
 
 describe.skipIf(!DB)("migration 107 on a database in use (postgres)", () => {
@@ -384,34 +395,38 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
   });
 
   /**
-   * The next call for the answer's first text does `meanwhile`, then says it was not taken, for good. Returns how it went:
-   * "refused" once done (an error of `meanwhile` would count as a failure to try again, and send the text after all).
+   * The next call for the answer's first text does `meanwhile`, then says it was not taken, for good, or takes it. Returns
+   * how it went: `then` once done (an error of `meanwhile` would count as a failure to try again, and send the text after all).
    */
-  const failFirst = (address: string, meanwhile: () => Promise<unknown>) => {
+  const onFirst = (address: string, then: "refused" | "taken", meanwhile: () => Promise<unknown>) => {
     let went: unknown = null;
     simulator.send = async (conn, msg, signal): Promise<SendResult> => {
       if (went || msg.address !== address || !msg.text.includes("First part")) return really.call(simulator, conn, msg, signal);
       went = "asked";
       await meanwhile().then(
-        () => (went = "refused"),
+        () => (went = then),
         (err: unknown) => (went = err),
       );
-      return { ok: false, retry: false, error: "HTTP 400: Bad Request" };
+      return then === "taken" ? really.call(simulator, conn, msg, signal) : { ok: false, retry: false, error: "HTTP 400: Bad Request" };
     };
     return () => went;
   };
 
   it("goes on with the texts after it in the same pass, and «Try again» cannot send it twice", async () => {
     const P = "+390000001";
-    const went = failFirst(P, async () => {
+    const warn = vi.spyOn(one.log, "warn");
+    const went = onFirst(P, "refused", async () => {
       const [first] = await texts(P);
       await sql`UPDATE channel_outbound SET state = 'sent', sent_at = now(), provider_message_id = 'other', attempts = attempts + 1 WHERE id = ${first!.id}`;
     });
     await play(P, "a question");
-    // Well under the 5 s a pass that ended with an error waits before its thread is looked at again.
-    await until(async () => sentTo(P).length >= 2, 4000, "the other two texts");
+    await until(async () => sentTo(P).length >= 2, 10_000, "the other two texts");
     await one.channels!.idle();
+    const warned = warn.mock.calls.map((c) => c[1]);
+    warn.mockRestore();
     expect(went()).toBe("refused");
+    // The next pass would send them too: this one went on, not ended by an error.
+    expect(warned).not.toContain("channel thread pass failed");
     const all = await texts(P);
     expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
     expect(sentTo(P)).toEqual(["Second", "Third"]);
@@ -422,10 +437,30 @@ describe.skipIf(!DB)("a text another pass sent while this one's call to the prov
     expect(sentTo(P)).toEqual(["Second", "Third"]);
   });
 
+  for (const [was, address] of [["failed", "+390000003"], ["cancelled", "+390000004"]] as const) {
+    it(`a text marked ${was} meanwhile that the provider takes is sent, and «Try again» cannot send it twice`, async () => {
+      const went = onFirst(address, "taken", async () => {
+        const [first] = await texts(address);
+        await sql`UPDATE channel_outbound SET state = ${was}, error = 'HTTP 500' WHERE id = ${first!.id}`;
+      });
+      await play(address, "a question");
+      await until(async () => sentTo(address).length >= 3, 10_000, "the answer");
+      await one.channels!.idle();
+      expect(went()).toBe("taken");
+      const all = await texts(address);
+      expect(all.map((t) => [t.state, t.error])).toEqual([["sent", null], ["sent", null], ["sent", null]]);
+      const { conversation_id } = await thread(address);
+      expect(await call("POST", `/conversations/${conversation_id}/channel/outgoing/${all[0]!.id}/retry`)).toMatchObject({ status: 409 });
+      await sleep(500);
+      await one.channels!.idle();
+      expect(sentTo(address)).toEqual(["First", "Second", "Third"]);
+    });
+  }
+
   it("with two servers: the one that took the chat over sends each text once, and the late failure of the first changes nothing", async () => {
     const P = "+390000002";
     two = await open(60_000);
-    const went = failFirst(P, async () => {
+    const went = onFirst(P, "refused", async () => {
       // The first server's hold on the chat runs out while its call hangs; the second sends all the answer.
       const t = await thread(P);
       await until(async () => (await sql`SELECT 1 FROM channel_threads WHERE id = ${t.id} AND lease_until < now()`).length, 5000, "the hold to run out");

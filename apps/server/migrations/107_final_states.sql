@@ -6,8 +6,9 @@
 -- not: one left in an odd state by an earlier version does not stop this migration and can still be put right.
 -- Two answers, by what a server of 1.0.55 does with them (it runs on this schema during an update, and after going back):
 --   channel_outbound: the update changes nothing and a warning goes to the database's log, as if its WHERE had not
---     matched. 1.0.55 marks a text failed by its id alone; when another pass has sent it meanwhile, an error there
---     would end its sending pass before the texts that follow.
+--     matched. 1.0.55 marks a text failed by its id alone, also when another pass has sent it meanwhile. That is no
+--     fault to report, and its sending pass catches no error there: it would stop, the texts that follow left to a
+--     later one. 'sent' always wins: it is written over failed and cancelled, for a text the provider took.
 --   Every other table: the update is refused with an error. The only such update of 1.0.55, a quality test run cancelled
 --     as it starts, ends there with a line in the log: the run stays cancelled and no question is asked.
 -- States left out: knowledge_sources (syncs again), tenants (resumes), support_grants (each change holds its row locked
