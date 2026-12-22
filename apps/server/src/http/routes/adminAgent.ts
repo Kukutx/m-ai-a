@@ -560,7 +560,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         "Right to erasure: deletes every conversation of the subject (e.g. `user:123` or `anon:...`) across all widgets, and what assistants remember about them. " +
         "A person on a channel (`channel:<thread id>`, found with GET /v1/admin/channels/threads, 1.0.52) loses their address and the channel's rows too; " +
         "1.0.55: they stay erased (a keyed hash of the address is kept 8 days), so what they sent before, delivered again by the provider, brings nothing back. " +
-        "1.0.55: every erasure sends the `subject.erased` webhook, in the same transaction.",
+        "1.0.55: the erasure queues the `subject.erased` webhook in its own transaction (delivered only once committed) and drops the deliveries still waiting that name the subject or one of its conversations.",
       auth: "admin", response: { status: 200, schema: z.object({ deletedConversations: z.number().int(), deletedMemories: z.number().int(), deletedChannelThreads: z.number().int().optional() }) },
     },
     async (c) => {
