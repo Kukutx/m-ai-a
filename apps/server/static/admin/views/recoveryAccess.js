@@ -85,7 +85,7 @@ function row(r, reload) {
       h("div", { dir: "auto", text: tx("Reason: {0}", r.reason) }),
       h("div", { dir: "auto", text: tx("Ticket: {0}", r.ticket) }),
     ),
-    h("td", { class: "small", "data-label": tx("State"), text: stateText(r) }),
+    h("td", { class: "small", "data-label": tx("State") }, h("span", { "data-waits": open(r) ? "" : null, text: stateText(r) })),
     h("td", {}, cancel, msg),
   );
 }

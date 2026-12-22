@@ -240,7 +240,7 @@ function pendingBlock(g, reload) {
   const approve = h("button", { class: "btn primary", type: "button", text: tx("Approve"), onclick: () => approveDialog(g, reload) });
   return h(
     "div",
-    { class: "notice", role: "group", "aria-label": tx("Request from {0}", g.operator.name) },
+    { class: "notice", role: "group", "aria-label": tx("Request from {0}", g.operator.name), "data-waits": tx("Request from {0}: it lapses on {1}", g.operator.name, fmtDate(g.requestExpiresAt)) },
     grantFacts(g),
     helpLine(SCOPE_TEXT()[g.scope], SCOPE_MORE()),
     h("p", { class: "muted small", text: tx("If nobody answers, it lapses on {0}.", fmtDate(g.requestExpiresAt)) }),
@@ -305,7 +305,7 @@ function activeTable(list, reload) {
       ? h(
           "div",
           {},
-          notice(tx("Asks for {0} more. Reason: {1}", hours(g.extension.hours), g.extension.reason)),
+          h("div", { "data-waits": "" }, notice(tx("Asks for {0} more. Reason: {1}", hours(g.extension.hours), g.extension.reason))),
           decide
             ? h(
                 "div",
@@ -333,7 +333,7 @@ function activeTable(list, reload) {
       { "data-id": g.id },
       h("td", { "data-label": tx("Who and why") }, grantFacts(g), extension, msg),
       h("td", { class: "small", "data-label": tx("Until"), text: fmtDate(g.expiresAt) }),
-      h("td", { class: "small", "data-label": tx("In the console now"), text: g.openSessions ? tx("Yes") : tx("No") }),
+      h("td", { class: "small", "data-label": tx("In the console now") }, h("span", { "data-waits": g.openSessions && g.scope === "write" ? tx("{0} is in the console now and can make changes", g.operator.name) : null, text: g.openSessions ? tx("Yes") : tx("No") })),
       h("td", { class: "row" }, revoke),
     );
   };

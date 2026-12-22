@@ -95,14 +95,17 @@ it("says first what is wrong, then what waits, and not what the view hides", asy
   const [wrong, waits, asked, ...rest] = await draw(
     card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "The service did not answer. The last answer is from Monday." })),
     card("B", ui.h("form", {}, ui.h("p", { class: "notice warn", text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
-    card("R", ui.h("form", {}, form.field("Name", input({ value: "Example" }))), ui.h("div", { class: "notice", role: "group", "aria-label": "Request from Anna" }, "Anna asks for two hours.")),
+    card("R", ui.h("form", {}, form.field("Name", input({ value: "Example" }))), ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("div", { class: "notice", role: "group", "data-waits": "Request from Anna: it lapses tomorrow" }, "Anna asks for two hours.")),
     // Closed, a caution says what it is about; what to do about it is in the card. A time and «no. 3» do not end it.
     ...["Conversations are kept forever: set a retention period.", "Asks for 2 more hours. Reason: one more test.", "Open until 18:30 for article no. 3 only.", "对话会永久保留：请设置保留期。"].map((text, i) => card(`W${i}`, ui.h("p", { class: "notice warn", text }))),
     card("C", ui.h("form", {}, ui.h("p", { class: "notice", text: "Set by the operator." }), ui.h("p", { class: "notice warn", hidden: true, text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
   );
   expect([line(wrong!).className, line(wrong!).textContent]).toEqual(["card-state bad", "The service did not answer. The last answer is from Monday."]);
   expect([line(waits!).className, line(waits!).textContent]).toEqual(["card-state warn", "Kept forever."]);
-  expect([line(asked!).className, line(asked!).textContent]).toEqual(["card-state warn", "Request from Anna"]);
+  // What waits for the person opened its card; closed again, the line says it whole, before a caution.
+  expect([wrong, waits, asked].map((c) => isOpen(c!))).toEqual([false, false, true]);
+  head(asked!).click();
+  expect([line(asked!).className, line(asked!).textContent]).toEqual(["card-state warn", "Request from Anna: it lapses tomorrow"]);
   expect(rest.slice(0, 4).map((c) => line(c).textContent)).toEqual(["Conversations are kept forever", "Asks for 2 more hours", "Open until 18:30 for article no. 3 only.", "对话会永久保留"]);
   const fine = rest[4]!;
   expect([line(fine).className, line(fine).textContent]).toEqual(["card-state", "Example"]);
@@ -140,6 +143,56 @@ it("stays open with changes not saved, and after the save until it is closed", a
   expect(isOpen(a!)).toBe(true);
   head(a!).click();
   expect(isOpen(a!)).toBe(false);
+});
+
+it("opens for each thing that waits once: closed by the person it stays closed when its view draws it again, until another thing waits or the page is opened again", async () => {
+  const asks = (...what: string[]) => [ui.h("h2", { text: "Support" }), ...what.map((text) => ui.h("p", { "data-waits": "", text }))];
+  const support = ui.h("div", { class: "card", id: "support" }, ...asks("Anna asks for two hours."));
+  await draw(support, card("B", ui.h("p", { text: "Words." })));
+  expect(isOpen(support)).toBe(true);
+  head(support).click();
+  support.replaceChildren(...asks("Anna asks for two hours."));
+  await turn();
+  expect([isOpen(support), line(support).textContent]).toEqual([false, "Anna asks for two hours."]);
+  support.replaceChildren(...asks("Anna asks for two hours.", "Bruno asks for one hour."));
+  await turn();
+  expect(isOpen(support)).toBe(true);
+  page();
+  const [again] = await draw(ui.h("div", { class: "card", id: "support" }, ...asks("Anna asks for two hours.")));
+  expect(isOpen(again!)).toBe(true);
+});
+
+it("keeps a card open when the page is drawn again in another language, and says why one with changes stays open", async () => {
+  const sector = (title: string, ...kids: any[]) => ui.h("div", { class: "card set-sector" }, ui.h("h2", { text: title }), ...kids);
+  const [a] = await draw(sector("Organization", ui.h("p", { text: "Words." })));
+  head(a!).click();
+  page(true);
+  const el = ui.h("form", {}, form.field("Nome", input({ value: "Prima" })));
+  ui.guardUnsaved(el);
+  const [b] = await draw(sector("Organizzazione", el));
+  expect(isOpen(b!)).toBe(true);
+  el.querySelector("input").value = "Dopo";
+  el.querySelector("input").dispatchEvent(new Event("input", { bubbles: true }));
+  await turn();
+  head(b!).click();
+  expect(isOpen(b!)).toBe(true);
+  expect(document.querySelector(".toast-text")!.textContent).toBe("This card stays open until its changes are saved.");
+});
+
+it("keeps the focus when the phone is turned: the card that holds it is open, a title hands it over", async () => {
+  await wide(844);
+  const [a, b] = await draw(card("A", ui.h("p", { text: "Words." })), card("B", input({ name: "id" })));
+  const field = b!.querySelector("input")!;
+  field.focus();
+  await wide(390);
+  expect([isOpen(a!), isOpen(b!)]).toEqual([false, true]);
+  expect(document.activeElement).toBe(field);
+  head(a!).focus();
+  await wide(844);
+  expect(document.activeElement).toBe(a!.querySelector("h2"));
+  await wide(390);
+  expect(document.activeElement).toBe(head(a!));
+  expect([isOpen(a!), a!.querySelector("h2")!.hasAttribute("tabindex")]).toEqual([false, false]);
 });
 
 it("opens for an error once, for the browser's search and for a link to something in it", async () => {

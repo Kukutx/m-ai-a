@@ -1331,12 +1331,12 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 @media (prefers-reduced-motion:reduce){button.row-head::after{transition:none}}
 /* A page of cards on a phone (lib/foldCards.js): a closed card is its title and one line, pressed as a whole. */
 @media (max-width:760px){
-  .card.card-fold{margin-bottom:var(--space-3);padding:12px var(--space-5) var(--space-5)}
+  .card.card-fold{scroll-margin-top:calc(var(--mobilebar-h,49px) + var(--space-3));margin-bottom:var(--space-3);padding:12px var(--space-5) var(--space-5)}
   .card.card-fold:not(.open){padding-bottom:12px;overflow:hidden}
   .card-fold:not(.open):active{background:var(--hover)}
   .card.card-fold>h2{margin:0}
   .card.card-fold.open>h2{position:relative;margin-bottom:var(--space-3)}
-  .card-head{display:block;width:100%;margin:0;padding:0 28px 0 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
+  .card-head{display:block;width:100%;margin:0;padding:0 28px 0 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;text-wrap:balance;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
   /* Its area: the whole card while closed, the title's row to the card's edges once open. */
   .card-head::before{content:"";position:absolute;inset:0;border-radius:var(--radius)}
   .open>h2>.card-head::before{inset:-12px calc(-1*var(--space-5))}
@@ -1346,14 +1346,13 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .card-head[aria-disabled=true]::after{content:none}
   .card-head:focus-visible{outline:none}
   .card-head:focus-visible::before{outline:2px solid var(--accent);outline-offset:-2px}
-  /* One line: a second value that has not 8rem there leaves it whole, and after the first name of a list «and 2 more» stays. */
+  /* One line: a second value that does not fit there whole leaves it, and after the first name of a list «and 2 more» stays. */
   .card-state{display:flex;flex-wrap:wrap;max-height:1lh;overflow:hidden;margin:2px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .card-state[hidden]{display:none}
   .card-state>span{max-width:100%;overflow:hidden;white-space:pre;text-overflow:ellipsis}
-  .card-state>span+span{flex:1 1 8rem;max-width:max-content}
+  .card-state>span+span{flex:none;max-width:none}
   .card-state.list{flex-wrap:nowrap}
-  .card-state.list>span+span{flex:none}
-  .card-state:is(.bad,.warn,.named){display:-webkit-box;max-height:none;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}
+  .card-state:is(.bad,.warn,.named){display:-webkit-box;max-height:none;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;text-wrap:balance;overflow-wrap:anywhere}
   .card-state:is(.bad,.warn,.named)[hidden]{display:none}
   .card-state:is(.bad,.warn,.named)>span{white-space:normal}
   .card-state.warn{color:var(--warn)}

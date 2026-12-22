@@ -225,6 +225,26 @@ it("knows a row by the id its view gives it: another list of the page never show
   expect(isOpen(await draw(PEOPLE, entry(null, "Changed"), entry(null, "Created")))).toEqual([false, false]);
 });
 
+it("opens a row in which something waits for the person, once, and says it on a line of its own", async () => {
+  const waiting = () => {
+    const row = tr(td("Address", ui.h("strong", { text: "a@example.com" })), td("Who and why", "Anna"), td("State", ui.h("span", { "data-waits": "", text: "The link goes on Monday" })), actions(button("Cancel")));
+    row.dataset.id = "one";
+    return row;
+  };
+  const heads = ["Address", "Who and why", "State", ""];
+  const table = await draw(heads, waiting(), tr(td("Address", ui.h("strong", { text: "b@example.com" })), td("Who and why", "Bruno"), td("State", "Link sent"), actions(button("Cancel"))));
+  const [one, two] = table.querySelectorAll("tbody tr");
+  expect([one, two].map((r) => r!.matches(".open"))).toEqual([true, false]);
+  expect(head(one!).querySelector(".row-head-trouble.warn")!.textContent).toBe("The link goes on Monday");
+  expect(head(one!).querySelector(".row-head-line")).toBeNull();
+  head(one!).click();
+  page.replaceChildren();
+  expect((await draw(heads, waiting())).querySelector(".open")).toBeNull();
+  // Someone at work here now: with what it means, not «In the console now» a second time.
+  const access = await draw(["Who and why", "In the console now", ""], tr(td("Who and why", ui.h("strong", { text: "Anna" })), td("In the console now", ui.h("span", { "data-waits": "Anna can make changes", text: "Yes" })), actions(button("Revoke"))));
+  expect(said(access.querySelector("tbody tr")!)).toBe("Anna Anna can make changes");
+});
+
 it("keeps a dialog's open rows apart from the page's", async () => {
   const same = () => {
     const row = person();

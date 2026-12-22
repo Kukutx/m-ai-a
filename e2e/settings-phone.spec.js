@@ -135,6 +135,102 @@ test("Save keeps its place whether or not something changed, and each tick box's
   expect(reached).toEqual([true, true]);
 });
 
+/** A recovery of access that waits, and one that is over. */
+const recoveries = (page) =>
+  page.route("**/v1/admin/settings/recoveries", (route) =>
+    route.fulfill({ json: { items: [
+      { id: "rec_1", email: "new@example.org", newAddress: true, writtenRequest: "Letter of the mayor", status: "waiting", requestedBy: "Anna Example", requestedAt: "2026-12-20T10:00:00Z", reason: "Nobody can sign in", ticket: "T-1", sendAfter: "2026-12-23T10:57:00Z" },
+      { id: "rec_2", email: "old@example.org", newAddress: false, writtenRequest: null, status: "sent", requestedBy: "Anna Example", requestedAt: "2026-09-20T10:00:00Z", reason: "Nobody can sign in", ticket: "T-0", sentAt: "2026-09-24T10:57:00Z" },
+    ] } }));
+
+test("what an owner must act on is open and in view when the console opens at Settings; closed, its line says what happens and when", async ({ page }) => {
+  await recoveries(page);
+  await page.reload();
+  const title = shown(page).locator("#recovery-access .card-head");
+  await expect(title).toHaveAttribute("aria-expanded", "true");
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // Not under the bar at the top of the page, and the row that waits is open too: what to do is in sight.
+  expect(await title.evaluate((el) => { const { left, top, height } = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(left + 4, top + height / 2)); })).toBe(true);
+  await expect(shown(page).getByRole("button", { name: "Cancel the recovery" })).toBeInViewport({ ratio: 1 });
+  await title.click();
+  const line = shown(page).locator("#recovery-access .card-state");
+  await expect(line).toHaveClass(/\bwarn\b/);
+  await expect(line).toHaveText(/^The link goes on .*2026/);
+  // Drawn again, it stays closed; opened from the menu, it opens again but nothing scrolls.
+  await goTo(page, "team");
+  await goTo(page, "settings");
+  await expect(title).toHaveAttribute("aria-expanded", "true");
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test("a closed card's line is one line, two for a warning, its second value whole; its fields are no stops of the keyboard", async ({ page }) => {
+  const lines = await shown(page).locator(".card-fold:not(.open) .card-state:not([hidden])").evaluateAll((els) =>
+    els.map((el) => {
+      const one = parseFloat(getComputedStyle(el).lineHeight);
+      const second = el.children[1];
+      const inSight = second && second.getBoundingClientRect().top < el.getBoundingClientRect().bottom - 2;
+      return { says: el.textContent, rows: Math.round(el.getBoundingClientRect().height / one), most: el.matches(".bad,.warn,.named") ? 2 : 1, cut: Boolean(inSight && second.getBoundingClientRect().right > el.getBoundingClientRect().right + 1) };
+    }),
+  );
+  expect(lines.length).toBeGreaterThan(4);
+  expect(lines.filter((l) => l.rows > l.most || l.cut)).toEqual([]);
+  // From the first card's title, Tab goes from title to title.
+  await head(page, "set-data").focus();
+  const stops = [];
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Tab");
+    stops.push(await page.evaluate(() => document.activeElement.className));
+  }
+  expect(stops).toEqual(Array(5).fill("card-head"));
+});
+
+test("the phone turned: the card one was reading, or writing in, is open and in view", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(shown(page).locator(".card-head")).toHaveCount(0);
+  const id = card(page, "set-erase").getByRole("textbox");
+  await id.click();
+  await page.keyboard.type("anon:12");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(head(page, "set-erase")).toHaveAttribute("aria-expanded", "true");
+  await expect(id).toBeFocused();
+  await expect(id).toBeInViewport({ ratio: 1 });
+  await page.keyboard.type("3");
+  await expect(id).toHaveValue("anon:123");
+  // Nothing focused: the card before the person.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => document.activeElement.blur());
+  await card(page, "set-vendor").evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(head(page, "set-vendor")).toHaveAttribute("aria-expanded", "true");
+  await expect(head(page, "set-vendor")).toBeInViewport({ ratio: 1 });
+});
+
+test("the save bar keeps its height while the form is saved", async ({ page }) => {
+  await page.route(/\/v1\/admin\/settings$/, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const response = await page.request.get("/v1/admin/settings", { headers: headers() });
+    await route.fulfill({ json: { ...(await response.json()), ...route.request().postDataJSON() } });
+  });
+  await head(page, "set-data").click();
+  const form = card(page, "set-data").locator("form");
+  await form.locator('input[name="dailyTokenBudget"]').fill("50000");
+  await expect(form.locator('.save-status[data-state="unsaved"]')).toBeVisible();
+  await page.evaluate(() => {
+    window.heights = new Set();
+    const bar = document.querySelector(".set-data .save-row");
+    const read = () => {
+      window.heights.add(Math.round(bar.getBoundingClientRect().height));
+      requestAnimationFrame(read);
+    };
+    read();
+  });
+  await form.locator('.save-bar button[type="submit"]').click();
+  await expect(form.getByRole("status").filter({ hasText: /^Saved at / })).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => [...window.heights])).toHaveLength(1);
+});
+
 test("a card that could not be read opens with its error; the browser's search opens the card that has the words", async ({ page }) => {
   allowConsoleError(page, /status of 500 .*\/settings\/recoveries/);
   await page.route("**/v1/admin/settings/recoveries", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "Not read." } } }));

@@ -107,7 +107,7 @@ function glance(row, cells, nameCell, name, kinds) {
   const toned = (list, tone) => list.find((b) => b.matches(`.${tone}:not(.as-is)`));
   const states = others.filter((c) => kinds.state.includes(c.label));
   // A mark beside words that say what is wrong is not the state: those words are, on a line of their own (below).
-  const calm = states.filter((c) => !c.cell.querySelector(".bad"));
+  const calm = states.filter((c) => !c.cell.querySelector(".bad,[data-waits]"));
   const all = cells.flatMap(badges);
   // What is wrong comes first, then what is switched off, then what waits for someone; else the state as its column says.
   const urgent = toned(all, "bad") ?? all.find((b) => kinds.off.includes(b.textContent)) ?? toned(states.flatMap(badges), "warn");
@@ -142,7 +142,7 @@ function glance(row, cells, nameCell, name, kinds) {
   if (word && wordOf(word.cell) !== squeeze(name.map((n) => n.textContent).join(""))) add(word, wordOf(word.cell), "row-head-word");
   if (wordNode) once(word.cell, wordNode);
   for (const c of others) {
-    if (!kinds.on.includes(c.label) || textOf(c.cell) !== tx("Yes")) continue;
+    if (!kinds.on.includes(c.label) || textOf(c.cell) !== tx("Yes") || c.cell.querySelector("[data-waits]")) continue;
     add(c, c.label, "row-head-fact");
     said.add(c.cell);
   }
@@ -169,8 +169,8 @@ function glance(row, cells, nameCell, name, kinds) {
   if (facts.length) line.push(h("span", { class: "row-head-facts" }, facts.flatMap((f, i) => (i ? [h("span", { text: " · " }), f] : [f]))));
   // What the row says is wrong, or waits, in words, unless its badge says so.
   const tell = (selector) => [...row.querySelectorAll(selector)].find((el) => !el.closest(".row-head,details") && !el.matches("td,.badge") && textOf(el));
-  const trouble = state?.matches(".badge.bad") ? null : (tell(".bad,.notice.error") ?? tell(".warn,.notice"));
-  if (trouble) once(trouble.closest("td,th"), trouble);
+  const trouble = state?.matches(".badge.bad") ? null : (tell(".bad,.notice.error") ?? tell("[data-waits]") ?? tell(".warn,.notice"));
+  if (trouble && !trouble.dataset.waits) once(trouble.closest("td,th"), trouble);
   // What the name's line says after it: its element goes with the name, on the line under it.
   const tail = tailOf(folded.get(row)?.marker ?? name[0]);
   if (tail) said.add(tail);
@@ -178,7 +178,7 @@ function glance(row, cells, nameCell, name, kinds) {
     said,
     tail: tail ? h("span", { class: "row-head-tail", dir: "auto", text: squeeze(tail.textContent).replace(/^·\s*/, "") }) : null,
     line: line.length ? h("span", { class: "row-head-line" }, line.flatMap((x, i) => (i ? [" ", x] : [x]))) : null,
-    trouble: trouble ? h("span", { class: `row-head-trouble ${trouble.matches(".bad,.error") ? "bad" : "warn"}`, dir: "auto", text: textOf(trouble) }) : null,
+    trouble: trouble ? h("span", { class: `row-head-trouble ${trouble.matches(".bad,.error") ? "bad" : "warn"}`, dir: "auto", text: trouble.dataset.waits || textOf(trouble) }) : null,
   };
 }
 
@@ -332,7 +332,13 @@ function place(row, key) {
   const state = folded.get(row);
   state.key = key;
   const folds = state.head.matches("button");
-  const open = folds && openRows(row).has(key);
+  // One in which something waits for this person (`data-waits`, foldCards.js) opens by itself, once.
+  const here = openRows(row);
+  for (const el of row.querySelectorAll("[data-waits]")) {
+    const what = `${key}\n${el.dataset.waits || squeeze(el.textContent)}`;
+    if (!here.has(what)) here.add(what).add(key);
+  }
+  const open = folds && here.has(key);
   row.classList.toggle("open", open);
   if (folds) state.head.setAttribute("aria-expanded", String(open));
 }
