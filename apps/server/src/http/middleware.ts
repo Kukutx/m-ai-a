@@ -284,7 +284,7 @@ export function databaseRoom(s: Services): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.method === "OPTIONS" || (await connectionFree(s.sql, s.cfg.DATABASE_POOL_WAIT_MS))) return next();
     metrics.rejected.inc({ reason: "database_wait" });
-    s.log.warn({ requestId: c.get("requestId"), route: matchedRoute(c) }, "no database connection was free within DATABASE_POOL_WAIT_MS: the request was refused as busy");
+    s.log.warn({ requestId: c.get("requestId"), route: matchedRoute(c) }, "every database connection was busy for DATABASE_POOL_WAIT_MS: the request was refused as busy");
     throw new ApiError(ErrorCode.Busy, "the server is busy: try again in a moment", undefined, DATABASE_BUSY_RETRY_SECONDS, 503);
   };
 }

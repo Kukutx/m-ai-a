@@ -199,11 +199,18 @@ export interface SsoRow {
   /** When setting it up turned the organization's passwords off (once per setup). */
   passwords_off_at: Date | null;
   /**
-   * The provider never says whether an e-mail address is verified (no `email_verified`): its addresses count as
-   * verified when it says nothing. One it says is not verified never does. Off by default (1.0.56).
+   * The issuer an owner said never tells whether an e-mail address is verified (no `email_verified`); null: none, the
+   * default (1.0.56). See omitsEmailVerified.
    */
-  provider_omits_email_verified: boolean;
+  omits_email_verified_issuer: string | null;
 }
+
+/**
+ * The provider never says whether an e-mail address is verified: its addresses count as verified when it says nothing.
+ * One it says is not verified never does. An owner said it of one provider: it does not hold for another issuer, also
+ * one saved by a server before 1.0.56, which does not know the setting.
+ */
+export const omitsEmailVerified = (r: Pick<SsoRow, "issuer" | "omits_email_verified_issuer">): boolean => r.omits_email_verified_issuer === r.issuer;
 
 export const ssoRedirectUri = (publicBaseUrl: string) => `${publicBaseUrl.replace(/\/+$/, "")}/auth/oidc/callback`;
 
@@ -220,7 +227,7 @@ export const toSsoConfig = (r: SsoRow | null, publicBaseUrl: string, key: Buffer
   updatedAt: r ? iso(r.updated_at) : null,
   passwordsOffAt: isoOrNull(r?.passwords_off_at ?? null),
   ownerLinked,
-  providerOmitsEmailVerified: r?.provider_omits_email_verified ?? false,
+  providerOmitsEmailVerified: r !== null && omitsEmailVerified(r),
 });
 
 export async function getSso(sql: Tx, tenantId: string): Promise<SsoRow | null> {
@@ -238,7 +245,7 @@ export interface SsoSettings {
   clientSecret?: string | undefined;
   allowedDomains: string[];
   autoProvisionRole: Role | null;
-  /** Not sent: the saved value stays (off when first set up). */
+  /** Not sent: the saved value stays for the same issuer; off for another one, and when first set up. */
   providerOmitsEmailVerified?: boolean | undefined;
 }
 
@@ -262,7 +269,7 @@ export function ssoChanges(saved: SsoRow | null, next: SsoSettings): OwnerAction
     next.clientSecret !== undefined ||
     domains(saved.allowed_domains) !== domains(next.allowedDomains) ||
     saved.auto_provision_role !== next.autoProvisionRole ||
-    (next.providerOmitsEmailVerified !== undefined && saved.provider_omits_email_verified !== next.providerOmitsEmailVerified)
+    (next.providerOmitsEmailVerified !== undefined && omitsEmailVerified(saved) !== next.providerOmitsEmailVerified)
   ) {
     out.push("sso.settings");
   }
@@ -275,13 +282,13 @@ export async function putSso(sql: Tx, key: Buffer, tenantId: string, c: SsoSetti
   if (saved?.client_secret_enc && secretMoves(saved.issuer, c.issuer)) throw secretOriginChanged("clientSecret", "client secret", saved.issuer);
   const secret = c.clientSecret !== undefined ? encrypt(key, c.clientSecret) : null;
   const [r] = await sql<SsoRow[]>`
-    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role, provider_omits_email_verified)
-    VALUES (${tenantId}, ${c.enabled}, ${c.issuer}, ${c.clientId}, ${secret}, ${c.allowedDomains}, ${c.autoProvisionRole}, ${c.providerOmitsEmailVerified ?? false})
+    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role, omits_email_verified_issuer)
+    VALUES (${tenantId}, ${c.enabled}, ${c.issuer}, ${c.clientId}, ${secret}, ${c.allowedDomains}, ${c.autoProvisionRole}, ${c.providerOmitsEmailVerified ? c.issuer : null})
     ON CONFLICT (tenant_id) DO UPDATE SET
       enabled = EXCLUDED.enabled, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
       client_secret_enc = coalesce(EXCLUDED.client_secret_enc, sso_configs.client_secret_enc),
       allowed_domains = EXCLUDED.allowed_domains, auto_provision_role = EXCLUDED.auto_provision_role,
-      provider_omits_email_verified = ${c.providerOmitsEmailVerified === undefined ? sql`sso_configs.provider_omits_email_verified` : sql`EXCLUDED.provider_omits_email_verified`},
+      omits_email_verified_issuer = ${c.providerOmitsEmailVerified === undefined ? sql`CASE WHEN sso_configs.omits_email_verified_issuer = EXCLUDED.issuer THEN EXCLUDED.issuer END` : sql`EXCLUDED.omits_email_verified_issuer`},
       updated_at = now()
     RETURNING *`;
   return r!;
@@ -316,7 +323,7 @@ export type LoginResult = { ok: true; user: UserRow } | { ok: false; reason: str
  * 2. otherwise an invited user with the same verified e-mail, which gets linked;
  * 3. otherwise a new user, if the tenant auto-provisions and the domain is allowed.
  * An address is verified when the provider says so (`emailVerified` true), or says nothing about it (null) and the
- * settings say it never does (`provider_omits_email_verified`).
+ * settings say it never does (omitsEmailVerified).
  */
 export async function resolveLogin(
   sql: Sql,
@@ -325,7 +332,7 @@ export async function resolveLogin(
 ): Promise<LoginResult> {
   const domain = id.email?.split("@")[1] ?? "";
   const domainOk = sso.allowed_domains.length === 0 || sso.allowed_domains.includes(domain);
-  const verified = id.emailVerified === true || (id.emailVerified === null && sso.provider_omits_email_verified);
+  const verified = id.emailVerified === true || (id.emailVerified === null && omitsEmailVerified(sso));
   return sql.begin(async (tx) => {
     // Held until the link is made: a save of the settings (switching them off included) waits for it, or this sees
     // the save, or the removal, and stops.

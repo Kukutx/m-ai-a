@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
-import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
+import { createLoginCode, createUser, getSso, omitsEmailVerified, putSso, redeemLoginCode, resolveLogin } from "../src/auth/console.js";
 import { clearOidcCaches } from "../src/auth/oidc.js";
 import { routePermission } from "../src/auth/permissions.js";
 import { loadConfig } from "../src/config.js";
@@ -452,7 +452,7 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
   it("links an invitation only through an address the provider says is verified, unless an owner says it never does", async () => {
     const set = await admin("PUT", "/sso", { issuer, clientId: "console-app", clientSecret: "s3cret" });
     expect(set.body).toMatchObject({ enabled: true, providerOmitsEmailVerified: false });
-    for (const email of ["quiet@acme.test", "denied@acme.test", "entra@acme.test"]) expect((await admin("POST", "/users", { email, role: "editor" })).status).toBe(201);
+    for (const email of ["quiet@acme.test", "denied@acme.test", "entra@acme.test", "one@acme.test"]) expect((await admin("POST", "/users", { email, role: "editor" })).status).toBe(201);
     // The provider says nothing about the address: not verified, nothing linked, and no account made on first sign-in.
     expect((await signIn({ sub: "q1", email: "quiet@acme.test" })).error).toMatch(/verified e-mail/);
     expect(await linked("quiet@acme.test")).toBeNull();
@@ -462,6 +462,9 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     // Microsoft Entra ID's optional xms_edov says it.
     expect((await signIn({ sub: "e1", email: "entra@acme.test", xms_edov: true })).error).toBeUndefined();
     expect(await linked("entra@acme.test")).toBe("e1");
+    // It can also come as "1".
+    expect((await signIn({ sub: "o1", email: "one@acme.test", xms_edov: "1" })).error).toBeUndefined();
+    expect(await linked("one@acme.test")).toBe("o1");
 
     // Only an owner turns the switch on.
     const user = await createUser(sql, tenantId, { email: "flag-admin@acme.test", name: null, role: "admin" });
@@ -479,9 +482,11 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     expect((await saveAgain({ autoProvisionRole: null })).providerOmitsEmailVerified).toBe(true);
 
     // On: an address the provider says nothing about counts; one it says is not verified still does not.
-    expect((await signIn({ sub: "d1", email: "denied@acme.test", email_verified: false })).error).toMatch(/verified e-mail/);
-    expect((await signIn({ sub: "d1", email: "denied@acme.test", email_verified: "false" })).error).toMatch(/verified e-mail/);
-    expect((await signIn({ sub: "d1", email: "denied@acme.test", xms_edov: false })).error).toMatch(/verified e-mail/);
+    for (const said of [false, "false", "False", "0", 0, "no"]) {
+      for (const claim of ["email_verified", "xms_edov"]) {
+        expect((await signIn({ sub: "d1", email: "denied@acme.test", [claim]: said })).error, `${claim} ${JSON.stringify(said)}`).toMatch(/verified e-mail/);
+      }
+    }
     expect(await linked("denied@acme.test")).toBeNull();
     const t = await session({ sub: "q1", email: "quiet@acme.test" });
     expect((await call(t, "GET", "/me")).body).toMatchObject({ type: "user", email: "quiet@acme.test" });
@@ -490,6 +495,66 @@ describe.skipIf(!DB)("console sign-in (postgres)", () => {
     // Off again: who is linked signs in by their subject as before.
     expect((await saveAgain({ providerOmitsEmailVerified: false })).providerOmitsEmailVerified).toBe(false);
     expect((await signIn({ sub: "q1", email: "quiet@acme.test" })).error).toBeUndefined();
+  });
+
+  it("holds what an owner said of a provider for that provider only, also when a server before 1.0.56 saved another one", async () => {
+    const [here, there] = ["https://one.example.org", "https://two.example.org"];
+    const tenant = await createTenant(sql, "Changes provider");
+    await createUser(sql, tenant, { email: "quiet@two.example", name: null, role: "editor" });
+    const save = (change: Partial<Parameters<typeof putSso>[3]> = {}) =>
+      putSso(sql, s.secretsKey, tenant, { enabled: false, issuer: here, clientId: "console-app", allowedDomains: [], autoProvisionRole: null, ...change });
+    const on = async () => omitsEmailVerified((await getSso(sql, tenant))!);
+    expect(omitsEmailVerified(await save({ providerOmitsEmailVerified: true }))).toBe(true);
+    expect(omitsEmailVerified(await save())).toBe(true);
+    // Another provider, without the value: off, and off for the first one too when it comes back.
+    expect(omitsEmailVerified(await save({ issuer: there }))).toBe(false);
+    expect(omitsEmailVerified(await save())).toBe(false);
+    // Another provider with the value: an owner says it of the new one.
+    expect(omitsEmailVerified(await save({ issuer: there, providerOmitsEmailVerified: true }))).toBe(true);
+
+    // The save as 1.0.55 writes it, after a step back to it: it does not know the value.
+    const before = (to: string) => sql`
+      INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, client_secret_enc, allowed_domains, auto_provision_role)
+      VALUES (${tenant}, false, ${to}, 'console-app', ${null}, ${[]}, ${null})
+      ON CONFLICT (tenant_id) DO UPDATE SET
+        enabled = EXCLUDED.enabled, issuer = EXCLUDED.issuer, client_id = EXCLUDED.client_id,
+        client_secret_enc = coalesce(EXCLUDED.client_secret_enc, sso_configs.client_secret_enc),
+        allowed_domains = EXCLUDED.allowed_domains, auto_provision_role = EXCLUDED.auto_provision_role, updated_at = now()
+      RETURNING *`;
+    await save({ providerOmitsEmailVerified: true });
+    await before(here);
+    expect(await on()).toBe(true);
+    await before(there);
+    expect(await on()).toBe(false);
+    const nothingSaid = { issuer: there, subject: "q2", email: "quiet@two.example", emailVerified: null, name: null };
+    expect(await resolveLogin(sql, (await getSso(sql, tenant))!, nothingSaid)).toMatchObject({ ok: false, reason: expect.stringMatching(/verified e-mail/) });
+    // Saved again by this version, the value goes on being off.
+    expect(omitsEmailVerified(await save({ issuer: there }))).toBe(false);
+  });
+
+  it("a sign-in waits for a save of the settings under way, and links nobody with the ones before", async () => {
+    const tenant = await createTenant(sql, "Saves meanwhile");
+    const user = await createUser(sql, tenant, { email: "held@acme.test", name: null, role: "editor" });
+    const settings = { enabled: true, issuer: "https://one.example.org", clientId: "console-app", allowedDomains: [], autoProvisionRole: null };
+    const sso = await putSso(sql, s.secretsKey, tenant, settings);
+    let [reached, end] = [() => {}, () => {}];
+    const [saved, ended] = [new Promise<void>((r) => (reached = r)), new Promise<void>((r) => (end = r))];
+    const save = sql.begin(async (tx) => {
+      await putSso(tx, s.secretsKey, tenant, { ...settings, enabled: false });
+      reached();
+      await ended;
+    });
+    try {
+      await saved;
+      const answer = resolveLogin(sql, sso, { issuer: settings.issuer, subject: "h1", email: "held@acme.test", emailVerified: true, name: null });
+      expect(await Promise.race([answer.then(() => "answered"), new Promise((r) => setTimeout(() => r("waits"), 400))])).toBe("waits");
+      end();
+      expect(await answer).toEqual({ ok: false, reason: "the single sign-on settings changed while you were signing in; try again" });
+    } finally {
+      end();
+      await save;
+    }
+    expect(await sql`SELECT oidc_subject FROM console_users WHERE id = ${user!.id}`).toEqual([{ oidc_subject: null }]);
   });
 
   it("finishes a sign-in only with the settings it started with", async () => {

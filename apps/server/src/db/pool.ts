@@ -48,23 +48,82 @@ export function statementStopped(err: unknown): boolean {
   return (err as { code?: unknown } | null | undefined)?.code === "57014";
 }
 
+/** How long an unanswered question to a busy pool is waited for before another one goes to another of its connections. */
+const ASK_AGAIN_MS = 250;
+
 /**
- * Whether the pool has room for one more request, waited for at most `ms` (0: as long as it takes): at once while it can
- * take a query or open a connection, otherwise when a connection is free. Only this wait, before a request does
+ * The requests waiting for a busy pool, first come first served. The pool's counts do not say when it is stuck: the
+ * driver sends plain queries one behind another on busy connections, so a pool full of slow queries has none waiting
+ * (postgres 4.2). So it is asked: one short query for all who wait, which goes the way theirs would. Its answer lets in as
+ * many as the pool has connections. A connection reserved instead would hold back every query behind it.
+ */
+class Door {
+  private readonly waiting = new Set<() => void>();
+  private asked = 0;
+  private again: ReturnType<typeof setInterval> | undefined;
+
+  constructor(private readonly sql: Sql) {}
+
+  /** A connection has nothing to do, or another can be opened. */
+  open(): boolean {
+    const { connections, opening, idle } = this.sql.stats;
+    return idle > 0 || connections + opening < this.sql.options.max;
+  }
+
+  /** Whether the pool took one more within `ms`. */
+  wait(ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const done = (room: boolean) => {
+        clearTimeout(late);
+        this.waiting.delete(enter);
+        if (this.waiting.size === 0) {
+          clearInterval(this.again);
+          this.again = undefined;
+        }
+        resolve(room);
+      };
+      const enter = () => done(true);
+      const late = setTimeout(() => done(false), ms);
+      this.waiting.add(enter);
+      this.again ??= setInterval(() => (this.open() ? this.letIn(this.sql.options.max) : this.ask()), ASK_AGAIN_MS);
+      if (this.asked === 0) this.ask();
+    });
+  }
+
+  private letIn(count: number): void {
+    for (const enter of [...this.waiting].slice(0, count)) enter();
+  }
+
+  /** At most one unanswered question a connection: more would say nothing new. */
+  private ask(): void {
+    if (this.asked >= this.sql.options.max) return;
+    this.asked++;
+    const answered = (count: number) => {
+      this.asked--;
+      this.letIn(count);
+      if (this.waiting.size > 0 && this.asked === 0) this.ask();
+    };
+    this.sql`SELECT 1`.then(
+      () => answered(this.sql.options.max),
+      // A database that cannot be reached: each request's own query says so.
+      () => answered(Infinity),
+    );
+  }
+}
+
+const doors = new WeakMap<Sql, Door>();
+
+/**
+ * Whether the pool takes one more request within `ms` (0: as long as it takes): at once while a connection has nothing
+ * to do or another can be opened, otherwise as soon as the busy ones answer. Only this wait, before a request does
  * anything, has a limit. Work under way (a request past this point, a job, an alert, an e-mail and what is written once
  * it left) waits for its connection as long as it takes: refused halfway, it would be lost or done twice.
  */
 export async function connectionFree(sql: Sql, ms: number): Promise<boolean> {
-  const { leased, waiting } = sql.stats;
-  if (ms <= 0 || (waiting === 0 && leased < sql.options.max)) return true;
-  const limit = AbortSignal.timeout(ms);
-  try {
-    (await sql.reserve().signal(limit)).release();
-    return true;
-  } catch {
-    // A database that cannot be reached: the request's own query says so.
-    return !limit.aborted;
-  }
+  if (ms <= 0) return true;
+  let door = doors.get(sql);
+  if (!door) doors.set(sql, (door = new Door(sql)));
+  return door.open() || door.wait(ms);
 }
 
 /** A connection of its own that tells whether the database answers in time, for /readyz. */

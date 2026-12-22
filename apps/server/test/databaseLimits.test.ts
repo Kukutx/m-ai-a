@@ -1,6 +1,6 @@
 /**
  * Time limits on the database: a statement past DATABASE_STATEMENT_TIMEOUT_MS is stopped and a request gets the busy
- * answer; a request that finds no free connection within DATABASE_POOL_WAIT_MS gets it too, before it did anything,
+ * answer; a request the busy pool does not take within DATABASE_POOL_WAIT_MS gets it too, before it did anything,
  * while work already started waits (no alert or e-mail lost or sent twice); /readyz asks the database on a connection of
  * its own, within READYZ_TIMEOUT_MS. Migrations, vector index builds, maintenance tasks, the streamed export and the
  * large deletions run without the statement limit, and listening for events is not affected by it.
@@ -17,7 +17,7 @@ import { loadConfig } from "../src/config.js";
 import { connectionFree, createSql, databaseProbe, statementStopped, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { databaseProblem, targetOf } from "../src/db/startup.js";
-import { createConversation, createSource, createTenant, deleteAssistant, deleteOwnedConversation, deleteSource, deleteWidget, insertAdminKey, insertMessage, updateSource } from "../src/db/store.js";
+import { channelSubject, createConversation, createSource, createTenant, deleteAssistant, deleteOwnedConversation, deleteSource, deleteWidget, insertAdminKey, insertMessage, updateSource } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { ensureVectorIndex, ingestSource } from "../src/knowledge/ingest.js";
@@ -288,6 +288,16 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     };
   };
 
+  /** Does it while another transaction holds the row it needs past the statement limit. */
+  const past = async <T>(row: string, run: () => Promise<T>): Promise<T> => {
+    const held = await holding(`SELECT 1 FROM ${row} FOR UPDATE`, HOLD_MS + 800);
+    const started = performance.now();
+    const result = await run();
+    expect(performance.now() - started, row).toBeGreaterThan(LIMIT_MS + 200);
+    await held.done;
+    return result;
+  };
+
   it("with every connection of the pool held, refuses a request as busy before it does anything, and /readyz still answers", async () => {
     const before = rejected("database_wait");
     const warned = vi.spyOn(s.log, "warn");
@@ -309,7 +319,8 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
       expect(rejected("database_wait")).toBe(before + 2);
       // The log names the routes, never the paths (they can hold a visitor's or a conversation's id).
       expect(warned.mock.calls.map(([fields]) => (fields as unknown as { route: string }).route).sort()).toEqual(["/v1/admin/assistants", "/v1/sessions"]);
-      expect(limited.stats.waiting).toBe(0);
+      // Of theirs nothing is left in the pool but the short questions they asked it, one a connection at most.
+      expect(limited.stats.waiting).toBeLessThanOrEqual(2);
       // Readiness asks on its own connection: the database itself answers.
       const ready = await within(app.request("/readyz"), 3000);
       expect(ready).not.toBe("timed out");
@@ -320,6 +331,45 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     }
     expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
     expect((await admin("GET", "/widgets")).status).toBe(200);
+  });
+
+  it("with every connection busy with ordinary queries for longer than a request waits, refuses it in time, then takes requests again", async () => {
+    const before = rejected("database_wait");
+    // Each well within the statement limit; the driver sends them one behind another on the pool's two connections.
+    const slow = Promise.all(Array.from({ length: 14 }, () => limited`SELECT pg_sleep(0.3)`));
+    await vi.waitFor(() => expect(limited.stats).toMatchObject({ connections: 2, idle: 0, leased: 0 }));
+    const started = performance.now();
+    const answers = await Promise.all([admin("POST", "/assistants", { name: "Refused" }), ...Array.from({ length: 5 }, () => admin("GET", "/widgets"))]);
+    expect(answers.map((r) => r.status)).toEqual([503, 503, 503, 503, 503, 503]);
+    expect(performance.now() - started).toBeGreaterThan(WAIT_MS - 50);
+    expect(performance.now() - started).toBeLessThan(WAIT_MS + 700);
+    expect(rejected("database_wait")).toBe(before + 6);
+    await slow;
+    expect((await admin("GET", "/widgets")).status).toBe(200);
+    expect(await sql`SELECT 1 FROM assistants WHERE name = 'Refused'`).toHaveLength(0);
+    await vi.waitFor(() => expect(limited.stats).toMatchObject({ idle: limited.stats.connections, waiting: 0 }));
+  });
+
+  it("a pool that is never idle but answers takes requests at once, and so does one with a single slow query", async () => {
+    const before = rejected("database_wait");
+    let on = true;
+    const steady = Array.from({ length: 6 }, async () => {
+      while (on) await limited`SELECT pg_sleep(0.02)`;
+    });
+    try {
+      await sleep(100);
+      const started = performance.now();
+      for (const res of await Promise.all(Array.from({ length: 6 }, () => admin("GET", "/widgets")))) expect(res.status).toBe(200);
+      expect(performance.now() - started).toBeLessThan(WAIT_MS);
+    } finally {
+      on = false;
+      await Promise.all(steady);
+    }
+    const slow = limited`SELECT pg_sleep(0.4)`.then(() => "slow");
+    await sleep(20);
+    expect(await Promise.race([connectionFree(limited, WAIT_MS), slow])).toBe(true);
+    await slow;
+    expect(rejected("database_wait")).toBe(before);
   });
 
   it("starts a waiting request as soon as a connection is free", async () => {
@@ -509,15 +559,6 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
   });
 
   it("changes a source's access, removes what a sync no longer lists, erases a person and deletes a widget and an assistant, past the limit", async () => {
-    /** Does it while another transaction holds the row it needs past the limit. */
-    const past = async <T>(row: string, run: () => Promise<T>): Promise<T> => {
-      const held = await holding(`SELECT 1 FROM ${row} FOR UPDATE`, HOLD_MS + 800);
-      const started = performance.now();
-      const result = await run();
-      expect(performance.now() - started, row).toBeGreaterThan(LIMIT_MS + 200);
-      await held.done;
-      return result;
-    };
     const site = createHttpServer((_, res) => res.setHeader("content-type", "application/json").end(JSON.stringify(items)));
     let items = [1, 2, 3, 4, 5].map((n) => ({ id: `item-${n}`, title: `Item ${n}`, body: `What item ${n} says, long enough to be read.` }));
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
@@ -551,6 +592,26 @@ describe.skipIf(!DB)("database limits (postgres)", () => {
     }
     // Lifted for those transactions only.
     expect((await limited<{ statement_timeout: string }[]>`SHOW statement_timeout`)[0]!.statement_timeout).toBe(`${LIMIT_MS}ms`);
+  });
+
+  it("erases a person who asks for it in the chat, and ends the old provider's chats when a channel changes provider, past the limit", async () => {
+    const assistant = await json(admin("POST", "/assistants", { name: "On a channel" }), 201);
+    const { widget } = await json(admin("POST", "/widgets", { kind: "channel", assistantId: assistant.id, name: "Channel" }), 201);
+    await json(admin("PUT", `/widgets/${widget.id}/channel`, { provider: "simulator", settings: { dataCommands: true } }), 200);
+    const [asks, stays] = ["thr_limits_0001", "thr_limits_0002"];
+    for (const id of [asks, stays]) await sql`INSERT INTO channel_threads (id, tenant_id, widget_id, address) VALUES (${id}, ${tenantId}, ${widget.id}, ${`+39${id}`})`;
+    await sql`INSERT INTO memories (id, tenant_id, subject_id, content) VALUES ('mem_limits_0001', ${tenantId}, ${channelSubject(asks)}, 'Prefers e-mail')`;
+    const [thread] = await sql`SELECT * FROM channel_threads WHERE id = ${asks}`;
+    // What the «Yes» in the chat runs, once the question is checked (channelsExtras.test.ts).
+    const channels = s.channels!;
+    const chat = await channels["context"](thread as never);
+    await past("memories WHERE id = 'mem_limits_0001'", () => channels["eraseData"](chat!));
+    expect(await sql`SELECT id FROM channel_threads WHERE widget_id = ${widget.id}`).toEqual([{ id: stays }]);
+    expect(await sql`SELECT 1 FROM memories WHERE id = 'mem_limits_0001'`).toHaveLength(0);
+
+    const other = { provider: "messenger", settings: { pageId: "100200300" }, secrets: { pageAccessToken: "PAGE-TOKEN", appSecret: "APP-SECRET" } };
+    expect((await past(`channel_threads WHERE id = '${stays}'`, () => admin("PUT", `/widgets/${widget.id}/channel`, other))).status).toBe(200);
+    expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widget.id}`).toHaveLength(0);
   });
 
   it("an office e-mail no address took while the pool is full past the wait is sent at the next round, once", async () => {

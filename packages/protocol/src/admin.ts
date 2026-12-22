@@ -4680,7 +4680,7 @@ export const SsoConfig = z.object({
   /**
    * The provider never says whether an e-mail address is verified (it sends no `email_verified`): its addresses count
    * as verified when it says nothing, to link an invitation or create an account on first sign-in. An address it says
-   * is not verified never counts. Off by default. Left out before 1.0.56.
+   * is not verified never counts. It holds for the saved issuer. Off by default. Left out before 1.0.56.
    */
   providerOmitsEmailVerified: z.boolean().optional(),
 });
@@ -4699,7 +4699,7 @@ export const SsoConfigInput = z.object({
   clientSecret: z.string().min(1).max(2000).optional(),
   allowedDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain like example.com")).max(50).default([]),
   autoProvisionRole: Role.exclude(["owner"]).nullable().default(null),
-  /** As in SsoConfig (1.0.56). Omit to keep the saved value (off when first set up). */
+  /** As in SsoConfig (1.0.56). Omit to keep the saved value (off when first set up and with a new issuer). */
   providerOmitsEmailVerified: z.boolean().optional(),
 });
 

@@ -13,8 +13,8 @@ const ssoForm = (page) => page.locator("section.page:not(.pending) form", { has:
 const flag = (page, lang = "en") => ssoForm(page).getByRole("checkbox", { name: LABEL[lang] });
 const saveSettings = (on) =>
   withTestDatabase((sql) => sql`
-    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, allowed_domains, provider_omits_email_verified)
-    SELECT id, true, 'https://login.example.com', 'console', '{example.com}', ${on} FROM tenants`);
+    INSERT INTO sso_configs (tenant_id, enabled, issuer, client_id, allowed_domains, omits_email_verified_issuer)
+    SELECT id, true, 'https://login.example.com', 'console', '{example.com}', ${on ? "https://login.example.com" : null} FROM tenants`);
 
 test.afterEach(() => withTestDatabase((sql) => sql`DELETE FROM sso_configs`));
 

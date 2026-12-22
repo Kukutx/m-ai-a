@@ -133,14 +133,15 @@ export function checkResponseIssuer(expected: ExpectedIssuer, iss: string[] | un
 
 /**
  * Whether the provider says the e-mail address is verified: `email_verified`, or Microsoft Entra ID's optional
- * `xms_edov` ("the e-mail domain's owner is verified"), as a boolean or the strings "true" and "false". A "false" from
- * either wins; null when neither says anything, which is not a verified address (see SsoRow.provider_omits_email_verified).
+ * `xms_edov` ("the e-mail domain's owner is verified"). Yes is true or 1, also as a string, whatever its case and outer
+ * spaces. Any other value of a claim that is there means not verified, one nobody knows included, and wins over the
+ * other claim's yes. null only when neither claim is there (or is null): the provider says nothing, which is not a
+ * verified address either unless an owner said it never does (see omitsEmailVerified).
  */
 export function emailVerifiedClaim(payload: JWTPayload): boolean | null {
-  const said = (v: unknown) => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
-  const claims = [said(payload.email_verified), said(payload.xms_edov)];
-  if (claims.includes(false)) return false;
-  return claims.includes(true) ? true : null;
+  const claims = [payload.email_verified, payload.xms_edov].filter((v) => v !== undefined && v !== null);
+  if (claims.length === 0) return null;
+  return claims.every((v) => v === true || v === 1 || (typeof v === "string" && /^(true|1)$/i.test(v.trim())));
 }
 
 export interface OidcIdentity {

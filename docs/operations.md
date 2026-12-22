@@ -188,9 +188,10 @@ a certificate from your organization's own authority: run the check with
   then stops at start and says so), so list it in `ignore_startup_parameters`,
   which leaves statements without the limit, or set the limit to `0`.
   A statement of a request or a job that runs past the limit is stopped and
-  the request gets 503 `busy`; when all of the pool's connections are in use,
-  a request waits at most `DATABASE_POOL_WAIT_MS` for one before it starts,
-  then gets the same answer with nothing of it done. Work already started (a
+  the request gets 503 `busy`; when all of the pool's connections are busy
+  (held by work, or behind slow queries), a request waits at most
+  `DATABASE_POOL_WAIT_MS` for the pool to answer again before it starts, then
+  gets the same answer with nothing of it done. Work already started (a
   request past that point, a job, an alert, an e-mail) waits for its
   connection, so a full pool delays it and never loses or repeats it.
   A job whose statement is stopped keeps what it had already saved, and is
@@ -991,7 +992,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
-| Requests refused because the database did not answer in time (503 `busy`): no free connection within `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): every connection busy for `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |

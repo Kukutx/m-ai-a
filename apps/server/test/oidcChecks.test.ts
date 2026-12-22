@@ -4,14 +4,15 @@ import { ssoChanges, type SsoRow } from "../src/auth/console.js";
 import { checkResponseIssuer, emailVerifiedClaim, expectedIssuer, OidcError, type ProviderMetadata } from "../src/auth/oidc.js";
 
 describe("what the provider says of the e-mail address", () => {
-  it("is verified only when it says so", () => {
-    expect(emailVerifiedClaim({ email_verified: true })).toBe(true);
-    expect(emailVerifiedClaim({ email_verified: "true" })).toBe(true);
-    expect(emailVerifiedClaim({ email_verified: false })).toBe(false);
-    expect(emailVerifiedClaim({ email_verified: "false" })).toBe(false);
-    // Nothing said, or a value that says neither: null, not verified.
+  const [yes, no] = [[true, "true", "True", " TRUE ", 1, "1", " 1 "], [false, "false", "False", "FALSE", " false ", 0, "0"]];
+  // Nobody knows what these say: not that the address is verified.
+  const unknown = ["yes", "no", "", " ", "null", "11", 2, -1, {}, [], [true], ["true"]];
+
+  it.each(["email_verified", "xms_edov"])("reads %s as a boolean, 1 or 0, or either as text; any other value is «not verified», and only an absent one says nothing", (claim) => {
+    for (const v of yes) expect(emailVerifiedClaim({ [claim]: v }), JSON.stringify(v)).toBe(true);
+    for (const v of [...no, ...unknown]) expect(emailVerifiedClaim({ [claim]: v }), JSON.stringify(v)).toBe(false);
+    for (const v of [undefined, null]) expect(emailVerifiedClaim({ [claim]: v }), String(v)).toBeNull();
     expect(emailVerifiedClaim({})).toBeNull();
-    for (const v of ["yes", "TRUE", 1, null, {}]) expect(emailVerifiedClaim({ email_verified: v }), String(v)).toBeNull();
   });
 
   it("reads Microsoft Entra ID's xms_edov, and a «false» from either claim wins", () => {
@@ -21,6 +22,9 @@ describe("what the provider says of the e-mail address", () => {
     expect(emailVerifiedClaim({ email_verified: true, xms_edov: false })).toBe(false);
     expect(emailVerifiedClaim({ email_verified: "false", xms_edov: true })).toBe(false);
     expect(emailVerifiedClaim({ email_verified: true, xms_edov: true })).toBe(true);
+    // A claim nobody can read counts as a «false» too; one that is not there leaves the word to the other.
+    expect(emailVerifiedClaim({ email_verified: true, xms_edov: "no" })).toBe(false);
+    expect(emailVerifiedClaim({ email_verified: null, xms_edov: "1" })).toBe(true);
   });
 });
 
@@ -65,14 +69,18 @@ describe("the switch for a provider that never says an address is verified", () 
     auto_provision_role: null,
     updated_at: new Date(),
     passwords_off_at: null,
-    provider_omits_email_verified: false,
+    omits_email_verified_issuer: null,
   };
   const same = { enabled: true, issuer: "https://login.example.com", clientId: "console", allowedDomains: ["example.com"], autoProvisionRole: null };
 
   it("is an owner's change (sso.settings) both ways; sent unchanged or not sent, no change", () => {
     expect(ssoChanges(saved, { ...same, providerOmitsEmailVerified: true })).toEqual(["sso.settings"]);
-    expect(ssoChanges({ ...saved, provider_omits_email_verified: true }, { ...same, providerOmitsEmailVerified: false })).toEqual(["sso.settings"]);
+    const on = { ...saved, omits_email_verified_issuer: saved.issuer };
+    expect(ssoChanges(on, { ...same, providerOmitsEmailVerified: false })).toEqual(["sso.settings"]);
     expect(ssoChanges(saved, { ...same, providerOmitsEmailVerified: false })).toEqual([]);
-    expect(ssoChanges({ ...saved, provider_omits_email_verified: true }, same)).toEqual([]);
+    expect(ssoChanges(on, same)).toEqual([]);
+    expect(ssoChanges(on, { ...same, providerOmitsEmailVerified: true })).toEqual([]);
+    // Said of another provider than the saved one: off, so turning it on is a change.
+    expect(ssoChanges({ ...on, omits_email_verified_issuer: "https://before.example.com" }, { ...same, providerOmitsEmailVerified: true })).toEqual(["sso.settings"]);
   });
 });

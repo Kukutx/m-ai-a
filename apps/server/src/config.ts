@@ -79,8 +79,8 @@ const EnvSchema = z.object({
     .refine((v) => v === 0 || v >= 1_000, "0 for no limit, or at least 1000 (one second)")
     .default(60_000),
   /**
-   * How long a request waits, before it starts, for a free connection when all of the pool's are in use (ms); then it is
-   * refused as busy (503 `busy`) with nothing of it done; 0 = no limit. Work already started never fails for it: a
+   * How long a request waits, before it starts, for the pool to answer when all of its connections are busy (ms); then it
+   * is refused as busy (503 `busy`) with nothing of it done; 0 = no limit. Work already started never fails for it: a
    * request past that point, a job, an alert or an e-mail waits for its connection.
    */
   DATABASE_POOL_WAIT_MS: z.coerce
