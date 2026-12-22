@@ -2440,3 +2440,61 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
 });
+
+test("a new action that writes asks the visitor first: the box follows the method until it is touched", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const asks = dialog.getByLabel("Ask the visitor before each call");
+  const method = dialog.locator("select[name=method]");
+  await expect(method).toHaveValue("POST");
+  await expect(asks).toBeChecked();
+  await method.selectOption("GET");
+  await expect(asks).not.toBeChecked();
+  await method.selectOption("DELETE");
+  await expect(asks).toBeChecked();
+  // Turned off by hand (a POST that only reads): the method no longer changes it.
+  await asks.uncheck();
+  await method.selectOption("GET");
+  await method.selectOption("PUT");
+  await expect(asks).not.toBeChecked();
+});
+
+test("a saved action asks once it is changed from a read into a write; the box can be cleared, and a write keeps its setting", async ({ page }) => {
+  await signIn(page);
+  const action = { name: "read_order", title: "Read an order", description: "Reads an order.", method: "GET", url: "https://api.example.com/orders" };
+  await page.evaluate(
+    async ([a, key]) => {
+      for (const body of [a, { ...a, name: "search_orders", title: "Search the orders", method: "POST", confirm: false }]) {
+        const r = await fetch("/v1/admin/actions", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error(await r.text());
+      }
+    },
+    [action, seed().adminKey],
+  );
+  await openPage(page, "actions");
+  const open = async (title) => {
+    await page.getByRole("row", { name: title }).getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: `Edit ${title}` });
+    return { asks: dialog.getByLabel("Ask the visitor before each call"), method: dialog.locator("select[name=method]"), dialog };
+  };
+  const read = await open("Read an order");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("POST");
+  await expect(read.asks).toBeChecked();
+  // Back to a read: its own setting again.
+  await read.method.selectOption("GET");
+  await expect(read.asks).not.toBeChecked();
+  await read.method.selectOption("PUT");
+  await read.asks.uncheck();
+  await read.method.selectOption("DELETE");
+  await expect(read.asks).not.toBeChecked();
+  await read.dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  // A write that was set not to ask keeps that with any method.
+  const post = await open("Search the orders");
+  await expect(post.asks).not.toBeChecked();
+  await post.method.selectOption("PUT");
+  await expect(post.asks).not.toBeChecked();
+});
