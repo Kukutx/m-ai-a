@@ -1568,6 +1568,16 @@ export const Widget = z.object({
      * conversation", this device only). Absent = false.
      */
     keepAsk: z.boolean().optional(),
+    /**
+     * Larger text (1.0.55): the chat's menu offers visitors a larger text size, kept on their device. Absent = on with the
+     * institutional design in use (the embed's `data-preset`, else `theme.preset`), off with the others.
+     */
+    largerText: z.boolean().optional(),
+    /**
+     * Answers read aloud (1.0.55): a speaker button under each answer reads it with a voice installed on the visitor's
+     * device (the browser's speech synthesis), so the text is not sent anywhere. Absent = as `largerText`.
+     */
+    readAloud: z.boolean().optional(),
   }),
   /** Daily cap of model tokens for this widget; null = tenant default. */
   dailyTokenBudget: z.number().int().positive().nullable(),
@@ -1676,6 +1686,10 @@ const FeaturesInput = z.object({
   keepDays: KeepDays.optional(),
   /** With `keep`: ask at the first close whether to keep the conversation on this device (1.0.55). Absent = false. */
   keepAsk: z.boolean().optional(),
+  /** Larger text in the chat's menu (1.0.55). Absent = on with the institutional design, off with the others. */
+  largerText: z.boolean().optional(),
+  /** Answers read aloud by a voice on the visitor's device (1.0.55). Absent = as `largerText`. */
+  readAloud: z.boolean().optional(),
 });
 
 const WidgetFields = {

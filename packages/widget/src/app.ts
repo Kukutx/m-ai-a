@@ -19,6 +19,7 @@ import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { downloadTranscript } from "./chat/transcript.js";
 import { Composer } from "./composer.js";
+import { presetName } from "./presets.js";
 import { configNotice, keptNotice, PrivacyAck } from "./privacy-ack.js";
 import { tabProbe, type TabProbe } from "./tab-probe.js";
 import { TitleNote } from "./tab-title.js";
@@ -116,6 +117,8 @@ class App {
   private autoOpen: boolean;
   /** Marker of the history entry pushed while the full-screen chat is open. */
   private historyMark: string | null = null;
+  /** The reading aids' file (access.ts), once a widget offers them: see readingAids. */
+  private aids?: Promise<void>;
   /** View changes when the banner was shown: it goes away on the next one. */
   private bannerMoves = -1;
   /** The banner of a request for a person that failed: it goes once the visitor waits (asked in another tab). */
@@ -376,6 +379,7 @@ class App {
       window.removeEventListener("storage", this.onStorage);
       window.removeEventListener("pageshow", this.onPageShow);
       window.removeEventListener("pagehide", this.onPageHide);
+      window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
@@ -1327,13 +1331,25 @@ class App {
     const items = this.menuItems();
     if (!items.length) return;
     this.menu.hidden = false;
+    this.fitMenu();
+    // Again when the window changes size (rotated, zoomed, resized) while it is open.
+    window.addEventListener("resize", this.fitMenu);
     this.menuBtn.setAttribute("aria-expanded", "true");
     this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
   }
 
+  /** Within the panel: what does not fit under the header scrolls (the panel cuts off what overflows it). */
+  private fitMenu = () => {
+    if (this.menu.hidden) return;
+    this.menu.style.maxHeight = "";
+    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
+    this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
+  };
+
   private closeMenu(focusButton: boolean) {
     if (!this.built || this.menu.hidden) return;
+    window.removeEventListener("resize", this.fitMenu);
     this.menu.hidden = true;
     this.menuBtn.setAttribute("aria-expanded", "false");
     this.syncLatest();
@@ -1396,6 +1412,30 @@ class App {
     this.applyTheme();
     this.applyLabels();
     this.chrome();
+    this.readingAids();
+  }
+
+  /**
+   * Larger text and answers read aloud (access.ts, 1.0.55): their file is fetched beside this one once the settings offer
+   * one of them, and started again after each change of settings or language (it names its parts in the language in use).
+   */
+  private readingAids() {
+    const cfg = this.env.cfg;
+    if (!cfg) return;
+    const o = this.ctx.options;
+    // Not saved: offered with the institutional style in use (the embed's data-preset, else the saved style).
+    const institutional = presetName(o.preset ?? cfg.theme.preset) === "institutional";
+    const on = { largerText: cfg.features.largerText ?? institutional, readAloud: cfg.features.readAloud ?? institutional };
+    if (!on.largerText && !on.readAloud && !this.aids) return;
+    this.aids ??=
+      window.__mAiAAccess
+        ? Promise.resolve()
+        : new Promise<void>((done) => {
+            const s = h("script", { src: `${HOME ?? `${o.apiBase}/widget/`}${__ACCESS_FILE__}`, crossorigin: "anonymous", nonce: o.nonce });
+            s.onload = s.onerror = () => done();
+            document.head.appendChild(s);
+          });
+    void this.aids.then(() => window.__mAiAAccess?.start(this.ctx.root, this.env, this.client, on));
   }
 
   /**

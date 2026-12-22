@@ -390,6 +390,8 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** The language the answer is written in (1.0.55; message_languages, 106, read with langMark); null for quotes, replies by a person and older rows. */
+  lang?: string | null;
   created_at: Date;
 }
 
@@ -622,6 +624,10 @@ export function waitedSeconds(r: Pick<ConversationRow, EndedFields | AskedFields
 export const proposalMark = (sql: Tx, table = "messages") =>
   sql.unsafe(`EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = ${table}.id) AS handoff_proposed`);
 
+/** SQL: the language the message `table` names (an alias or the table) is written in, as lang (null: none stored). */
+export const langMark = (sql: Tx, table = "messages") =>
+  sql.unsafe(`(SELECT l.lang FROM message_languages l WHERE l.message_id = ${table}.id) AS lang`);
+
 /**
  * SQL: the wait limit of the conversation `table` names (an alias or the table), as handoff_expires_at. Only the wait
  * of its current request counts: a row left for an earlier one (closed by a 1.0.46 server during a rolling update,
@@ -666,6 +672,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.lang ? { lang: r.lang } : {}),
   createdAt: iso(r.created_at),
 });
 
@@ -1351,7 +1358,7 @@ export async function listMessages(
 ): Promise<MessageRow[]> {
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
-    SELECT *, ${proposalMark(sql)} FROM messages
+    SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC
@@ -1360,7 +1367,7 @@ export async function listMessages(
 }
 
 export async function getMessage(sql: Tx, tenantId: string, id: string): Promise<MessageRow | null> {
-  const rows = await sql<MessageRow[]>`SELECT *, ${proposalMark(sql)} FROM messages WHERE tenant_id = ${tenantId} AND id = ${id}`;
+  const rows = await sql<MessageRow[]>`SELECT *, ${proposalMark(sql)}, ${langMark(sql)} FROM messages WHERE tenant_id = ${tenantId} AND id = ${id}`;
   return rows[0] ?? null;
 }
 
@@ -1416,6 +1423,8 @@ export async function finishMessage(
    * written when the offer is made, by recordProposal).
    */
   proposal: { reason: string | null; only: boolean } | null = null,
+  /** The language the answer is written in (Message.lang, in message_languages), null when it has none of its own. */
+  lang: string | null = null,
 ): Promise<MessageRow> {
   const rows = await sql<MessageRow[]>`
     WITH offer AS (
@@ -1423,10 +1432,17 @@ export async function finishMessage(
       SELECT id, conversation_id, tenant_id, ${proposal?.reason ?? null}, ${proposal?.only ?? false} FROM messages
       WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id}
       ON CONFLICT (message_id) DO UPDATE SET reason = EXCLUDED.reason, offer_only = EXCLUDED.offer_only
-      RETURNING message_id)
+      RETURNING message_id),
+    language AS (
+      INSERT INTO message_languages (message_id, conversation_id, tenant_id, lang)
+      SELECT id, conversation_id, tenant_id, ${lang} FROM messages
+      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      ON CONFLICT (message_id) DO UPDATE SET lang = EXCLUDED.lang
+      RETURNING lang)
     UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}
     WHERE tenant_id = ${tenantId} AND id = ${id}
-    RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed`;
+    RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed,
+      coalesce((SELECT lang FROM language), (SELECT l.lang FROM message_languages l WHERE l.message_id = messages.id)) AS lang`;
   return rows[0]!;
 }
 
