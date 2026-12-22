@@ -82,3 +82,20 @@ test("a long page form on a phone keeps Save at the bottom of the screen once it
   expect((await save.boundingBox()).height).toBeGreaterThanOrEqual(44);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+test("a widget's window on a phone: its title, its parts and its fields start together, and a choice's circle keeps its size", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "widgets");
+  await shown(page).getByRole("button", { name: /^Edit/ }).first().click();
+  const dlg = page.locator("dialog[open]");
+  await dlg.getByRole("tab", { name: "Texts for visitors" }).click();
+  const choices = dlg.locator("label.choice:visible");
+  await expect(choices.first()).toBeVisible();
+  const at = await choices.evaluateAll((all) => all.map((el) => ({ width: el.querySelector("input").getBoundingClientRect().width, words: el.querySelector("span").getBoundingClientRect().left })));
+  expect(at.length).toBeGreaterThan(1);
+  // One of them has a long explanation: it squeezed its circle, and its words started before the other's.
+  for (const x of at) expect(x.width, JSON.stringify(at)).toBe(20);
+  expect(new Set(at.map((x) => Math.round(x.words))).size, JSON.stringify(at)).toBe(1);
+  const left = (selector) => dlg.locator(selector).first().evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left; });
+  expect(Math.abs((await left(":scope > .top h2")) - (await left(".sf-panel:not([hidden]) h3, .sf-panel:not([hidden]) h2")))).toBeLessThan(1.1);
+});

@@ -428,7 +428,6 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-team-events ol{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:4px}
 .ib-team-events q{display:block;color:var(--muted);overflow-wrap:anywhere}
 .tm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));gap:2px 12px}
-.tm-status{white-space:normal;max-width:100%}
 .tm-bar{justify-content:space-between;margin-bottom:12px}
 .tm-word{display:inline-flex;align-items:center;gap:10px;margin-inline-start:auto;font-size:var(--text-sm);color:var(--muted)}
 .tm-word select{width:auto}

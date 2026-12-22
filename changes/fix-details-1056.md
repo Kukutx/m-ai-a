@@ -6,7 +6,8 @@
 - **The focus ring** shows for who moves with the keys only: it no longer appears on the last thing clicked when a key that
   moves nothing goes down (Shift, the keys of a screenshot). Tab, the arrows, Enter, Space and Escape bring it back.
   In a contrast theme fields and rows with the focus have a ring too (they had none, only a shadow the theme removes).
-- **Groups** are a table like the other lists (state, people, hours; «Edit» and the other actions under «⋯»), and the word
+- **Groups** are a table like the other lists (state, with when it opens again under it, people, hours; «Edit» and the
+  other actions under «⋯») that never scrolls sideways on a small laptop, and the word
   the console uses for them is chosen beside the main button instead of in a card of its own.
 - **Insights**: the sentence that explains «Resolved» is right under the figures, the cards stand in two columns that end
   together on a wide screen, and the date of a question is under it, so the actions stay on one line.
@@ -33,6 +34,8 @@
   after» of the Inbox start where their title starts, tick boxes and choices start where the text over them starts, a
   choice under the pointer no longer has a second ring, the two buttons of a reply in a conversation have one height, and
   who may read a source is said in words where an assistant's sources are chosen (it read «public»).
+  On a phone the title of an editor's window, its parts and its fields start together, and a long explanation no longer
+  squeezes the circle of its choice.
 - **A fault of the console itself** says so in a plain sentence, with what broke under «Technical details» and in the
   browser's log (it showed the browser's own words, such as «Cannot read properties of undefined»).
 

@@ -58,9 +58,13 @@ function keep(list) {
 
 /** Whether someone of the group can answer now, as a short line. */
 function statusLine(t) {
-  if (t.status.open) return h("span", { class: "badge ok tm-status", text: t.status.online ? tx("Available now · {0} online", t.status.online) : tx("Available now") });
-  const back = t.status.opensAt ? whenText(t.status.opensAt, t.hours?.timeZone ?? viewerZone()) : null;
-  return h("span", { class: "badge tm-status", text: back ? tx("Not available now · opens {0}", back) : tx("Not available now") });
+  const back = !t.status.open && t.status.opensAt ? whenText(t.status.opensAt, t.hours?.timeZone ?? viewerZone()) : null;
+  const more = t.status.open ? (t.status.online ? tx("{0} online", t.status.online) : null) : back ? tx("opens {0}", back) : null;
+  return [
+    h("span", { class: `badge${t.status.open ? " ok" : ""}`, text: t.status.open ? tx("Available now") : tx("Not available now") }),
+    // When it opens again, or how many are there: under the pill, which stays one line.
+    more ? h("div", { class: "small muted", text: more }) : null,
+  ];
 }
 
 /** How many of a group's topics the list shows before «+n». */
@@ -89,7 +93,7 @@ const stayedText = (t) => (t.requests.sent ? tx("Stayed here: {0} of {1}", fmtNu
  * the days they are counted over (the numbers change in place).
  */
 function requestCounts(list) {
-  const counts = list.teams.map((t) => h("td", { class: "small", "data-label": tx("Requests"), text: stayedText(t) }));
+  const counts = list.teams.map((t) => h("td", { class: "small tm-line", "data-label": tx("Requests"), text: stayedText(t) }));
   const days = periodPick(list.days, (n, e) =>
     safely(async () => {
       const now = new Map((await api("GET", `/teams?days=${n}`)).teams.map((t) => [t.id, t]));
@@ -262,9 +266,9 @@ export async function teams(main) {
       "tr",
       { "data-row": t.id },
       h("td", {}, h("b", { dir: "auto", text: t.name }), t.description ? h("div", { class: "small muted", dir: "auto", text: t.description }) : null, topicList(t)),
-      h("td", { "data-label": tx("Status") }, statusLine(t)),
+      h("td", { class: "tm-line", "data-label": tx("Status") }, statusLine(t)),
       h("td", { "data-label": tx("People"), dir: "auto", text: t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("Everyone who may reply") }),
-      h("td", { "data-label": tx("Opening hours") }, t.hours ? tx("Its own hours") : tx("General hours"), t.contacts ? h("div", { class: "small muted", text: tx("Own contacts") }) : null),
+      h("td", { class: "tm-line", "data-label": tx("Opening hours") }, t.hours ? tx("Its own hours") : tx("General hours"), t.contacts ? h("div", { class: "small muted", text: tx("Own contacts") }) : null),
       requests.counts[i],
       write
         ? h(

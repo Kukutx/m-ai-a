@@ -36,6 +36,11 @@ test("the groups page: the topics wrap in their column, who chooses is saved, th
   await openPage(page, "teams");
   const main = page.locator("section.page:not(.pending)");
   const row = main.locator("tbody tr", { hasText: "Anagrafe" });
+  // On a small laptop too the table stays in its card: nothing to scroll sideways.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(row).toBeVisible();
+  expect(await main.locator("table").evaluate((el) => el.parentElement.scrollWidth - el.parentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1526, height: 790 });
   // Eight topics and the rest behind a button; they never push the other columns into two lines.
   await expect(row.locator(".tm-topics>li:visible")).toHaveCount(9);
   await row.getByRole("button", { name: "Altri 1" }).click();

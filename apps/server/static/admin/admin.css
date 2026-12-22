@@ -322,6 +322,7 @@ label.check.parts > code{overflow-wrap:anywhere}
 .msg-event{padding:8px 0;border-bottom:1px solid var(--border)}
 /* A conversation's open request: its state, and the link to it in the Inbox right after it (on the next line when short of room). */
 .cv-request{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-3)}
+.msg .who:has(.btn){margin-bottom:4px}
 .msg .who{flex-wrap:wrap;row-gap:4px;font-size:.75rem;color:var(--muted);font-weight:600;text-transform:uppercase}
 /* A reply's «Corrected on …» in its speaker's line reads as a sentence, not as the speaker's name. */
 .msg .who .written-mark{text-transform:none;font-size:.8125rem}
@@ -947,7 +948,7 @@ fieldset.qs legend{font-weight:600;margin-bottom:8px;padding:0}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
 label.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px;cursor:pointer;font-weight:400}
 label.choice:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
-label.choice input{margin-top:3px}
+label.choice input{flex:none;margin-top:3px}
 label.choice > span{display:flex;flex-direction:column;gap:2px}
 /* An option with a step of its own under it (the pause dialog's notice): the box is the option's, the step inside it. */
 .choice-box{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:var(--radius-control);padding:10px 12px}
@@ -1159,6 +1160,7 @@ td.row .btn.row-more>.icon{margin-block:-1px}
 }
 @media (max-width:760px){
   dialog.sf-dialog{width:100vw;height:100vh;max-height:100vh;max-width:100vw;border-radius:0}
+  dialog.sf-dialog>.top,.sf-aside{padding-inline:var(--space-4)}
   dialog.sf-dialog>.dlg-body{overflow:auto;scroll-padding-block:calc(var(--sf-bar-h,0px) + var(--space-2)) calc(var(--sf-foot-h,0px) + var(--space-2))}
   /* The body scrolls the whole form: the form and its categories take their full height (at least the screen's), so
      the categories' row stays at the top and Save at the bottom all the way down. */
@@ -1336,9 +1338,14 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 .tm-period .help-text{flex-basis:100%}
 .tm-period .period{margin:0}
 /* A group's topics, under its text: they wrap in its column and do not widen it. */
-.tm-topics{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
-@media (min-width:761px){.tm-topics{width:0;min-width:max(100%,20rem)}}
+/* The topics take a few lines rather than the room of the other columns. */
+.tm-topics{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0;max-width:26rem}
+@media (min-width:1600px){.tm-topics{max-width:44rem}}
+/* Its short values stay on one line where there is room for them. */
+@media (min-width:1400px){.tm-line{white-space:nowrap}}
 .tm-topics>li:not(.tm-rest){max-width:100%;padding:2px 9px;border-radius:var(--radius-pill);background:var(--code);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
 .tm-topics>li[hidden]{display:none}
-.btn.tm-more{padding:2px 8px;font-size:.8125rem;color:var(--accent)}
-@media (hover:none){.tm-more{min-height:44px}.tm-choice label.check{min-height:44px;align-items:center}}
+/* As tall as a topic, so its line stands as far from the others; a finger finds it in the room around it. */
+.tm-rest{display:flex}
+.btn.tm-more{position:relative;min-height:0;padding:1px 8px;font-size:.8125rem;line-height:1.4;color:var(--accent)}
+@media (hover:none){.btn.tm-more::after{content:"";position:absolute;inset:-11px -4px}.tm-choice label.check{min-height:44px;align-items:center}}

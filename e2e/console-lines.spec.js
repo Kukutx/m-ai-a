@@ -255,6 +255,10 @@ test("a fault of the console itself is a plain sentence; what broke, in code, is
 
 test("in a window the first line, the choices and the boxes under them stand on the lines of the rest, with no second ring under the pointer", async ({ page, request }) => {
   const undo = await fill(request);
+  // A person's sites are chosen only where there is more than one.
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const site = await request.post("/v1/admin/widgets", { headers: auth(), data: { name: "Lines site", assistantId: assistant.id, allowedOrigins: ["https://lines.example.com"] } });
+  expect(site.ok(), await site.text()).toBe(true);
   try {
     await page.setViewportSize({ width: 1526, height: 900 });
     await signIn(page);
@@ -295,6 +299,7 @@ test("in a window the first line, the choices and the boxes under them stand on 
     await some.hover();
     expect(await some.locator("input").evaluate((el) => getComputedStyle(el).outlineStyle), "a second ring around the choice pointed at").toBe("none");
   } finally {
+    await request.delete(`/v1/admin/widgets/${(await site.json()).id}`, { headers: auth() });
     await undo();
   }
 });
