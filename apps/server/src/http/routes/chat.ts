@@ -889,7 +889,10 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
         "the request takes its reason. A new wait (a new request, or back in the queue) ends at `expiresAt` unless a person joins, and " +
         "every open tab gets `conversation.updated`. 1.0.55: `teamId`, the group chosen on the card (null: the general queue): its hours and its " +
         "members decide whether someone can answer, and when nobody can, the result carries its `contacts`; a group the assistant does " +
-        "not offer is 409 `team_not_offered` (nothing is recorded).",
+        "not offer is 409 `team_not_offered` (nothing is recorded). 1.0.56, when the organization lets requests find their group by themselves " +
+        "(`handoff.auto` in the settings): without `teamId` the request goes to the group that clearly fits what the visitor wrote, the result names it (`team`) and " +
+        "carries the card to change it (`change`), which a `teamId` sent while nobody has taken the request does; with `ask`, the visitor is asked first where they " +
+        "must be: 409 `handoff_ask` with the `card` (nothing is recorded).",
       auth: "session",
       body: HandoffRequest,
       response: { status: 200, schema: HandoffResult },
@@ -925,6 +928,7 @@ export function chatRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache)
           // The group chosen on the card (1.0.55); absent: no card with groups was shown.
           teamId: body.teamId,
           proposalId: body.proposalId ?? null,
+          ask: body.ask,
         },
       );
       return c.json(result);

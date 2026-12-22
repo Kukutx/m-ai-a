@@ -59,6 +59,7 @@ export default {
       leaveNote: "如果您留下请求，有工作人员在线时，会在这里回复您。",
     },
     teamCard: { pick: "你想联系谁？", suggested: "推荐", unavailable: "暂时无人值守", any: "不确定" },
+    teamAuto: { by: "负责方：{team}。", change: "更换联系对象", keep: "保持不变" },
     contactNames: { page: "联系页面", call: "拨打电话", mail: "发送电子邮件", newTab: "（在新标签页中打开）" },
     handoffUnavailable: "目前没有工作人员在线。",
     nextAvailable: "工作人员将于{when}回来。",

@@ -203,6 +203,9 @@ export function stem(token: string, language: string | null = null): string {
 /** Whether a query term should match by prefix (non-CJK words of 3+ chars). */
 export const isPrefixTerm = (t: string): boolean => !CJK.test(t) && t.length >= 3;
 
+/** Whether a word (as searchTokens gives it) may carry a subject: in no stop list of any language, two characters or more (or a digit, or CJK). */
+export const isTopicWord = (t: string): boolean => !TOPIC_STOP.has(t) && !TOPIC_STOP.has(stripAccents(t)) && (t.length >= 2 || /\d/.test(t) || CJK.test(t));
+
 /** The content of a question: folded words without stop words, and CJK pieces without stop characters (each as it was written). */
 export interface QueryParts {
   words: string[];

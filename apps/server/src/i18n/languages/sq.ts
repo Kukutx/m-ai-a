@@ -61,6 +61,7 @@ export default {
       leaveNote: "Nëse e lini kërkesën, ekipi do t'ju përgjigjet këtu kur dikush të jetë i disponueshëm.",
     },
     teamCard: { pick: "Kujt dëshironi t'i shkruani?", suggested: "E sugjeruar", unavailable: "Jo në dispozicion tani", any: "Nuk e di" },
+    teamAuto: { by: "Me kërkesën merret: {team}.", change: "Ndrysho marrësin", keep: "Lëre kështu" },
     contactNames: { page: "Faqja e kontakteve", call: "Telefono", mail: "Dërgo një e-mail", newTab: "(hapet në një skedë të re)" },
     handoffUnavailable: "Për momentin nuk ka askënd nga ekipi të disponueshëm.",
     nextAvailable: "Ekipi do të jetë sërish në dispozicion: {when}.",
