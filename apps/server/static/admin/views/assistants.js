@@ -1,6 +1,6 @@
 import { allowed, isOwner } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowMenu } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
 import { answerNode, loadMarkdown } from "../lib/markdown.js";
@@ -192,7 +192,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     quotesMinRelevance: h("select", {}, quotesFloorOptions(a?.style?.quotesMinRelevance ?? null)),
     // Suggested questions besides the typed ones: a feed (a source of type suggestions), the verified answers used most.
     // One chosen since the lists were read has no name here: shown by its id, and kept unless changed.
-    feedSource: choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? ""),
+    feedSource: namesSelect(choice([["", tx("None")], ...sources.filter((s) => s.type === "suggestions").map((s) => [s.id, s.name])], a?.suggestionSources?.feedSourceId ?? "")),
     verifiedAnswersSuggested: h("input", { type: "checkbox", checked: a?.suggestionSources?.verifiedAnswers ?? false }),
   };
   f.tone.value = a?.style?.tone ?? "neutral";

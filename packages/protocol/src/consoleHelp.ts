@@ -27,7 +27,8 @@ const HelpContext = {
 
 /** The body of POST /help/search (a POST, so the question is in no address). */
 export const HelpSearchQuery = z.object({
-  q: z.string().trim().min(1).max(500),
+  /** As long as a question may be (HelpQuestion): the panel searches with the whole question. */
+  q: z.string().trim().min(1).max(1000),
   ...HelpContext,
 });
 export type HelpSearchQuery = z.infer<typeof HelpSearchQuery>;
