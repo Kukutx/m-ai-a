@@ -1,6 +1,6 @@
 ### Changed
 - **The side menu moves as one piece, in both consoles.** The pages, Help and the account card follow one another; nothing is held over the entries any more. Beside a long page the menu reaches the window's bottom, with the installation's frame on or off: no empty strip under the account card. Only in a window shorter than the menu does the menu scroll by itself, all of it.
-- **One menu in both consoles.** The new console's menu has the classic one's rows, gaps, text sizes and account card, so the same page is in the same place; in a window 780 px high it no longer has to be scrolled. The two consoles use the same kind of icon for the same page: the classic one takes a new icon for Assistants, Audit log and Settings, the new one for Overview, Conversations, Insights, AI models, Knowledge, Quality tests, Widgets and Webhooks.
+- **One menu in both consoles.** The new console's menu has the classic one's rows, gaps, text sizes and account card, so the same page is in the same place; with the frame on, a window 780 px high shows all of it. The two consoles use the same kind of icon for the same page: the classic one takes a new icon for Assistants, Audit log and Settings, the new one for Overview, Conversations, Insights, AI models, Knowledge, Quality tests, Widgets and Webhooks.
 - **The account card shows the whole name, role and organization.** It grows with them instead of cutting them, in both consoles. In the new console it names the organization too, and for a sign-in with an admin key the key's name.
 
 ### Fixes

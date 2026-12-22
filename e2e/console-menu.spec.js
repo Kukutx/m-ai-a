@@ -2,7 +2,7 @@
 // it, then stays, down to the window's bottom, with the frame on and off; nothing in it scrolls by itself unless the window
 // is shorter than the menu, and then the whole of it does. The account card grows with a long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectCardWhole, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { CLASSIC, expectCardWhole, expectOnePiece, expectReachesCard, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -22,7 +22,7 @@ for (const frame of [true, false]) {
     await signIn(page);
     await expect(page.locator(".cf-band")).toHaveCount(frame ? 1 : 0);
     await longPage(page, CLASSIC);
-    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, true], [2061, 1030, true], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, CLASSIC, { fits, label: `${width}x${height}` });
       await expectStill(page, CLASSIC);
@@ -55,9 +55,12 @@ test("the account card shows a long name and role whole, and stays in sight with
     await signIn(page);
     await longPage(page, CLASSIC);
     await expectCardWhole(page, CLASSIC, { label: `frame ${frame}` });
-    for (const [width, height] of [[1526, 780], [1366, 768]]) {
+    // In the frame the blank above the first entry moves out too, and all of it is in sight; else the menu scrolls a little.
+    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false]]) {
+      const label = `frame ${frame}, ${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, CLASSIC, { fits: true, label: `${width}x${height}, a long name and role` });
+      await expectOnePiece(page, CLASSIC, { fits, label });
+      if (!fits) await expectReachesCard(page, CLASSIC, { label });
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, CLASSIC);

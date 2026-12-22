@@ -414,10 +414,13 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/** SidebarFooter's pb-2, in pixels. */
+const FOOT_BLANK = 8
+
 /**
  * m-ai-a: the menu's one box: the header, the pages and the footer. It scrolls only while they are taller than it
- * (data-scrolls): then a soft shade at the bottom says that there is more (data-more), and its thin bar shows under the
- * pointer or with the focus inside.
+ * (data-scrolls): then a soft shade at the bottom says that there is more than the blank under the footer (data-more), and
+ * its thin bar shows under the pointer or with the focus inside.
  */
 function SidebarScroll({ className, children, ...props }: React.ComponentProps<"div">) {
   const box = React.useRef<HTMLDivElement>(null)
@@ -428,7 +431,7 @@ function SidebarScroll({ className, children, ...props }: React.ComponentProps<"
     const tell = () => {
       const scrolls = el.scrollHeight > el.clientHeight + 1
       el.toggleAttribute("data-scrolls", scrolls)
-      el.toggleAttribute("data-more", scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+      el.toggleAttribute("data-more", scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - FOOT_BLANK - 1)
     }
     tell()
     el.addEventListener("scroll", tell, { passive: true })

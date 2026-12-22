@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, CLASSIC, entryPlaces, expectCardWhole, expectOnePiece, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { APP, CLASSIC, entryPlaces, expectCardWhole, expectOnePiece, expectReachesCard, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -37,7 +37,7 @@ for (const frame of [true, false]) {
     await signIn(page);
     await expect(page.locator(".cf-band")).toHaveCount(frame ? 1 : 0);
     await longPage(page, APP);
-    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, true], [2061, 1030, true], [1093, 614, false]]) {
+    for (const [width, height, fits] of [[1526, 780, true], [1366, 768, frame], [2061, 1030, true], [1093, 614, false]]) {
       await page.setViewportSize({ width, height });
       await expectOnePiece(page, APP, { fits, label: `${width}x${height}` });
       await expectStill(page, APP);
@@ -55,9 +55,12 @@ test("the account card shows a long name and role whole, and stays in sight with
     await signIn(page);
     await longPage(page, APP);
     await expectCardWhole(page, APP, { label: `frame ${frame}` });
-    for (const [width, height] of [[1526, 780], [1366, 768]]) {
+    // In the frame the blank above the first entry moves out too, and all of it is in sight; else the menu scrolls a little.
+    for (const [width, height, fits] of [[1526, 780, frame], [1366, 768, false]]) {
+      const label = `frame ${frame}, ${width}x${height}, a long name and role`;
       await page.setViewportSize({ width, height });
-      await expectOnePiece(page, APP, { fits: true, label: `${width}x${height}, a long name and role` });
+      await expectOnePiece(page, APP, { fits, label });
+      if (!fits) await expectReachesCard(page, APP, { label });
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, APP);

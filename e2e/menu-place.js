@@ -46,6 +46,7 @@ export async function menuAt(page, where, part) {
       cardInside: c.top >= Math.max(0, s.top) && c.bottom <= foot,
       covered: covered.map((el) => el.textContent.trim()),
       entriesInside: entries.every((el) => rect(el).bottom <= foot),
+      firstEntry: rect(entries[0]).top,
       /** By how much the menu is taller than its box, and how far it has scrolled by itself. */
       over: side.scrollHeight - side.clientHeight,
       scrolled: side.scrollTop,
@@ -93,8 +94,20 @@ export async function expectOnePiece(page, where, { fits, label }) {
     expect(at.over, said).toBeLessThanOrEqual(1);
     expect(at.cardInside, said).toBe(true);
     expect(at.entriesInside, said).toBe(true);
+    // (At the page's end the frame's footer takes the window's bottom, and the menu's top has moved on with the page.)
+    if (name === "middle") expect(at.firstEntry, said).toBeGreaterThanOrEqual(-0.5);
     expect(at.underCard, said).toBeLessThanOrEqual(12);
   }
+}
+
+/** A menu a little taller than the window: it scrolls by itself, and then the whole card is in sight. */
+export async function expectReachesCard(page, where, { label }) {
+  const side = page.locator(where.side);
+  await side.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const at = await menuAt(page, where, 0.5);
+  expect(at.cardInside, `${label}: ${JSON.stringify(at)}`).toBe(true);
+  expect(at.inner, label).toBe(0);
+  await side.evaluate((el) => el.scrollTo(0, 0));
 }
 
 /** A window shorter than the menu: it scrolls by itself, whole, and the keyboard's focus brings the card into sight. */
