@@ -17,10 +17,11 @@
   server reads (`ssl=false`, say), and the backup stopped with a message about versions; the last line of the log now
   names the parameter, or says that the database's certificate could not be checked and what to set
   (`deploy/single-server/README.md`, "Moving later").
-- **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads on
-  its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token before
-  the answer already on its way had gone out. The passkey sign-out test compared the order of two answers; it now reads
-  the order from the database. The tests of pausing a widget and of the channel's reveal took their starting time to the
+- **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads
+  on its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token
+  before the answer already on its way had gone out. The console's test of a person whose role or sites were lowered
+  now waits for the page to have loaded. The passkey sign-out test compared the order of two answers; it now reads the
+  order from the database. The tests of pausing a widget and of the channel's reveal took their starting time to the
   millisecond, so an audit entry the test before wrote in that same millisecond counted too; they now keep the
   database's whole time.
 - **The widget's unit tests send nothing to the network.** A widget removed at the end of a test asked the server to stop
