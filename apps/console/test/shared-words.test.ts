@@ -62,6 +62,27 @@ describe("error words", () => {
     ]);
     expect(r.technical).toBe("extra: Unknown thing");
   });
+
+  it("has words for every reason the protocol refuses a console form with, in Italian too", () => {
+    const issue = (path: string, reason: string) => new ApiError(400, "bad_request", undefined, [{ path, code: "custom", reason, message: "server words" }] as unknown as Record<string, unknown>, "Invalid");
+    const cases: [string, string, string][] = [
+      ["answerLanguages.list", "languages_duplicate", "Field: each language may be listed only once."],
+      ["answerLanguages.list", "languages_empty", "List at least one language, or answer in the visitor's language."],
+      ["defaultLocale", "language_code", "Field: write a language code such as it, en or zh, in lowercase and without a region."],
+      ["fontStack", "font_stack_needed", "For a custom font, write the font names."],
+      ["texts", "greeting_variable", "Field: only {operator} can be used as a placeholder."],
+    ];
+    for (const [path, reason, text] of cases) {
+      const r = errorWords(w, issue(path, reason), { [path]: "Field" });
+      expect(r.text, reason).toBe(text);
+      expect(r.technical, reason).toBeNull();
+      expect(errorWords({ t: it_, lang: "it" }, issue(path, reason), { [path]: "Campo" }).text, reason).not.toBe(r.text);
+    }
+    expect(errorWords({ t: it_, lang: "it" }, issue("list", "languages_duplicate"), { list: "Lingue" }).text).toBe("Lingue: ogni lingua può comparire una sola volta.");
+    // The channel conflicts the classic console words, in the same words.
+    expect(errorWords(w, refused(409, "conflict", "missing_fields")).text).toBe("Fill in the required fields before switching the channel on.");
+    expect(errorWords({ t: it_, lang: "it" }, refused(409, "conflict", "not_connected")).text).toBe("Collega il canale prima di attivarlo.");
+  });
 });
 
 describe("common words", () => {

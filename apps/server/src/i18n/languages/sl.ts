@@ -8,8 +8,8 @@ export default {
   messages: {
     extractiveIntro: "V razpoložljivih virih je navedeno naslednje:",
     extractiveNothing:
-      "V virih, ki so mi na voljo, o tej temi ni podatkov. Poskusite drugače oblikovati vprašanje ali se obrnite na pristojni urad.",
-    refusal: "Žal vam pri tej zahtevi ne morem pomagati.",
+      "V virih, ki so mi na voljo, o tej temi ni podatkov. Lahko pomaga drugače oblikovano vprašanje ali pristojni urad.",
+    refusal: "Žal pri tej zahtevi ne morem pomagati.",
     failed: {
       model_error: "Storitev umetne inteligence trenutno ni na voljo. Poskusite znova čez nekaj trenutkov.",
       timeout: "Odgovor je trajal predolgo. Poskusite znova.",
@@ -39,7 +39,7 @@ export default {
     officialNotOnSite: "Te informacije ni na spletnem mestu: vzeta je s spletnega mesta {source} ({link}).",
     lawStep: "Branje predpisa",
     lawNotRead: "Veljavnega besedila predpisa, na katerem je temeljil del odgovora, nisem mogel prebrati, zato sem ta del izpustil.",
-    lawNotReadLink: "Člen si lahko preberete tukaj: {link}",
+    lawNotReadLink: "Člen je na voljo tukaj: {link}",
     listTotals: {
       title: "Seznami spletnega mesta",
       intro: "Koliko vnosov ima zdaj vsak seznam spletnega mesta, šteto med objavljenimi vnosi:",
@@ -74,6 +74,7 @@ export default {
     answersOnlyIn: "Odgovarjam samo v teh jezikih: {languages}.",
     languageInList: "{language}",
     officialIn: "Uradno besedilo ({language}): {refs}",
+    pdfPage: "Stran {n}",
     channel: {
       privacy: "Obvestilo o zasebnosti: {url}",
       failed: "Žal odgovora ni bilo mogoče dokončati. Prosimo, ponovno pošljite svoje vprašanje.",
