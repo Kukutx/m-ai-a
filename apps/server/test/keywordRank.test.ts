@@ -48,7 +48,9 @@ describe("the words of a question", () => {
     expect(numberForms("library")).toContain("libraries");
     // Never a short word, one with a digit, or itself.
     expect([numberForms("via"), numberForms("104b"), numberForms("zona").includes("zona")]).toEqual([[], [], false]);
-    expect(anyTermQuery(searchTerms("orari"))).toMatch(/^orari:\* \| .*\borario\b/);
+    // A form the word's own prefix finds is not asked twice ("orari" finds "orario").
+    expect(anyTermQuery(searchTerms("orario"))).toMatch(/^orario:\* \| .*\borari\b/);
+    expect(anyTermQuery(searchTerms("orari"))).not.toMatch(/\borario\b/);
     expect(holdsWord("orari", new Set(["orario"]))).toBe(true);
     expect(holdsWord("orari", new Set(["oratorio"]))).toBe(false);
   });
