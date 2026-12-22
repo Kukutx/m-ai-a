@@ -271,6 +271,31 @@ const EnvSchema = z.object({
     .max(320)
     .refine((v) => /^[^\r\n<>@]*<[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>$|^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v), "an e-mail address, optionally with a name: Assistant console <no-reply@example.com>")
     .optional(),
+  /**
+   * Alerts on the computers of the people who answer requests, also while the console is closed (1.0.55): through the
+   * browsers' push services (Web Push), for each person who turns them on on a computer. false: only while a console
+   * tab is open.
+   */
+  WEB_PUSH: bool.default(true),
+  /**
+   * The server's key pair for the push services (VAPID), both or neither, in the base64url form that
+   * `npx web-push generate-vapid-keys` prints. A secret (the private one): keep it with SECRET_KEY. Unset: a pair is
+   * made at the first start and kept in the database, encrypted with SECRET_KEY. A changed pair ends the alerts of
+   * every computer until its person opens the console there again.
+   */
+  WEB_PUSH_PUBLIC_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{87}$/, "a P-256 public key in base64url (87 characters)").optional(),
+  WEB_PUSH_PRIVATE_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/, "a P-256 private key in base64url (43 characters)").optional(),
+  /** Who to contact about this server's alerts, for the push services: a mailto: or https: address. Unset: PUBLIC_BASE_URL when https, else MAIL_FROM's address. */
+  WEB_PUSH_SUBJECT: z.string().trim().regex(/^(?:mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/, "a mailto: or https: address").optional(),
+  /**
+   * Push services besides the browsers' own (Chrome, Edge, Firefox, Safari), comma-separated; `host:port` for a port
+   * other than 443. In production alerts go only by https:// to those hosts; outside production any address is taken.
+   */
+  WEB_PUSH_HOSTS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((h) => h.trim().toLowerCase().replace(/:0*443$/, "")).filter(Boolean))
+    .pipe(z.array(z.string().regex(/^[a-z0-9.-]+(?::\d{1,5})?$/, "host names, comma-separated (e.g. push.example.com)"))),
   /** Allow ingestion from private/loopback addresses (development only). */
   INGEST_ALLOW_PRIVATE_NETWORKS: bool.default(false),
   /**
@@ -474,6 +499,7 @@ export function checkConfig(cfg: Config, env: NodeJS.ProcessEnv = process.env): 
     if (set.RERANK_API_KEY && !set.RERANK_BASE_URL) warnings.push("RERANK_API_KEY is set without RERANK_BASE_URL and is ignored");
   }
 
+  if (!cfg.WEB_PUSH_PUBLIC_KEY !== !cfg.WEB_PUSH_PRIVATE_KEY) errors.push("Set WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY together, or neither (a pair is then made and kept in the database)");
   if (cfg.SMTP_URL && !cfg.MAIL_FROM) errors.push("SMTP_URL is set but MAIL_FROM is not: set both to send console e-mails, or neither");
   if (!cfg.SMTP_URL && cfg.MAIL_FROM) errors.push("MAIL_FROM is set but SMTP_URL is not: set both to send console e-mails, or neither");
 

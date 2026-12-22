@@ -3,6 +3,14 @@ import { EventEmitter } from "node:events";
 import type { ConversationEvent, ConversationEventType, RunEvent, RunEventType } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 
+/**
+ * A conversation event as stored: `id` is the table's number, counted for the whole installation. Streams send it as
+ * the event's own id of the organization instead (lib/streamIds.ts).
+ */
+export type StoredConversationEvent = {
+  [T in ConversationEventType]: Omit<Extract<ConversationEvent, { type: T }>, "id"> & { id: number };
+}[ConversationEventType];
+
 const CHANNEL = "ga_run_events";
 const CONV_CHANNEL = "ga_conversation_events";
 /**
@@ -285,11 +293,11 @@ export class RunEventBus {
     return Number(row!.id);
   }
 
-  async conversationSince(conversationId: string, afterId: number): Promise<ConversationEvent[]> {
+  async conversationSince(conversationId: string, afterId: number): Promise<StoredConversationEvent[]> {
     const rows = await this.sql<{ id: string; type: string; data: unknown; created_at: Date }[]>`
       SELECT id, type, data, created_at FROM conversation_events
       WHERE conversation_id = ${conversationId} AND id > ${afterId} ORDER BY id LIMIT 200`;
-    return rows.map((r) => ({ id: Number(r.id), conversationId, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as ConversationEvent);
+    return rows.map((r) => ({ id: Number(r.id), conversationId, type: r.type, data: r.data, ts: r.created_at.toISOString() }) as StoredConversationEvent);
   }
 
   /** Id of the newest event, so a new subscriber starts from "now". */
