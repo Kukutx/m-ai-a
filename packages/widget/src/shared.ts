@@ -62,7 +62,8 @@ export interface WidgetOptions {
   mode?: "light" | "dark" | "auto" | undefined;
   /**
    * Design preset (presets.ts): "default", "institutional" (public administration, Bootstrap Italia style),
-   * "minimal" or "rounded". Overrides the preset saved in the widget settings.
+   * "minimal", "rounded" or "mascot" (1.0.55). Overrides the preset saved in the widget settings; the server is asked
+   * for it too (its pictures for "mascot").
    */
   preset?: string | undefined;
   /** false hides the floating button; open the chat from your own UI. */

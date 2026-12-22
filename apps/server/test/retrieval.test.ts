@@ -16,7 +16,7 @@ import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import { embedSourceDescriptions, ensureVectorIndex, invalidVectorIndexes, isSharedMemoryError, repairVectorIndexes, sharedMemoryAdvice, upsertDocument } from "../src/knowledge/ingest.js";
-import { describedSources, retrieve, vectorSupport, type SearchModels } from "../src/knowledge/retrieve.js";
+import { describedSources, retrieve, vectorSupport, WHOLE_PAGE_MAX, type SearchModels } from "../src/knowledge/retrieve.js";
 import { toSearchText } from "../src/knowledge/tokenize.js";
 import { createLogger } from "../src/lib/log.js";
 import type { EmbeddingModel } from "../src/models/types.js";
@@ -700,7 +700,10 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
   describe("a follow-up search in the same answer", () => {
     let tenantId: string;
     let source: string;
-    /** One service page in four sections, all about the same thing: a search gives two of them (the limit per document). */
+    /**
+     * One service page in four sections, all about the same thing: a search gives two of them (the limit per document).
+     * Long enough not to be given whole (a short page is: knowledge.test.ts).
+     */
     const SECTIONS = ["Requisiti", "Documenti necessari", "Costi", "Tempi di rilascio"];
     const chunk = (i: number) => `chk_cie_${i}`;
     const all = SECTIONS.map((_, i) => chunk(i));
@@ -714,7 +717,8 @@ describe.skipIf(!DB)("retrieval (postgres)", () => {
       await sql`
         INSERT INTO documents (id, tenant_id, source_id, external_id, title, url, content_hash, published_at)
         VALUES ('doc_cie', ${tenantId}, ${source}, 'cie', 'Carta d''identità elettronica', NULL, 'cie', '2026-01-15')`;
-      const texts = SECTIONS.map((h, i) => `${h} per la carta d'identità elettronica: sezione ${i + 1} della pagina.`);
+      const texts = SECTIONS.map((h, i) => `${h} per la carta d'identità elettronica: sezione ${i + 1} della pagina.${" Le indicazioni valgono per tutti i richiedenti.".repeat(18)}`);
+      expect(texts.join("").length).toBeGreaterThan(WHOLE_PAGE_MAX);
       await sql`
         INSERT INTO chunks (id, tenant_id, source_id, document_id, ord, heading, content, search_text, access, embedding, embedding_model, embedding_dim)
         SELECT c, ${tenantId}, ${source}, 'doc_cie', o, h, x, s, ${["public"]}, ${`[${query.join(",")}]`}::vector, 'fake-16', ${DIM}
