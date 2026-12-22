@@ -785,7 +785,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(() => sentTo(w, "+391030").length === 7, 10_000, "asked again, and an answer");
     expect(sentTo(w, "+391030").slice(5)).toEqual([ASKED_AGAIN, expect.stringContaining("Answer to: One more question")]);
     expect((await threadOf(w, "+391030"))!.id).toBe(t.id);
-    await pickOption(w, "+391030", T.more.eraseYes);
+    await yesAgain(w, "+391030");
     await waitFor(() => sentTo(w, "+391030").length === 8, 10_000, "erased line");
     expect(sentTo(w, "+391030")[7]).toBe(T.more.erased);
     expect(await threadOf(w, "+391030")).toBeUndefined();
@@ -1251,6 +1251,11 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
   /** The chat as another pass holds it for the next minute. */
   const takenOver = (threadId: string) => sql`UPDATE channel_threads SET lease_token = ${randomUUID()}, lease_until = now() + interval '1 minute' WHERE id = ${threadId}`;
   const ago = (seconds: number, now = Date.now()) => ({ sentAt: new Date(now - seconds * 1000).toISOString() });
+  /** Press Yes on the last question whether to erase, also when an answer came after it. */
+  const yesAgain = async (w: W, address: string) => {
+    const id = sent(w, address).flatMap((x) => x.choices ?? []).filter((c) => c.label === T.more.eraseYes).at(-1)!.id;
+    await play(w, [msg(address, id, { kind: "choice" })]);
+  };
   /** Asked again after a confirmation in doubt, in one line. */
   const ASKED_AGAIN = `${T.more.eraseKept}\n\n${T.more.eraseConfirm}`;
   const conversationsOf = async (threadId: string) => (await sql`SELECT 1 FROM conversations WHERE subject_id = ${`channel:${threadId}`}`).length;
@@ -2076,23 +2081,22 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       await play(w, [press("+391280", yes, ago(300)), msg("+391280", "What does the permit cost?", ago(60))]);
       expect(await lines(w, "+391280", 2)).toEqual([ASKED_AGAIN, expect.stringContaining("Answer to: What does the permit cost?")]);
       await kept(t);
-      await pickOption(w, "+391280", T.more.eraseYes);
+      await yesAgain(w, "+391280");
       expect((await lines(w, "+391280", 3))[2]).toBe(T.more.erased);
       await erased(t);
     }, 60_000);
 
-    it("a Yes typed before the question was put answers nothing: the question stands", async () => {
+    it("a Yes typed before the question was put is no answer to it", async () => {
       const w = await channelWidget("Early yes desk", { dataCommands: true });
       await play(w, [msg("+391281", "When is the office open?")]);
       await waitFor(() => sentTo(w, "+391281").length === 1, 10_000, "answer");
       const t = (await threadOf(w, "+391281"))!;
       await play(w, [msg("+391281", "delete my data", ago(2)), msg("+391281", T.more.eraseYes, ago(1))]);
-      await waitFor(() => sentTo(w, "+391281").length === 2, 10_000, "confirmation");
-      await s.channels!.idle();
-      expect(sentTo(w, "+391281").slice(1)).toEqual([T.more.eraseConfirm]);
+      expect(await lines(w, "+391281", 1)).toEqual([expect.stringContaining(`Answer to: ${T.more.eraseYes}`)]);
+      expect(sentTo(w, "+391281")[1]).toBe(T.more.eraseConfirm);
       await kept(t);
-      await pickOption(w, "+391281", T.more.eraseYes);
-      expect(await lines(w, "+391281", 1)).toEqual([T.more.erased]);
+      await yesAgain(w, "+391281");
+      expect((await lines(w, "+391281", 2))[1]).toBe(T.more.erased);
       await erased(t);
     }, 60_000);
 
@@ -2102,7 +2106,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       await beforeErasing(w, [press("+391282", yes, ago(2)), msg("+391282", "One more question", ago(1))], () => admin("DELETE", `/subjects/channel:${t.id}`, undefined, 200));
       expect(await lines(w, "+391282", 1)).toEqual([expect.stringContaining("Answer to: One more question")]);
       expect((await threadOf(w, "+391282"))!.id).not.toBe(t.id);
-      await erased(t);
+      expect(await conversationsOf(t.id)).toBe(0);
     }, 60_000);
   });
 

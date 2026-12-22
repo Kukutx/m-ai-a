@@ -735,9 +735,10 @@ export class ChannelService {
 
   /**
    * The option a person picked: by its id (a button), or, while the last text sent carried options, by its number or
-   * by its words (someone typing «Sì» answers the card instead of asking the assistant).
+   * by its words (someone typing «Sì» answers the card instead of asking the assistant). Whether to erase is answered
+   * only by what was written after the question was put (1.0.57).
    */
-  private async pick(ctx: Ctx, kind: string, text: string | null): Promise<StoredChoice | null> {
+  private async pick(ctx: Ctx, { kind, text, created_at }: InboundRow): Promise<StoredChoice | null> {
     if (!text) return null;
     const { sql } = this.s;
     if (kind === "choice") {
@@ -750,10 +751,11 @@ export class ChannelService {
       }
       return picked;
     }
-    const [last] = await sql<{ choices: StoredChoice[] | null }[]>`
-      SELECT choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} ORDER BY seq DESC LIMIT 1`;
+    const [last] = await sql<{ choices: StoredChoice[] | null; created_at: Date }[]>`
+      SELECT choices, created_at FROM channel_outbound WHERE thread_id = ${ctx.t.id} ORDER BY seq DESC LIMIT 1`;
     const options = last?.choices;
     if (!options?.length) return null;
+    if (created_at <= last!.created_at && options.some((c) => c.action.type === "erase")) return null;
     const picked = this.typedOption(ctx, options, text);
     if (picked) return picked;
     // Asked whether to erase: any no is the option that keeps (1.0.56).
@@ -847,7 +849,7 @@ export class ChannelService {
         continue;
       }
       if (r.kind === "text" || r.kind === "choice") {
-        const picked = await this.pick(ctx, r.kind, r.text);
+        const picked = await this.pick(ctx, r);
         if (r.kind === "choice" && !picked) {
           await this.mark([r.id], "dropped");
           continue;
@@ -1071,16 +1073,11 @@ export class ChannelService {
       // Only a recent question that is still the chat's last one with options: an old Yes pressed by mistake (WhatsApp's
       // buttons stay) asks again instead of erasing (1.0.55). Recent when it was pressed: a Yes taken up later, after the
       // process that had it stopped, still erases.
-      const [latest] = await sql<{ seq: string; choices: StoredChoice[]; created_at: Date }[]>`
-        SELECT seq, choices, created_at FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND jsonb_typeof(choices) = 'array' AND jsonb_array_length(choices) > 0
+      const [latest] = await sql<{ seq: string; choices: StoredChoice[] }[]>`
+        SELECT seq, choices FROM channel_outbound WHERE thread_id = ${ctx.t.id} AND jsonb_typeof(choices) = 'array' AND jsonb_array_length(choices) > 0
         ORDER BY seq DESC LIMIT 1`;
       if (r.created_at.getTime() - (a.at ?? 0) > ERASE_CONFIRM_MS || !latest?.choices.some((c) => c.id === picked.id)) {
         await this.askErase(ctx, r.id);
-        await this.mark([r.id], "told");
-        return;
-      }
-      // Written before the question was put: it answers something else, and the question stands.
-      if (r.kind === "text" && r.created_at <= latest.created_at) {
         await this.mark([r.id], "told");
         return;
       }
