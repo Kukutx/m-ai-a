@@ -583,6 +583,7 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "25
       for (const [view, path] of [["board", "/console/platform"], ["list", "/console/platform?view=list"]]) {
         await go(page, path);
         await expect(page.getByRole("link", { name: "Azienda sanitaria di esempio", exact: true })).toBeVisible();
+        await step(page, `names-${size}-${view}`);
         expect(await namesAndList(page), view).toEqual({ broken: [], sideways: 0 });
       }
     });

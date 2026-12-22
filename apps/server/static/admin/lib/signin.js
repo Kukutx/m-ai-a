@@ -432,9 +432,9 @@ const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
-  // The lines about those buttons go with them.
-  for (const p of card.querySelectorAll(":scope > p.small")) p.hidden = true;
-  const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
+  // The lines about those buttons, and the ones that held them, go with them.
+  for (const p of card.querySelectorAll(":scope > p.small, .login-links")) p.hidden = true;
+  const again = h("button", { class: "btn primary block login-again", type: "button", text: back.textContent, onclick: () => back.click() });
   card.append(again);
   back.hidden = true;
   again.focus();

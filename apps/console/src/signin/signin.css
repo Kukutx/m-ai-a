@@ -226,7 +226,7 @@
       font-size: 1rem;
     }
   }
-  & [data-slot="input"]:focus {
+  & [data-slot="input"]:is(:focus, [aria-invalid="true"]) {
     background: var(--card);
   }
   & [data-slot="input"]:disabled {
@@ -258,6 +258,7 @@
     column-gap: 0.5rem;
     padding: 0.75rem 0.875rem;
     border-width: 0;
+    font-size: 0.875rem;
     line-height: 1.45;
     & > svg {
       width: 1.125rem;
@@ -270,14 +271,18 @@
     padding-inline-start: 0.625rem;
   }
   & [data-slot="alert-description"] {
-    font-size: 0.875rem;
+    font-size: inherit;
     line-height: inherit;
   }
-  /* A second way under the main one, and one that can wait. */
+  /* A second way under the main one, and one that can wait: a quiet line around the first, none around the other. */
+  & [data-slot="button"][data-variant="outline"] {
+    border-color: color-mix(in srgb, var(--input) 75%, var(--card));
+  }
   & [data-slot="button"][data-variant="outline"][data-size="xl"] {
     min-height: 3rem;
   }
   & [data-slot="button"][data-variant="ghost"] {
+    padding-inline: 0.75rem;
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--primary);
@@ -316,6 +321,9 @@
     flex: 1;
     font-size: 0.8125rem;
     line-height: 1.3;
+  }
+  & strong {
+    font-size: 0.875rem;
   }
   & [data-slot="button"][data-size="inline"] {
     font-size: 0.8125rem;
@@ -388,6 +396,7 @@
   align-items: center;
   gap: 0.625rem;
   margin-block: 0.5rem 0.25rem;
+  font-size: 0.875rem;
   & [data-slot="checkbox"] {
     width: 1.125rem;
     height: 1.125rem;
@@ -396,7 +405,7 @@
   & [data-slot="label"] {
     flex: 1;
     align-self: stretch;
-    font-size: 0.875rem;
+    font-size: inherit;
   }
 }
 /* On the password's own line, nearer to it than the next field is. */
