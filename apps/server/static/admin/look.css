@@ -116,6 +116,9 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
   table.stacked td.row>.row-act:only-child{margin:0}
 }
 
+/* API keys (Settings): a key's actions on one line, and each under the one of the row above; the key in use has one less. */
+@media (min-width:761px){.set-keys td.row{white-space:nowrap;text-align:start}}
+
 /* ---------------------------------------------------------------- Overview */
 /* The period as one control: the three buttons side by side, the current one tinted. */
 :is(.page[data-route^="#/overview"],.page[data-route^="#/insights"])>.content>.row:first-child>.btn:nth-child(-n+3){border-radius:0;box-shadow:none;margin-inline-start:calc(-8px - var(--control-border))}
