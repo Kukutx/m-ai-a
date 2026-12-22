@@ -10,9 +10,10 @@ import { FieldError } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, Key, Lock, Mail } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, Circle } from "lucide-react";
 import { TechnicalDetails } from "../shell/ErrorNotice";
 import { lastTry, signInWords } from "./errors";
+import { LockIcon, MailIcon, OrganizationIcon, OtherWaysIcon } from "./icons";
 
 /** What is missing or malformed in a form's fields, by the field's id: said under each (Checked). */
 const Marks = React.createContext<Readonly<Record<string, string>>>({});
@@ -103,7 +104,7 @@ export function StartAgain({ onClick }: { onClick: () => void }) {
 export function EmailInput(props: React.ComponentProps<typeof Input>) {
   return (
     <>
-      <InputGroup icon={<Mail />}>
+      <InputGroup icon={<MailIcon />}>
         <Checked type="email" inputMode="email" autoComplete="username" spellCheck={false} inputSize="lg" {...props} />
       </InputGroup>
       <FieldMark id={props.id} />
@@ -115,7 +116,7 @@ export function EmailInput(props: React.ComponentProps<typeof Input>) {
 export function OrganizationInput(props: React.ComponentProps<typeof Input>) {
   return (
     <>
-      <InputGroup icon={<Building2 />}>
+      <InputGroup icon={<OrganizationIcon />}>
         <Checked placeholder="ten_…" autoComplete="off" autoCapitalize="none" spellCheck={false} inputSize="lg" {...props} />
       </InputGroup>
       <FieldMark id={props.id} />
@@ -133,7 +134,7 @@ export function PasswordInput({ showName, ...props }: Omit<React.ComponentProps<
   return (
     <>
       <InputGroup
-        icon={<Lock />}
+        icon={<LockIcon />}
         action={
           <InputGroupButton aria-pressed={shown} aria-controls={props.id} aria-label={showName} onClick={() => setShown((v) => !v)}>
             {t("Show")}
@@ -238,7 +239,7 @@ export function OtherWays({ open, children }: { open?: boolean; children: React.
     <details open={open} className="signin-other group">
       <summary className="cursor-pointer list-none rounded-md font-medium text-foreground outline-none focus-visible:ring-(length:--focus-halo) focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="signin-other-icon text-primary">
-          <Key className="size-4" />
+          <OtherWaysIcon />
         </span>
         {t("Other ways to sign in")}
         <ChevronDown aria-hidden="true" className="ms-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />

@@ -15,9 +15,10 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Clock, Info, Key } from "lucide-react";
+import { Clock, Info } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
+import { KeyIcon } from "./icons";
 import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, SignInForm, StartAgain, passwordChecks } from "./parts";
 
 /** An organization the e-mail and password open. */
@@ -49,7 +50,7 @@ function KeyForm({ primary, given = true, error, busy, onSubmit }: { primary: bo
       <FieldGroup spacing="tight">
         <Field>
           <FieldLabel variant="strong" htmlFor="signin-key">{t("Admin key")}</FieldLabel>
-          <InputGroup icon={<Key />}>
+          <InputGroup icon={<KeyIcon />}>
             <Input
               ref={field}
               id="signin-key"
@@ -228,7 +229,7 @@ export function SignInStep({
     password || sso ? (
       <div>
         {password}
-        {password && sso ? <p className="signin-or text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">{t("or")}</p> : null}
+        {password && sso ? <p className="signin-or text-muted-foreground before:flex-1 before:border-t before:border-border after:flex-1 after:border-t after:border-border">{t("or")}</p> : null}
         {password ? null : <FormError message={error} />}
         {sso}
       </div>

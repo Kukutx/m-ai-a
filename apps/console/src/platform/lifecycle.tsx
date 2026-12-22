@@ -248,7 +248,7 @@ function StepFrame({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <span className="wrap-anywhere">{title}</span>
+            <span className="wrap-anywhere hyphens-auto">{title}</span>
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>

@@ -10,7 +10,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/comp
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Key } from "lucide-react";
+import { KeyIcon } from "./icons";
 import { Checked, FieldMark, FormError, SignInForm } from "./parts";
 
 /** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
@@ -101,7 +101,7 @@ export function CodeField({
           {totp ? (
             <Checked name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
           ) : (
-            <InputGroup icon={<Key />}>
+            <InputGroup icon={<KeyIcon />}>
               <Checked name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
             </InputGroup>
           )}

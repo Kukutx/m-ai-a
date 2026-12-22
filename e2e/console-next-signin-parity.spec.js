@@ -134,7 +134,7 @@ const { submit: _submit, email: _email, password: _password, show: _show, forgot
 const FIRST = {
   "empty-fields": STEPS["sign-in"],
   "not-an-address": STEPS["sign-in"],
-  busy: { ...STEPS["sign-in"], ...MESSAGE },
+  busy: { ...STEPS["sign-in"], ...MESSAGE, details: [".login-card .notice summary", '.signin-card [data-slot="alert"] summary', { ink: true, before: true, near: 6 }] },
   away: { ...STEPS["sign-in"], ...MESSAGE },
   "choose-organization": {
     ...STEPS["sign-in"],
@@ -148,11 +148,11 @@ const FIRST = {
   "write-organization": { ...STEPS["sign-in"], ...MESSAGE, tenant: ['.login-card form.signin-form input[name="tenant"]', "#signin-tenant"] },
   sso: {
     ...STEPS["sign-in"],
-    or: [".login .or", ".signin-or"],
+    or: [".login .or", ".signin-or", { before: true }],
     tenant: ['.login-card form:not(.signin-form) input[name="tenant"]', "#signin-sso-tenant"],
     ssoSubmit: ['.login-card form:not(.signin-form) button[type="submit"]', 'form:has(#signin-sso-tenant) button[type="submit"]'],
   },
-  key: { ...STEPS["sign-in"], ...KEY },
+  key: { ...STEPS["sign-in"], ...KEY, otherWays: [".other-ways-key svg", ".signin-other-icon svg"] },
   "no-key": { ...STEPS["sign-in"], ...KEY, ...KEY_MESSAGE },
   "wrong-key": { ...STEPS["sign-in"], ...KEY, ...KEY_MESSAGE },
   "key-first": { ...KEY_PAGE, ...KEY, ...MESSAGE },
@@ -202,10 +202,11 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), page: look, theme, language: "it", supportContact: null } });
   });
-  await page.route("**/auth/methods", async (route) => {
-    const res = await route.fetch();
+  // Not asked of the server: it answers 300 pages in 15 minutes to one address, and this file alone opens more; past them
+  // no page shows the sign-in, here and in the files after this one.
+  await page.route("**/auth/methods", (route) => {
     const sso = step === "sso";
-    await route.fulfill({ response: res, json: { ...(await res.json()), sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first" } });
+    return route.fulfill({ json: { sso: { enabled: sso, tenantRequired: sso }, password: { enabled: true, forgotPassword: true }, keyFirst: step === "key-first" } });
   });
   // The server's answers, written here: no step needs an account.
   const refuse = (route, status, reason, details = {}) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason, ...details } } } });
@@ -296,8 +297,10 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
       }
     }
   }
-  // Fonts and pictures in place, and no ring on the focused field, which each console draws after its own time.
+  // Fonts and pictures in place, and no ring on the focused field, which each console draws after its own time. After a
+  // refusal the new console gives a field the focus in the next frame: taken away before, it would come back.
   await page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
     await document.fonts.ready;
     await Promise.all([...document.images].map((i) => i.decode().catch(() => undefined)));
     document.activeElement?.blur();
@@ -317,6 +320,12 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
 const read = (page, parts, which) =>
   page.evaluate(
     ([parts, which]) => {
+      /** An icon by its lines, not by its name: every shape with its measures, and how wide the line is. */
+      const drawing = (svg) =>
+        [...svg.querySelectorAll("*")]
+          .map((el) => [el.localName, ...["x", "y", "width", "height", "rx", "cx", "cy", "r", "d"].map((a) => el.getAttribute(a)).filter(Boolean)].join(" "))
+          .concat(`line ${parseFloat(svg.ownerDocument === document ? getComputedStyle(svg).strokeWidth : svg.getAttribute("stroke-width"))}`)
+          .join("; ");
       const ink = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
       const drawn = (color) => {
         ink.clearRect(0, 0, 1, 1);
@@ -338,23 +347,30 @@ const read = (page, parts, which) =>
         if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return null;
         const place = { x: box.x, y: box.y + scrollY, width: box.width, height: box.height };
         if (how.box) return { box: place, text: null, look: null, words: 0, colors: {}, corner: 0 };
+        if (el.matches("svg")) return { box: place, text: drawing(el), look: null, words: 0, colors: { text: drawn(getComputedStyle(el).color) }, corner: 0 };
         const s = getComputedStyle(how.first ? words[0].parentElement : el);
         const field = el.matches("input");
         const said = field ? (el.labels[0]?.firstChild.textContent ?? "") : how.first ? words[0].data : (el.innerText ?? "");
         const text = how.text === false ? null : said.replace(/\s+/g, " ").trim();
         const surface = drawn(s.backgroundColor);
+        // What stands before its words, drawn with borders: a line across the card, a fold's chevron.
+        const b = how.before ? getComputedStyle(el, "::before") : null;
+        const outer = (side, ...edges) => Math.round(parseFloat(b[side]) + (b.boxSizing === "content-box" ? edges.reduce((sum, k) => sum + parseFloat(b[k]), 0) : 0));
         const visible = surface[3] > 0 || (parseFloat(s.borderTopWidth) > 0 && drawn(s.borderTopColor)[3] > 0);
         return {
           box: place,
           text: how.begins && text ? text.split(". ")[0] : text,
           placeholder: field ? el.placeholder : "",
           look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
+          near: how.near,
+          before: b && { width: outer("width", "borderLeftWidth", "borderRightWidth"), height: outer("height", "borderTopWidth", "borderBottomWidth"), look: [b.content, ...["Top", "Right"].map((side) => (parseFloat(b[`border${side}Width`]) > 0 ? b[`border${side}Style`] : "none")), b.transform].join(" ") },
           // How tall its words are together: a label on two lines in one console and on one in the other shows here.
           words: words.length && text ? range.getBoundingClientRect().height : 0,
           colors: {
             text: text ? drawn(s.color) : null,
             surface: how.ink ? null : surface,
             edge: parseFloat(s.borderTopWidth) > 0 ? drawn(s.borderTopColor) : null,
+            before: b && drawn(parseFloat(b.borderTopWidth) > 0 ? b.borderTopColor : b.borderRightColor),
             opacity: [Number(s.opacity) * 255],
           },
           corner: visible && !how.ink ? parseFloat(s.borderTopLeftRadius) : 0,
@@ -362,25 +378,23 @@ const read = (page, parts, which) =>
       };
       // The icon before a field, by what it stands for: /admin/ draws it over the label, in the field's own cell of its
       // grid, so its place is worked out from the field's; /console/ has an svg beside the field.
-      const ICONS = [["m4 7 8 6 8-6", "lucide-mail", "an envelope"], ["M8 10.5V8", "lucide-lock", "a lock"], ["M4 21V5.5", "lucide-building", "a building"], ["cx='8' cy='15'", "lucide-key", "a key"]];
       const icon = (field) => {
         const label = field.labels[0];
         if (which) {
           const svg = field.closest('[data-slot="input-group"]')?.querySelector("svg");
           if (!svg) return null;
           const b = svg.getBoundingClientRect();
-          // Its own drawing has a margin inside the box the classic console's fills.
-          const m = parseFloat(getComputedStyle(svg).marginLeft);
-          return { box: { x: b.x - m, y: b.y + scrollY - m, width: b.width + 2 * m, height: b.height + 2 * m }, text: ICONS.find((i) => new RegExp(`${i[1]}(?!-[a-z])`).test(svg.classList.value))?.[2] ?? svg.classList.value, look: null, words: 0, colors: { text: drawn(getComputedStyle(svg).color) }, corner: 0 };
+          return { box: { x: b.x, y: b.y + scrollY, width: b.width, height: b.height }, text: drawing(svg), look: null, words: 0, colors: { text: drawn(getComputedStyle(svg).color) }, corner: 0 };
         }
         const s = getComputedStyle(label, "::after");
         if (s.content === "none" || s.maskImage === "none") return null;
         const f = field.getBoundingClientRect();
         const [width, height, left, top, bottom] = [s.width, s.height, s.marginLeft, s.marginTop, s.marginBottom].map(parseFloat);
+        const mask = /^url\("data:image\/svg\+xml,(.*)"\)$/.exec(s.maskImage)?.[1];
         const moved = new DOMMatrix(s.transform === "none" ? "" : s.transform);
         return {
           box: { x: f.x + left + moved.e, y: f.y + scrollY + top + (f.height - height - top - bottom) / 2 + moved.f, width, height },
-          text: [s.alignSelf, s.justifySelf].join() === "center,start" ? (ICONS.find((i) => decodeURIComponent(s.maskImage).includes(i[0]))?.[2] ?? s.maskImage) : `${s.alignSelf}, ${s.justifySelf}`,
+          text: [s.alignSelf, s.justifySelf].join() === "center,start" ? (mask ? drawing(new DOMParser().parseFromString(decodeURIComponent(mask), "image/svg+xml").documentElement) : s.maskImage) : `${s.alignSelf}, ${s.justifySelf}`,
           look: null,
           words: 0,
           colors: { text: drawn(s.backgroundColor) },
@@ -443,14 +457,17 @@ function differences(classic, next) {
     }
     for (const k of ["x", "y", "width", "height"]) {
       const d = b.box[k] - a.box[k];
-      if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
+      if (Math.abs(d) > (a.near ?? NEAR)) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
     if (Math.abs(a.words - b.words) > NEAR) out.push(`${part}: words ${a.words.toFixed(1)} px tall in /admin/, ${b.words.toFixed(1)} in /console/`);
     if ((a.placeholder ?? "") !== (b.placeholder ?? "")) out.push(`${part}: the empty field shows "${a.placeholder}" in /admin/, "${b.placeholder}" in /console/`);
+    // The fold's chevron follows the browser's text in the new console and not in the classic one: a px or two, no more.
+    if (a.before?.look !== b.before?.look || ["width", "height"].some((k) => Math.abs((a.before?.[k] ?? 0) - (b.before?.[k] ?? 0)) > NEAR))
+      out.push(`${part}: before its words ${JSON.stringify(a.before)} in /admin/, ${JSON.stringify(b.before)} in /console/`);
     if (a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
     if (JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
     if (Math.abs(a.corner - b.corner) > 0.5) out.push(`${part}: corners of ${a.corner} px in /admin/, ${b.corner} px in /console/`);
-    for (const k of ["text", "surface", "edge", "opacity"]) {
+    for (const k of ["text", "surface", "edge", "before", "opacity"]) {
       const [x, y] = [a.colors[k], b.colors[k]];
       if (x && y && x.some((v, i) => Math.abs(v - y[i]) > 3)) out.push(`${part}: ${k} ${x} in /admin/, ${y} in /console/`);
     }
