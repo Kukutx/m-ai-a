@@ -183,7 +183,7 @@ test("the name and the menu are read over anything: 4.5:1 over black and over wh
           // Its ground without the text and the icons.
           const style = await page.addStyleTag({ content: ".tip,.row-menu,.row-menu *{color:transparent!important;stroke:transparent!important;outline-color:transparent!important}.row-menu-item{background:none!important}" });
           const r = await box.boundingBox();
-          const ground = await blank.evaluate((png) => average(png), (await page.screenshot({ clip: { x: r.x + 4, y: r.y + r.height / 2 - 6, width: r.width - 8, height: 12 } })).toString("base64"));
+          const ground = await blank.evaluate((png) => globalThis.average(png), (await page.screenshot({ clip: { x: r.x + 4, y: r.y + r.height / 2 - 6, width: r.width - 8, height: 12 } })).toString("base64"));
           await style.evaluate((el) => el.remove());
           for (const t of texts) {
             seen++;
