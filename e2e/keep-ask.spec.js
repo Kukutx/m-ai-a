@@ -367,11 +367,14 @@ for (const choice of ["No", "Sì, conserva"])
     try {
       const current = await w.admin("GET", `/widgets/${wid}`);
       await w.admin("PATCH", `/widgets/${wid}`, { features: { ...current.features, ...ASK } });
-      const { panel, person } = await openHandoffChat(page, wid);
+      // Outside the hours: open only in three days; a request is taken all the same.
+      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      await w.admin("PUT", "/operator-hours", { hours: { timeZone: "UTC", weekly: {}, exceptions: [{ date: day, ranges: [{ from: "09:00", to: "10:00" }] }], outsideHours: "message" } });
+      const panel = await openChat(page, wid);
       await ask(panel, FIRST);
       const waiting = await conversation(page, wid);
-      await person.click();
-      await panel.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+      await panel.locator('button[aria-label^="Parla con un operatore"]').click();
+      await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
       await expect(panel.locator(".ga-wait")).toContainText("Richiesta lasciata al team");
 
       await closeButton(panel).click();
@@ -389,9 +392,10 @@ for (const choice of ["No", "Sì, conserva"])
       await w.admin("POST", `/conversations/${waiting}/assign`, { displayName: "Maria Rossi" });
       await w.admin("POST", `/conversations/${waiting}/reply`, { content: "Buongiorno, la aiuto io." });
       if (choice === "No") await tab.getByRole("button", { name: /^Assistente virtuale/ }).click();
-      else await openHandoffChat(tab, wid);
+      else await openChat(tab, wid);
       await expect(tab.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
     } finally {
+      await w.admin("PUT", "/operator-hours", { hours: null });
       await w.remove();
     }
   });
