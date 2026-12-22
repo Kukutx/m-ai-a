@@ -273,11 +273,12 @@ test("Knowledge: a row keeps every action on one line on a narrower screen, as i
     for (const width of [1024, 768]) {
       await page.setViewportSize({ width, height: 1024 });
       const actions = shownPage(page).locator("tr", { hasText: name }).locator("td.row");
-      // Every action as an icon named by its word (lib/ui.js rowAction, 1.0.56), Delete behind «⋯».
-      await expect(actions.locator(".btn:visible")).toHaveCount(4);
-      for (const word of ["Documents", "Upload files", "Edit"]) await expect(actions.getByRole("button", { name: word, exact: true })).toBeVisible();
+      // In a narrow card (a tablet): the main action and Edit as icons named by their word (lib/ui.js rowAction,
+      // 1.0.56), «⋯» with Upload files and Delete.
+      await expect(actions.locator(".btn:visible")).toHaveCount(3);
+      for (const word of ["Documents", "Edit"]) await expect(actions.getByRole("button", { name: word, exact: true })).toBeVisible();
       await actions.getByRole("button", { name: /^More actions/ }).click();
-      await expect(page.getByRole("menuitem")).toHaveText(["Delete"]);
+      await expect(page.getByRole("menuitem")).toHaveText(["Upload files", "Delete"]);
       await page.keyboard.press("Escape");
       // One line.
       const tops = await actions.locator(".btn:visible").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
