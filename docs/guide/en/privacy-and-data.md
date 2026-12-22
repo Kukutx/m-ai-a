@@ -91,6 +91,8 @@ Only if technical support has configured them:
 
 **Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 
+**Answers read aloud** (a widget setting, on by default with the Institutional style): the answer is read by a voice installed on the visitor's device; the widget sends it nowhere, and where the device has only online voices no button shows. The text size a visitor chooses in the chat's menu is kept in their browser with the widget's other data.
+
 To see which model provider answers: **AI models** in the console, section **Model order**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
 
 ## Retention
@@ -114,7 +116,7 @@ Expired data is deleted permanently by a job that runs every hour; it is not hid
 | Request | How |
 | --- | --- |
 | **Access, portability** (GDPR Art. 15, 20) | Technical support exports the person's conversations in a machine-readable file through the admin interface (`GET /v1/admin/conversations/export?subjectId=…`), each with when and which version of the privacy notice the person confirmed having read, and what the assistant remembers (`GET /v1/admin/subjects/{id}/memories`). The console offers only an export of all conversations of the last 30 days. Signed-in users can see their memory in the chat themselves |
-| **Erasure** (Art. 17) | **Settings → Erase a visitor's data**: deletes all the person's conversations, attachments and memory in one step. Visitors can also delete a conversation themselves in the chat, and signed-in users can erase their memory |
+| **Erasure** (Art. 17) | **Settings → Erase a visitor's data**: deletes all the person's conversations, attachments and memory in one step. Visitors can also delete a conversation themselves in the chat, and signed-in users can erase their memory. On a messaging channel (WhatsApp, Telegram…) the person can ask in the chat for a copy of their conversations of the last 30 days and erase them, once **Copy and erasure by chat command** is switched on in the channel's settings (off by default): this erases that chat's data only |
 | **Rectification** (Art. 16) | Users correct a remembered fact by telling the assistant, or delete it. The conversation history is a record and is not edited |
 | **Objection, restriction** (Art. 21, 18) | Erase the data; for signed-in users, the site can stop identifying them |
 
