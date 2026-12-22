@@ -20,7 +20,7 @@ const WORDS: Record<Failed, readonly [title: string, text: string]> = {
   ],
   "sign-out": [
     msg("You are still signed in on this browser"),
-    msg("The sign-out did not reach the server. Check the connection and try again before you leave this computer."),
+    msg("The sign-out did not reach the server. Check the connection and try again before you leave this device."),
   ],
 };
 
