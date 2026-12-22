@@ -3,7 +3,9 @@
 // the name column takes the rest, so a wide screen does not spread a few columns across it, and no table scrolls
 // sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations' and Settings' tables.
 // A table of short names is as wide as its content, with the room after its card, so a name stays near its values on
-// a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width.
+// a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width, its spare room
+// shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit under the
+// name (1.0.56).
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -82,6 +84,8 @@ for (const [width, height, text] of [
   [2576, 1354, 1],
   [1920, 1080, 1],
   [1366, 768, 1],
+  [1093, 614, 1],
+  [1024, 768, 1],
   [768, 1024, 1],
   [1366, 768, 1.25],
 ]) {
@@ -99,7 +103,8 @@ for (const [width, height, text] of [
       tables += seen.tables;
       out.push(...seen.out.map((x) => `${id}: ${x}`));
     }
-    expect(tables, "tables were measured").toBeGreaterThan(0);
+    // The three pages' lists are tables at each of these widths, never tall cards.
+    expect(tables, "tables were measured").toBeGreaterThan(2);
     expect(out).toEqual([]);
   });
 }
@@ -154,6 +159,8 @@ for (const [width, height] of [
     for (const t of await spread(page)) {
       seen++;
       if (t.share < 0.98) wrong.push(`conversations «${t.name}»: ${Math.round(t.share * 100)} % of the width`);
+      // A title and its values read as one line: the room after the longest title is no more than after another column.
+      if (t.gap > 480) wrong.push(`conversations «${t.name}»: ${t.gap} px between a title and its first value`);
     }
     expect(wrong).toEqual([]);
     expect(seen, "tables were measured").toBeGreaterThan(1);
