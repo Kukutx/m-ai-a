@@ -78,15 +78,16 @@ svg.icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-w
 .account>.who{padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer;list-style:none}
 .account>.who::-webkit-details-marker{display:none}
 .account>.who:hover,.account[open]>.who{background:var(--hover)}
-.account>.who .icon{margin-left:auto;color:var(--muted);transition:transform .15s}
+.account>.who .icon{color:var(--muted);transition:transform .15s}
 .account[open]>.who .icon{transform:rotate(180deg)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;text-transform:uppercase}
-.who-text{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;line-height:1.3}
+/* The name with the arrow at its end; under them, as wide as both, the role with the state and the organization. */
+.who-text{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;min-width:0;line-height:1.3}
 /* A long name, e-mail or role goes on to the next line: the card grows, nothing is cut. */
 .who .name{font-weight:600;overflow-wrap:anywhere}
 /* Signed in with a key: a key in the circle, not a letter. */
-.who .avatar .icon,.account[open] .who .avatar .icon{margin:0;color:inherit;transform:none}
-.who .role{font-size:.75rem;color:var(--muted)}
+.who .avatar .icon,.account[open] .who .avatar .icon{color:inherit;transform:none}
+.who-text .role,.who-text .place{grid-column:1/-1;font-size:.75rem;color:var(--muted)}
 .account-menu{position:absolute;left:var(--space-2);right:var(--space-2);bottom:calc(100% + 4px);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);padding:var(--space-3);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .account-menu label{font-size:.75rem;color:var(--muted)}
 .account-menu select{font-size:.8125rem;padding:5px 8px;min-width:0}

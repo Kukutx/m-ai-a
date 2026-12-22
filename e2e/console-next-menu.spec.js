@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, CLASSIC, entryPlaces, expectCardWhole, expectOnePiece, expectReachesCard, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectOnePiece, expectReachesCard, expectSameCardAway, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -64,6 +64,15 @@ for (const frame of [true, false]) {
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, APP);
+  });
+}
+
+for (const [role, name] of [["agent", "Operatore"], ["admin", "Amministratore"], ["owner", "Proprietario"]]) {
+  test(`${name}: switching to away and back never changes the account card's height`, async ({ page, request }) => {
+    await setFrame(request, false);
+    const set = await asPersonAnswering(page, APP, role);
+    await signIn(page);
+    await expectSameCardAway(page, APP, { role: name, set });
   });
 }
 

@@ -274,8 +274,12 @@ function render(error) {
             // The card grows with a long name or role; its tip has the e-mail beside a person's name.
             { class: "who", title: `${!isKey && me.email && me.email !== who ? `${who} · ${me.email}` : who}\n${roleLine}` },
             isKey ? h("span", { class: "avatar" }, icon("key")) : h("span", { class: "avatar", text: who.trim().charAt(0) || "?" }),
-            h("span", { class: "who-text" }, h("span", { class: "name", text: who }), h("span", { class: "role", dir: "auto", text: roleLine }), me.type === "user" ? awayMark() : null),
-            icon("chevron"),
+            // The state for visitors («Away») is said on the role's line and the organization has its own, so the card is
+            // as tall in both states.
+            h("span", { class: "who-text" },
+              h("span", { class: "name", text: who }), icon("chevron"),
+              h("span", { class: "role", dir: "auto" }, role, me.type === "user" ? awayMark() : null),
+              org ? h("span", { class: "place", dir: "auto", text: org }) : null),
           ),
           h(
             "div",

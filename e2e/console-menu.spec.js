@@ -2,7 +2,7 @@
 // it, then stays, down to the window's bottom, with the frame on and off; nothing in it scrolls by itself unless the window
 // is shorter than the menu, and then the whole of it does. The account card grows with a long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, expectCardWhole, expectOnePiece, expectReachesCard, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
+import { CLASSIC, asPersonAnswering, expectCardWhole, expectOnePiece, expectReachesCard, expectSameCardAway, expectScrollsWhole, expectStill, longPage } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -64,6 +64,15 @@ for (const frame of [true, false]) {
     }
     await page.setViewportSize({ width: 1093, height: 614 });
     await expectScrollsWhole(page, CLASSIC);
+  });
+}
+
+for (const [role, name] of [["agent", "Operatore"], ["admin", "Amministratore"], ["owner", "Proprietario"]]) {
+  test(`${name}: switching to away and back never changes the account card's height`, async ({ page, request }) => {
+    await setFrame(request, false);
+    const set = await asPersonAnswering(page, CLASSIC, role);
+    await signIn(page);
+    await expectSameCardAway(page, CLASSIC, { role: name, set });
   });
 }
 

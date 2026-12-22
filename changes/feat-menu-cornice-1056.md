@@ -2,6 +2,7 @@
 - **The side menu moves as one piece, in both consoles.** The pages, Help and the account card follow one another; nothing is held over the entries any more. Beside a long page the menu reaches the window's bottom, with the installation's frame on or off: no empty strip under the account card. Only in a window shorter than the menu does the menu scroll by itself, all of it.
 - **One menu in both consoles.** The new console's menu has the classic one's rows, gaps, text sizes and account card, so the same page is in the same place; with the frame on, a window 780 px high shows all of it. The two consoles use the same kind of icon for the same page: the classic one takes a new icon for Assistants, Audit log and Settings, the new one for Overview, Conversations, Insights, AI models, Knowledge, Quality tests, Widgets and Webhooks.
 - **The account card shows the whole name, role and organization.** It grows with them instead of cutting them, in both consoles. In the new console it names the organization too, and for a sign-in with an admin key the key's name.
+- **Away, on the role's line.** While a person is away the account card says so after their role («Agent · Away»), in the new console too, and the organization has a line of its own: switching between available and away no longer changes the card's height, so the menu above it stays still.
 - **New console: an entry whose page is not there yet opens the classic console's page at once**, with a small sign beside it, instead of a page that says where to go. A page that is built takes its entry over by itself (`apps/console/README.md`). On the browser's own session, which both consoles share, the classic menu has «New console» beside Help: the way back.
 
 ### Fixes
@@ -12,4 +13,4 @@
 
 ### Modifiche
 - **Menu laterale più comodo.** Le voci del menu, «Aiuto» e il riquadro dell'account scorrono insieme alla pagina, senza parti fisse e senza spazi vuoti in fondo.
-- **Riquadro dell'account.** Mostra per intero nome, ruolo e organizzazione, anche quando sono lunghi.
+- **Riquadro dell'account.** Mostra per intero nome, ruolo e organizzazione, anche quando sono lunghi. «Assente» compare accanto al ruolo.

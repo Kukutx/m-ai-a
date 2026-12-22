@@ -38,6 +38,7 @@ import { useSession } from "../session/session";
 import { BrandMark } from "../signin/AuthLayout";
 import { SupportBanner } from "../platform/SupportBanner";
 import { AccountCard, AccountDetails } from "./AccountCard";
+import { useAway } from "./presence";
 import { MenuPages } from "./menu";
 import { PrefsItems } from "./PrefsMenu";
 import { SupportLine } from "./SupportLine";
@@ -181,6 +182,7 @@ function AccountMenu({ me }: { me: Me }) {
   // Signing out drops what a page's form holds: it asks first, as leaving the page does.
   const leaveCheck = useLeaveCheck();
   const { isMobile, setOpenMobile } = useSidebar();
+  const away = useAway();
   const key = me.type === "api_key";
   // A key shows its name, and that it is one beside its role, as in the classic console.
   const label = (key ? me.name : (me.name ?? me.email)) || (key ? t("Admin key") : "");
@@ -193,7 +195,7 @@ function AccountMenu({ me }: { me: Me }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <AccountCard name={label} role={role} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
+            <AccountCard name={label} role={role} state={away ? t("Away") : null} place={place} icon={key ? <KeyRound className="size-4" aria-hidden="true" /> : undefined} />
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end" sideOffset={8} className="w-64">
             <DropdownMenuLabel>

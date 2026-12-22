@@ -3,11 +3,13 @@
 import { expect } from "./helpers.js";
 
 /** Where the parts are, in each console. */
-export const CLASSIC = { side: ".side", entries: ".side .nav .nav-item", card: ".side .account > .who", box: "#app > .layout", main: "main" };
+export const CLASSIC = { side: ".side", entries: ".side .nav .nav-item", card: ".side .account > .who", role: ".side .who .role", lang: "m-ai-a-admin-lang", box: "#app > .layout", main: "main" };
 export const APP = {
   side: '[data-slot="sidebar-inner"]',
   entries: '[data-slot="sidebar-container"] nav a',
-  card: '[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"]',
+  card: '[data-slot="sidebar-footer"] button',
+  role: '[data-slot="sidebar-footer"] button [dir="auto"] >> nth=0',
+  lang: "m-ai-a-console-lang",
   box: ".cf-box",
   main: "main",
 };
@@ -155,6 +157,41 @@ export async function expectCardWhole(page, where, { label }) {
   expect(seen.short.height, label).toBeLessThan(54);
   expect(seen.long.cut, label).toEqual([]);
   expect(seen.long.height, label).toBeGreaterThan(seen.short.height + 10);
+}
+
+/** Before the sign-in: the console is a person's who answers requests, in Italian. `set(away)`: their state, changed elsewhere. */
+export async function asPersonAnswering(page, where, role) {
+  let away = false;
+  await page.addInitScript((k) => localStorage.setItem(k, "it"), where.lang);
+  await page.route("**/v1/admin/me", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), type: "user", name: "Anna Example", email: "anna@example.com", role, tenantName: "Comune di Esempio", tenantNameFromSetup: false } });
+  });
+  await page.route("**/v1/admin/me/presence", (route) => route.fulfill({ json: { answers: true, away, awaySince: away ? "2026-01-01T09:00:00.000Z" : null } }));
+  return async (value) => {
+    away = value;
+    // The page seen again: the state is read again.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  };
+}
+
+/** The account card says «Away» on the role's line: it is as tall as before, and the menu's entries stay where they were. */
+export async function expectSameCardAway(page, where, { role, set }) {
+  const read = () =>
+    page.evaluate((at) => {
+      const [card, side, last] = [document.querySelector(at.card), document.querySelector(at.side), [...document.querySelectorAll(at.entries)].at(-1)];
+      return { card: card.getBoundingClientRect().height, needs: side.scrollHeight, last: last.getBoundingClientRect().bottom, place: card.textContent.includes("Comune di Esempio") };
+    }, where);
+  for (const [width, height] of [[1526, 780], [1366, 768], [2061, 1030]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(where.role)).toHaveText(role);
+    const available = await read();
+    expect(available.place).toBe(true);
+    await set(true);
+    await expect(page.locator(where.role)).toHaveText(`${role} · Assente`);
+    expect(await read(), `${width}x${height}, ${role}`).toEqual(available);
+    await set(false);
+  }
 }
 
 /** The entries' names, and where each starts below the first, in whole pixels. */
