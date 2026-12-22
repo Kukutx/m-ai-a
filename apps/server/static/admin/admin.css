@@ -914,6 +914,10 @@ details.fold.box{border:1px solid var(--border);border-radius:var(--radius-contr
    person on a channel, else signed in or anonymous (the long id only on wider screens). */
 table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
 .cv-count-words,.cv-when-short{display:none}
+/* As tall with a state beside the title as without one, so the rows are one height. */
+.cv-title{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-bottom:2px}
+.cv-title>*{min-width:0}
+@media (min-width:601px){.cv-title{min-height:calc(1.05rem + 4px)}}
 @media (max-width:600px){
   table.stacked.cv-list>tbody>tr:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(0,max-content) max-content max-content minmax(0,1fr);align-items:baseline;padding:10px 0}
   table.stacked.cv-list>tbody>tr>td{padding:0}

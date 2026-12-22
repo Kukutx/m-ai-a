@@ -373,6 +373,29 @@ test("an assistant with many sources stays a row: two names and how many more, w
   await expect(cell("Three sources")).toHaveText(names.slice(0, 3).join(", "));
 });
 
+test("a conversation's state stands on the line of its title, and the rows with and without one are one height", async ({ page }) => {
+  await page.route(/\/v1\/admin\/conversations(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const at = new Date().toISOString();
+    const row = (id, more) => ({ ...(json.items?.[0] ?? {}), id, title: `Good morning ${id}`, messageCount: 2, createdAt: at, updatedAt: at, lastMessageAt: at, subjectId: `anon:${id}`, subjectKind: "anonymous", channel: null, handoffRequestedAt: null, handoffEnded: null, ...more });
+    await route.fulfill({ response, json: { ...json, items: [row("conv_made_1"), row("conv_made_2", { handoffRequestedAt: at, handoffEnded: "resolved" })] } });
+  });
+  await page.setViewportSize({ width: 1526, height: 790 });
+  await signIn(page);
+  await openPage(page, "conversations");
+  const rows = page.locator("section.page:not(.pending) tbody tr");
+  await expect(rows).toHaveCount(2);
+  const at = await rows.nth(1).evaluate((tr) => {
+    const [title, state] = [tr.querySelector(".cell-btn"), tr.querySelector("td .badge")].map((el) => el.getBoundingClientRect());
+    return { line: title.top + title.height / 2 - state.top - state.height / 2, gap: state.left - title.right };
+  });
+  expect(Math.abs(at.line), JSON.stringify(at)).toBeLessThan(1.1);
+  expect(at.gap, JSON.stringify(at)).toBeGreaterThan(5);
+  const [plain, stated] = await rows.evaluateAll((all) => all.map((tr) => tr.getBoundingClientRect().height));
+  expect(Math.abs(plain - stated)).toBeLessThan(0.6);
+});
+
 test("with a text twice as large no name of a figure is cut", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
