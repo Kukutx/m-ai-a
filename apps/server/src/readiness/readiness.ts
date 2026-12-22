@@ -344,6 +344,7 @@ function contextOf(
   const shown = publicTextsOf(a, w);
   const notice = shown.assistant.disclaimer;
   const disclaimers = Object.fromEntries(Object.entries(shown.texts).flatMap(([l, v]) => (v.disclaimer && v.disclaimer.trim() !== (notice?.trim() ?? "") ? [[l, v.disclaimer]] : [])));
+  const noticeOff = w.theme.aiNotice === "off";
   const lists = suggestionLists(shown, x.suggested.checks, x.suggested.items);
   // A language has suggested questions when its list shows some while a model answers.
   const suggests = (language: string) => lists.some((l) => l.language === language && l.model.length > 0);
@@ -372,6 +373,7 @@ function contextOf(
         ...(w.features.keep && w.features.storage === "session" ? { keep: w.features.keepDays ?? KEEP_DAYS_DEFAULT } : {}),
       },
       access: w.access,
+      ...(noticeOff ? { noticeOff: true as const } : {}),
       paused: pausedOf(w),
     },
     assistant: {
@@ -379,6 +381,10 @@ function contextOf(
       modelAlias: a.model_alias,
       disclaimer: notice,
       disclaimers,
+      // The main one, then each language's own where it has one (the others show the main one).
+      ...(noticeOff
+        ? { greetings: { [shown.mainLocale]: shown.assistant.greeting, ...Object.fromEntries(Object.entries(shown.texts).flatMap(([l, v]) => (v.greeting ? [[l, v.greeting]] : []))) } }
+        : {}),
       sourceIds: a.source_ids,
       groundedOnly: a.grounded_only,
       handoff: { enabled: a.handoff.enabled, url: a.handoff.url },

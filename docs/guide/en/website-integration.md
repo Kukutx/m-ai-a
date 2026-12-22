@@ -184,7 +184,7 @@ Test first on a test or staging site whose address is in **Allowed websites**, t
 1. The button appears on the pages where it should, and nowhere else.
 2. A question gets an answer that appears word by word, with numbered sources that open the right pages.
 3. **Talk to a person** (if enabled) shows the message, and the request appears in the console **Inbox**.
-4. The privacy notice link at the bottom of the chat opens your notice.
+4. The privacy notice link in the chat opens your notice.
 5. The site's layout does not change: menus, footer, cookie banner and other floating buttons are all usable and not covered.
 6. On a phone: the chat opens full screen, and the phone's **Back** button closes it.
 7. With the keyboard alone: Tab reaches the button, Enter opens it, Esc closes it. At 200% zoom it is still usable.

@@ -19,7 +19,7 @@ export interface TranscriptOf {
   name: string;
   /** The site the conversation is on (its host). */
   site: string;
-  /** The widget's AI notice (its disclaimer), as shown under the input; none: left out. */
+  /** The widget's AI notice: the assistant's `disclaimer`, else the widget's own (1.0.56); none: left out. */
   notice?: string | null | undefined;
   /** The answers' sources and their markers, as the screen shows them: not where the widget hides them (features.sources off). */
   sources?: boolean;
@@ -138,7 +138,7 @@ export function downloadTranscript(env: Pick<Env, "t" | "lang" | "cfg">, message
   const now = new Date();
   const assistant = env.cfg?.assistant;
   const sources = env.cfg?.features.sources !== false;
-  const text = transcriptText({ t: env.t, lang: env.lang, name: assistant?.name ?? "", notice: assistant?.disclaimer, site: location.host, messages, now, sources });
+  const text = transcriptText({ t: env.t, lang: env.lang, name: assistant?.name ?? "", notice: assistant?.disclaimer || env.t.disclaimerDefault, site: location.host, messages, now, sources });
   saveTranscript(text, transcriptName(env.t, now), where);
 }
 

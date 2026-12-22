@@ -94,9 +94,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   async function savedTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
-    // not set it serves the config it served before.
-    const { welcomeStyle, ...saved } = themeOf(widget);
-    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    // not set it serves the config it served before. So is the AI notice under the input box (`always`, 1.0.56).
+    const { welcomeStyle, aiNotice, ...saved } = themeOf(widget);
+    const shown = withoutFontDefaults({ ...saved, ...(welcomeStyle === "hero" ? { welcomeStyle } : {}), ...(aiNotice === "always" ? {} : { aiNotice }) });
     const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
@@ -192,7 +192,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: shownNotice(local.assistant.disclaimer, local.mainLocale),
+          disclaimer: shownNotice(local.assistant.disclaimer),
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,

@@ -38,7 +38,7 @@ export default {
   searchOne: "1 zadetek",
   contactEmailInvalid: "Preverite e-poštni naslov.",
   contactPhoneInvalid: "Preverite telefonsko številko.",
-  disclaimerShort: "Odgovori UI: preverite jih",
+  disclaimerShort: "UI se lahko zmoti",
   retry: "Poskusi znova",
   thinking: "Pripravljam odgovor …",
   searching: "Iščem po virih …",

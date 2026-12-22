@@ -184,7 +184,7 @@ Prova prima su un sito di prova o di collaudo il cui indirizzo sia tra i **Siti 
 1. Il pulsante compare nelle pagine previste e solo lì.
 2. Una domanda riceve una risposta che appare parola per parola, con fonti numerate che aprono le pagine giuste.
 3. **Parla con un operatore** (se attivo) mostra il messaggio e la richiesta compare nella console, in **Richieste all'operatore**.
-4. Il link all'informativa privacy in fondo alla chat apre la vostra informativa.
+4. Il link all'informativa privacy nella chat apre la vostra informativa.
 5. L'impaginazione del sito non cambia: menu, piè di pagina, banner dei cookie e altri pulsanti fluttuanti restano utilizzabili e non vengono coperti.
 6. Da smartphone: la chat si apre a tutto schermo e il tasto **Indietro** del telefono la chiude.
 7. Con la sola tastiera: Tab raggiunge il pulsante, Invio lo apre, Esc lo chiude. Con lo zoom al 200% resta utilizzabile.

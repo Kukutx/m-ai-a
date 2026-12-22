@@ -498,11 +498,12 @@ export function pausedOf(r: WidgetRow): Widget["paused"] {
 /**
  * The saved theme with how an empty chat starts (1.0.50): `welcomeStyle` as saved; absent (saved before 1.0.50, or
  * without it), `hero` for a widget with a welcome picture, so it keeps the start screen with its picture, else `bubble`,
- * the new default. The one place for it: the admin API (the console) and the public config (the widget) both serve it.
+ * the new default. Where the AI notice shows (1.0.56): absent (saved before it), `always`, under the input box, where that
+ * widget has always shown it. The one place for both: the admin API (the console) and the public config (the widget) serve them.
  */
 export function themeOf(r: Pick<WidgetRow, "theme">): Widget["theme"] {
   const t = r.theme;
-  return t.welcomeStyle ? t : { ...t, welcomeStyle: t.welcomeImageUrl ? "hero" : "bubble" };
+  return { ...t, welcomeStyle: t.welcomeStyle ?? (t.welcomeImageUrl ? "hero" : "bubble"), aiNotice: t.aiNotice ?? "always" };
 }
 
 /** `key` reads the identity secret, to say when it cannot be read. */
@@ -1065,7 +1066,8 @@ export async function getWidget(sql: Tx, tenantId: string, id: string): Promise<
 
 /**
  * A channel widget (1.0.52) starts paused, by `by`: its pause is the channel's switch, and a channel is off until
- * someone switches it on (resume) once it is connected.
+ * someone switches it on (resume) once it is connected. A new widget shows the AI notice at the start of the conversation
+ * (`theme.aiNotice`, 1.0.56), unless `input` says where: written with it, as an absent one means a widget of before.
  */
 export async function createWidget(
   sql: Tx,
@@ -1082,7 +1084,7 @@ export async function createWidget(
                          features, daily_token_budget, identity_secret, access, sign_in_url, sign_in_message, texts,
                          answer_languages, source_language_note, paused_at, paused_by, pause_mode)
     VALUES (${id}, ${tenantId}, ${channel ? "channel" : "website"}, ${input.assistantId}, ${input.name}, ${input.allowedOrigins},
-            ${sql.json(input.theme)}, ${input.defaultLocale}, ${sql.json(input.features)},
+            ${sql.json({ ...input.theme, aiNotice: input.theme.aiNotice ?? "start" })}, ${input.defaultLocale}, ${sql.json(input.features)},
             ${input.dailyTokenBudget}, ${encryptedSecret}, ${input.access}, ${input.signInUrl}, ${input.signInMessage},
             ${sql.json(withoutEmpty(input.texts ?? {}) as never)}, ${answer.list}, ${answer.note},
             ${channel ? sql`now()` : null}, ${channel ? by : null}, ${channel ? "notice" : null})

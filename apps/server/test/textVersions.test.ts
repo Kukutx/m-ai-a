@@ -99,16 +99,15 @@ describe("the public config's texts per language", () => {
     expect(texts({ locale: "ru" }).languages).toEqual({ ru: { name: "Русский", quotesNotice: expect.any(String) } });
   });
 
-  it("leaves out an AI notice the product wrote in another language, so the widget shows its own (1.0.54)", () => {
-    const en = LANGUAGE_FILES.en.seed.disclaimer;
-    expect(shownNotice(en, "it")).toBeNull();
-    expect(shownNotice(` ${LANGUAGE_FILES.en.newAssistant.disclaimer} `, "it-IT")).toBeNull();
-    expect(shownNotice(en, "en")).toBe(en);
-    expect(shownNotice(en, "en-GB")).toBe(en);
-    expect(shownNotice(LANGUAGE_FILES.it.newAssistant.disclaimer, "it")).toBe(LANGUAGE_FILES.it.newAssistant.disclaimer);
-    // The team's own words stay as written, in any language.
-    expect(shownNotice("Answers by AI: check them on the official site.", "it")).toBe("Answers by AI: check them on the official site.");
-    expect(shownNotice(null, "it")).toBeNull();
+  it("leaves out an AI notice the product wrote, in any language, so the widget shows its own: in the visitor's language (1.0.54), in one short line (1.0.56)", () => {
+    for (const file of Object.values(LANGUAGE_FILES)) {
+      expect(shownNotice(file.seed.disclaimer)).toBeNull();
+      expect(shownNotice(` ${file.newAssistant.disclaimer} `)).toBeNull();
+    }
+    // The team's own words stay as written.
+    expect(shownNotice("Answers by AI: check them on the official site.")).toBe("Answers by AI: check them on the official site.");
+    expect(shownNotice(`${LANGUAGE_FILES.it.seed.disclaimer} Per informazioni: URP.`)).toBe(`${LANGUAGE_FILES.it.seed.disclaimer} Per informazioni: URP.`);
+    expect(shownNotice(null)).toBeNull();
   });
 
   it("gives the product's earlier Italian texts, saved unchanged, in their current wording, and keeps the team's own (1.0.55)", () => {

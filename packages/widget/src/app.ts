@@ -12,6 +12,7 @@
  *   views/paused.ts                     paused screen (the widget is paused)
  */
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
+import { noticeUnder } from "./ai-notice.js";
 import { ApiError, Client, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
 import { MessageView } from "./chat/message-view.js";
@@ -159,6 +160,8 @@ class App {
 
   // Built on first open
   private composer!: Composer;
+  /** The privacy notice in the menu, while its link is not under the input box (1.0.56). */
+  private privacyItem!: HTMLAnchorElement;
   /** The acknowledgement of the privacy notice above the input box. */
   private ack!: PrivacyAck;
   /** What the visitor tried to do when the privacy notice was asked for (their question), done once acknowledged. */
@@ -1050,7 +1053,8 @@ class App {
     this.langGroup = h("div", { class: "ga-menu-group", role: "group", hidden: true });
     this.downloadBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.download, hidden: true }, h("span"));
     this.clearBtn = h("button", { class: "ga-menu-item", type: "button", role: "menuitem", tabindex: "-1", html: I.trash, hidden: true }, h("span"));
-    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.langGroup);
+    this.privacyItem = h("a", { class: "ga-menu-item", role: "menuitem", tabindex: "-1", target: "_blank", rel: "noopener noreferrer", html: I.info }, h("span"));
+    this.menu = h("div", { class: "ga-menu", role: "menu", id: "ga-menu", hidden: true }, this.newBtn, this.historyBtn, this.downloadBtn, this.keepBtn, this.clearBtn, this.privacyItem, this.langGroup);
     this.menuBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.more, "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "ga-menu" });
     this.expandBtn = h("button", { class: "ga-icon-btn ga-expand", type: "button", html: I.expand });
     const closeBtn = (this.closeBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.close }));
@@ -1254,6 +1258,7 @@ class App {
       this.closeMenu(false);
       this.confirmClear();
     });
+    this.privacyItem.addEventListener("click", () => this.closeMenu(true));
     this.menuBtn.addEventListener("click", () => (this.menu.hidden ? this.openMenu() : this.closeMenu(true)));
     this.menuBtn.addEventListener("keydown", (e) => {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.menu.hidden) {
@@ -1563,6 +1568,11 @@ class App {
     this.newBtn.lastElementChild!.textContent = t.newChat;
     this.clearBtn.lastElementChild!.textContent = t.clearChat;
     this.downloadBtn.lastElementChild!.textContent = t.download;
+    const privacy = webUrl(env.cfg?.theme.privacyUrl);
+    this.privacyItem.hidden = !privacy || noticeUnder(env);
+    this.privacyItem.href = privacy ?? "";
+    this.privacyItem.lastElementChild!.textContent = t.privacy;
+    label(this.privacyItem, `${t.privacy} ${t.newTab}`);
     this.syncLanguages();
     label(this.menuBtn, t.moreActions);
     this.syncHandoff();

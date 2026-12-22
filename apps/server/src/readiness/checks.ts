@@ -193,6 +193,8 @@ export interface ReadinessContext {
     };
     /** `everyone`, or `signed-in` (the site sends who the visitor is). */
     access: string;
+    /** The chat does not show the AI notice (`theme.aiNotice` off, 1.0.56); present only while it is off. */
+    noticeOff?: true;
     /** Paused since `at` (ISO) by `by`, with what visitors see; null while it runs (1.0.45). */
     paused: { at: string; by: string | null; mode: string } | null;
   };
@@ -206,6 +208,8 @@ export interface ReadinessContext {
     disclaimer: string | null;
     /** The notices the other languages the widget offers show instead, by language, where they differ from that one. */
     disclaimers: Readonly<Record<string, string>>;
+    /** The greeting of each language the widget shows, by language: read only while the AI notice is off. */
+    greetings?: Readonly<Record<string, string>>;
     sourceIds: string[];
     groundedOnly: boolean;
     handoff: { enabled: boolean; url: string | null };
@@ -337,6 +341,15 @@ const unmarkedNotices = (ctx: ReadinessContext) =>
     .sort()
     .map((language) => ({ language, text: ctx.assistant.disclaimers[language]!.trim() }))
     .filter((v) => v.text && !saysAi(v.text));
+
+/** With the AI notice off, the greetings that do not name AI, by language; null while the chat shows the notice. */
+const silentGreetings = (ctx: ReadinessContext) =>
+  ctx.widget.noticeOff && ctx.widget.kind !== "channel"
+    ? Object.entries(ctx.assistant.greetings ?? {})
+        .map(([language, text]) => ({ language, text: text.trim() }))
+        .filter((g) => !saysAi(g.text))
+        .sort((a, b) => (a.language < b.language ? -1 : 1))
+    : null;
 
 /** One finding about texts in other languages; an item lists them in `params.lines`, the first gives its reason. */
 interface LanguageLine {
@@ -564,10 +577,15 @@ export const CHECKS: CheckDef[] = [
     fixId: assistantId,
     // The texts a person read: the main notice and, only when there are some, those of other languages without the words.
     covers: (ctx) => {
+      const greetings = silentGreetings(ctx);
+      if (greetings) return { notice: "off", greetings };
       const versions = unmarkedNotices(ctx);
       return { text: ctx.assistant.disclaimer?.trim() ?? null, ...(versions.length ? { versions } : {}) };
     },
     evaluate: (ctx) => {
+      // Not shown (1.0.56): the greeting is where visitors read it, or another text of the site: a warning, never a block.
+      const greetings = silentGreetings(ctx);
+      if (greetings) return greetings.length ? todo("notice_off", { greetings }, { severity: "advice" }) : ok("greeting");
       const text = ctx.assistant.disclaimer?.trim();
       const versions = unmarkedNotices(ctx);
       if (text && !saysAi(text)) return todo("custom_text", { text, ...(versions.length ? { versions } : {}) });

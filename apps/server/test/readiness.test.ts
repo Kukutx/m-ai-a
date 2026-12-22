@@ -143,6 +143,20 @@ describe("readiness checks", () => {
     for (const t of ["Check important information.", "Paid support via email", "Stai parlando con un assistente automatico"]) expect(state(withText(t), "ai_disclosure")).toBe("todo:custom_text");
   });
 
+  it("AI notice not shown (theme.aiNotice off, 1.0.56): the greeting must say it, in every language shown; a warning, never a block", () => {
+    const off = (greetings: Record<string, string>, disclaimer: string | null = null) =>
+      ready({ widget: { ...ready().widget, noticeOff: true }, assistant: { ...ready().assistant, disclaimer, greetings } });
+    expect(state(off({ it: "Ciao! Sono l'assistente IA del Comune." }), "ai_disclosure")).toBe("ok:greeting");
+    expect(state(off({ it: "Ciao! Sono l'assistente IA del Comune.", en: "Hi! I am an AI assistant." }), "ai_disclosure")).toBe("ok:greeting");
+    // The notice nobody sees does not count, whatever it says.
+    const silent = item(off({ it: "Ciao! Come posso aiutarti?" }, "Risposte generate dall'intelligenza artificiale"), "ai_disclosure")!;
+    expect(silent).toMatchObject({ state: "todo", reason: "notice_off", severity: "advice", confirmable: true, params: { greetings: [{ language: "it", text: "Ciao! Come posso aiutarti?" }] } });
+    expect(item(off({ it: "Ciao! Sono l'assistente IA.", en: "Hi! How can I help?" }), "ai_disclosure")!.params).toEqual({ greetings: [{ language: "en", text: "Hi! How can I help?" }] });
+    expect(state(off({ it: "" }), "ai_disclosure")).toBe("todo:notice_off");
+    // A channel opens every conversation with the notice, whatever its widget's theme says.
+    expect(state(ready({ widget: { ...ready().widget, kind: "channel", noticeOff: true } }), "ai_disclosure")).toBe("ok:builtin");
+  });
+
   it("sources: none, failed, never synced, not needed", () => {
     const src = (status: string, at: Date | null) => [{ id: "s", name: "Sito", status, lastIngestedAt: at }];
     expect(state(ready({ sources: [] }), "sources")).toBe("todo:none");

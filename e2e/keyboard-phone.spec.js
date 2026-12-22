@@ -26,15 +26,33 @@ const fakeViewport = () => {
   };
 };
 
-test("with the keyboard open the message box stays in view, the header too, and the AI notice folds while writing", async ({ page }) => {
+/** Widgets with the AI notice always under the input box (theme.aiNotice, 1.0.56), as those saved before 1.0.56; removed after each test. */
+const made = [];
+const adminHeaders = () => ({ authorization: `Bearer ${seed().adminKey}` });
+async function noticeUnderBox(request) {
+  const headers = adminHeaders();
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers })).json();
+  const origin = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
+  const res = await request.post("/v1/admin/widgets", { headers, data: { name: "Notice under the box", assistantId: assistant.id, allowedOrigins: [origin], theme: { aiNotice: "always" } } });
+  expect(res.status(), await res.text()).toBe(201);
+  const { widget } = await res.json();
+  made.push(widget.id);
+  return widget;
+}
+test.afterEach(async ({ request }) => {
+  for (const id of made.splice(0)) await request.delete(`/v1/admin/widgets/${id}`, { headers: adminHeaders() });
+});
+
+test("with the keyboard open the message box stays in view, the header too, and the AI notice folds while writing", async ({ page, request }) => {
+  const widget = await noticeUnderBox(request);
   await page.addInitScript(fakeViewport);
-  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.goto(`/demo?widget=${widget.id}`);
   await page.getByRole("button", { name: "Virtual assistant" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
   const notice = panel.locator(".ga-disclaimer");
   const fold = panel.locator(".ga-notes-btn");
-  // At rest: the notice in full, no (i) button.
+  // At rest: the notice, no (i) button.
   await expect(notice).toBeVisible();
   await expect(fold).toBeHidden();
   const input = panel.getByRole("textbox").last();
@@ -62,15 +80,16 @@ test("with the keyboard open the message box stays in view, the header too, and 
   // The keyboard closed: the panel fills the screen again.
   await page.evaluate(([h]) => window.__keyboard(h, 0), [height]);
   await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(height);
-  // Out of the box: the notice back in full.
+  // Out of the box: the notice back.
   await panel.locator(".ga-header").click({ position: { x: 5, y: 5 } });
   await expect(notice).toBeVisible();
   await expect(fold).toBeHidden();
 });
 
-test("a window under 600 px high keeps the notice behind its button, and the button opens it", async ({ page }) => {
+test("a window under 600 px high keeps the notice behind its button, and the button opens the whole text", async ({ page, request }) => {
+  const widget = await noticeUnderBox(request);
   await page.setViewportSize({ width: 412, height: 560 });
-  await page.goto(`/demo?widget=${seed().widgetId}`);
+  await page.goto(`/demo?widget=${widget.id}`);
   await page.getByRole("button", { name: "Virtual assistant" }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
@@ -80,6 +99,8 @@ test("a window under 600 px high keeps the notice behind its button, and the but
   await fold.click();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator(".ga-disclaimer")).toBeVisible();
+  await expect(panel.locator(".ga-disclaimer-text")).toBeVisible();
+  await expect(panel.locator(".ga-disclaimer-short")).toBeHidden();
 });
 
 /** How far the conversation is from its end, in px. */

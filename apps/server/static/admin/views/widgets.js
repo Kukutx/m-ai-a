@@ -4,7 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
-import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
@@ -614,7 +614,7 @@ function privacyAckEditor(initial) {
         enabled,
         tx("Ask visitors to confirm they have read the privacy notice"),
         tx("Before their first question, visitors confirm they have read the privacy notice (not a consent)."),
-        tx("Also before a file or a request for a person. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes. Each conversation records whether it started with the confirmation; the moment a visitor gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
+        tx("Also before a file or a request for a person. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes. Each conversation records whether it started with the confirmation; the moment a visitor gives it in their browser is not stored on the server. It does not replace the AI notice. Needs the privacy notice address."),
       ),
       details,
     ),
@@ -1411,6 +1411,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
+    // Where the AI notice shows (1.0.56): a new widget starts as the API makes it, one saved before it has it under the box.
+    aiNotice: choice(
+      [
+        ["start", tx("At the start of the conversation")],
+        ["always", tx("Always, under the input box")],
+        ["off", tx("Not shown")],
+      ],
+      w ? (t.aiNotice ?? "always") : (t.aiNotice ?? "start"),
+    ),
     // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
     humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
     links: linksEditor(t.links ?? []),
@@ -1558,7 +1567,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
-  const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
+  const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked in the chat as \"Privacy notice\"."));
   const syncPrivacyNotice = () => {
     const needed = f.privacyAck.toggle.checked;
     privacyNotice.fmParts.name.textContent = f.privacyUrl.dataset.label = needed ? tx("Privacy notice") : tx("Privacy notice (optional)");
@@ -1566,6 +1575,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
+  // Not shown: what the site must then do, in place of where the notice's text is.
+  const aiNotice = narrow(field(tx("AI notice"), f.aiNotice));
+  const syncAiNotice = () =>
+    setHint(aiNotice, f.aiNotice.value === "off" ? tx("Visitors must still be told that they are talking to an AI, for example in the greeting.") : tx("The text is in the assistant, under “{0}”.", tx("Disclaimer")));
+  f.aiNotice.addEventListener("change", syncAiNotice);
+  syncAiNotice();
   // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
   // language field's, else the installation's); none is guessed when the installation's is unknown.
   const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => mainLanguage(f.locale.value, installationLanguage()));
@@ -1595,11 +1610,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
+    aiNotice,
     field(
       tx("Line while a person answers (optional)"),
       f.humanNotice,
       tx("Under the input box while someone from the team handles the conversation. Empty: the built-in line."),
-      tx("For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back."),
+      tx("For example which documents to send, or which office answers. The privacy notice link follows it. It goes away when the assistant answers again."),
     ),
     f.privacyAck.el,
     f.links.el,
@@ -1698,6 +1714,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             notice: textOrNull(f.notice),
             noticeUrl: textOrNull(f.noticeUrl),
             privacyUrl: textOrNull(f.privacyUrl),
+            aiNotice: f.aiNotice.value,
             humanNotice: textOrNull(f.humanNotice),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
