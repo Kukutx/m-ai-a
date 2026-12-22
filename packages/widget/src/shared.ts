@@ -184,7 +184,7 @@ export interface AppHandle {
   isOpen(): boolean;
 }
 
-export const DEFAULT_ACCENT = "#2563eb";
+export const DEFAULT_ACCENT = "#0b7f86";
 
 /**
  * The languages asked for, in this order everywhere (button, chat, dictation, session, questions) while the widget
