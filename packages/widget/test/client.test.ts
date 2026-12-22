@@ -116,6 +116,16 @@ describe("client storage", () => {
   });
 });
 
+describe("client config", () => {
+  it("asks the server for the design the page chose (1.0.55), else for the settings as before", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ widgetId: "wgt_1", theme: {}, features: {} }), { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    await new Client("https://a.example", "wgt_1", "it", undefined, "mascot").config();
+    await new Client("https://a.example", "wgt_1", "it").config();
+    expect(f.mock.calls.map(([u]) => String(u))).toEqual(["https://a.example/v1/widgets/wgt_1/config?preset=mascot", "https://a.example/v1/widgets/wgt_1/config"]);
+  });
+});
+
 describe("client access", () => {
   const session = (kind: string) => ({ token: "tok", expiresAt: new Date(Date.now() + 3600_000).toISOString(), subject: { id: "s", kind, name: null } });
   /** Config for signed-in users only; sessions answered as the server would. */

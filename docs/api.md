@@ -4,7 +4,7 @@ The complete, machine-readable description is served at `GET /openapi.json`. Thi
 
 ## Chat flow
 
-1. `GET /v1/widgets/{widgetId}/config`: public settings (name, greeting, suggestions, theme, `access`: `everyone` or `signed-in`, and `paused`: absent or `null` while the widget runs, `{ mode }` while it is [paused](#pausing-a-widget)). Cacheable.
+1. `GET /v1/widgets/{widgetId}/config`: public settings (name, greeting, suggestions, theme, `access`: `everyone` or `signed-in`, and `paused`: absent or `null` while the widget runs, `{ mode }` while it is [paused](#pausing-a-widget)). Cacheable. `?preset=<name>` (1.0.55): the design the page asks for (the loader's `data-preset`), whose parts the server adds to the theme (the `mascot` preset's pictures, button and start, [theming](theming.md#presets)); an unknown name is ignored.
 2. `POST /v1/sessions` with `{ widgetId, anonymousId }` or `{ widgetId, userToken }` returns `{ token, expiresAt, subject }`. Send the token as `Authorization: Bearer …` below.
 3. `POST /v1/conversations` returns a conversation.
 4. `POST /v1/conversations/{id}/runs` with `{ content, context?, attachmentIds?, idempotencyKey? }` returns `202 { run, userMessage }`. `content` may be empty when `attachmentIds` are sent (1.0.50): the message is stored without text and the model is asked to say briefly what the files are and how it can help.
