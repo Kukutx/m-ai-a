@@ -23,7 +23,7 @@ import { draftReply, DraftUnavailable } from "../../runs/draft.js";
 import { operatorName } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
-import { getTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
+import { heldTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
@@ -438,7 +438,8 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
         const waiting = (await tx`SELECT 1 FROM conversations WHERE id = ${conv.id} AND ${tx.unsafe(VISITOR_WAITING)}`).length > 0;
         if (!taken && !waiting) throw conflictBecause("this conversation has no open request to move", "not_open");
         if ((conv.team_id ?? null) === body.teamId) throw badRequest("the request is already in this group", { reason: "same_team" });
-        const team = body.teamId ? await getTeam(tx, conv.tenant_id, body.teamId) : null;
+        // Held until the move is written: a group deleted meanwhile is not there (404), never a server error.
+        const team = body.teamId ? await heldTeam(tx, conv.tenant_id, body.teamId) : null;
         if (body.teamId && !team) throw notFound("team");
         const [from] = conv.team_id ? await tx<{ id: string; name: string }[]>`SELECT id, name FROM teams WHERE tenant_id = ${conv.tenant_id} AND id = ${conv.team_id}` : [];
         // Handled by a person: it leaves them and waits again, from now, in the new group's queue (its place by the request's time).

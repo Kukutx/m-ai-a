@@ -2677,12 +2677,13 @@ describe("groups to write to (1.0.55)", () => {
           : path === CONTACT && method === "POST"
             ? json({ ...waitTeam(), message: "Grazie", expiresAt: null, available: false })
             : undefined,
-      // The reminder carries the request's state, never the group chosen on a card.
+      // The reminder carries the request's state as the server's handoffEventData gives it (the group's page and
+      // contacts, 1.0.55), never the group chosen on a card.
       runs: [
         [
           ["run.started", {}],
           ["message.started", { messageId: "msg_a" }],
-          ["handoff.requested", { message: "Un operatore ti risponderà al più presto.", url: TEAM_PAGE, contacts: { phone: "+39 06 5555 0101", email: null }, recorded: true, available: true }],
+          ["handoff.requested", { message: "Un operatore ti risponderà al più presto.", url: TEAM_PAGE, available: true, recorded: true, opensAt: null, contacts: { phone: "+39 06 5555 0101", email: null } }],
           ["message.completed", { message: answer }],
           ["run.completed", { usage: null }],
         ],

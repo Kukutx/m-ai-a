@@ -75,6 +75,15 @@ export async function getTeam(sql: Tx, tenantId: string, id: string): Promise<Te
   return r ?? null;
 }
 
+/**
+ * A group read in a transaction under a key-share lock: it cannot be deleted before what names it (a request, a move)
+ * is written; null when it is not there, also when deleted meanwhile.
+ */
+export async function heldTeam(tx: Tx, tenantId: string, id: string): Promise<TeamRow | null> {
+  const [held] = await tx`SELECT 1 FROM teams WHERE tenant_id = ${tenantId} AND id = ${id} FOR KEY SHARE`;
+  return held ? getTeam(tx, tenantId, id) : null;
+}
+
 /** Whether the organization has any group: without one, every path is as before 1.0.55. */
 export async function hasTeams(sql: Tx, tenantId: string): Promise<boolean> {
   const [r] = await sql<{ any: boolean }[]>`SELECT EXISTS (SELECT 1 FROM teams WHERE tenant_id = ${tenantId}) AS any`;
