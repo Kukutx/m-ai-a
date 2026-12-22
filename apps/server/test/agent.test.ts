@@ -582,9 +582,10 @@ describe.skipIf(!DB)("agent features (postgres)", () => {
     expect(await purgeExpired(sql, 0)).toBe(0);
     await json(admin("PATCH", "/settings", { retentionDays: 30 }), 200);
     expect(await purgeExpired(sql, 0)).toBe(1);
-    // The server's own defaults come with the settings, read-only (0 means none); no mascot pictures set here.
+    // The server's own defaults come with the settings, read-only (0 means none); no mascot pictures set here; the
+    // floor of answers that only quote passages as configured (its default).
     const none = { button: null, buttonMoving: null, header: null, message: null, welcome: null };
-    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000, mascot: none });
+    expect((await json(admin("GET", "/settings"), 200)).serverDefaults).toEqual({ retentionDays: null, dailyTokenBudget: 2_000_000, mascot: none, quotesMinRelevance: 0.25 });
     await json(admin("PATCH", "/settings", { serverDefaults: { retentionDays: 1 } }), 200);
     expect((await json(admin("GET", "/settings"), 200)).serverDefaults.retentionDays).toBeNull();
 
