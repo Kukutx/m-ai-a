@@ -55,7 +55,8 @@ const publicAck = (a: ReturnType<typeof privacyAckOf>): PublicWidgetConfig["priv
 
 /**
  * The widget's stored features for the public config; the leave-a-contact form and files to a person (1.0.50) are set
- * apart (only when on, so other configs stay as they were).
+ * apart (only when on, so other configs stay as they were). Larger text and answers read aloud (1.0.55) go as saved:
+ * absent while not saved, when the widget offers them with the institutional style it shows (its embed may choose one).
  */
 const featuresShown = ({ contactForm: _form, attachmentsToPerson: _person, ...rest }: WidgetRow["features"]) => rest;
 

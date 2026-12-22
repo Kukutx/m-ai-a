@@ -68,6 +68,11 @@ export interface SourcePassage {
   /** A verified answer the team wrote (from an `answers` source). */
   verified?: boolean | undefined;
   /**
+   * Given to a model as context only (the earlier service's page for a follow-up that only says who it is for,
+   * runs/assist.ts): an answer that only quotes never quotes it.
+   */
+  context?: boolean | undefined;
+  /**
    * A short page given whole by the search (retrieve.ts WHOLE_PAGE_MAX), its content the whole page, or the two passages
    * matched in it when the whole did not fit: the passage the search matched in it, which an answer that only quotes
    * quotes and the card previews. One passage of its document.
