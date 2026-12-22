@@ -144,6 +144,7 @@ export async function conversations(main) {
         canDelete
           ? rowMenu(tx("More actions for {0}", c.title ? maskedText(c.title).slice(0, 80) : tx("(untitled)")), [
               {
+                glyph: "trash",
                 label: tx("Delete"),
                 danger: true,
                 run: (more) => {

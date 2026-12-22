@@ -111,10 +111,8 @@ export async function webhooks(main) {
                         })
                       : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(tx("Delete this webhook?"), tx("Delete")))) return;
                             await deleteItem(`/webhooks/${w.id}`);

@@ -450,17 +450,14 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      // Icons on a small screen, words on a large one (rowAction); Switch on, the row's main action, and
-                      // Delete keep their words.
+                      // Switch on, the row's main action, keeps its word.
                       // The sliders of Settings: the wrench is MCP servers' «Tools».
                       rowAction(write ? "settings" : "view", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
                       write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
                       write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
-                        ? h("button", {
-                            class: "btn danger",
-                            type: "button",
-                            text: tx("Delete"),
+                        ? rowAction("trash", tx("Delete"), {
+                            danger: true,
                             onclick: safely(async () => {
                               if (!(await confirmAction(ask(tx("Delete channel \"{0}\"? Its conversations are deleted too."), w.name), tx("Delete")))) return;
                               await deleteItem(`/widgets/${w.id}`);

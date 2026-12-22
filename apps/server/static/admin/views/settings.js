@@ -232,10 +232,8 @@ function keysCard(keys) {
             renameKey(k, reload),
             inUse(k)
               ? null
-              : h("button", {
-                  class: "btn danger",
-                  type: "button",
-                  text: tx("Revoke"),
+              : rowAction("trash", tx("Revoke"), {
+                  danger: true,
                   onclick: safely(async () => {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);

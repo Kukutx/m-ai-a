@@ -1,7 +1,6 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
-import { rowAction } from "../lib/ui.js";
+import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails, rowAction } from "../lib/ui.js";
 import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
@@ -21,8 +20,7 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions (lib/ui.js rowAction): their words on a large screen, their icons on a phone, a tablet and a small
-  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
+  // A row's actions (lib/ui.js rowAction); Delete behind «⋯», asking first, as on Widgets and Conversations. In a narrow
   // card (a tablet) Upload and Sync join it there (below).
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
@@ -39,16 +37,16 @@ export async function knowledge(main) {
     });
     const main =
       s.type === "answers"
-        ? rowAction("list", tx("Answers"), { onclick: () => answersDialog(s) })
+        ? rowAction("answers", tx("Answers"), { onclick: () => answersDialog(s) })
         : s.type === "suggestions"
           ? null
           : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
     const upload = s.type === "manual" && canEdit() ? { glyph: "upload", label: tx("Upload files"), run: () => uploadDialog(s) } : null;
     const syncIt = sync ? { glyph: "refresh", label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
+    const del = canEdit() ? { glyph: "trash", label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
     // A menu item runs with its «⋯» as the button it was asked from.
     const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
+      const box = rowMenu(tx("More actions for {0}", s.name), items.map((it) => it && !it.disabled && { glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) }));
       box?.classList.add(cls);
       return box;
     };
@@ -1548,10 +1546,8 @@ async function documentsDialog(s) {
         ? h(
             "td",
             { class: "row" },
-            h("button", {
-              class: "btn danger",
-              type: "button",
-              text: tx("Delete"),
+            rowAction("trash", tx("Delete"), {
+              danger: true,
               onclick: safely(async () => {
                 // An uploaded file is gone for good; a crawled page comes back at the next sync.
                 const question = ask(

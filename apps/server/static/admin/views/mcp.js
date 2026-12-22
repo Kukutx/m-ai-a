@@ -98,8 +98,7 @@ export async function mcpServers(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // Icons on a small screen, words on a large one (rowAction); Remove alone under «⋯», as Delete in
-                    // Knowledge, so that it never falls on a line of its own.
+                    // Remove alone under «⋯», as Delete in Knowledge.
                     rowAction("tools", tx("Tools"), { onclick: opener((e, signal) => mcpTools(x, signal), forms) }),
                     rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write
@@ -114,6 +113,7 @@ export async function mcpServers(main) {
                     write
                       ? rowMenu(tx("More actions for {0}", x.title), [
                           {
+                            glyph: "trash",
                             label: tx("Remove"),
                             danger: true,
                             run: safely(async () => {

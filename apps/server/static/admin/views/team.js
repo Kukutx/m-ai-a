@@ -134,6 +134,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
+        glyph: "shield",
         label: tx("Reset verification"),
         run: async () => {
           const text = ask(tx("Reset the two-step verification of {0}? Their authenticator app, passkeys and recovery codes are removed and they are signed out. They set it up again at their next sign-in."), who);
@@ -146,6 +147,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     : null;
   const unlock = u.signInHeld
     ? {
+        glyph: "unlock",
         label: tx("Unlock"),
         run: async () => {
           await api("POST", `/users/${u.id}/unlock`);
@@ -155,6 +157,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
       }
     : null;
   const toggle = {
+    glyph: "power",
     label: u.disabled ? tx("Enable") : tx("Disable"),
     run: async () => {
       // Nothing tells the person (no e-mail): the one who disables them does.
@@ -166,6 +169,7 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
     },
   };
   const remove = {
+    glyph: "trash",
     label: tx("Remove"),
     danger: true,
     run: async () => {
@@ -177,10 +181,10 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   };
   const main = unlock ?? (u.disabled ? toggle : link);
   // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
-  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
+  const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ glyph: it.glyph, label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
   return [
     // Unlock and Enable keep their word: short, and what the person needs now.
-    !main ? null : main.glyph ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
+    !main ? null : main === link ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
     rowMenu(tx("More actions for {0}", who), items),
   ];
 }

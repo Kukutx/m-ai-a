@@ -42,19 +42,20 @@ export async function widgets(main) {
   /**
    * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
    * list (GitHub's and Linear's rows): the main action first (Edit, or View for who may only read), then the frequent
-   * harmless ones (Embed, and Pause or Resume, looked for in a hurry), each its word on a large screen and its icon on a
-   * smaller one with its name on hover and focus (ui.js rowAction), then «⋯» with the test page and, after a line, what
-   * breaks what a site uses and asks first (Rotate secret, Delete), in words. A paused widget also says so under its name.
+   * harmless ones (Embed, and Pause or Resume, looked for in a hurry), as icons (ui.js rowAction), then «⋯» with the test
+   * page and, after a line, what breaks what a site uses and asks first (Rotate secret, Delete), in words. A paused widget
+   * also says so under its name.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
     const embed = opener((e, signal) => showSnippet(w, signal), forms);
     const pause = canWrite ? pauseButton(w, () => backToToggle(w.id), () => addTexts(w)) : null;
     // In the widget's language, else the console's: the test page itself is in English.
-    const tryIt = { label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
+    const tryIt = { glyph: "external", label: tx("Try"), run: () => window.open(`/demo?widget=${encodeURIComponent(w.id)}&locale=${encodeURIComponent(w.defaultLocale ?? LANG)}`, "_blank", "noopener") };
     const risky = [
       canWrite
         ? {
+            glyph: "key",
             label: tx("Rotate secret"),
             danger: true,
             run: safely(async () => {
@@ -70,6 +71,7 @@ export async function widgets(main) {
         : null,
       canDelete
         ? {
+            glyph: "trash",
             label: tx("Delete"),
             danger: true,
             run: safely(async () => {
@@ -158,9 +160,7 @@ async function backToToggle(id) {
  * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
  */
 function pauseButton(w, done, addTexts = null, inForm = false) {
-  // In a row, the toggle is as wide as the longer of its two words (form.css [data-twin]), so the actions of every row
-  // stand in line whether the widget is paused or not.
-  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, { ...props, "data-twin": text === tx("Pause") ? tx("Resume") : tx("Pause") }));
+  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
   if (w.paused) {
     return button("play", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).

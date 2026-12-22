@@ -311,9 +311,9 @@ export async function teams(main) {
             { class: "row keep-line" },
             rowAction("edit", tx("Edit"), { "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
             rowMenu(tx("More actions for {0}", t.name), [
-              i > 0 ? { label: tx("Move up"), run: run(move(t, -1)) } : null,
-              i < list.teams.length - 1 ? { label: tx("Move down"), run: run(move(t, 1)) } : null,
-              { label: tx("Delete"), danger: true, run: run(() => remove(t)) },
+              i > 0 ? { glyph: "up", label: tx("Move up"), run: run(move(t, -1)) } : null,
+              i < list.teams.length - 1 ? { glyph: "down", label: tx("Move down"), run: run(move(t, 1)) } : null,
+              { glyph: "trash", label: tx("Delete"), danger: true, run: run(() => remove(t)) },
             ]),
           )
         : null,

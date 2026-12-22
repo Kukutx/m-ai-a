@@ -70,9 +70,8 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions, as in every list of the console: Edit (or View for who may only read) and History, each its word on
-   * a large screen and its icon on a smaller one with its name on hover and focus (ui.js rowAction), then Delete with its
-   * word, for an Owner.
+   * A row's actions, as in every list of the console (ui.js rowAction): Edit (or View for who may only read), History,
+   * then Delete, for an Owner.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -92,7 +91,7 @@ export async function assistants(main) {
       { class: "row keep-line" },
       rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
       rowAction("audit", tx("History"), { onclick: history }),
-      canDelete ? h("button", { class: "btn danger", type: "button", text: tx("Delete"), onclick: (e) => busy(e.currentTarget, remove) }) : null,
+      canDelete ? rowAction("trash", tx("Delete"), { danger: true, onclick: (e) => busy(e.currentTarget, remove) }) : null,
     );
   };
   main.append(

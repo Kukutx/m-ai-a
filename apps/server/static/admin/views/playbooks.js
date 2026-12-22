@@ -74,12 +74,10 @@ export async function playbooks(main) {
                   h(
                     "td",
                     { class: "row" },
-                    // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
                     rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     canWrite
-                      ? h("button", {
-                          class: "btn danger",
-                          text: tx("Delete"),
+                      ? rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: (e) =>
                             busy(e.currentTarget, async () => {
                               if (!(await confirmAction(ask(tx("Delete playbook \"{0}\"? It is removed from every assistant."), x.title), tx("Delete")))) return;

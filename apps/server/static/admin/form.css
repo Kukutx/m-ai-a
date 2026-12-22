@@ -249,14 +249,8 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
    own line, at most about a third of the dialog, then it scrolls. */
 .sf-foot>.form-answer{flex:1 1 100%;min-width:0}
 /* Widgets list: each allowed address keeps together and the line breaks between them; one longer than its column still
-   breaks inside it (lib/ui.js address). The row's Pause or Resume is as wide as the longer of the two words where they
-   show (from 90rem, look.css), so every row's actions stand in line: the other word lies under it, unseen and unread. */
+   breaks inside it (lib/ui.js address). */
 .origins .addr{display:inline-block;max-width:100%}
-@media (min-width:90rem){
-  .btn.row-act[data-twin]{display:inline-grid;justify-items:center}
-  .btn.row-act[data-twin]::before{content:attr(data-twin) / "";grid-area:1/1;visibility:hidden}
-  .btn.row-act[data-twin]>.row-act-name{grid-area:1/1}
-}
 /* An assistant's lists of tick boxes with more than a name (assistants.js «check parts»: knowledge sources, actions,
    playbooks, MCP servers): the name stays beside its box from its first line, also on a phone, where the box is 20 px
    with the browser's margin (27 px, and the gap); what follows the name goes under it when there is no room. */

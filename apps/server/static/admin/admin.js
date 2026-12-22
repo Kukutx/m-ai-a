@@ -13,6 +13,7 @@ import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
 import { awayMark } from "./lib/presence.js";
+import { startTips } from "./lib/tip.js";
 
 // ------------------------------------------------------------------ shell + router
 let routeSeq = 0;
@@ -383,6 +384,7 @@ document.addEventListener("click", (e) => {
   if (open && !open.contains(e.target)) open.removeAttribute("open");
 });
 registerShell({ route, render });
+startTips();
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.

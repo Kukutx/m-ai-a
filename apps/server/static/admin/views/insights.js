@@ -31,9 +31,7 @@ export async function insights(main) {
   /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; whole on a phone (admin.css); `at`: when, under it. */
   const question = (text, at) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }), at ? h("div", { class: "small muted", text: fmtDate(at) }) : null);
   /** A button that opens a dialog after loading: pressed once, failures shown. */
-  // A row's action: its icon on a small screen, its word on a large one (rowAction), as on every list.
-  // `props`: `short`, a part of its name to show on a large screen (rowAction).
-  const act = (glyph, label, open, props = {}) => rowAction(glyph, label, { ...props, onclick: safely(open) });
+  const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
   const list = (title, hint, rows, empty, head = null) =>
     h(
       "div",
@@ -159,7 +157,7 @@ function quoteLists(ins, { list, question, act }) {
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
           // Shown to visitors only once a person adds it, masked, and rewrites it if needed; its name says it whole.
-          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)), { short: tx("Add") })) : null,
+          allowed("config:write") ? h("td", { class: "row" }, act("suggest", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
         ),
       ),
       tx("No questions yet."),

@@ -162,10 +162,8 @@ export async function models(main) {
                     write ? rowAction("play", tx("Test"), { onclick: () => testDialog(x) }) : null,
                     write ? rowAction("edit", tx("Edit"), { onclick: () => modelForm(x, names, markings, first, list.map((c) => c.name)) }) : null,
                     write
-                      ? h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Disconnect"),
+                      ? rowAction("unlink", tx("Disconnect"), {
+                          danger: true,
                           onclick: safely(async () => {
                             if (!(await confirmAction(ask(tx("Disconnect \"{0}\"? Assistants that use it switch to the next model in the list."), x.name), tx("Disconnect")))) return;
                             await deleteItem(`/model-connections/${x.id}`);
