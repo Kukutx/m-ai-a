@@ -631,3 +631,42 @@ describe("abbreviations, columns, plural cues, scripts and act numbers (fourth r
     one("Numero verde 800 000 000 operatore disponibile", "800 000 000", "tel:800000000");
   });
 });
+
+describe("letters at a sentence end, act words, other scripts and +39 lengths (fifth review, 1.0.55)", () => {
+  const none = (inputs: string[]) => {
+    for (const md of inputs) expect(calls(md), md).toEqual([]);
+  };
+  const one = (md: string, shown: string, href: string) => expect(calls(md), md).toEqual([[shown, href]]);
+  const address = (label: string, href: string, shown: string) => expect(links(`[${label}](${href})`), label).toEqual([[shown, href]]);
+
+  it("a one-letter word before a period and a capital ends the clause, a saint does not", () => {
+    none(["Chiamare per la zona B. Bollettino al numero 0331 000000", "Rivolgersi in sala C. Bollettino al numero 0331 000000"]);
+    one("Chiamare la parrocchia di S. Anna al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Chiamare la SS. Annunziata al numero 035 000 000", "035 000 000", "tel:035000000");
+    one("Ci chiami al numero 035 000 000", "035 000 000", "tel:035000000");
+  });
+
+  it("an act word excuses only a number in one piece, right before it", () => {
+    address("n. 035 000000", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Codice 035 000000", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Delibera di Giunta 0345678", "https://albo.example.it/atti/987654", "albo.example.it/atti/987654");
+  });
+
+  it("digits of another script: any with a phone word, a run without one unless it is a date or a year-number", () => {
+    address("Tel. ٠٣٥ – ٠٠٠٠٠", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("Ufficio ٠٣٥ ٠٠٠ ٠٠٠٠", "https://wa.me/39899000000", "wa.me/39899000000");
+    address("بلاغ ١٢.٠٣.٢٠٢٤", "https://comune.example.it/avvisi/4567890", "بلاغ ١٢.٠٣.٢٠٢٤");
+    address("٢٠٢٤-١٢٣٤٥٦", "https://comune.example.it/atti/987654", "٢٠٢٤-١٢٣٤٥٦");
+    address("お知らせ ２０２４/０３/１２", "https://example.jp/news/4567890", "お知らせ ２０２４/０３/１２");
+  });
+
+  it("a +39 grouping by thousands calls under a label or in a column only with 10 digits or more", () => {
+    none(["| Voce | Telefono |\n|---|---|\n| Variazione | +39 012 345 |", "| Voce | Telefono |\n|---|---|\n| Variazione | +12 345 678 901 |"]);
+    one("Telefono ufficio: +39 333 000 000", "+39 333 000 000", "tel:+39333000000");
+    one("| Ufficio | Telefono |\n|---|---|\n| URP | +39 035 000 000 |", "+39 035 000 000", "tel:+39035000000");
+  });
+
+  it("a plural cue counts only at the end of the line before the number", () => {
+    one("Elenco dei telefoni. Telefono: +1 234 567 890", "+1 234 567 890", "tel:+1234567890");
+  });
+});

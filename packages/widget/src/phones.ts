@@ -51,13 +51,14 @@ const NOT_PHONE_AFTER = /^\s*\(?\s*(?:fax|pratica|prot\p{L}*|cod\p{L}*|c\.?f|p\.
 const CONTACT_VERB =
   /(?:^|[^\p{L}])(?:(?:chiam|telefon|contatt)(?:a|are|arl[oaie]|arci|ate|aci|ateci|ando|abil[ei])|chiami|rivolg\p{L}*|compon\p{L}*|call|contact)(?!\p{L})/iu;
 /**
- * Where a clause ends: ";", "!", "?", a line break, or a period before a capital letter after a word, an acronym or a
- * digit ("Comune. Bollettino", "U.R.P. La", "31.12. Al numero"), but not the period of a title or an initial before a
- * name ("Dott. Rossi", "Uff. Tributi", "S. Pellegrino"). A period before a lowercase word ("l'U.R.P. al numero") goes on
- * with the clause. No i flag: with it, \p{Lu} would take lowercase letters too.
+ * Where a clause ends: ";", "!", "?", a line break, or a period before a capital letter after a word, a letter, an
+ * acronym or a digit ("Comune. Bollettino", "zona B. Bollettino", "U.R.P. La", "31.12. Al numero"), but not the period of
+ * a title or a saint before a name ("Dott. Rossi", "Uff. Tributi", "S. Pellegrino", "SS. Annunziata"). A period before
+ * a lowercase word ("l'U.R.P. al numero") goes on with the clause. No i flag: with it, \p{Lu} would take lowercase
+ * letters too.
  */
 const CLAUSE_END =
-  /[;!?](?:\s|$)|\n|(?:(?:^|[^\p{L}])(?!(?:[Uu]ff|[Dd]ott|[Dd]r|[Ss]ig|[Aa]vv|[Ii]ng|[Aa]rch|[Pp]rof|[Gg]eom|[Rr]ag|[Ss]ant)\.)\p{L}{2,}|\p{L}\.\p{L}|\d)\.\s+(?=\p{Lu})/u;
+  /[;!?](?:\s|$)|\n|(?:(?:^|[^\p{L}])(?!(?:[Uu]ff|[Dd]ott|[Dd]r|[Ss]ig|[Aa]vv|[Ii]ng|[Aa]rch|[Pp]rof|[Gg]eom|[Rr]ag|[Ss]ant|SS?)\.)\p{L}+|\d)\.\s+(?=\p{Lu})/u;
 /** A plural cue word ("Telefoni:", "Cellulari:"): it heads counts as well as numbers. */
 const PLURAL_CUE = /(?:^|[^\p{L}])(?:telefoni|cellulari)[^\p{L}]*$/iu;
 /** A word of an act, a record or a code right before a number in a link's text ("Protocollo 0123456", "Determina n. …"). */
@@ -153,9 +154,9 @@ export function isPhone(text: string, at: number, end: number, cue: boolean, pre
   }
   // Grouped like a quantity ("+12 345 678", "312 456 789"): a count or an amount, unless no word is after it and right before
   // it is a cue word (singular for another country's code: "Telefoni: +12 345 678" is a count) or "al numero"; or, for a
-  // +39 number from 0, a label, a column or a number of the same list; a toll-free number apart.
+  // +39 number of 10 digits or more, a label, a column or a number of the same list; a toll-free number apart.
   const named = how === 2 && !(plus && !/^39[ \u00a0]/.test(bare) && PLURAL_CUE.test(line));
-  const italian = /^39[ \u00a0]0/.test(bare) && (how > 0 || cue || prev !== null);
+  const italian = /^39/.test(bare) && digits >= 10 && (how > 0 || cue || prev !== null);
   if (QUANTITY.test(bare) && !/^80[0-3]/.test(bare) && (word || !(named || NUMBER_WORD.test(line) || italian))) return false;
   if (how) return true;
   if (NOT_PHONE.test(line)) return false;
@@ -187,6 +188,9 @@ export function telUrl(raw: string): string | null {
   return /^\+?\d{6,15}$/.test(n) ? `tel:${n}` : null;
 }
 
+/** Arabic-Indic and full-width digits read as 0-9 (each block starts at a code point ending in 0), to see a date in them. */
+const ascii = (r: string) => r.replace(/[\u0660-\u0669\u06f0-\u06f9\uff10-\uff19]/g, (c) => String.fromCharCode(48 + (c.charCodeAt(0) & 15)));
+
 /**
  * Whether the text of a web or e-mail link shows a phone number and its address holds another number of 6 digits or more.
  * A number shown: with a phone word in the text, or with the plan's shape, not a date and not after a word of an act or a
@@ -196,12 +200,19 @@ export function telUrl(raw: string): string | null {
 export function otherNumber(label: string, href: string): boolean {
   const RUN = /\+?\d(?:[ \u00a0./()-]?\d){5,}/g;
   const there = (href.match(RUN) ?? []).map((r) => r.replace(/\D/g, ""));
-  if (there.length > 0 && (label.match(/\p{Nd}(?:[ \u00a0./()-]?\p{Nd}){5,}/gu) ?? []).some((r) => /(?![0-9])\p{Nd}/u.test(r))) return true;
   const named = label.search(PHONE_WORD) >= 0;
+  // Another script: with a phone word, any of its digits; without, a run of 6 or more that is not a date or a year-number
+  // once its Arabic-Indic or full-width digits are read as 0-9.
+  const foreign = (r: string) => /(?![0-9])\p{Nd}/u.test(r);
+  if (there.length > 0 && named && foreign(label)) return true;
+  const runs = label.match(/\p{Nd}(?:[ \u00a0./()-]?\p{Nd}){5,}/gu) ?? [];
+  if (there.length > 0 && runs.some((r) => foreign(r) && !NOT_PHONE_SHAPE.test(ascii(r).replace(/[.()]/g, " ")))) return true;
   const shown = [...label.matchAll(RUN)]
     .filter((m) => {
       const r = m[0].replace(/[.()]/g, " ");
-      return named || (!ACT_BEFORE.test(label.slice(0, m.index)) && planShape(r) && !NOT_PHONE_SHAPE.test(r.replace(/^\+/, "")));
+      // An act word excuses a number written in one piece, as act numbers are ("n. 035 000000" reads as a phone number).
+      const act = ACT_BEFORE.test(label.slice(0, m.index)) && !/[ \u00a0]/.test(m[0]);
+      return named || (!act && planShape(r) && !NOT_PHONE_SHAPE.test(r.replace(/^\+/, "")));
     })
     .map((m) => m[0].replace(/\D/g, ""));
   // The same number, or with Italy's country code on one side only ("wa.me/39035000000" for "035 000000").
@@ -211,7 +222,7 @@ export function otherNumber(label: string, href: string): boolean {
 
 /** A link's text that is only a number written like a phone number: 6 digits or more, of any script; no date, years or amount. */
 export function phoneLike(label: string): boolean {
-  const t = label.replace(/[*_]/g, "").trim();
+  const t = ascii(label.replace(/[*_]/g, "").trim());
   return /^\+?\p{N}[\p{N} \u00a0().\/-]*$/u.test(t) && (t.match(/\p{N}/gu) ?? []).length >= 6 && !NOT_PHONE_SHAPE.test(t.replace(/^\+/, "")) && !/^[1-9]\d{0,2}(?:[ .\u00a0]\d{3})+$/.test(t);
 }
 
