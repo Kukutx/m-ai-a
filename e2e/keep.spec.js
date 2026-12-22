@@ -105,7 +105,8 @@ test("kept from the menu by keyboard: back in a new tab, History lists only it, 
       end.setDate(end.getDate() + 7);
       const year = new Date(u).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined;
       return {
-        same: end.getTime() === u,
+        // The server's end, a moment sooner than this device's clock says.
+        same: end.getTime() - u >= 0 && end.getTime() - u < 60_000,
         text: new Date(u).toLocaleString("it", { day: "numeric", month: "numeric", year, hour: "numeric", minute: "2-digit" }),
         // The menu says it with the weekday and the month in words, as before.
         long: new Date(u).toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }),

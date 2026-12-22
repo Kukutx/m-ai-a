@@ -21,8 +21,8 @@ async function presetWidget(request) {
     return res.status() === 204 ? null : res.json();
   };
   const t = (await admin("GET", "/assistant-templates?locale=it")).find((x) => x.id === "public-services");
-  const { instructions, greeting, disclaimer, handoff, style } = t.assistant;
-  const assistant = await admin("POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it", instructions, greeting, disclaimer, handoff, style, templateId: t.id });
+  const { instructions, greeting, suggestions, placeholder, disclaimer, handoff, style } = t.assistant;
+  const assistant = await admin("POST", "/assistants", { name: `Sportello ${Date.now()}`, mainLanguage: "it", instructions, greeting, suggestions, placeholder, disclaimer, handoff, style, templateId: t.id });
   const { widget } = await admin("POST", "/widgets", {
     name: "Template test",
     assistantId: assistant.id,
@@ -42,11 +42,13 @@ async function presetWidget(request) {
   };
 }
 
-async function openChat(page, id) {
+/** Opens the chat: on the start tab (the template has the help center's tabs), then into the conversation or a new one; `home` false: it opens on the conversation. */
+async function openChat(page, id, home = true) {
   if (!page.url().includes(id)) await page.goto(`/demo?widget=${id}&locale=it`);
   await page.getByRole("button", { name: /^Assistente virtuale/ }).click();
   const panel = page.locator(".ga-panel");
   await expect(panel).toHaveClass(/ga-open/);
+  if (home) await panel.locator(".ga-ask").click();
   return panel;
 }
 const closed = (panel) => expect(panel).not.toHaveClass(/ga-open/);
@@ -67,6 +69,12 @@ const question = (panel, text) => panel.locator(".ga-msg-user").filter({ hasText
 const menu = async (panel, name) => {
   await panel.locator("[aria-haspopup=menu]").click();
   await panel.getByRole("menuitem", { name }).click();
+};
+/** The tab with the conversations, from the one on screen. */
+const history = async (panel) => {
+  await panel.locator("[data-role=back]").click();
+  await panel.locator(".ga-tabs").getByRole("button", { name: "Conversazioni" }).click();
+  await expect(panel.locator(".ga-history")).toBeVisible();
 };
 /** Every item of the widget in the browser's own storage, which outlives the tab. */
 const onDevice = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("m-ai-a:")).sort());
@@ -127,14 +135,14 @@ test("the first close asks; Yes: another tab finds that conversation and no othe
     const next = await nextTab(page);
     const panel2 = await openChat(next, w.id);
     await expect(question(panel2, SECOND)).toBeVisible();
-    await menu(panel2, "Conversazioni");
+    await history(panel2);
     await expect(panel2.locator(".ga-history-open")).toHaveCount(1);
     // Its days over: on the server, whatever the device says, then on the device.
     await withTestDatabase((sql) => sql`UPDATE closed_identities SET until = now() - interval '1 second' WHERE conversation_id = ${id}`);
     expect(await reaches(request, w.id, record.a)).toBe("identity_ended");
     const late = await nextTab(next);
     const panel3 = await openChat(late, w.id);
-    await expect(panel3.locator(".ga-suggestion").first()).toBeVisible();
+    await expect(panel3.locator(".ga-greet")).toBeVisible();
     await expect(panel3.locator(".ga-msg-user")).toHaveCount(0);
     await expect.poll(() => onDevice(late)).toEqual([]);
   } finally {
@@ -177,7 +185,7 @@ test("closed without choosing: it goes on in this tab, a tap away; the tab close
     // Another one, answered, and the tab closed with the chat open.
     await menu(panel, "Nuova conversazione");
     await ask(panel, SECOND);
-    await menu(panel, "Conversazioni");
+    await history(panel);
     await expect(panel.locator(".ga-history-open")).toHaveCount(2);
     await panel.locator(".ga-history-open").filter({ hasText: "carta d'identità" }).click();
     await expect(question(panel, FIRST)).toBeVisible();
@@ -185,7 +193,7 @@ test("closed without choosing: it goes on in this tab, a tap away; the tab close
     await next.goto(`/demo?widget=${w.id}&locale=it`);
     expect(await onDevice(next)).toEqual([]);
     const panel2 = await openChat(next, w.id);
-    await expect(panel2.locator(".ga-suggestion").first()).toBeVisible();
+    await expect(panel2.locator(".ga-greet")).toBeVisible();
     await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
     await expect(panel2.getByRole("button", { name: "Continua la conversazione precedente" })).toHaveCount(0);
   } finally {
@@ -222,9 +230,6 @@ test("a second tab open on the kept one, which this tab stops keeping: gone ther
     await ask(panel, SECOND);
     await page.reload();
     const again = await openChat(page, w.id);
-    const back = again.getByRole("button", { name: "Continua la conversazione precedente" });
-    await expect(back.or(question(again, SECOND)).first()).toBeVisible();
-    if (await back.isVisible()) await back.click();
     await expect(question(again, FIRST)).toBeVisible();
     await expect(question(again, SECOND)).toBeVisible();
     expect(await inTab(page, w.id, "conversation")).toBe(id);
@@ -279,7 +284,7 @@ for (const choice of ["No", "Sì, conserva"])
         expect(await onDevice(page)).toEqual([]);
         await w.admin("POST", `/conversations/${id}/assign`, { displayName: "Maria Rossi" });
         await w.admin("POST", `/conversations/${id}/reply`, { content: "Buongiorno, la aiuto io." });
-        const again = await openChat(page, w.id);
+        const again = await openChat(page, w.id, false);
         await expect(again.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
       } else expect((await kept(page, w.id)).map((k) => k.c)).toEqual([id]);
 
@@ -292,10 +297,9 @@ for (const choice of ["No", "Sì, conserva"])
       }
       const panel2 = await openChat(next, w.id);
       if (choice === "No") {
-        await expect(panel2.locator(".ga-suggestion").first()).toBeVisible();
+        await expect(panel2.locator(".ga-greet")).toBeVisible();
         await expect(panel2.locator(".ga-msg-user")).toHaveCount(0);
-        await menu(panel2, "Conversazioni");
-        await expect(panel2.locator(".ga-history")).toBeVisible();
+        await history(panel2);
         await expect(panel2.locator(".ga-history-open")).toHaveCount(0);
       } else await expect(panel2.locator(".ga-msg-assistant").last()).toContainText("Buongiorno, la aiuto io.", { timeout: 15_000 });
     } finally {
