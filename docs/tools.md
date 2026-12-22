@@ -234,7 +234,8 @@ copied from normattiva.it (the form keeps the identifier in it), and the two lim
   «-lo» …, stays unknown even so, «lo può convocare il richiedente» may name its subject) or a «va» whose participle is not
   found («va avanti fino alla decisione motivata», «va presso l'ufficio») in the line or the sentence, a line with no
   word for what may be done («nel rispetto dei limiti» backs no «può essere limitato»), an active verb whose object is
-  not found. «non» turns
+  not found. A line that ends with no «.», «!», «?» («Nei casi previsti dall'art. 24:») is judged with the next line
+  or with each item of the list after it. «non» turns
   «obbligatorio» into «facoltativo» and back; the period of «art.», «D.P.R.» and the like ends no clause. A sentence
   whose subject is not found is not backed. An article of a decree written «decreto N/YYYY» («art. 5 del decreto
   445/2000», «art. 7 del decreto 37/2008») is checked as the same article with the decree's kind; only a «decreto

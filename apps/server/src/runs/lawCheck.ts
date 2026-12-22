@@ -21,6 +21,22 @@ interface Unit {
   item: boolean;
 }
 
+const LIST_MARKER = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
+/** The unit a line leads into unit `i` from: the line above it, or above its list, when that line ends with no . ! ? ;. */
+function leadOf(units: Unit[], i: number): number {
+  const first = (k: number) => k === 0 || units[k - 1]!.after.includes("\n");
+  if (i === 0 || !first(i)) return -1;
+  let k = i - 1;
+  if (units[i]!.item)
+    for (;;) {
+      let s = k;
+      while (!first(s)) s--;
+      if (!units[s]!.item) break;
+      if (s === 0) return -1;
+      k = s - 1;
+    }
+  return !units[k]!.text.trim() || /[.!?;]["»”)\]*]*\s*$/.test(units[k]!.text) ? -1 : k;
+}
 /** Splits the answer into sentences and list items, keeping everything between them so it can be put back. */
 export function answerUnits(text: string): Unit[] {
   const units: Unit[] = [];
@@ -166,7 +182,7 @@ const deonticAt = (ws: string[], j: number) => {
 const PRONOUN = "lo|la|li|le|ne|gli|(?:glie|me|te|se|ce|ve)(?:lo|la|li|le|ne)";
 const PRONOUN_BEFORE = new RegExp(`^(?:${PRONOUN}|l)$`);
 /** An infinitive with its object pronoun («limitarlo», «delegarglielo», «rifiutargli»). */
-const CLITIC_INFINITIVE = new RegExp(`^\\p{L}{3,}(?:ar|er|ir|rr)(?:${PRONOUN})$`, "u");
+const CLITIC_INFINITIVE = new RegExp(`^\\p{L}{2,}r(?:${PRONOUN})$`, "u");
 const GOES = /^(?:va|vanno|andrà|andra|andranno)$/;
 /** Verbs that permit, oblige or ban, which an object pronoun may go before («lo può differire», «lo consente»). */
 const DEONTIC_VERB = /^(?:può|puo|possono|potrà|potra|potranno|deve|devono|debbono|devi|dovrà|dovra|dovranno|consente|consentono|permette|permettono|ammette|ammettono|vieta|vietano|proibisce|proibiscono|obbliga|obbligano)$/;
@@ -412,7 +428,7 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
       let direct = unresolved && ws[at - 1] !== "gli";
       if (modal && !passive && verb) {
         unresolved ||= CLITIC_INFINITIVE.test(ws[v]!);
-        direct ||= CLITIC_INFINITIVE.test(ws[v]!) && !/(?:ar|er|ir|rr)gli$/.test(ws[v]!);
+        direct ||= CLITIC_INFINITIVE.test(ws[v]!) && !/rgli$/.test(ws[v]!);
         // «può rifiutare o limitare l'accesso»: both verbs, one object; «può limitare, nei casi previsti, il rifiuto»: the
         // first noun phrase on in the clause.
         for (; JOIN.test(ws[v + 1] ?? "") && INFINITIVE.test(ws[v + 2] ?? ""); v += 2) {
@@ -968,6 +984,16 @@ export function lawChecked(text: string, o: CheckInput & { language: string | nu
   // The «taken from <site>» line that names no article read is no law of its own: it stays only while some law stays.
   const verdicts = units.map((u) => verdict(u.text));
   verdicts.forEach((v, i) => v === "fails" && drop.add(i));
+  // A line that ends with no . ! ? («Nei casi previsti dall'art. 24:», «… il dirigente, lo») leads into the next line or
+  // into each item of the list after it: judged together too, taken out when the two fail together (with the lead when
+  // the break cuts one sentence).
+  units.forEach((u, i) => {
+    const lead = leadOf(units, i);
+    if (lead < 0 || drop.has(i)) return;
+    if (verdict(`${units[lead]!.text.trim().replace(/:$/, "")} ${u.text.replace(LIST_MARKER, "").trim()}`) !== "fails") return;
+    drop.add(i);
+    if (!/:\s*$/.test(units[lead]!.text)) drop.add(lead);
+  });
   // A sentence that introduces a list («Secondo l'art. 22 …:») takes the list with it.
   for (const i of [...drop]) {
     if (!/:\s*$/.test(units[i]!.text)) continue;

@@ -1047,6 +1047,13 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} il rifiuto, il Comune glielo può differire o limitare l'accesso [7].`, ART25],
     [`${P} il Comune ne può rifiutare l'accesso [7].`, ART25],
     [`${P} il Comune glielo può rifiutare, l'accesso [7].`, ART25],
+    // Infinitives in -orre, -urre with their pronoun («proporlo», «condurlo», «proporglielo»).
+    [`${P} il candidato, può proporlo il funzionario [9].`, line("il dirigente può proporre il funzionario.")],
+    [`${P} il candidato, può proporglielo il funzionario [9].`, line("il dirigente può proporre il funzionario.")],
+    [`${P} il dirigente, può sottoporlo il richiedente a verifica [9].`, line("l'ufficio può sottoporre il richiedente a verifica.")],
+    [`${P} il dirigente, può condurlo il richiedente presso la sede [9].`, line("l'ufficio può condurre il richiedente presso la sede.")],
+    [`${P} il dirigente, può tradurlo il richiedente presso la sede [9].`, line("l'ufficio può tradurre il richiedente presso la sede.")],
+    [`${P} il dirigente, deve sottoporlo il richiedente a verifica [9].`, line("l'ufficio deve sottoporre il richiedente a verifica.")],
     [`${P} l'amministrazione può limitare il differimento [9].`, line("L'amministrazione lo può limitare, come il differimento, nei casi previsti dall'articolo 24.")],
     // «lo consente»: what it permits is the pronoun; «il rifiuto» is who permits it.
     [`${P} il rifiuto lo consente [7].`, ART25],
@@ -1085,11 +1092,28 @@ describe("what may or must be done, said of what the article says it of (one cas
     // A pronoun with the object named: by the object.
     [`${P} il Comune gli può rifiutare l'accesso [7].`, ART25],
     [`${P} il Comune può rifiutargli l'accesso [7].`, ART25],
+    [`${P} il Comune può proporgli il funzionario [9].`, line("il Comune può proporre il funzionario.")],
     [`${P} l'amministrazione è tenuta a motivare il rifiuto [7].`, ART25],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, a pena di inammissibilità e decadenza, presentata per iscritto.")],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, di regola, presentata per iscritto.")],
   ];
   for (const [text, art] of keptCases) it(`keeps «${text}»`, () => kept(text, [OWN_OFFICE, art]));
+  // A line that ends with no . ! ? leads into the next line or each item of its list: the two are judged together.
+  const ledCases: [string, SourcePassage, string][] = [
+    ["Nei casi previsti dall'art. 24 della legge 241/1990:\n- il Comune può limitare il ricorso [7].", ART25, "limitare il ricorso"],
+    ["Nei casi previsti dall'art. 24 della legge 241/1990, l'amministrazione:\n- può differire il rifiuto [7];\n- deve motivare l'esame [7].", ART25, "differire il rifiuto"],
+    ["Nei casi previsti dall'art. 24 della legge 241/1990, l'amministrazione:\n- può differire il rifiuto [7];\n- deve motivare l'esame [7].", ART25, "motivare l'esame"],
+    ["Nei casi previsti dall'art. 24 della legge 241/1990\nil Comune può limitare il ricorso [7].", ART25, "limitare il ricorso"],
+    ["Nei casi previsti dall'art. 24 della legge 241/1990:\n1. il ricorso è vietato [7].", ART25, "il ricorso è vietato"],
+    ["Nei casi previsti dall'art. 24 della legge 241/1990 il dirigente, lo\npuò convocare il richiedente [9].", line("l'ufficio può convocare il richiedente."), "convocare il richiedente"],
+  ];
+  for (const [text, art, claim] of ledCases)
+    it(`takes out «${claim}» of «${text.replace(/\n/g, " / ")}»`, () => expect(check(text, [OWN_OFFICE, art]).dropped.join(" "), text).toContain(claim));
+  it("takes out the line a sentence cut by a line break starts on, with the rest", () =>
+    expect(check("Nei casi previsti dall'art. 24 della legge 241/1990\nil Comune può limitare il ricorso [7].", [OWN_OFFICE, ART25]).dropped).toHaveLength(2));
+  it("joins no line that ends a sentence with the next", () =>
+    kept("Il Comune può rifiutare l'accesso nei casi previsti dall'art. 24 della legge 241/1990 [7].\nIl ricorso è sempre possibile.", [OWN_OFFICE, ART25]));
+  it("keeps a list item its lead line backs", () => kept("Nei casi previsti dall'art. 24 della legge 241/1990:\n- il rifiuto dell'accesso è ammesso [7].", [OWN_OFFICE, ART25]));
 });
 
 describe("what the visitor sees while the answer is written", () => {
