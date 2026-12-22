@@ -18,7 +18,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { defaultLanguage, setDefaultLanguage } from "../src/i18n/messages.js";
 import { auditAction } from "../src/lib/audit.js";
-import { DEFAULT_BRAND, logoProblem, mergeBrand, toBrand } from "../src/lib/brand.js";
+import { DEFAULT_BRAND, logoImage, logoProblem, mergeBrand, pictureWithoutMetadata, toBrand } from "../src/lib/brand.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -101,6 +101,34 @@ describe("console brand checks", () => {
     expect(() => mergeBrand(DEFAULT_BRAND, { logo: `data:image/png;base64,${b64(jpegWhole)}` })).toThrow(/invalid body/);
   });
 
+  it("keeps a logo without what it says besides the picture (its text, EXIF and time chunks), the picture as it was", () => {
+    const base = Buffer.from(PNG, "base64");
+    const iend = base.length - 12;
+    const chunk = (type: string, text: string) => {
+      const data = Buffer.from(text, "latin1");
+      const c = Buffer.alloc(12 + data.length);
+      c.writeUInt32BE(data.length, 0);
+      c.write(type, 4, "latin1");
+      data.copy(c, 8);
+      return c;
+    };
+    const tagged = Buffer.concat([base.subarray(0, iend), chunk("tEXt", "Author\0Mario Rossi"), chunk("eXIf", "MM\0*GPSPOS"), chunk("tIME", "\x07\xea\x0c\x15\x0a\x00\x00"), base.subarray(iend)]);
+    const url = `data:image/png;base64,${b64(tagged)}`;
+    expect(logoProblem(url)).toBeNull();
+    const kept = mergeBrand(DEFAULT_BRAND, { logo: url }).logo!;
+    const bytes = Buffer.from(kept.split(",")[1]!, "base64");
+    for (const t of ["Mario Rossi", "GPSPOS", "tIME"]) expect(bytes.includes(Buffer.from(t, "latin1")), t).toBe(false);
+    expect(bytes).toEqual(base);
+    // A logo without any is kept as sent; one with nothing left that draws (a JPEG of no picture) is refused.
+    expect(pictureWithoutMetadata(png)).toBe(png);
+    expect(pictureWithoutMetadata(`data:image/jpeg;base64,${b64(jpegWhole)}`)).toBeNull();
+    expect(() => mergeBrand(DEFAULT_BRAND, { logo: `data:image/jpeg;base64,${b64(jpegWhole)}` })).toThrow(/invalid body/);
+    // A logo saved before (stored with its metadata) is served without it.
+    const served = logoImage(url)!;
+    expect(served.bytes).toEqual(base);
+    expect(served.hash).toBe(logoImage(png)!.hash);
+  });
+
   it("merges changes and keeps a damaged stored value at the default", () => {
     const a = mergeBrand(DEFAULT_BRAND, { name: "Example", accentColor: "#123456" });
     expect(mergeBrand(a, { name: null, supportContact: "ext. 1" })).toEqual({ ...DEFAULT_BRAND, accentColor: "#123456", supportContact: "ext. 1" });
@@ -161,7 +189,7 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
   it("starts with the product default everywhere", async () => {
     expect((await admin("GET", "/settings", undefined, 200)).brand).toEqual(DEFAULT_BRAND);
     // The signed-in console also gets the installation's theme and sign-in page (1.0.52) with the brand.
-    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, ...SIGN_IN_PAGE });
+    expect((await admin("GET", "/me", undefined, 200)).brand).toEqual({ ...DEFAULT_BRAND, ...SIGN_IN_PAGE, frame: null });
     const r = await app.request("/auth/brand");
     expect(r.status).toBe(200);
     // The installation language (DEFAULT_LANGUAGE, 1.0.43) comes with it, for the console before sign-in.
@@ -196,7 +224,7 @@ describe.skipIf(!DB)("console brand (postgres)", () => {
     const three = await admin("PATCH", "/settings", { weeklyDigest: true }, 200);
     expect(three.brand).toEqual(two.brand);
     // With the installation's sign-in page (1.0.52): its mark stands in where the organization has none.
-    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, ...SIGN_IN_PAGE });
+    expect((await admin("GET", "/me")).brand).toEqual({ ...two.brand, ...SIGN_IN_PAGE, frame: null });
     const log = await admin("GET", "/audit-log?action=settings.update", undefined, 200);
     expect(log.items).toHaveLength(3);
     expect(log.items[2].changes.brand).toMatchObject({ name: "City of Example", accentColor: "#1A5FB4" });

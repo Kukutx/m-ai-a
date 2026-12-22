@@ -682,6 +682,7 @@ operators manage them over the platform API:
 | `DELETE /v1/platform/tenants/{id}` | Delete the tenant and all its data. Only after suspending it. |
 | `GET`, `PATCH /v1/platform/vendor` | The vendor settings of the installation (1.0.45): who supplies and runs it, shown to every tenant. With the platform API on, or more than one tenant, only the operator changes them, here; each change is in every tenant's audit log ([API](api.md#vendor-settings)). |
 | `GET`, `PATCH /v1/platform/sign-in-page`, `/v1/platform/console-theme` | The console's sign-in page (texts, images, who provides the service) and the consoles' theme (1.0.51), by the same rules as the vendor settings ([API](api.md#sign-in-page-and-console-theme)). |
+| `GET`, `PATCH /v1/platform/console-frame` | The optional frame around both consoles (1.0.55): band, background picture and footer, off by default ([API](api.md#sign-in-page-and-console-theme)). |
 
 A **suspended** tenant keeps its data, but its widgets disappear (within
 5 seconds), and its admin keys, MCP keys, console sessions and single sign-on

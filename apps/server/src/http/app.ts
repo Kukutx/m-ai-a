@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -96,6 +96,15 @@ export const CONSOLE_DIR = join(here, "..", "..", "static");
 
 /** The classic console's page rule. */
 export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
+
+/** The consoles' frame stylesheet of @m-ai-a/tokens (one for both consoles), or null without the package. */
+export function resolveFrameCss(): string | null {
+  try {
+    return fileURLToPath(import.meta.resolve("@m-ai-a/tokens/frame.css"));
+  } catch {
+    return null;
+  }
+}
 
 /** The brand fonts of @m-ai-a/tokens (fonts.css and its WOFF2 files, one copy in the repository), or null without the package. */
 export function resolveFontsDir(): string | null {
@@ -244,8 +253,14 @@ export function createApp(s: Services): Hono<AppEnv> {
     app.use(p, async (c, next) => (c.req.method === "OPTIONS" ? next() : chatAuth(c, next)));
   }
   app.use("/v1/conversations/*", (c, next) => (attachmentUpload(c) ? attachmentLimit.afterSignIn(c, next) : next()));
-  app.use("/v1/platform/*", bodyLimit({ maxSize: 64 * 1024, onError: tooLarge }));
+  // The frame's pictures are the only large bodies of the platform API (two backgrounds and three logos, base64): read
+  // only once the operator is known, as the admin API's uploads.
+  const platformLimit = bodyLimit({ maxSize: 64 * 1024, onError: tooLarge });
+  const frameLimit = signedInBodyLimit({ maxSize: 2 * 1024 * 1024, onError: tooLarge });
+  const frameBody = (c: Context) => c.req.path === "/v1/platform/console-frame";
+  app.use("/v1/platform/*", (c, next) => (frameBody(c) ? frameLimit.beforeSignIn(c, next) : platformLimit(c, next)));
   app.use("/v1/platform/*", platformAuth(s));
+  app.use("/v1/platform/*", (c, next) => (frameBody(c) ? frameLimit.afterSignIn(c, next) : next()));
   // The browser's console session: with CONSOLE_PREVIEW off its routes do not exist (before anything reads them).
   const gate = consoleSessionGate(s);
   for (const p of CONSOLE_SESSION_PATHS) app.use(p, gate);
@@ -293,6 +308,11 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
       return (await serveFonts(c, rel)) ?? c.notFound();
     });
+    // The frame's stylesheet, the same file the new console builds in.
+    const frameCss = resolveFrameCss();
+    if (!frameCss) s.log.warn("the frame stylesheet of @m-ai-a/tokens was not found (/admin/frame.css answers 404)");
+    const serveFrame = frameCss ? serveDir({ root: dirname(frameCss), cacheControl: () => "no-cache" }) : null;
+    app.get("/admin/frame.css", async (c) => (serveFrame && (await serveFrame(c, basename(frameCss!)))) || c.notFound());
     app.get("/admin/*", async (c) => {
       const rel = c.req.path.slice("/admin/".length) || "index.html";
       if (rel === "index.html") return (await consolePage(c)) ?? c.notFound();
