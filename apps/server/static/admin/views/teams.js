@@ -1,0 +1,316 @@
+// ------------------------------------------------------------------ groups of people who answer requests (1.0.55)
+// «Uffici» for a public office, «Gruppi» otherwise (the word is a setting the public-services setup chooses). Each
+// group: a name, one sentence on what it handles (the assistant proposes a group from it; visitors never see it), its
+// members, its hours (its own week, or the general hours) and the contacts a visitor gets when nobody of it can answer.
+// Without groups everything works as before. Also here: the Inbox's move to another group and a request's history.
+import { allowed, me } from "../lib/auth.js";
+import { tx } from "../lib/i18n.js";
+import { route } from "../lib/nav.js";
+import { announce, api, ask, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, formActions, guardUnsaved, h, markUnsaved, modal, notice, present, safely, savedMeanwhile, viewerZone } from "../lib/ui.js";
+import { check, field, narrow, row } from "../lib/form.js";
+import { DAY_KEYS, savedRanges, stateOf, weekBox, whenText, zoneSelect } from "./hours.js";
+
+/** The console's words for groups, by the organization's choice: offices or groups. */
+export function teamWords(label = me?.teams?.label) {
+  return label === "offices"
+    ? {
+        title: tx("Offices"),
+        one: tx("Office"),
+        add: tx("New office"),
+        edit: tx("Edit office"),
+        mine: tx("My offices"),
+        history: tx("Office history"),
+        all: tx("All offices"),
+        none: tx("No office (general queue)"),
+        transfer: tx("Transfer to…"),
+        intro: tx("People who write choose the office they need, helped by the assistant's suggestion, and the request reaches its people. Without offices everything works as it does now."),
+      }
+    : {
+        title: tx("Groups"),
+        one: tx("Group"),
+        add: tx("New group"),
+        edit: tx("Edit group"),
+        mine: tx("My groups"),
+        history: tx("Group history"),
+        all: tx("All groups"),
+        none: tx("No group (general queue)"),
+        transfer: tx("Transfer to…"),
+        intro: tx("People who write choose the group they need, helped by the assistant's suggestion, and the request reaches its people. Without groups everything works as it does now."),
+      };
+}
+
+/** After a change: the menu and the Inbox know the word and whether there are groups, without reading /me again. */
+function keep(list) {
+  if (me) me.teams = { label: list.label, count: list.teams.length };
+  const names = { teams: teamWords(list.label).title, hours: list.teams.length ? tx("General hours") : tx("Operator hours") };
+  for (const [view, name] of Object.entries(names)) {
+    const item = document.querySelector(`.nav [data-view="${view}"] span`);
+    if (item) item.textContent = name;
+  }
+}
+
+/** Whether someone of the group can answer now, as a short line. */
+function statusLine(t) {
+  if (t.status.open) return h("span", { class: "badge ok tm-status", text: t.status.online ? tx("Available now · {0} online", t.status.online) : tx("Available now") });
+  const back = t.status.opensAt ? whenText(t.status.opensAt, t.hours?.timeZone ?? viewerZone()) : null;
+  return h("span", { class: "badge tm-status", text: back ? tx("Not available now · opens {0}", back) : tx("Not available now") });
+}
+
+/** The group's dialog: name, what it handles, members, hours, contacts. */
+function teamForm(t, list, onSaved) {
+  const name = h("input", { name: "name", required: true, maxlength: 60, value: t?.name ?? "", dir: "auto" });
+  const description = h("textarea", { name: "description", rows: 2, maxlength: 200, dir: "auto" });
+  description.value = t?.description ?? "";
+  const people = list.people ?? [];
+  const boxes = people.map((p) => h("input", { type: "checkbox", value: p.id, checked: !!t?.memberIds.includes(p.id) }));
+  const members = h(
+    "fieldset",
+    { class: "box", name: "memberIds" },
+    h("legend", { text: tx("People") }),
+    people.length
+      ? h("div", { class: "tm-people" }, people.map((p, i) => check(boxes[i], h("span", { dir: "auto", text: p.name }))))
+      : h("p", { class: "muted small", style: "margin:0", text: tx("Nobody in the team may reply to visitors yet.") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("They get its requests' alerts. Everyone still sees every request.") }),
+  );
+  // Hours: the general ones, or its own week in its time zone (the general special days still hold).
+  const s = stateOf(t?.hours ?? null);
+  s.always = !t?.hours;
+  const zone = zoneSelect(s.timeZone, { name: "hours.timeZone", required: true });
+  zone.addEventListener("input", () => (s.timeZone = zone.value));
+  const week = weekBox(s, { write: true, changed: () => markUnsaved(form) });
+  const own = h("div", { class: "hours-schedule" }, narrow(field(tx("Time zone"), zone)), week.el, h("p", { class: "muted small", style: "margin:0", text: tx("The special days of the general hours hold here too, unless this week says otherwise.") }));
+  const mode = (general, label) => {
+    const input = h("input", { type: "radio", name: "team-hours", value: general ? "general" : "own", checked: s.always === general });
+    input.addEventListener("change", () => {
+      s.always = general;
+      own.hidden = general;
+    });
+    return h("label", { class: "check" }, input, h("span", { text: label }));
+  };
+  own.hidden = s.always;
+  const hours = h("fieldset", { class: "box" }, h("legend", { text: tx("Opening hours") }), mode(true, tx("Same as the general hours")), mode(false, tx("Its own hours")), own);
+  // Contacts for when nobody of it can answer; empty: the assistant's.
+  const url = h("input", { name: "contacts.url", type: "url", maxlength: 2048, value: t?.contacts?.url ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/contacts") });
+  const phone = h("input", { name: "contacts.phone", type: "tel", maxlength: 40, value: t?.contacts?.phone ?? "" });
+  const email = h("input", { name: "contacts.email", type: "email", maxlength: 320, value: t?.contacts?.email ?? "" });
+  const contacts = h(
+    "fieldset",
+    { class: "box" },
+    h("legend", { text: tx("Contacts when nobody can answer") }),
+    h("p", { class: "muted small", style: "margin:0", text: tx("Shown to people who chose it while nobody of it can answer. Empty: the assistant's contacts.") }),
+    field(tx("Contact page (optional)"), url),
+    row(field(tx("Phone (optional)"), phone), field(tx("E-mail (optional)"), email, tx("Also gets the e-mails about its waiting requests, when e-mail to the office is on."))),
+  );
+  const msg = h("div");
+  const base = t ? { revision: t.revision } : null;
+  const form = h(
+    "form",
+    {
+      class: "form",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          msg.replaceChildren();
+          const body = {
+            name: name.value.trim(),
+            description: description.value.trim(),
+            memberIds: boxes.filter((b) => b.checked).map((b) => b.value),
+            hours: s.always ? null : { timeZone: s.timeZone, weekly: Object.fromEntries(DAY_KEYS.map((d) => [d, savedRanges(s.weekly[d])])), exceptions: t?.hours?.exceptions ?? [] },
+            contacts: { url: url.value.trim() || null, phone: phone.value.trim() || null, email: email.value.trim() || null },
+          };
+          try {
+            if (t) {
+              const texts =
+                list.label === "offices"
+                  ? { ask: tx("Someone else saved this office meanwhile. Replace their version with yours? To see their changes, close this window and open the office again."), notSaved: tx("Not saved. To see their changes, close this window and open the office again.") }
+                  : { ask: tx("Someone else saved this group meanwhile. Replace their version with yours? To see their changes, close this window and open the group again."), notSaved: tx("Not saved. To see their changes, close this window and open the group again.") };
+              if (!(await savedMeanwhile("PUT", `/teams/${encodeURIComponent(t.id)}`, body, base, texts, msg))) return;
+            } else await api("POST", "/teams", body);
+            saved();
+            announce(tx("Saved."));
+            onSaved();
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+          }
+        }),
+    },
+    field(tx("Name"), name, tx("As people who write see it.")),
+    field(tx("What it handles (optional)"), description, tx("One sentence, e.g. local taxes and payments. The assistant uses it to suggest the right one; people who write do not see it.")),
+    members,
+    hours,
+    contacts,
+    msg,
+    formActions(h("button", { class: "btn primary", type: "submit", text: t ? tx("Save") : tx("Add") })),
+  );
+  const saved = guardUnsaved(form);
+  return form;
+}
+
+export async function teams(main) {
+  const list = await api("GET", "/teams");
+  keep(list);
+  const W = teamWords(list.label);
+  const write = allowed("config:write");
+  const open = (t) => {
+    const dlg = modal(t ? W.edit : W.add, teamForm(t, list, () => (dlg.close(), route())), { wide: true });
+  };
+  const move = (t, by) => async () => {
+    const ids = list.teams.map((x) => x.id);
+    const at = ids.indexOf(t.id);
+    if (!ids[at + by]) return;
+    ids.splice(at, 1);
+    ids.splice(at + by, 0, t.id);
+    await api("PUT", "/team-order", { ids });
+    announce(by < 0 ? tx("“{0}” moved up.", t.name) : tx("“{0}” moved down.", t.name));
+    route();
+  };
+  const names = new Map((list.people ?? []).map((p) => [p.id, p.name]));
+  const item = (t, i) =>
+    h(
+      "div",
+      { class: "rp-item", "data-row": t.id },
+      h("div", { class: "row" }, h("b", { dir: "auto", text: t.name }), statusLine(t)),
+      t.description ? h("div", { class: "rp-body", dir: "auto", text: t.description }) : null,
+      h(
+        "div",
+        { class: "muted small" },
+        t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("No members: everyone who may reply gets its alerts."),
+        " · ",
+        t.hours ? tx("Its own hours") : tx("General hours"),
+        t.contacts ? ` · ${tx("Own contacts")}` : "",
+      ),
+      write
+        ? h(
+            "div",
+            { class: "rp-tools" },
+            h("button", { class: "btn ghost", type: "button", text: "↑", disabled: i === 0, "aria-label": tx("Move up: {0}", t.name), onclick: safely(move(t, -1)) }),
+            h("button", { class: "btn ghost", type: "button", text: "↓", disabled: i === list.teams.length - 1, "aria-label": tx("Move down: {0}", t.name), onclick: safely(move(t, 1)) }),
+            h("button", { class: "btn ghost", type: "button", text: tx("Edit"), "aria-label": tx("Edit: {0}", t.name), onclick: () => open(t) }),
+            h("button", {
+              class: "btn ghost danger",
+              type: "button",
+              text: tx("Delete"),
+              "aria-label": tx("Delete: {0}", t.name),
+              onclick: safely(async () => {
+                const offices = list.label === "offices";
+                const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
+                if (!(await confirmAction(question, tx("Delete")))) return;
+                await deleteItem(`/teams/${encodeURIComponent(t.id)}`);
+                announce(offices ? tx("Office “{0}” deleted.", t.name) : tx("Group “{0}” deleted.", t.name));
+                route();
+              }),
+            }),
+          )
+        : null,
+    );
+  // The word: «Offices» or «Groups».
+  const label = h("select", { name: "label", disabled: !write }, h("option", { value: "groups", text: tx("Groups"), selected: list.label === "groups" }), h("option", { value: "offices", text: tx("Offices"), selected: list.label === "offices" }));
+  label.addEventListener("change", safely(async () => {
+    await api("PUT", "/team-settings", { label: label.value });
+    announce(tx("Saved."));
+    route();
+  }));
+  main.append(
+    ...present(
+      h(
+        "div",
+        { class: "row", style: "justify-content:space-between;margin-bottom:16px" },
+        h("p", { class: "muted", style: "margin:0;max-width:62ch", text: W.intro }),
+        write ? h("button", { class: "btn primary", type: "button", text: W.add, onclick: () => open(null) }) : null,
+      ),
+      list.teams.length ? h("div", { class: "card" }, h("div", { class: "rp-list" }, list.teams.map(item))) : h("div", { class: "card" }, h("p", { class: "muted", style: "margin:0", text: tx("None yet: every request is in the general queue.") })),
+      h("div", { class: "card" }, h("h2", { text: tx("The word the console uses") }), narrow(field(tx("Call them"), label, tx("Offices suits a public office; groups any other team.")))),
+    ),
+  );
+}
+
+/**
+ * «Transfer to…» in the Inbox: another group (or the general queue) and a note for the people who get it. A request a
+ * person handles leaves them and waits in that group's queue; the visitor reads that it moved. `done` after it moved.
+ */
+export async function transferDialog(conv, done) {
+  const list = await api("GET", "/teams");
+  const current = conv.team?.id ?? null;
+  const options = [...list.teams.map((t) => [t.id, t.name, t.status.open]), [null, tx("General queue"), true]].filter(([id]) => id !== current);
+  const radios = options.map(([id], i) => h("input", { type: "radio", name: "teamId", value: id ?? "", checked: i === 0 }));
+  const note = h("textarea", { name: "note", rows: 3, maxlength: 500, dir: "auto" });
+  const msg = h("div");
+  const form = h(
+    "form",
+    {
+      class: "form",
+      onsubmit: (e) =>
+        busySubmit(e, async () => {
+          msg.replaceChildren();
+          const picked = radios.find((r) => r.checked);
+          const body = {
+            teamId: picked?.value || null,
+            ...(note.value.trim() ? { note: note.value.trim() } : {}),
+            // As the caller saw it: nobody (waiting) or the person handling it; an API key's request is not checked. And the
+            // group it was in: a colleague's move meanwhile stands.
+            ...(conv.mode !== "human" ? { ifHandledBy: null } : conv.assignee?.id ? { ifHandledBy: conv.assignee.id } : {}),
+            fromTeamId: current,
+          };
+          try {
+            await api("POST", `/conversations/${encodeURIComponent(conv.id)}/transfer`, body);
+            saved();
+            dlg.close();
+            const name = options.find(([id]) => (id ?? "") === (picked?.value ?? ""))?.[1] ?? "";
+            announce(tx("Transferred to {0}.", name));
+            done();
+          } catch (err) {
+            msg.replaceChildren(errorNotice(err, form));
+            // Moved or taken by a colleague meanwhile: the list behind shows it as it is now.
+            if (err.status === 409) done();
+          }
+        }),
+    },
+    h(
+      "fieldset",
+      { class: "box" },
+      h("legend", { text: tx("Pass it to") }),
+      options.map(([, name, isOpen], i) => h("label", { class: "check" }, radios[i], h("span", {}, h("span", { dir: "auto", text: name }), isOpen ? null : h("span", { class: "muted small", text: ` · ${tx("Not available now")}` })))),
+    ),
+    field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
+    conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,
+    msg,
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") })),
+  );
+  const saved = guardUnsaved(form);
+  const dlg = modal(tx("Transfer the request"), form);
+}
+
+/** What happened to a request's group, read once for both places that show it (the header and the details beside it). */
+export const teamEventsOf = (id) => api("GET", `/conversations/${encodeURIComponent(id)}/teams`).catch(() => []);
+
+/**
+ * A request's group and what happened to it (proposed, chosen, moved with a note), once `events` (teamEventsOf) is read:
+ * the latest note for the people who get it, then the history, folded. `team`: also a line naming its group (the header
+ * on a narrower screen, which has no details column).
+ */
+export function teamHistory(events, team) {
+  const W = teamWords();
+  const box = h("div", { class: "ib-team-history" });
+  if (team !== undefined) box.append(h("div", { class: "ib-team-line" }, h("span", { class: "muted", text: `${W.one}: ` }), h("span", { dir: "auto", text: team?.name ?? W.none })));
+  events.then((list) => {
+    if (!list.length) return;
+    const line = (e) => {
+      const to = e.team?.name ?? tx("the general queue");
+      if (e.kind === "proposed") return tx("The assistant suggested {0}", to);
+      if (e.kind === "chosen") return e.team ? tx("The person who wrote chose {0}", to) : tx("The person who wrote chose the general queue");
+      return e.from ? tx("{0} moved it from {1} to {2}", e.actor?.name ?? "—", e.from.name, to) : tx("{0} moved it to {1}", e.actor?.name ?? "—", to);
+    };
+    const last = [...list].reverse().find((e) => e.kind === "transferred");
+    box.append(
+      ...present(
+        last?.note ? h("div", { class: "ib-team-note", role: "note" }, h("b", { text: tx("Note from {0}:", last.actor?.name ?? "—") }), " ", h("span", { dir: "auto", text: last.note })) : null,
+        h(
+          "details",
+          { class: "ib-team-events" },
+          h("summary", { text: W.history }),
+          h("ol", {}, list.map((e) => h("li", {}, h("span", { dir: "auto", text: line(e) }), e.note && e !== last ? h("q", { dir: "auto", text: e.note }) : null, h("span", { class: "muted", text: ` · ${fmtDate(e.at)}` })))),
+        ),
+      ),
+    );
+  });
+  return box;
+}

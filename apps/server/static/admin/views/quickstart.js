@@ -7,6 +7,7 @@ import { installation, installationLanguage, newAssistantTexts } from "../lib/la
 import { api, busySubmit, copyButton, errorNotice, formActions, guardUnsaved, h, modal, notice } from "../lib/ui.js";
 import { field } from "../lib/form.js";
 import { route } from "../lib/nav.js";
+import { me } from "../lib/auth.js";
 import { readinessBox } from "../lib/readiness.js";
 
 /** The language a template's texts are read in: templates have them in the console's languages, else English. */
@@ -229,12 +230,17 @@ async function create(t, s, name, made, templateLanguage, suggested = false) {
     ...(t.widget?.defaultLocale || (x ? templateLanguage : language) ? { defaultLocale: t.widget?.defaultLocale || (x ? templateLanguage : language) } : {}),
     ...(t.widget
       ? {
-          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}) },
+          // The template's sector values too (1.0.55, e.g. public services: tab storage, keeping and the question at close).
+          theme: { teaser: t.widget.teaser, ...(t.widget.preset ? { preset: t.widget.preset } : {}), ...t.widget.theme },
           // Attachments start off whatever the template (1.0.50): the site owner turns them on when they decide to.
-          features: { helpCenter: t.widget.helpCenter, attachments: false },
+          features: { helpCenter: t.widget.helpCenter, ...t.widget.features, attachments: false },
         }
       : {}),
   });
+  // The template's word for groups (1.0.55: «Offices» for public services), while the organization has none: a word
+  // someone already uses stays. Not saved is no reason to stop: it is a setting on the groups page.
+  if (t.teams?.label && !me?.teams?.count && me?.teams?.label !== t.teams.label)
+    await api("PUT", "/team-settings", { label: t.teams.label }).then(() => me?.teams && (me.teams.label = t.teams.label), () => {});
   return { assistant, widget: widget.widget, snippet: widget.embedSnippet, sourceIds };
 }
 
