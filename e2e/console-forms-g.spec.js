@@ -39,6 +39,35 @@ const nameMismatch = (root) =>
       .map((b) => `«${b.textContent.trim()}» named «${b.getAttribute("aria-label")}»`),
   );
 
+test("Actions and MCP servers: a name's format under it, said once: the error takes the hint's place while the name breaks it", async ({ page }) => {
+  await signIn(page);
+  for (const [route, open, label, bad, rule] of [
+    ["actions", "New action", "Tool name", "1 bad name", "Letters, digits, _ and -, starting with a letter (up to 64)."],
+    ["mcp", "Connect MCP server", "Name", "Bad-Name", "Lowercase letters, digits and _, starting with a letter (up to 24), for example helpdesk."],
+  ]) {
+    await openPage(page, route);
+    await shownPage(page).getByRole("button", { name: open }).click();
+    const dlg = page.locator("dialog[open]");
+    const name = dlg.getByRole("textbox", { name: label, exact: true });
+    const hint = dlg.locator(".fm-field", { has: name }).locator(".hint");
+    // Before anything is typed: the format in sight under the field.
+    await expect(hint, route).toBeVisible();
+    await expect(hint, route).toContainText(route === "mcp" ? "lowercase letters, digits and _" : rule);
+    await name.fill(bad);
+    await dlg.locator(".form-actions .btn.primary").click();
+    await expect(name, route).toBeFocused();
+    // The format once: in the error, the hint gone meanwhile.
+    await expect(dlg.locator(".fm-field", { has: name }).locator("[data-field-error]"), route).toHaveText([rule]);
+    await expect(hint, route).toBeHidden();
+    await name.fill("fixed_name");
+    await expect(hint, route).toBeVisible();
+    await page.keyboard.press("Escape");
+    const leave = page.getByRole("button", { name: /Leave without saving|Discard/ });
+    if (await leave.count()) await leave.first().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  }
+});
+
 test("Actions: the name's format is said under it, and a new action saved without parameters has none", async ({ page, request }) => {
   await signIn(page);
   await openPage(page, "actions");
@@ -142,7 +171,7 @@ test("Operator hours: one line on what they apply to, button names that start wi
   await expect(card).toHaveCount(1);
   // Not «When your team answers requests.» again above it: what the hours apply to, the details behind «?».
   await expect(card).not.toContainText("When your team answers requests.");
-  await expect(card.locator(".hint-line").first()).toHaveText(/^For every assistant with handoff to a person on\./);
+  await expect(card.locator(".hint-line").first()).toHaveText(/^Applies to every assistant with handoff to a person on\./);
   expect(await nameMismatch(card)).toEqual([]);
   await expect(card.getByRole("button", { name: /^Remove the day: Special day 1/ })).toBeVisible();
   // A range's remove button is named for the range; its × shows the name on hover.
@@ -263,6 +292,25 @@ test("Channels: “typing…” in typographic quotes, Save at the dialog's foot
     expect(await form.evaluate((f) => [...f.children].filter((c) => c.getClientRects().length).at(-1).className)).toContain("form-actions");
     expect(await form.evaluate((f) => !!(f.querySelector(".rd-box").compareDocumentPosition(f.querySelector(".form-actions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     expect.soft(await audit(form, { only: "fields" })).toEqual([]);
+  } finally {
+    await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
+  }
+});
+
+test("Channels: Telegram's own sentence about “typing…” in typographic quotes", async ({ page, request }) => {
+  const name = `Forms-g telegram ${Date.now()}`;
+  const [assistant] = await (await request.get("/v1/admin/assistants", { headers: auth() })).json();
+  const { widget } = await (await request.post("/v1/admin/widgets", { headers: auth(), data: { kind: "channel", name, assistantId: assistant.id, defaultLocale: "en" } })).json();
+  try {
+    expect((await request.put(`/v1/admin/widgets/${widget.id}/channel`, { headers: auth(), data: { provider: "telegram", settings: {} } })).status()).toBe(200);
+    await signIn(page);
+    await openPage(page, "channels");
+    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Set up" }).click();
+    const text = await page.locator("dialog[open] form").first().textContent();
+    // The label every channel with the setting shows, and the sentence only Telegram's shows (WhatsApp's says more).
+    expect(text).toContain("Show “typing…”");
+    expect(text).toContain("While an answer is written the person sees “typing…”.");
+    expect(text).not.toMatch(/"typing/);
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }

@@ -441,6 +441,13 @@ test("Channels: «Switch on» is quiet while fields are missing and the main act
     await expect(on).toHaveClass(/primary/);
     await token.fill("");
     await expect(on).not.toHaveClass(/primary/);
+    // Quiet, it still answers from the keyboard: it saves, says what to fill in and takes the focus there, the reason
+    // read with the field.
+    await on.focus();
+    await page.keyboard.press("Enter");
+    await expect(token).toBeFocused();
+    await expect(token).toHaveAccessibleDescription(/Required to switch the channel on\./);
+    await expect(missing).toContainText("Bot token");
   } finally {
     await request.delete(`/v1/admin/widgets/${widget.id}`, { headers: auth() });
   }
