@@ -1026,6 +1026,8 @@ const numbersOf = (text: string): string[][] => [...text.matchAll(NUMBER)].map((
 export interface OpenGroup {
   claim: string;
   kept: boolean;
+  /** The group is in parentheses: no group goes on in it, as none joins it in the whole answer. */
+  paren?: boolean;
 }
 
 /**
@@ -1082,14 +1084,15 @@ function repointed(
     const at = rest.find((x) => typeof x === "number") as number;
     // Code, links and addresses are part of what a marker follows ("[the form](https://…) [2]"), their targets aside.
     if (kept !== undefined) return group;
-    // Only what joins markers into one group (spaces, a list comma: JOIN): after a dash or a parenthesis a group of its
-    // own starts, which follows that dash, as in the whole answer.
-    const goesOn = first && open !== null && at >= skip && JOINED.test(answer.slice(skip, at));
+    // Only what joins markers into one group (spaces, a list comma: JOIN), and never into or out of parentheses: after a
+    // dash a group of its own starts, which follows that dash, and a group in parentheses stands alone, as in the whole
+    // answer.
+    const goesOn = first && open !== null && !open.paren && !/^[ \t]*\(/u.test(group) && at >= skip && JOINED.test(answer.slice(skip, at));
     first = false;
     const before = goesOn ? open!.claim : from < 0 ? lead + answer.slice(Math.min(skip, at), at) : answer.slice(from, at);
     from = at + group.length;
     const decided = (out: string, keptBySupport: boolean): string => {
-      if (from === answer.length) last = { claim: before.slice(-CLAIM_CARRY_MAX), kept: keptBySupport, end: from, moved: out !== group };
+      if (from === answer.length) last = { claim: before.slice(-CLAIM_CARRY_MAX), kept: keptBySupport, end: from, moved: out !== group, paren: /\)[ \t]*$/u.test(group) };
       return out;
     };
     if (goesOn && open!.kept) return decided(group, true);
@@ -1482,7 +1485,7 @@ export function streamedMarks(passages: () => SourcePassage[], holdMost = HOLD_M
     const moved = repointed(normalizeCitationMarks(text, reader().indexes, reader().addresses), passages(), carry, before.length, openGroup);
     const normal = moved.text;
     carry = claimCarry(normal.slice(before.length), carry);
-    openGroup = !all && moved.last ? { claim: moved.last.claim, kept: moved.last.kept } : null;
+    openGroup = !all && moved.last ? { claim: moved.last.claim, kept: moved.last.kept, paren: !!moved.last.paren } : null;
     readReferences(normal, refs);
     const r = reader();
     run.from = before.length;
