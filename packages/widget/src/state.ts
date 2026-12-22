@@ -68,6 +68,11 @@ export interface Screen {
   chrome(): void;
   /** An error above the composer. */
   banner(text: string): void;
+  /**
+   * Asks first, in a notice above the composer with `yes` and Cancel, Cancel focused: `run` only after `yes`; `back`
+   * (where the focus goes back to) after Cancel or the notice's close.
+   */
+  ask(text: string, yes: string, run: () => void, back?: () => void): void;
   /** A new, empty conversation, shown. */
   newChat(): void;
   /** Read out by screen readers. */

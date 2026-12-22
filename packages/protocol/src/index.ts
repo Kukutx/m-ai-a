@@ -942,6 +942,7 @@ export * from "./admin.js";
 export * from "./channels.js";
 export * from "./tools.js";
 export * from "./text.js";
+export * from "./consoleHelp.js";
 
 // ---------------------------------------------------------------------------
 // Long-term memory (signed-in users)

@@ -1688,7 +1688,7 @@ export function busySubmit(event, action) {
   event.preventDefault();
   const form = event.currentTarget ?? event.target;
   const isForm = typeof HTMLFormElement === "function" && form instanceof HTMLFormElement;
-  // Read before busy() relabels a «Save» button «Saving…».
+  // Leaving waits for every submit but a Send, a reply emptied at once (busy() relabels only «Save», never «Send»).
   const waits = isForm && !sendsWith(form, event.submitter);
   const run = busy(event.submitter ?? form?.querySelector?.('[type="submit"]'), action);
   if (!isForm) return run;
@@ -1918,14 +1918,19 @@ export function formActions(primary) {
 /**
  * A bar that stays at the bottom of what scrolls (a dialog's body, else the page): its height, kept there in
  * --sticky-foot-h, is the room that area keeps free when a field is scrolled into view (form.css scroll-padding-bottom),
- * so a field reached with Tab is never left under it. Returns `bar`.
+ * so a field reached with Tab is never left under it. An area with more than one bar (Team, Settings: one per card)
+ * keeps the tallest one's height free, whichever changed last. Returns `bar`.
  */
 export function keepClear(bar) {
   if (typeof ResizeObserver !== "function") return bar;
+  bar.dataset.keepClear = "";
+  const areaOf = (el) => el.closest(".dlg-body") ?? document.documentElement;
   new ResizeObserver(() => {
     if (!bar.isConnected) return;
-    const area = bar.closest(".dlg-body") ?? document.documentElement;
-    area.style.setProperty("--sticky-foot-h", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    const area = areaOf(bar);
+    const bars = [...area.querySelectorAll("[data-keep-clear]")].filter((b) => areaOf(b) === area);
+    const tallest = Math.max(...bars.map((b) => b.getBoundingClientRect().height));
+    area.style.setProperty("--sticky-foot-h", `${Math.ceil(tallest)}px`);
   }).observe(bar);
   return bar;
 }
