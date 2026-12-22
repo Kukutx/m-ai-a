@@ -1291,6 +1291,7 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   table.stacked td .badge{border-radius:min(var(--radius-pill),calc(.7em + 2px))}
   tr.open>td:not(.row-name)>.badge:only-child:not(.ok,.warn,.bad){padding:0;border:0;background:none;color:inherit;font-size:inherit;font-weight:inherit}
   tr.open>td .link-btn{margin-inline-start:-4px}
+  tr.open>td :is(code,.badge):has(+.badge){margin-inline-end:var(--space-1)}
   table.stacked>tbody>tr .row-said,
   table.stacked>tbody>tr.row-fold:not(.open)>td:not(.row-name,.row-beside),
   table.stacked>tbody>tr.row-fold:not(.open)>td.row-name>:not(.row-head){display:none}

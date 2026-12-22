@@ -126,7 +126,8 @@ function glance(row, cells, nameCell, name, kinds) {
     facts.push(h("span", { class: cls, dir: "auto", text }));
     if (c.cell.matches(".bad")) facts.at(-1).classList.add("bad");
   };
-  if (word) add(word, wordOf(word.cell), "row-head-word");
+  // Not where it is the row's name (a channel without a name of its own is called as its kind).
+  if (word && wordOf(word.cell) !== squeeze(name.map((n) => n.textContent).join(""))) add(word, wordOf(word.cell), "row-head-word");
   if (wordNode) once(word.cell, wordNode);
   const labelled = (names) => names.map((label) => others.find((c) => c.label === label && !said.has(c.cell) && /\d/.test(textOf(c.cell)))).find(Boolean);
   const figure = labelled(kinds.figure);

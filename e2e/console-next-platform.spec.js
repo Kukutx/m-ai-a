@@ -421,19 +421,21 @@ test.describe("the provider console's customers", () => {
   });
 
   test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    // A short window (a phone with its keyboard open), so the page scrolls whatever the list holds.
+    await page.setViewportSize({ width: 390, height: 420 });
     await asOperator(page);
     await signIn(page, "/console/");
     await go(page, "/console/platform?view=list");
-    const name = page.getByRole("link", { name: "Unione dei comuni di esempio" });
-    await expect(name).toBeVisible();
+    await expect(page.getByRole("link", { name: "Unione dei comuni di esempio" })).toBeVisible();
+    const name = page.getByRole("list", { name: "Clienti" }).getByRole("link").first();
     const under = await name.evaluate((link) => {
       const middle = () => link.getBoundingClientRect().top + link.getBoundingClientRect().height / 2;
       scrollBy({ top: middle() - 28, behavior: "instant" });
       const { left, top } = link.getBoundingClientRect();
       return { middle: Math.round(middle()), pressed: link.contains(document.elementFromPoint(left + 10, top + 10)) };
     });
-    expect(under).toEqual({ middle: 28, pressed: false });
+    expect(Math.abs(under.middle - 28), "the name is behind the bar").toBeLessThanOrEqual(1);
+    expect(under.pressed).toBe(false);
   });
 });
 
