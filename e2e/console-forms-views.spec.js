@@ -524,7 +524,9 @@ test("the marks of «What visitors see now» stay inside a phone's width", async
     await tabOf(dialog, "Testi per i visitatori").click();
     const seen = dialog.locator("details", { has: page.locator(":scope > summary", { hasText: "Cosa vedono ora i visitatori" }) });
     await seen.locator(":scope > summary").click();
-    await expect(seen.locator(".badge").first()).toBeVisible();
+    // On a phone a row opens with a tap: which mark its head says already depends on whether the check has ended.
+    await openRow(seen.locator("tbody tr").first());
+    await expect(seen.locator(".sugg-marks .badge").filter({ visible: true }).first()).toBeVisible();
     // Against the dialog's edge and the screen's, whichever is nearer: the part itself may be what grew too wide.
     const past = await seen.evaluate((d) => {
       const edge = Math.min(d.closest("dialog").getBoundingClientRect().right, document.documentElement.clientWidth);
