@@ -18,6 +18,7 @@ import type { Services } from "../src/http/env.js";
 import { forgetPushKeys, type AlertConversation, type AlertDeps } from "../src/inbox/alerts.js";
 import type { OperatorHours } from "@m-ai-a/protocol";
 import { deliverOperatorEscalation, dueAt, escalationRecipients, openFor, queueEscalation } from "../src/inbox/escalation.js";
+import { sendReminders } from "../src/inbox/reminders.js";
 import { JobWorker } from "../src/knowledge/jobs.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -437,6 +438,42 @@ describe.skipIf(!DB)("escalation of a group's request nobody takes (postgres)", 
       expect(await escalations(quiet.conv)).toEqual([]);
     } finally {
       for (const name of ["tina", "otto", "olga", "aldo"] as const) await computer(name, people[name]);
+    }
+  });
+
+  it("with the e-mail reminder on: the group's members get the e-mail and no escalation, administrators outside it the escalation and no e-mail, each once", async () => {
+    // Everyone turned the e-mail reminder on before the request (its own setting, 5 minutes on this server).
+    for (const name of ["tina", "otto", "olga", "aldo"] as const) {
+      await sql`INSERT INTO operator_reminders (user_id, tenant_id, since) VALUES (${people[name].id}, ${tenantId}, now() - interval '2 hours')`;
+    }
+    const mails: string[] = [];
+    const mailer = { configured: true, send: async (m: { to: string }) => void mails.push(m.to.split("-")[0]!) };
+    const remind = () => sendReminders({ sql, mailer: mailer as never, log: deps.log, cfg: { ...deps.cfg, OPERATOR_REMINDER_MINUTES: 5 } });
+    try {
+      // The escalation's time is the office e-mail's reminder: 30 minutes, not the e-mail reminder's 5.
+      await admin("PUT", "/handoff-mail", { addresses: [], reminderMinutes: 30 });
+      const { conv } = await waiting(teams.anagrafe);
+      const [queued] = await escalations(conv);
+      expect(queued!.due_in).toBeGreaterThan(30 * 60 - 15);
+      expect(queued!.due_in).toBeLessThanOrEqual(30 * 60);
+      // An hour later, past both, still waiting.
+      await sql`UPDATE conversations SET handoff_at = handoff_at - interval '1 hour' WHERE id = ${conv}`;
+      await sql`DELETE FROM jobs`;
+      await queueEscalation(sql, { id: conv, tenant_id: tenantId }, deps.log);
+      // Both run in the same moment: the e-mail to Anagrafe's members, the escalation to the owner outside it.
+      const [pushed] = await Promise.all([runDue(), remind()]);
+      expect(pushed).toEqual(["/otto"]);
+      expect(mails.sort()).toEqual(["aldo", "olga"]);
+      // Neither again: no second escalation (queued again or run again), no second e-mail for this wait.
+      mails.length = 0;
+      await queueEscalation(sql, { id: conv, tenant_id: tenantId }, deps.log);
+      expect((await escalations(conv)).length).toBe(1);
+      expect(await runDue()).toEqual([]);
+      expect(await remind()).toBe(0);
+      expect(mails).toEqual([]);
+    } finally {
+      await sql`DELETE FROM operator_reminders WHERE tenant_id = ${tenantId}`;
+      await sql`DELETE FROM operator_reads WHERE tenant_id = ${tenantId}`;
     }
   });
 
