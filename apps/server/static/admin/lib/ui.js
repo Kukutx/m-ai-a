@@ -279,6 +279,8 @@ export async function downloadFile(path, fallbackName) {
 
 // ------------------------------------------------------------------ errors
 export const roleName = (role) => ({ owner: tx("Owner"), admin: tx("Admin"), editor: tx("Editor"), analyst: tx("Analyst"), agent: tx("Agent"), viewer: tx("Viewer") })[role] ?? role;
+/** The provider's operators have a platform role instead (the platform organization's people). */
+export const platformRoleName = (role) => ({ platform_owner: tx("Provider administrator"), operations: tx("Operations"), support: tx("Support"), billing: tx("Billing"), viewer: tx("Viewer") })[role] ?? role;
 
 /** Plain texts for the API's error codes (stable), in the console's language. */
 const ERROR_TEXTS = () => ({
