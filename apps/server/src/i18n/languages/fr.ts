@@ -99,7 +99,7 @@ export default {
         mediaFailed: "Le fichier n'a pas pu être reçu. Vous pouvez envoyer des photos et des documents PDF, Word ou texte jusqu'à 10 Mo.",
         exportWords: ["exporter", "exporter mes données", "copie de mes données"],
         eraseWords: ["effacer mes données", "supprimer mes données"],
-        noWords: ["non", "ne supprimez pas", "ne supprime pas"],
+        noWords: ["non", "ne supprimez pas", "ne supprime pas", "ne pas supprimer"],
         exportHeader: "Copie de vos conversations dans ce chat des {days} derniers jours ({count} messages) :",
         exportNone: "Aucune conversation n'est conservée pour ce contact.",
         exportRecent: "Ce sont les {count} messages les plus récents.",

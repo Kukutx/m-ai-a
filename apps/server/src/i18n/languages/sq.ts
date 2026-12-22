@@ -98,7 +98,7 @@ export default {
         mediaFailed: "Skedari nuk u mor dot. Mund të dërgoni foto dhe dokumente PDF, Word ose tekst deri në 10 MB.",
         exportWords: ["eksporto", "eksporto të dhënat e mia", "kopje e të dhënave të mia"],
         eraseWords: ["fshi të dhënat e mia", "fshij të dhënat e mia"],
-        noWords: ["jo", "mos fshi", "mos i fshi"],
+        noWords: ["jo", "mos fshi", "mos i fshi", "mos i fshini"],
         exportHeader: "Kopja e bisedave tuaja në këtë chat nga {days} ditët e fundit ({count} mesazhe):",
         exportNone: "Nuk ka biseda të ruajtura për këtë kontakt.",
         exportRecent: "Këto janë {count} mesazhet më të fundit.",

@@ -98,7 +98,7 @@ export default {
         mediaFailed: "Datoteke ni bilo mogoče prejeti. Pošljete lahko fotografije in dokumente PDF, Word ali besedilne dokumente do 10 MB.",
         exportWords: ["izvozi", "izvozi moje podatke", "kopija mojih podatkov"],
         eraseWords: ["izbriši moje podatke", "zbriši moje podatke"],
-        noWords: ["ne"],
+        noWords: ["ne", "ne briši", "ne izbriši", "ne brišite"],
         exportHeader: "Kopija vaših pogovorov v tem klepetu iz zadnjih {days} dni ({count} sporočil):",
         exportNone: "Za ta stik ni shranjenih pogovorov.",
         exportRecent: "To je {count} najnovejših sporočil.",
