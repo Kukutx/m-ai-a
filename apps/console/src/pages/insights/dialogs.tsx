@@ -15,6 +15,7 @@ import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { intoView } from "../../inView";
 import { languageName, useInstallation } from "../../languages/installation";
 import { PageLink } from "../../links";
 import { api } from "../../session/api";
@@ -165,7 +166,11 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
             </FormField>
             {/* The server names a case's fields under cases.0. */}
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("Expected phrases in the answer") }} /> : null}
+              {failed ? (
+                <div ref={intoView}>
+                  <ErrorNotice error={failed} labels={{ "cases.0.question": t("Question"), "cases.0.mustInclude": t("Expected phrases in the answer") }} />
+                </div>
+              ) : null}
             </div>
           </form>
         )}
@@ -310,7 +315,11 @@ export function AddSuggestionDialog({ question, assistant, onAdded, onClose }: {
               {current.length ? t("Already suggested: {0}", current.join(" · ")) : versions.length ? t("No suggested questions in this language yet.") : t("No suggested questions yet.")}
             </p>
             <div aria-live="polite" className="empty:hidden">
-              {failed ? <ErrorNotice error={failed} labels={{ text: t("Suggested question") }} /> : null}
+              {failed ? (
+                <div ref={intoView}>
+                  <ErrorNotice error={failed} labels={{ text: t("Suggested question") }} />
+                </div>
+              ) : null}
             </div>
           </form>
         )}

@@ -46,6 +46,7 @@
 - **The new console (preview): Insights and the filters on a phone and a tablet.** With large text a figure's name, its
   «?» and its ring no longer run past the tile, and the figures of a row have one size; a question has the width of its
   row, with its count beside it and its buttons under it; «Aggiungi alle domande suggerite» is an icon on a phone; a
-  filter with a long name is cut inside its chip, whose × stays in sight.
+  filter with a long name is cut inside its chip, whose × stays in sight. When a save or a download fails, the window
+  scrolls to the reason: on a phone it lay under the buttons, and nothing seemed to happen.
 
 ## Per i clienti

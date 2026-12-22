@@ -921,7 +921,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(saved.questionFromVisitor).toBe(true);
   }
   /** Insights with these gaps and rated answers, whatever the database holds. */
-  async function insightsWith(page, { gaps = [], downvoted = [], assistantIds }) {
+  async function insightsWith(page, { gaps = [], downvoted = [], top, assistantIds }) {
     await page.route("**/v1/admin/insights?*", async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -931,6 +931,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
         json: {
           ...body,
           quotesWithheld: false,
+          ...(top ? { topQuestions: top.map((question) => ({ question, count: 3 })) } : {}),
           knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now, assistantIds })),
           downvoted: downvoted.map((d, i) => ({ conversationId: `conv_e2e_rated_${i}`, messageId: `msg_e2e_rated_${i}`, comment: null, createdAt: now, ...d })),
         },
@@ -1090,6 +1091,50 @@ test.describe("Verified answers from Insights and Conversations", () => {
       expect(seen.filter((x) => x.above < 4 || x.below < 4), JSON.stringify(seen)).toEqual([]);
       await expectWindowOk(page);
     });
+
+  test("a phone, the text at 125 %: why a window's save failed is in sight above its pinned footer", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    const question = "Which documents do I need to renew a child's identity card, and who comes to the office with them?";
+    const down = (method) => (route) =>
+      route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
+    await page.route("**/v1/admin/conversations/export?*", down("GET"));
+    await page.route("**/v1/admin/assistants/*/suggestions", down("POST"));
+    await page.route("**/v1/admin/evals", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [{ id: "evs_e2e", name: "Opening hours", assistantId: null, cases: 2 }] } }) : route.fallback()));
+    await page.route("**/v1/admin/evals/*/cases", down("POST"));
+    await page.route("**/v1/admin/sources", down("POST"));
+    await page.route("**/v1/admin/sources/*/answers", down("PUT"));
+    await insightsWith(page, { gaps: [question], top: [question] });
+    const refused = async (name, press) => {
+      const dialog = page.getByRole("dialog", { name });
+      await dialog.getByRole("button", { name: press, exact: true }).click();
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      const room = await dialog.evaluate((d) => {
+        const [notice, head, foot] = ["[role=alert]", "[data-slot=dialog-header]", "[data-slot=dialog-footer]"].map((s) => d.querySelector(s).getBoundingClientRect());
+        const pinned = getComputedStyle(d.querySelector("[data-slot=dialog-header]")).position === "sticky";
+        return { above: Math.round(notice.top - (pinned ? head.bottom : 0)), below: Math.round(foot.top - notice.bottom) };
+      });
+      expect(room.above, `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
+      expect(room.below, `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
+      return dialog;
+    };
+
+    await signIn(page, "/console/conversations");
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await refused("Export", "Download");
+
+    await signIn(page, "/console/insights?days=7");
+    await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
+    await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
+    const gaps = card(page, "Knowledge gaps");
+    await gaps.getByRole("button", { name: /^Add to a test set/ }).click();
+    await (await refused("Add to a test set", "Add")).getByRole("button", { name: "Cancel" }).click();
+    await gaps.getByRole("button", { name: /^Write the answer/ }).click();
+    await page.getByRole("dialog").getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
+    await refused("Save as verified answer", "Save");
+  });
 
   test("Conversations: a reply's «Correct this answer» saves the visitor's question masked, the transcript stays", async ({ page, request, baseURL }) => {
     test.setTimeout(120_000);

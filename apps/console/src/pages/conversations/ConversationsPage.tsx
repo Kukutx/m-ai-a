@@ -25,6 +25,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
+import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -368,7 +369,11 @@ function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: Admi
           <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
           <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
         </DialogHeader>
-        {failed ? <ErrorNotice error={failed} /> : null}
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice error={failed} />
+          </div>
+        ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={busy}>
@@ -471,7 +476,11 @@ export function ExportDialog({ listed }: { listed: number }) {
             </RadioGroup>
           </FieldSet>
         </div>
-        {failed ? <ErrorNotice title={t("The file could not be downloaded")} error={failed} /> : null}
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice title={t("The file could not be downloaded")} error={failed} />
+          </div>
+        ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={busy}>

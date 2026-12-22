@@ -35,6 +35,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
 import { answerFor, firstQuestion, mergeLines } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
+import { intoView } from "../../../inView";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
@@ -407,23 +408,29 @@ export function VerifyAnswerDialog({
                 </p>
               ) : null}
               {overtaken && changedMeanwhile(error) ? (
-                <div className="flex flex-col items-start gap-2">
+                <div ref={intoView} className="flex flex-col items-start gap-2">
                   <ErrorNotice error={error} />
                   <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate(overtaken)}>
                     {reload.isPending ? <Spinner aria-hidden="true" /> : null}
                     {t("Reload and keep my changes")}
                   </Button>
-                  {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+                  {reload.isError ? (
+                    <div ref={intoView}>
+                      <ErrorNotice error={reload.error} />
+                    </div>
+                  ) : null}
                 </div>
               ) : words ? (
-                error instanceof TooLong ? (
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <AlertDescription>{words.text}</AlertDescription>
-                  </Alert>
-                ) : (
-                  <ErrorNotice error={error} labels={labels} />
-                )
+                <div ref={intoView}>
+                  {error instanceof TooLong ? (
+                    <Alert variant="destructive">
+                      <AlertCircle />
+                      <AlertDescription>{words.text}</AlertDescription>
+                    </Alert>
+                  ) : (
+                    <ErrorNotice error={error} labels={labels} />
+                  )}
+                </div>
               ) : null}
               {replacing ? (
                 <div ref={noticeRef} role="alert" className="flex flex-col items-start gap-3">
