@@ -39,6 +39,8 @@ const ENDING_SOON_SECONDS = 60;
  * take the places of newer ones.
  */
 const ROUND_LIMIT = 200;
+/** Refused e-mails after which a round stops (the mail server is likely down); fewer are one person's address. */
+const MAX_REFUSALS = 3;
 
 export const reminderLanguage = (lang: string | null | undefined): MailLanguage => (lang === "it" || lang === "zh" ? lang : "en");
 
@@ -78,7 +80,8 @@ interface Person {
 /**
  * One round: finds the requests due, the people to remind of each, claims each (request, person) once, and sends one
  * e-mail per person. A person's e-mail that the mail server refuses gives back its claims, so the next round tries
- * again, and ends this round (the mail server is likely down). Returns how many e-mails were sent.
+ * again, and the round goes on with the next person (an address refused every time holds up nobody else) until
+ * MAX_REFUSALS, when the mail server is likely down. Returns how many e-mails were sent.
  */
 export async function sendReminders(deps: ReminderDeps): Promise<number> {
   const { sql, cfg } = deps;
@@ -134,6 +137,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
   }
 
   let sent = 0;
+  let refused = 0;
   for (const [userId, person] of people) {
     const stamp = new Date();
     const claimed: DueRequest[] = [];
@@ -156,7 +160,7 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     await sql`
       UPDATE operator_reads SET reminded_at = NULL
       WHERE user_id = ${userId} AND conversation_id = ANY(${claimed.map((r) => r.id)}) AND reminded_at = ${stamp}`;
-    break;
+    if (++refused >= MAX_REFUSALS) break;
   }
   return sent;
 }

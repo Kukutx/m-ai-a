@@ -309,6 +309,39 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(await claim(off)).toBe(false);
   });
 
+  it("an address the mail server refuses holds up nobody else; a round stops after three refusals", async () => {
+    const refused = await remindedPerson();
+    const fine = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${fine.id}`;
+    // Only the refused person works on the older request's site, so they come first in the round.
+    await waiting(20, siteB);
+    await waiting(10);
+    const mailer = {
+      configured: true,
+      send: async (m: { to: string }) => {
+        if (m.to === refused.email) throw new Error("recipient refused");
+        await t.mail.send(m as never);
+      },
+    };
+    expect(await sendReminders({ sql: t.sql, mailer, log, cfg: t.s.cfg })).toBe(1);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([fine.email]);
+    // Given back: tried again next round.
+    expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${refused.id} AND reminded_at IS NOT NULL`).length).toBe(0);
+
+    // Four people with something due and a mail server that refuses everything: three tries, then the round stops.
+    for (let i = 0; i < 3; i++) await remindedPerson();
+    let tries = 0;
+    const down = {
+      configured: true,
+      send: async () => {
+        tries++;
+        throw new Error("mail server down");
+      },
+    };
+    expect(await sendReminders({ sql: t.sql, mailer: down, log, cfg: t.s.cfg })).toBe(0);
+    expect(tries).toBe(3);
+  });
+
   it("tries again next round when the mail server refuses, without sending twice", async () => {
     const u = await remindedPerson();
     await waiting(10);
