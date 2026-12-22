@@ -24,7 +24,7 @@ import { indexedPage } from "../knowledge/pages.js";
 import { SOURCE_PAGE_TOOL, sourcePageToolDef, pageOpener } from "./pageTools.js";
 import { validateArguments } from "../lib/jsonSchema.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carryEarlierLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, returnDayReads, takeDayReads } from "./lawArticles.js";
 import { lawChecked } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { placeholdersGiven, visitorText } from "./visitorText.js";
@@ -311,6 +311,25 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const law = lawSourcesOf(a);
   const lawProvider = canUseTools && law.enabled ? lawProviderFor(law.provider) : null;
   const lawDef = lawProvider ? lawToolDef(lawProvider, law.articles) : null;
+  // A preview or an evaluation counts on a day's counter of its own, as official searches do.
+  const lawCounter = p.testRun ? `${a.id}:test` : a.id;
+  // As a widget run: a follow-up keeps the law the previous answer relied on (here given as text: its links to the
+  // site). The caller wrote that history, so the articles are read for this answer: taken from its limit and the day's
+  // before anything is read, given back when they never reached the database.
+  const lawCarried = lawProvider
+    ? await carryEarlierLaw(
+        { provider: lawProvider, log: deps.log },
+        {
+          sources,
+          signal,
+          language,
+          who: { key: p.tenantId, test: !!p.testRun },
+          take: async (n) => n <= law.perConversation && (await takeDayReads(deps.sql, p.tenantId, lawCounter, n, law.perDay)),
+          giveBack: (n) => returnDayReads(deps.sql, p.tenantId, lawCounter, n),
+        },
+        earlierLawRequests(lawProvider, p.history ?? [], { links: true, question }),
+      )
+    : null;
   const tools = [
     ...(canUseTools && a.agentic_search && a.source_ids.length ? [searchToolDef, sourcePageToolDef] : []),
     ...(canUseTools && a.handoff.enabled ? [handoffToolDef] : []),
@@ -330,7 +349,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
     masked: placeholdersGiven(visitor.masked, { history, memory: undefined, files: undefined, page: undefined }),
   });
   const answerIn = statedLanguage(question, p.locale);
-  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) }];
+  const transcript: ChatTurn[] = [...history, { role: "user", content: buildUserTurn({ question, sources, context: undefined, now, answerIn }) + (lawCarried?.note ? `\n\n${lawCarried.note}` : "") }];
   const confirmation = handoffMessage(a, spoken);
   const searchOfficial = officialAlias
     ? officialSearch({ sql: deps.sql, models: helpers, log: deps.log, ...(deps.officialReader ? { read: deps.officialReader } : {}) }, {
@@ -353,8 +372,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const readLaw = lawProvider
     ? lawReading({ sql: deps.sql, provider: lawProvider, log: deps.log }, {
         tenantId: p.tenantId,
-        // A preview or an evaluation counts on a day's counter of its own, as official searches do.
-        assistantId: p.testRun ? `${a.id}:test` : a.id,
+        assistantId: lawCounter,
         conversationId: null,
         settings: law,
         sources,
@@ -362,6 +380,8 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
         answerIn,
         language,
         now,
+        testRun: !!p.testRun,
+        used: lawCarried?.taken ?? 0,
       })
     : null;
 

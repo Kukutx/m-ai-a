@@ -60,7 +60,8 @@ With `officialSources` on, the model may search official websites the assistant 
 answer such a question (1.0.50), or answer only part of it (1.0.54): a page that tells how to book the identity card
 but not the documents, the cost or the time still leaves those to an official website. A question the organization's
 own sources answer in full, or one about the organization's own offices, hours, services, events, people or local
-fees, opens no search. To turn it on:
+fees, opens no search. To turn it on, in the console: **Assistants** → **Edit** → **Knowledge** → **Official
+websites** (1.0.55: the starter list below in one click, the websites one per line, the limits); or through the API:
 
 ```bash
 curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" -H 'content-type: application/json' -d '{
@@ -161,16 +162,18 @@ from it, with that article's own link, instead of pointing to a site in general 
 - **What runs.** The model calls `read_law_article` with up to three articles: one of the assistant's chosen `articles`
   (`ref`), or an act named by kind, number and year with the article (`legge 241 1990, art. 10-bis`), with the commi it
   needs. The chosen articles come first in the tool's description, so a usual question finds the right act; the model
-  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 15
-  articles for a Comune; it applies only when sent as `articles` (the console does not offer it yet). The server finds
+  names another act only when none fits. `MUNICIPAL_LAW_ARTICLES` (in `@m-ai-a/protocol`) is a starting list of 16
+  articles for a Comune (environmental information listed before the general right of access); it applies only when sent as `articles`. The console sets all of it (1.0.55: **Assistants** → **Edit** → **Knowledge** →
+**National laws**): on or off, this list in one click, articles added with what people ask and the article's link as
+copied from normattiva.it (the form keeps the identifier in it), and the two limits. The server finds
   the act (the API's advanced search), then reads the article: from a local copy of Normattiva's collections when one is
   set (`LAW_TEXTS_DIR`, only `VIGENZA_` files, the newest version of an act wins, a copy older than 45 days not used),
   else from the open-data API (not for decrees of the President, whose addresses it refuses), else from the article's
   own public page (`/uri-res/N2Ls?urn:…`, never a search page; robots.txt obeyed). The version used is the one in force
   today, chosen by its dates, never by its place in a list; a version that comes into force later is never used. From
   the API and the page, the link carries today's date (`!vig=`) and opens the text that was read; from the local copy,
-  the text is the act's version in the file («in force since <its date>, in a copy of <day>») and the link opens today's
-  version on normattiva.it, which may be newer.
+  the text is the act's version in the file, said in force on the day of the copy (the file's date is the whole act's
+  version, not the article's), and the link opens today's version on normattiva.it, which may be newer.
 - **What the model gets.** The article as passages, each with the act's title, the article's heading, the commi asked (a
   long article without them: the first ones, with how many there are), the date in force and the link. Update notes
   are never given as the rule: an article without commi is given without them, and the local copy gives them marked as
@@ -179,6 +182,22 @@ from it, with that article's own link, instead of pointing to a site in general 
   not yet in force are said as such. A failure of Normattiva (an error, a timeout, a 5xx) is said as «the text could not
   be read now», never as «not found» or «repealed»: the model is told not to answer from memory or other websites and to
   point to the competent office.
+- **Follow-ups.** A follow-up keeps the law in context: when the question is a follow-up as the search reads one (a
+  short question after another) and the previous answer cited articles read from Normattiva, those articles (at most
+  three) are read again, in force today, with the commi read for that answer (a citation of an article read in part
+  keeps them as `commi`; one read from its first comma is read whole), and given to the model with this answer's
+  sources, so «e se pago dopo?» is answered from the same article and its sentences pass the check without a new read.
+  The model gets each one as the tool gives it (an article that only amends other acts, commi repealed or not read, how
+  many commi it has), and is told of one that is now repealed, not found or not read in time; all of it as information
+  for a follow-up of that topic: a question on another subject or article reads the right article with the tool. An
+  article read in the day comes from the server's cache (it is kept whole for the day, whatever commi were asked); one
+  read again from Normattiva waits its turn in the queue, and the answer waits at most 3 seconds for the first and one
+  queue gap more for each other one, while the question is searched. In a widget run these reads take no limit: they
+  were counted when first read. Carried passages are the earlier topic's: they are not counted in the run's
+  `source_count`, and an answer that cites none of them and found nothing else counts as without an answer in Insights.
+  Single answers (previews, quality tests) given a history do the same with the article links in its answers (the commi
+  its text names for each, or the whole article); there the caller wrote that history, so these reads are taken from
+  the answer's `perConversation` and from the day's count (the previews' own) before anything is read.
 - **The check.** Before the visitor sees it, each sentence of the answer that names or cites a law is checked: each act
   and article it names must have been read in this run (the comma it names too, when only some commi were read), or be
   named by the organization's own pages; each number it gives (a deadline, an amount, in digits or in Italian words such
@@ -196,8 +215,15 @@ from it, with that article's own link, instead of pointing to a site in general 
   shown as they are written while each already passes the check; from the first that might not, and from the «taken from
   normattiva.it» sentence, the rest waits and arrives once checked.
 - **Limits.** `perConversation` articles per conversation (default 6, at most 20) and `perDay` per assistant (default
-  300, UTC days); previews count apart. All requests of the server to Normattiva are spaced by at least 2 seconds; after
-  a 5xx the API is not asked again for 5 minutes; acts and texts are kept for a day. Normattiva receives only the act's
+  300, UTC days); previews count apart. A read that never reached Normattiva (refused by the queue, or stopped while it
+  waited for its turn) is given back to both. All requests of the server to Normattiva are spaced by at least 2 seconds
+  and wait their turn: each tenant has its own queue and the tenants take turns, visitors before previews and quality
+  tests, so one busy tenant never holds the others' places; a request whose answer is stopped leaves its queue, and one
+  that would wait more than 12 seconds for its turn is not queued (the text «could not be read now»). One call of the
+  tool reads its articles together and takes at most 20 seconds; those not read by then are said as such. An act and
+  robots.txt are asked once however many reads of one queue need them at the same time. After a 5xx the API is not asked again for 5
+  minutes, also by the reads already waiting their turn (they read the page); acts and articles are kept for a day.
+  Commi the model names are kept only when shaped as a comma's number («738», «5-bis»). Normattiva receives only the act's
   kind, number and year and the article, each checked against the shape an act has before anything is sent (a year from
   1800 to next year, a number of at most 5 digits, an article of at most 4 digits with its Latin suffix, an annex from 1
   to 20): nothing of the visitor, digits of a phone number or a tax code included.

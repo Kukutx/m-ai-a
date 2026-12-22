@@ -26,6 +26,7 @@ import {
 import { showsAssistantTexts } from "../lib/versionRules.js";
 import { group, sectionFoot, sections } from "../lib/sections.js";
 import { advanced, check as tick, field, narrow, row } from "../lib/form.js";
+import { sourcesSection } from "./assistantSources.js";
 
 /**
  * What an assistant's form offers: sources, model aliases, actions, MCP servers and playbooks; and the widgets, whose
@@ -465,6 +466,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
   // saved meanwhile are kept (the API keeps what is not sent).
   const openedTexts = a && JSON.stringify(versionTexts(bar.versions()));
   const openedMessages = a && JSON.stringify(versionMessages());
+  const outside = sourcesSection(a);
   // The configuration in the form, as the API takes it (saved on submit, tried in the preview).
   const collect = () => ({
     name: f.name.value.trim(),
@@ -513,6 +515,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
       refusalMessage: visitorText("refusal", f.refusalMessage, a?.guardrails?.refusalMessage),
       ...(a?.guardrails?.supportMessage ? { supportMessage: a.guardrails.supportMessage } : {}),
     },
+    ...outside.body(),
   });
   // The preview answers with what the form holds now; a new assistant has no name until it is typed.
   // It runs the model like a change would, so read-only roles do not get it.
@@ -575,6 +578,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
           separated(tick(f.groundedOnly, tx("Answer only from knowledge sources (recommended for support)"))),
         ),
         group(tx("Playbooks"), null, playbookChecks.length ? playbookChecks : h("span", { class: "muted", text: tx("No playbooks yet. Write them under Playbooks.") })),
+        ...outside.groups,
         unfolded(advanced(
           group(
             null,

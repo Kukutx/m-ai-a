@@ -26,7 +26,7 @@ import { requestHandoff, teamNow } from "./handoff.js";
 import { listTeams, logTeamEvent, proposeTeam, teamsNow, type TeamRow } from "../inbox/teams.js";
 import { availabilityText } from "./hours.js";
 import { OFFICIAL_TOOL, officialSearch, officialSearchAlias, officialToolDef } from "./officialSearch.js";
-import { LAW_TOOL, lawProviderFor, lawReading, lawToolDef } from "./lawArticles.js";
+import { LAW_TOOL, carriedLaw, earlierLawRequests, lawProviderFor, lawReading, lawToolDef, readEarlierLaw, type EarlierTurn } from "./lawArticles.js";
 import { LawHold, lawChecked, lawUnitVerdict } from "./lawCheck.js";
 import type { OfficialPageReader } from "../knowledge/officialSources.js";
 import { asksForPerson, onlyAsksForPerson } from "./personRequest.js";
@@ -623,9 +623,13 @@ export class RunExecutor {
       signal.throwIfAborted();
       await send("run.started", { modelAlias: a.model_alias });
 
-      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[] }[]>`
+      // National law texts (1.0.54): read when the sources do not answer, when a model of the assistant can use tools.
+      const law = lawSourcesOf(a);
+      const lawOn = law.enabled && models.hasLanguageModel(a.model_alias);
+      // Citations only for law texts: a follow-up reads again the articles the previous answer cited.
+      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"] }[]>`
         SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
-          author_name, attachments
+          author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations
         FROM messages
         WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id} AND status = 'complete'
         ORDER BY created_at DESC, id DESC LIMIT 40`;
@@ -845,6 +849,16 @@ export class RunExecutor {
               return [];
             })
           : null;
+      // A follow-up of an answer that relied on law texts keeps them: those articles are read again (in force today)
+      // while the question is searched, and added to its sources before the answer begins.
+      const lawCarry = lawOn && !termHit
+        ? readEarlierLaw(
+            { provider: lawProviderFor(law.provider), log: this.log },
+            { signal, who: { key: job.tenantId } },
+            earlierLawRequests(lawProviderFor(law.provider), historyRows.filter((r) => !r.author_name), { links: false, question: visitor.question }),
+          )
+        : null;
+      lawCarry?.catch(() => {}); // awaited below; this only avoids an unhandled rejection if the run ends first
 
       const query = a.source_ids.length && !termHit
         ? await timeInto(timings, "rewriteMs", () => contextualQuery(helpers, { alias: aux, question: visitor.question, history, useModel: a.query_rewrite, signal, beforeFailover }))
@@ -869,6 +883,9 @@ export class RunExecutor {
       /** What the search looked for, as shown with the run: both texts when the previous question was searched too. */
       const searched = turn?.also ? `${query} | ${turn.also}` : query;
       passages = sources;
+      /** Passages of the earlier topic's law carried into this answer: no passages found (source_count, Insights). */
+      let carriedCount = 0;
+      const foundCount = () => Math.max(0, withoutListTotals(sources).length - carriedCount);
       const now = { date: new Date(), timeZone: answerTimeZone(styleOf(a).timeZone, job.context?.timeZone) };
       // «How many are there?»: the totals of the site's lists, counted now (knowledge/listings.ts).
       const totals = listTotalsFor(sql, { tenantId: job.tenantId, sourceIds: a.source_ids, access: job.access }, a, now);
@@ -889,7 +906,7 @@ export class RunExecutor {
         const { text: found, fresh } = await search(q, asked);
         if (fresh.length) {
           await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
-          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+          await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(found, answerIn);
       };
@@ -900,7 +917,7 @@ export class RunExecutor {
         const { text: page, fresh } = await open(input);
         if (fresh.length) {
           await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
-          await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+          await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
         }
         return withAnswerLanguage(page, answerIn);
       };
@@ -939,7 +956,7 @@ export class RunExecutor {
             visitor: job.subject,
             onFresh: async () => {
               await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
-              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+              await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -952,8 +969,7 @@ export class RunExecutor {
         });
       }
       // National law texts (1.0.54): the article's text in force, read when the sources do not answer; the answer is checked.
-      const law = lawSourcesOf(a);
-      const lawProvider = !blocked && law.enabled && models.hasLanguageModel(a.model_alias) ? lawProviderFor(law.provider) : null;
+      const lawProvider = !blocked && lawOn ? lawProviderFor(law.provider) : null;
       // What the visitor sees waits from the first sentence the check at the end could take out (set below, with `cited`).
       let lawHold: LawHold | null = null;
       if (lawProvider && !tools.has(LAW_TOOL)) {
@@ -971,7 +987,7 @@ export class RunExecutor {
             now,
             onFresh: async () => {
               await send("retrieval.completed", { sources: withoutListTotals(sources).map(shownCitation) });
-              await sql`UPDATE runs SET source_count = ${withoutListTotals(sources).length} WHERE id = ${job.runId}`;
+              await sql`UPDATE runs SET source_count = ${foundCount()} WHERE id = ${job.runId}`;
             },
           },
         );
@@ -994,6 +1010,12 @@ export class RunExecutor {
       const filesBudget = filesCharBudget(models.contextTokens(a.model_alias));
       const files = blocked ? undefined : filesForModel(a, await filesLoad, filesBudget);
       const images = imagesLoad && !blocked ? await imagesLoad : undefined;
+      /** What the model is told of the law the previous answer relied on, read again ("" for none). */
+      const lawCarried = lawProvider && lawCarry ? carriedLaw(lawProvider, await lawCarry, { sources, language }) : null;
+      if (lawCarried?.passages.length) {
+        carriedCount = lawCarried.passages.length;
+        await send("retrieval.completed", { sources: withoutListTotals(sources).map(toCitation) });
+      }
       // Paused while the question was prepared (its search, the guardrail check): the model is not called, no answer begun.
       await this.endIfPaused(job);
       assistantMsg = await this.beginAnswer(job);
@@ -1039,7 +1061,7 @@ export class RunExecutor {
             filesBudget,
             now,
             answerIn,
-          }),
+          }) + (lawCarried?.note ? `\n\n${lawCarried.note}` : ""),
           ...(images ? { images } : {}),
         },
       ];
@@ -1231,7 +1253,7 @@ export class RunExecutor {
       const found = withoutListTotals(sources).length;
       const unanswered = !proposalOnly && unansweredAnswer({
         passages: found,
-        earlier: Math.min(turn?.earlierOnly ?? 0, found),
+        earlier: Math.min((turn?.earlierOnly ?? 0) + carriedCount, found),
         cited: citations.length,
         guardrail: !!guardrail,
         refused,
@@ -1287,7 +1309,7 @@ export class RunExecutor {
         question: { id: job.userMessage.id, content: job.userMessage.content },
         answer,
         tools: toolLog,
-        sourceCount: withoutListTotals(sources).length,
+        sourceCount: foundCount(),
         deploymentId,
         usage: total,
         guardrail,
