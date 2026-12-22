@@ -128,13 +128,13 @@ export function ConversationsPage() {
             </Button>
             {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
           </div>
-          <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
+          <p className="truncate text-sm text-muted-foreground @max-lg/rows:hidden" dir="ltr" title={c.subjectId}>
             {SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · <span className="font-mono">{c.subjectId}</span>
           </p>
         </div>
       ),
     },
-    { head: t("Site"), stack: true, glance: true, cell: (c) => <span dir="auto">{fromText(sources, c) || "—"}</span> },
+    { head: t("Site"), stack: true, glance: true, cell: (c) => <span dir="auto" className="@max-lg/rows:line-clamp-1">{fromText(sources, c) || "—"}</span> },
     { head: t("Messages"), numeric: true, glance: "label", cell: (c) => f.num(c.messageCount) },
     { head: t("Last activity"), glance: true, cell: (c) => <span className="whitespace-nowrap">{dateTime(lang, c.updatedAt)}</span> },
     // One action in sight, the title, which opens the conversation; the rest in a menu, Delete last and apart, so a
