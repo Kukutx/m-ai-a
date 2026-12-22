@@ -46,12 +46,14 @@ async function signIn(page, path = "/console/overview") {
   await expect(field).toBeHidden();
 }
 
-/** Moves inside the console without loading a page, as a link does. */
-const go = (page, path) =>
-  page.evaluate((to) => {
-    history.pushState({}, "", to);
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-  }, path);
+/**
+ * Moves inside the console without loading a page, as a link does (the router hears pushState by itself); once a page is
+ * shown, as nobody follows a link before.
+ */
+const go = async (page, path) => {
+  await expect(page.locator("h1, [data-slot=empty]").first()).toBeVisible();
+  await page.evaluate((to) => history.pushState({}, "", to), path);
+};
 
 test("a customer's person who opens the provider console finds no page, and nothing asks the platform API", async ({ page }) => {
   const platformCalls = [];
@@ -432,10 +434,12 @@ test.describe("an operator's way in", () => {
     await asOperator(page, { name: "Maria Antonietta Operatrice di esempio" });
     await signIn(page, "/console/");
     const card = page.getByRole("button", { name: /Maria Antonietta Operatrice di esempio/ });
-    await expect(card).toContainText("Proprietario della piattaforma");
+    await expect(card).toContainText("Amministratore del fornitore");
+    await page.evaluate(() => document.fonts.ready);
     const cut = await card.evaluate((el) =>
       [...el.querySelectorAll("span")]
-        .filter((s) => s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
+        // A card not on the screen measures 0 everywhere: nothing would seem cut.
+        .filter((s) => !s.clientWidth || s.scrollWidth > s.clientWidth + 1 || s.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom)
         .map((s) => s.textContent),
     );
     expect(cut, "texts of the card that do not fit it").toEqual([]);
@@ -445,6 +449,38 @@ test.describe("an operator's way in", () => {
     await page.getByRole("menuitem", { name: "Il mio account" }).click();
     await expect.poll(async () => (await opened).url()).toMatch(/\/admin\/#\/account$/);
     await expect(page).toHaveURL(CUSTOMERS_URL);
+  });
+
+  test("once shown, the menu stays on the screen: on the way to the customers, and when a page opens for the first time", async ({ page }) => {
+    await page.addInitScript(() => {
+      let seen = false;
+      window.__away = 0;
+      const look = () => {
+        const there = !!document.querySelector("[data-sidebar=footer] button")?.getClientRects().length;
+        if (seen && !there) window.__away += 1;
+        seen ||= there;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const away = () => page.evaluate(() => window.__away);
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(title(page, "Clienti")).toBeVisible();
+    expect(await away(), "frames without the menu after the sign-in").toBe(0);
+    for (const [link, name] of [
+      ["Accesso di assistenza", "Accesso di assistenza"],
+      ["Operatori del fornitore", "Operatori del fornitore"],
+      ["Registro", "Registro della piattaforma"],
+      ["Impostazioni", "Impostazioni del fornitore"],
+      ["Clienti", "Clienti"],
+    ]) {
+      await page.getByRole("navigation").getByRole("link", { name: link, exact: true }).click();
+      await expect(title(page, name)).toBeVisible();
+    }
+    await page.getByRole("main").getByRole("link", { name: "Comune di esempio", exact: true }).first().click();
+    await expect(title(page, "Comune di esempio")).toBeVisible();
+    expect(await away(), "frames without the menu while the pages open").toBe(0);
   });
 
   test("without an authenticator app its set-up comes first, here, and goes on to the customers", async ({ page }) => {

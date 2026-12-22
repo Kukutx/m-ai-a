@@ -71,6 +71,25 @@ afterEach(() => {
   history.replaceState(null, "", "/console/");
 });
 
+describe("a refused password", () => {
+  it("marks its field, with the focus, until it is typed in again; a server that does not answer marks nothing", async () => {
+    let answer: () => Response = () => refused(401, "sign_in_failed");
+    server({ "/auth/password": () => answer() });
+    signIn();
+    await passwordSignIn();
+    const password = screen.getByLabelText("Password");
+    expect((await screen.findByRole("alert")).textContent).toContain("E-mail or password is wrong");
+    await waitFor(() => expect(document.activeElement).toBe(password));
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(password, { target: { value: "another quiet bookshelf" } });
+    expect(password.getAttribute("aria-invalid")).toBeNull();
+    answer = () => json({}, 503);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("busy"));
+    expect(password.getAttribute("aria-invalid")).toBeNull();
+  });
+});
+
 describe("the code step", () => {
   it("names the account with a way back to another, and starts the recovery code clean after a wrong app code", async () => {
     server({
@@ -164,7 +183,7 @@ describe("the set-up of two-step verification", () => {
     await passwordSignIn();
     expect((await screen.findByText("Your two-step verification was reset: set it up again.")).closest('[role="status"]')).toBeTruthy();
     expect(screen.getByText("An app on your phone that shows a new 6-digit code every 30 seconds.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Later \(required from 12\/29\/2026/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Later \(due by 12\/29\/2026/ })).toBeTruthy();
   });
 });
 

@@ -282,9 +282,10 @@
     min-height: 3rem;
   }
   & [data-slot="button"][data-variant="ghost"] {
-    padding-inline: 0.75rem;
+    padding: 0.375rem 0.75rem;
     font-size: 0.875rem;
     font-weight: 500;
+    line-height: 1.35;
     color: var(--primary);
   }
   /* The language menu: the classic console's select. Its slot is the menu's trigger, not a button's. */

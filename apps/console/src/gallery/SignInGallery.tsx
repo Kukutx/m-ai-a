@@ -160,6 +160,7 @@ function Step({ screen, organisation, none }: { screen: Screen; organisation: st
           otherOpen={screen === "other"}
           email={screen === "error" ? EMAIL : ""}
           error={screen === "error" ? t("E-mail or password is wrong, or there were too many attempts. Wait a few minutes and try again.") : null}
+          wrongPassword={screen === "error"}
           onSubmit={none}
           onForgot={none}
           onSso={none}

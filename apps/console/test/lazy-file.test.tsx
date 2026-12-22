@@ -42,6 +42,22 @@ describe("a file of the console", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("already there, as when the router has waited for it, is drawn at once: nothing on the screen is hidden meanwhile", async () => {
+    const Part = lazyFile(async () => Page);
+    await Part.preload();
+    const waiting = vi.fn(() => null);
+    const Waiting = () => waiting();
+    await act(async () => {
+      render(
+        <React.Suspense fallback={<Waiting />}>
+          <Part name="Customers" />
+        </React.Suspense>,
+      );
+    });
+    expect(screen.getByRole("heading", { name: "Customers" })).toBeTruthy();
+    expect(waiting).not.toHaveBeenCalled();
+  });
+
   it("refused once, is asked for again after a moment", async () => {
     const load = vi.fn(async () => Page).mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"));
     await draw(lazyFile(load));

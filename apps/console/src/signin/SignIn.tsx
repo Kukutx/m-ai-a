@@ -312,10 +312,12 @@ function FirstStep({
   // The organizations this e-mail and password open, to choose by name; an older server only asks which one.
   const [organizations, setOrganizations] = React.useState<SignInOrganization[] | null>(null);
   const [askTenant, setAskTenant] = React.useState(false);
+  const [wrongPassword, setWrongPassword] = React.useState(false);
 
   const submit = (v: { email: string; password: string; tenant: string }) => {
     // Back to the field to correct, its text selected, instead of the top of the page.
     let correct = "signin-password";
+    setWrongPassword(false);
     void password
       .run(
         async () => {
@@ -323,6 +325,7 @@ function FirstStep({
           await onAnswer(answer, v.email.trim());
         },
         (err) => {
+          if (err instanceof ApiError && err.reason === "sign_in_failed") setWrongPassword(true);
           if (!(err instanceof ApiError && err.reason === "tenant_required")) return false;
           const offered = organizationsOf(err);
           if (offered.length) setOrganizations(offered);
@@ -356,6 +359,8 @@ function FirstStep({
       notice={notice}
       email={email}
       error={password.error}
+      wrongPassword={wrongPassword}
+      onPasswordTyped={() => setWrongPassword(false)}
       keyError={key.error}
       busy={password.busy ? "password" : key.busy ? "key" : null}
       askTenant={askTenant}

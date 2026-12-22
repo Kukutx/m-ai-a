@@ -8,8 +8,10 @@
   "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
   the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
   and after too many wrong codes the step stays, says why, and offers the way back. A test compares the two pages.
-- **Authenticator app's set-up in the classic console: a refused code is said above the field**, as at the sign-in's
-  code step.
+- **Sign-in, both consoles: the field to correct is marked.** After a wrong password, and after a wrong code while the
+  authenticator app is set up, its field is outlined in red and has the focus, as at the code step. In the classic
+  console's set-up a refused code is now said above the field, and a long button wraps instead of leaving the card.
+  "Later (due by …)" says in fewer words until when the set-up can wait.
 - **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
   theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
   shows behind it: it fills the panel only when no picture is set.
@@ -17,6 +19,8 @@
   cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the
   role in the provider's own organization. "My account" opens the page itself, in a new tab.
+- **Provider console: one name for each platform role.** "Platform owner" is now "Provider administrator", the name the
+  customers already read on their Settings page.
 
 ### Fixes
 
@@ -28,6 +32,8 @@
 - **Classic sign-in on a phone: the page no longer zooms in when a field is touched.** The fields' text is 16 pixels on
   touch screens.
 - **Provider console: customers' names wrap between words.** They broke inside a word in the list on a 1366-pixel screen.
+- **New console, Getting started: the state of each step no longer touches the step's title.** It stood four pixels from
+  it; it now has the distance of the other lists.
 - **Provider console on a phone: the first customer is on the first screen.** Search stays in view, the filters open
   with their button, which says how many are on.
 

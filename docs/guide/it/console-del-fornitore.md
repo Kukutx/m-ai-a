@@ -18,7 +18,7 @@ ruolo ed **Esci**.
 
 | Ruolo | Può |
 | --- | --- |
-| Proprietario della piattaforma | Tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un cliente |
+| Amministratore del fornitore | Tutto, compresi operatori, chiavi, impostazioni del fornitore ed eliminazione di un cliente |
 | Operazioni | Crea, etichetta e sospende i clienti; limiti, recupero e accesso di assistenza; legge il registro della piattaforma |
 | Assistenza | Legge i clienti e il loro stato; chiede e usa l'accesso di assistenza |
 | Fatturazione | Legge i clienti, i consumi e le esportazioni per la fatturazione |
@@ -67,7 +67,7 @@ Ogni pulsante compare solo se il tuo ruolo lo consente.
   registro attività) e scrivi il codice della tua app di autenticazione. I suoi siti smettono subito di rispondere, le
   sue persone non possono accedere, le sue chiavi smettono di funzionare. I dati vengono conservati. **Riattiva**
   annulla la sospensione.
-- **Programma l'eliminazione** (proprietari della piattaforma, solo per un cliente sospeso): scrivi esattamente il nome
+- **Programma l'eliminazione** (amministratori del fornitore, solo per un cliente sospeso): scrivi esattamente il nome
   del cliente, il motivo e il tuo codice. Il cliente viene eliminato definitivamente dopo almeno 7 giorni; fino ad
   allora **Annulla l'eliminazione** la ferma. I suoi proprietari ricevono un'e-mail in entrambi i casi.
 - **Tetto giornaliero** (Consumi, **Modifica**): token al giorno per tutta l'organizzazione. Oltre il tetto, fino alla
@@ -133,11 +133,11 @@ del cliente, dove il cliente la vede.
 ## Impostazioni del fornitore
 
 - **Dati del fornitore**: chi fornisce e gestisce il servizio. Li vedono tutti i clienti e compaiono nei documenti per
-  il responsabile della protezione dei dati o per una gara. Un proprietario della piattaforma li cambia con
+  il responsabile della protezione dei dati o per una gara. Un amministratore del fornitore li cambia con
   **Modifica**; ogni cliente vede la modifica nel proprio registro delle attività.
 - **Accesso alla console: il minimo**: le regole di accesso sotto le quali nessun cliente può scendere.
-- **Chiavi della piattaforma**: le chiavi usate dagli script per chiamare l'API della piattaforma (solo i proprietari
-  della piattaforma).
+- **Chiavi della piattaforma**: le chiavi usate dagli script per chiamare l'API della piattaforma (solo gli
+  amministratori del fornitore).
 
 ## Che cosa non vedi
 

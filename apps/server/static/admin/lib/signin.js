@@ -98,6 +98,8 @@ function lastTry(err, text) {
 }
 /** Refusals after which this sign-in cannot go on: only going back is left. */
 const ENDED = new Set(["pending_expired", "too_many_codes", "factor_added"]);
+/** What was typed is wrong: its field is marked, with the focus, until it is typed in again. */
+const MISTYPED = new Set(["sign_in_failed", "code_wrong", "code_used"]);
 const RULES = () => ({
   too_short: tx("Too short: use at least 15 characters."),
   too_long: tx("Too long: use at most 128 characters."),
@@ -497,7 +499,7 @@ function secondFactorView(step, flow) {
     msg.replaceChildren(r === "code_wrong" && useRecovery ? lastTry(err, tx("This recovery code is wrong or was already used.")) : failure(err));
     if (ENDED.has(r)) return endStep(back.parentNode, back);
     const input = useRecovery ? recovery : code;
-    if (r === "code_wrong" || r === "code_used") input.setAttribute("aria-invalid", "true");
+    if (MISTYPED.has(r)) input.setAttribute("aria-invalid", "true");
     input.select();
     input.focus();
   };
@@ -590,7 +592,7 @@ function setupView(step, flow) {
     ? h("button", {
         class: "btn ghost block",
         type: "button",
-        text: tx("Later (required from {0})", fmtDate(step.dueAt)),
+        text: tx("Later (due by {0})", fmtDate(step.dueAt)),
         onclick: (e) =>
           busy(e.currentTarget, async () => {
             try {
@@ -728,6 +730,7 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
               return ended(err, msg);
             }
             msg.replaceChildren(failure(err));
+            if (MISTYPED.has(reason(err))) code.setAttribute("aria-invalid", "true");
             code.select();
             code.focus();
           }
@@ -795,6 +798,7 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
   const email = h("input", { type: "email", name: "email", autocomplete: "username", required: true, maxlength: 320, spellcheck: "false", autocapitalize: "off", value: account?.email ?? prefillEmail, readonly: !!account });
   prefillEmail = "";
   const password = passwordInput("current-password");
+  password.addEventListener("input", () => password.removeAttribute("aria-invalid"));
   const tenant = h("input", { name: "tenant", placeholder: "ten_…", maxlength: 100, autocomplete: "off" });
   const tenantField = field(tx("Organization id"), tenant, tx("Ask your administrator."));
   tenantField.hidden = true;
@@ -838,7 +842,8 @@ export function passwordForm({ forgotPassword, account = null, flow = PAGE }) {
                 tenantField.hidden = false;
                 tenant.focus();
               }
-            } else if (reason(err) === "sign_in_failed") {
+            } else if (MISTYPED.has(reason(err))) {
+              password.setAttribute("aria-invalid", "true");
               password.select();
               password.focus();
             }

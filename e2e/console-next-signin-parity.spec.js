@@ -137,10 +137,17 @@ const SIZES = {
 /** The theme as the server writes it on the classic console's page (tokens.js THEME_ATTRIBUTE); none for the default. */
 const withTheme = (html, theme) => (theme === "m-ai-a" ? html : html.replace(/<html\b/, `<html data-console-theme="${theme}"`));
 
-/** Opens one console's sign-in with the given look, and goes to the step. */
-async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL }) {
+/** After a refusal, in both consoles: the field to correct is marked as wrong and has the focus. */
+async function toCorrect(field) {
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toBeFocused();
+}
+
+/** Opens one console's sign-in with the given look, and goes to the step. `text`: the browser's own text size, 1.25 for 125 %. */
+async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL, text = 1 }) {
   const context = await browser.newContext({ ...SIZES[size], baseURL, colorScheme: scheme, locale: "it-IT" });
   const page = await context.newPage();
+  if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
   // A browser without passkeys: only /admin/ offers one so far, a button more at the set-up of the second factor.
   await page.addInitScript(() => delete window.PublicKeyCredential);
   await page.route("**/parity/*.svg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: PICTURES[new URL(route.request().url()).pathname.split("/").pop()] }));
@@ -190,14 +197,20 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     await email.fill(EMAIL);
     await password.fill("a quiet bookshelf in the corner");
     await password.press("Enter");
-    if (step === "wrong-password") await expect(page.getByRole("alert")).toBeVisible();
+    if (step === "wrong-password") {
+      await expect(page.getByRole("alert")).toBeVisible();
+      await toCorrect(password);
+    }
     else if (SET_UP.includes(step)) {
       await expect(page.getByRole("heading", { level: 1, name: "Attiva la verifica in due passaggi" })).toBeVisible();
       if (step !== "set-up") {
         await press("App di autenticazione");
         await expect(code).toBeVisible();
         if (step !== "app") await typeCode();
-        if (step === "app-wrong-code") await expect(page.getByRole("alert")).toBeVisible();
+        if (step === "app-wrong-code") {
+          await expect(page.getByRole("alert")).toBeVisible();
+          await toCorrect(code);
+        }
         if (step === "recovery-codes") await expect(page.getByRole("heading", { level: 1, name: "Codici di recupero" })).toBeVisible();
       }
     } else {
@@ -206,6 +219,8 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
       else if (step !== "code") {
         await typeCode();
         await expect(page.getByRole("alert")).toBeVisible();
+        if (step === "too-many-codes") await expect(page.getByRole("button", { name: "Torna all'accesso" })).toBeFocused();
+        else await toCorrect(code);
       }
     }
   }
@@ -378,17 +393,17 @@ for (const { name, ...shown } of CASES) {
   });
 }
 
-for (const [size, scheme] of [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"]]) {
-  test(`every other step of the two sign-ins is one design: ${size} px, ${scheme}`, async ({ browser, baseURL }) => {
+for (const [size, scheme, text = 1] of [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"], [390, "light", 1.25]]) {
+  test(`every other step of the two sign-ins is one design: ${size} px, ${scheme}${text === 1 ? "" : `, text at ${text * 100} %`}`, async ({ browser, baseURL }) => {
     test.setTimeout(180_000);
     for (const [step, parts] of Object.entries(MORE)) {
       const both = [];
       for (const [which, path] of ["/admin/", "/console/"].entries()) {
-        const { page, context } = await open(browser, path, { size, scheme, theme: "m-ai-a", look: PAGE, step, baseURL });
+        const { page, context } = await open(browser, path, { size, scheme, theme: "m-ai-a", look: PAGE, step, baseURL, text });
         both.push(await read(page, parts, which));
         if (process.env.SIGN_IN_SHOTS) {
           mkdirSync(process.env.SIGN_IN_SHOTS, { recursive: true });
-          await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `step-${step}-${size}-${scheme}-${which ? "console" : "admin"}.png`), fullPage: true });
+          await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `step-${step}-${size}${text === 1 ? "" : `-${text * 100}`}-${scheme}-${which ? "console" : "admin"}.png`), fullPage: true });
         }
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${step}, ${path}: sideways`).toBe(0);
         await context.close();

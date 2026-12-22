@@ -863,7 +863,7 @@
 "Use a recovery code": "使用恢复码",
 "This recovery code is wrong or was already used.": "此恢复码错误或已被使用。",
 "Two-step verification": "两步验证",
-"Later (required from {0})": "稍后（{0} 起必须设置）",
+"Later (due by {0})": "稍后（截止 {0}）",
 "Set up two-step verification": "设置两步验证",
 "Authenticator app": "身份验证器应用",
 "An app on your phone that shows a new 6-digit code every 30 seconds.": "手机上的应用，每 30 秒显示一个新的 6 位验证码。",
