@@ -4,7 +4,7 @@ import { webUrl } from "./links.js";
 import type { Env } from "./state.js";
 
 /** Under the input box at every moment: `always`, and a widget saved before the setting. */
-export const noticeUnder = (env: Env): boolean => !!env.cfg && (env.cfg.theme.aiNotice ?? "always") === "always";
+export const noticeUnder = (env: Env) => env.cfg && (env.cfg.theme.aiNotice ?? "always") === "always";
 
 /**
  * The line: `said` (the line that a person answers) or else the AI notice. A notice the site wrote stands word for word.

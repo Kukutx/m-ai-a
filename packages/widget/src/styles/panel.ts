@@ -61,7 +61,7 @@ export const PANEL = /* css */ `
 /* With the AI notice off (theme.aiNotice, 1.0.56): the AI tag beside the name, outside the box that cuts a long name, in the
    header's own colour; a label, not a button. */
 .ga-name{display:flex;align-items:center;gap:8px}
-.ga-tag{flex:none;font-size:var(--ga-fs-xs);border:1px solid;border-radius:4px;padding:0 4px}
+.ga-tag{flex:none;font-size:var(--ga-fs-xs);line-height:1.2;border:1px solid;border-radius:4px;padding:0 4px}
 /* Under the name, in one quiet style: the subtitle (cut if long). */
 .ga-title-sub{display:flex;gap:6px;font-size:var(--ga-fs-xs);line-height:1.3;font-weight:400;color:var(--ga-muted)}
 /* "Name · IA · 11:39" under answers: plain text, no box. The name and its dots are one item (the dot stays between the

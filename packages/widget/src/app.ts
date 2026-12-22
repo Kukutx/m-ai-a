@@ -1034,7 +1034,7 @@ class App {
     this.subtitle = h("p", { class: "ga-subtitle", hidden: true });
     // Read out when the chat opens: an AI assistant. Every AI answer carries the visible tag (EU AI Act, art. 50); with
     // the AI notice off, the name in the header too, before the first answer (syncSubtitle).
-    this.aiDesc = h("span", { class: "ga-sr", id: "ga-ai" });
+    this.aiDesc = h("span", { id: "ga-ai" });
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
     this.backBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.back, hidden: true, "data-role": "back" });

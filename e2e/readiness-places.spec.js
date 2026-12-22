@@ -62,9 +62,9 @@ test("after an assistant's save, the readiness dialog says which widget is not r
 
 test("confirming an item as intended asks what is confirmed, and can be cancelled", async ({ page }) => {
   const name = `Confirm title e2e ${Date.now().toString(36)}`;
-  // A notice of its own without AI words: open until a person confirms it says the answers come from AI.
+  // A notice of its own without AI words, shown in the chat: open until a person confirms it says the answers come from AI.
   const assistant = await (await page.request.post("/v1/admin/assistants", { headers: auth(), data: { name, disclaimer: "Service provided by the office." } })).json();
-  const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: assistant.id, defaultLocale: "en", allowedOrigins: ["https://www.example.com"] } });
+  const res = await page.request.post("/v1/admin/widgets", { headers: auth(), data: { name, assistantId: assistant.id, defaultLocale: "en", allowedOrigins: ["https://www.example.com"], theme: { aiNotice: "always" } } });
   expect(res.ok(), await res.text()).toBe(true);
   const { widget } = await res.json();
   try {

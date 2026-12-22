@@ -59,7 +59,7 @@ for (const welcomeStyle of ["bubble", "hero"]) {
 }
 
 test("start: a page reloaded on a conversation has the notice as its first line, once", async ({ page }) => {
-  const w = await town.widget(page.request, { privacyUrl: PRIVACY, resumeConversation: "continue", aiNotice: "start" });
+  const w = await town.widget(page.request, { privacyUrl: PRIVACY, resumeConversation: "continue", aiNotice: "start", preset: "institutional" });
   await open(page, w);
   await ask(page);
   await page.reload();
@@ -67,6 +67,9 @@ test("start: a page reloaded on a conversation has the notice as its first line,
   await expect(page.locator(".ga-msg-assistant .ga-actions").first()).toBeVisible();
   await expect(start(page)).toHaveCount(1);
   expect(await page.locator(".ga-body").evaluate((b) => b.firstElementChild.classList.contains("ga-disclaimer"))).toBe(true);
+  // Clear of the visitor's question under it.
+  const [line, asked] = await Promise.all([start(page).locator("button"), page.locator(".ga-msg-user .ga-bubble")].map((l) => l.first().boundingBox()));
+  expect(asked.y - (line.y + line.height)).toBeGreaterThanOrEqual(8);
 });
 
 test("always: one short line with the privacy link under the input box before and after an answer; a press shows the whole text", async ({ page }) => {
@@ -111,8 +114,9 @@ test("off, a new widget's own: no line at all; the AI tag beside the name before
 });
 
 test("off: beside a long name the AI tag is whole, and the header's buttons keep their place, down to 320 px and with large text", async ({ page }) => {
+  test.setTimeout(90_000); // twelve page loads
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
-  const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Virtual assistant of the public relations office of the municipality", sourceIds: assistant.sourceIds, handoff: { enabled: true } } });
+  const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Virtual assistant of the public relations office of the municipality", sourceIds: assistant.sourceIds, handoff: { enabled: true, message: "A person will answer.", url: null, label: null } } });
   const long = await made.json();
   const heads = () =>
     page.evaluate(() => {

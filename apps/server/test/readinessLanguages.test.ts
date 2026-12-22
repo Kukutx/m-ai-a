@@ -436,7 +436,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
 
   it("judges each language's AI notice and privacy address, and keeps confirmations without them", async () => {
     const a = await admin("POST", "/assistants", { name: "Ufficio", disclaimer: "Risposte generate dall'intelligenza artificiale.", mainLanguage: "it" }, 201);
-    const w = (await admin("POST", "/widgets", { assistantId: a.id, name: "Portale", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget;
+    const w = (await admin("POST", "/widgets", { assistantId: a.id, name: "Portale", allowedOrigins: [ORIGIN], defaultLocale: "it", theme: { aiNotice: "always" } }, 201)).widget;
     await admin("PATCH", `/widgets/${w.id}`, { theme: { privacyUrl: "https://www.comune.example/privacy" } });
     const open = (await itemIn(w.id, "privacy_review"))!;
     await admin("POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: open.fingerprint, revision: open.revision });
@@ -457,7 +457,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
     await admin("PATCH", `/assistants/${a.id}`, { texts: { en: { greeting: "Hi!", disclaimer: "Answers may be wrong." } } });
     expect(await itemIn(w.id, "ai_disclosure")).toMatchObject({ state: "todo", reason: "version_text", params: { versions: [{ language: "en", text: "Answers may be wrong." }] } });
     // A German widget of this Italian assistant shows its German notice as the main one (the Italian one names AI).
-    const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de" }, 201)).widget;
+    const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de", theme: { aiNotice: "always" } }, 201)).widget;
     await admin("PATCH", `/assistants/${a.id}`, { texts: { de: { greeting: "Hallo!", disclaimer: "Antworten können falsch sein." } } });
     expect(await itemIn(de.id, "ai_disclosure")).toMatchObject({ state: "todo", reason: "custom_text", params: { text: "Antworten können falsch sein." } });
     expect((await itemIn(de.id, "ai_disclosure"))!.params.versions).toBeUndefined();

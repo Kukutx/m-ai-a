@@ -1910,7 +1910,7 @@ test("shows the readiness check on Embed and after a save, and records a confirm
   // does not run when an attempt times out).
   const name = `Readiness e2e ${Date.now()}`;
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, followUps: false, queryRewrite: false } })).json();
-  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name } });
+  const created = await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, theme: { aiNotice: "always" } } });
   expect(created.status()).toBe(201);
   const widgetId = (await created.json()).widget.id;
   try {
@@ -2052,7 +2052,7 @@ async function readyButTheNotice(page, name) {
   const settings = await get("/settings");
   if (settings.retentionDays === null) expect((await page.request.patch("/v1/admin/settings", { headers: auth, data: { retentionDays: 90 } })).status()).toBe(200);
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name, disclaimer: "Servizio a cura del Comune.", groundedOnly: false, followUps: false, queryRewrite: false } })).json();
-  const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"] } })).json();
+  const { widget } = await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name, allowedOrigins: ["https://www.comune.example"], theme: { aiNotice: "always" } } })).json();
   expect((await page.request.patch(`/v1/admin/widgets/${widget.id}`, { headers: auth, data: { theme: { ...widget.theme, privacyUrl: "https://www.comune.example/privacy" } } })).status()).toBe(200);
   // What a person decides (the DPO's review, advice by default since 1.0.55; quotes only while no model answers),
   // confirmed as shown.

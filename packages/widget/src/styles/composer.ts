@@ -93,7 +93,7 @@ export const COMPOSER = /* css */ `
 .ga-disclaimer-text:focus{outline:0}
 /* Told once instead (theme.aiNotice start): under the greeting, or the conversation's first line, in line with the text. */
 .ga-told{--ga-disclaimer-align:start;margin-inline:0!important}
-.ga-body>.ga-told{margin-bottom:14px}
+.ga-body>.ga-told{padding-bottom:14px}
 /* On touch screens the short line is 44 px high (no taller than the text it folds); the link answers a touch over the gap
    above and the padding below, not over the field. */
 @media (pointer:coarse){.ga-disclaimer-short{min-height:44px}.ga-disclaimer>a{position:relative}.ga-disclaimer>a::before{content:"";position:absolute;inset:-6px -3px -8px}}
