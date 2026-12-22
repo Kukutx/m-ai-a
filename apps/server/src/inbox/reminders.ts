@@ -39,8 +39,14 @@ const ENDING_SOON_SECONDS = 60;
  * take the places of newer ones.
  */
 const ROUND_LIMIT = 200;
-/** Refused e-mails after which a round stops (the mail server is likely down); fewer are one person's address. */
+/** Refused e-mails in a row after which a round stops (the mail server is likely down). */
 const MAX_REFUSALS = 3;
+/**
+ * A person whose reminder the mail server refused is left out (their requests too, unless someone else can be reminded
+ * of them) for 2 minutes, doubled with each refusal in a row up to an hour, so an address refused every time is tried
+ * now and then and holds up nobody. A reminder sent clears it. On operator_reminders `r`.
+ */
+const NOT_HELD_BACK = `(r.refused_at IS NULL OR r.refused_at <= now() - LEAST(interval '1 hour', interval '2 minutes' * power(2, LEAST(r.refusals, 10) - 1)))`;
 
 export const reminderLanguage = (lang: string | null | undefined): MailLanguage => (lang === "it" || lang === "zh" ? lang : "en");
 
@@ -80,8 +86,9 @@ interface Person {
 /**
  * One round: finds the requests due, the people to remind of each, claims each (request, person) once, and sends one
  * e-mail per person. A person's e-mail that the mail server refuses gives back its claims, so the next round tries
- * again, and the round goes on with the next person (an address refused every time holds up nobody else) until
- * MAX_REFUSALS, when the mail server is likely down. Returns how many e-mails were sent.
+ * again after a while (NOT_HELD_BACK), and the round goes on with the next person until MAX_REFUSALS in a row, when the
+ * mail server is likely down. Organizations take turns in the round's places (each one's oldest request first), so a
+ * backlog in one delays no other. Returns how many e-mails were sent.
  */
 export async function sendReminders(deps: ReminderDeps): Promise<number> {
   const { sql, cfg } = deps;
@@ -99,10 +106,11 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     })
     .map((t) => t.id);
   if (!open.length) return 0;
-  // Due, and someone can still be reminded of it (unreadBy's rule): with the reminder on since before it waited, may
-  // answer on that site, not opened nor reminded of it since.
+  // Due, and someone can still be reminded of it (unreadBy's rule): with the reminder on since before it waited, not
+  // held back after a refusal, may answer on that site, not opened nor reminded of it since. Organizations take turns.
   const due = await sql<DueRequest[]>`
-    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, c.queued_at, w.name AS site, t.name AS organisation
+    SELECT c.id, c.tenant_id, c.widget_id, c.mode, c.assignee_id, c.queued_at, w.name AS site, t.name AS organisation,
+      row_number() OVER (PARTITION BY c.tenant_id ORDER BY c.queued_at, c.id) AS turn
     FROM (
       SELECT id, tenant_id, widget_id, mode, assignee_id, date_trunc('milliseconds', GREATEST(handoff_at, handoff_released_at)) AS queued_at
       FROM conversations
@@ -118,10 +126,11 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
         SELECT 1 FROM operator_reminders r
         JOIN console_users u ON u.id = r.user_id AND u.tenant_id = r.tenant_id
         LEFT JOIN operator_reads o ON o.user_id = r.user_id AND o.conversation_id = c.id
-        WHERE r.tenant_id = c.tenant_id AND r.since < c.queued_at AND ${answersOnSite(sql, sql`c.widget_id`)}
+        WHERE r.tenant_id = c.tenant_id AND r.since < c.queued_at AND ${sql.unsafe(NOT_HELD_BACK)}
+          AND ${answersOnSite(sql, sql`c.widget_id`)}
           AND (o.read_at IS NULL OR o.read_at < c.queued_at)
           AND (o.reminded_at IS NULL OR o.reminded_at < c.queued_at))
-    ORDER BY c.queued_at, c.id
+    ORDER BY turn, c.queued_at, c.id
     LIMIT ${ROUND_LIMIT}`;
   if (!due.length) return 0;
 
@@ -154,12 +163,15 @@ export async function sendReminders(deps: ReminderDeps): Promise<number> {
     );
     if (await trySend(deps.mailer, deps.log, "reminder", { to: person.email, ...text })) {
       sent++;
+      refused = 0;
+      await sql`UPDATE operator_reminders SET refused_at = NULL, refusals = 0 WHERE user_id = ${userId} AND refusals > 0`;
       continue;
     }
-    // Not sent: claimed again by the next round.
+    // Not sent: claimed again once the person is no longer held back.
     await sql`
       UPDATE operator_reads SET reminded_at = NULL
       WHERE user_id = ${userId} AND conversation_id = ANY(${claimed.map((r) => r.id)}) AND reminded_at = ${stamp}`;
+    await sql`UPDATE operator_reminders SET refused_at = now(), refusals = refusals + 1 WHERE user_id = ${userId}`;
     if (++refused >= MAX_REFUSALS) break;
   }
   return sent;
@@ -172,7 +184,7 @@ async function unreadBy(sql: Tx, req: DueRequest, users: string[]): Promise<{ id
     JOIN operator_reminders r ON r.user_id = u.id AND r.tenant_id = u.tenant_id
     LEFT JOIN operator_reads o ON o.user_id = u.id AND o.conversation_id = ${req.id}
     WHERE u.tenant_id = ${req.tenant_id} AND u.id = ANY(${users}) AND NOT u.disabled
-      AND r.since < ${req.queued_at}
+      AND r.since < ${req.queued_at} AND ${sql.unsafe(NOT_HELD_BACK)}
       AND (o.read_at IS NULL OR o.read_at < ${req.queued_at})
       AND (o.reminded_at IS NULL OR o.reminded_at < ${req.queued_at})
     ORDER BY u.id`;

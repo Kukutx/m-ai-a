@@ -48,7 +48,13 @@ export function browserFamily(ua: string | null | undefined): string {
 
 const when = (d: Date) => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /** The requests of a reminder, one per line: the site's name and since when (never anything the person wrote). */
-const waitingLines = (p: Extract<MailKind, { kind: "waiting" }>, since: string) => p.requests.map((r) => `- ${r.site.replace(/\s+/g, " ").trim()}: ${since} ${when(r.since)}`).join("\n");
+/** Requests listed in one reminder; the rest are counted ("and N more"), the link opens them all. */
+export const WAITING_LINES = 20;
+const waitingLines = (p: Extract<MailKind, { kind: "waiting" }>, since: string, more: (n: number) => string) =>
+  [
+    ...p.requests.slice(0, WAITING_LINES).map((r) => `- ${r.site.replace(/\s+/g, " ").trim()}: ${since} ${when(r.since)}`),
+    ...(p.requests.length > WAITING_LINES ? [`- ${more(p.requests.length - WAITING_LINES)}`] : []),
+  ].join("\n");
 const browserOf = (ua: string) => browserFamily(ua);
 
 const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, { kind: K }>) => [string, string] }> = {
@@ -95,7 +101,7 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     waiting: (p) => [
       p.requests.length === 1 ? `A request is waiting: ${p.organisation} console` : `${p.requests.length} requests are waiting: ${p.organisation} console`,
-      `${p.requests.length === 1 ? "A request for a person is waiting, nobody has taken it yet and you have not opened it:" : "Requests for a person are waiting, nobody has taken them yet and you have not opened them:"}\n${waitingLines(p, "waiting since")}\n\nOpen the Inbox:\n${p.url}\n\nYou get this e-mail because you turned on the e-mail reminder in the ${p.organisation} console. You can turn it off in My account.`,
+      `${p.requests.length === 1 ? "A request for a person is waiting, nobody has taken it yet and you have not opened it:" : "Requests for a person are waiting, nobody has taken them yet and you have not opened them:"}\n${waitingLines(p, "waiting since", (n) => `and ${n} more`)}\n\nOpen the Inbox:\n${p.url}\n\nYou get this e-mail because you turned on the e-mail reminder in the ${p.organisation} console. You can turn it off in My account.`,
     ],
   },
   it: {
@@ -141,7 +147,7 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     waiting: (p) => [
       p.requests.length === 1 ? `Una richiesta in attesa: console di ${p.organisation}` : `${p.requests.length} richieste in attesa: console di ${p.organisation}`,
-      `${p.requests.length === 1 ? "Una richiesta di parlare con una persona è in attesa, nessuno l'ha ancora presa in carico e tu non l'hai aperta:" : "Alcune richieste di parlare con una persona sono in attesa, nessuno le ha ancora prese in carico e tu non le hai aperte:"}\n${waitingLines(p, "in attesa dal")}\n\nApri Richieste all'operatore:\n${p.url}\n\nRicevi questa e-mail perché nella console di ${p.organisation} hai attivato il promemoria via e-mail. Puoi disattivarlo in Il mio account.`,
+      `${p.requests.length === 1 ? "Una richiesta di parlare con una persona è in attesa, nessuno l'ha ancora presa in carico e tu non l'hai aperta:" : "Alcune richieste di parlare con una persona sono in attesa, nessuno le ha ancora prese in carico e tu non le hai aperte:"}\n${waitingLines(p, "in attesa dal", (n) => `e altre ${n}`)}\n\nApri Richieste all'operatore:\n${p.url}\n\nRicevi questa e-mail perché nella console di ${p.organisation} hai attivato il promemoria via e-mail. Puoi disattivarlo in Il mio account.`,
     ],
   },
   zh: {
@@ -187,7 +193,7 @@ const T: Record<MailLanguage, { [K in MailKind["kind"]]: (p: Extract<MailKind, {
     ],
     waiting: (p) => [
       p.requests.length === 1 ? `有一个请求在等待：${p.organisation} 控制台` : `有 ${p.requests.length} 个请求在等待：${p.organisation} 控制台`,
-      `${p.requests.length === 1 ? "有一个转人工请求在等待，还没有人接管，你也还没有打开它：" : "有几个转人工请求在等待，还没有人接管，你也还没有打开它们："}\n${waitingLines(p, "等待开始于")}\n\n打开收件箱：\n${p.url}\n\n你收到此邮件，是因为你在 ${p.organisation} 控制台开启了邮件提醒。你可以在“我的账户”中关闭它。`,
+      `${p.requests.length === 1 ? "有一个转人工请求在等待，还没有人接管，你也还没有打开它：" : "有几个转人工请求在等待，还没有人接管，你也还没有打开它们："}\n${waitingLines(p, "等待开始于", (n) => `另有 ${n} 个`)}\n\n打开收件箱：\n${p.url}\n\n你收到此邮件，是因为你在 ${p.organisation} 控制台开启了邮件提醒。你可以在“我的账户”中关闭它。`,
     ],
   },
 };

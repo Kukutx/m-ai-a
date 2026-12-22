@@ -328,8 +328,9 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     // Given back: tried again next round.
     expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${refused.id} AND reminded_at IS NOT NULL`).length).toBe(0);
 
-    // Four people with something due and a mail server that refuses everything: three tries, then the round stops.
-    for (let i = 0; i < 3; i++) await remindedPerson();
+    // Four people with something due (the refused one is held back for now) and a mail server that refuses everything:
+    // three tries, then the round stops.
+    for (let i = 0; i < 4; i++) await remindedPerson();
     let tries = 0;
     const down = {
       configured: true,
@@ -342,6 +343,92 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(tries).toBe(3);
   });
 
+  /** A mail server that refuses these addresses and delivers the rest to the test mailbox; `tries` counts per address. */
+  const refusing = (bad: Set<string>) => {
+    const tries = new Map<string, number>();
+    return {
+      tries,
+      mailer: {
+        configured: true,
+        send: async (m: { to: string }) => {
+          tries.set(m.to, (tries.get(m.to) ?? 0) + 1);
+          if (bad.has(m.to)) throw new Error("recipient refused");
+          await t.mail.send(m as never);
+        },
+      },
+    };
+  };
+  const roundWith = (mailer: { configured: boolean; send: (m: never) => Promise<void> }) =>
+    sendReminders({ sql: t.sql, mailer: mailer as never, log, cfg: t.s.cfg });
+
+  it("an address refused every time holds up nobody: neither with 200 requests only it could be told of, nor three of them", async () => {
+    const bad = await remindedPerson();
+    const good = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${good.id}`;
+    await manyWaiting(200, 30, siteB);
+    await waiting(6);
+    const server = refusing(new Set([bad.email]));
+    for (let i = 0; i < 3; i++) await roundWith(server.mailer);
+    expect(t.mail.to(good.email)).toHaveLength(1);
+    expect(server.tries.get(bad.email)).toBe(1);
+
+    await t.sql`DELETE FROM conversations`;
+    await t.sql`DELETE FROM operator_reminders`;
+    t.mail.sent = [];
+    const bads = [await remindedPerson(), await remindedPerson(), await remindedPerson()];
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteB]} WHERE id = ANY(${bads.map((b) => b.id)})`;
+    const fine = await remindedPerson();
+    await t.sql`UPDATE console_users SET widget_scope = ${[siteA]} WHERE id = ${fine.id}`;
+    await waiting(30, siteB);
+    await waiting(6);
+    const three = refusing(new Set(bads.map((b) => b.email)));
+    for (let i = 0; i < 3; i++) await roundWith(three.mailer);
+    expect(t.mail.to(fine.email)).toHaveLength(1);
+  });
+
+  it("holds a refused address back for longer after each refusal, at most an hour", async () => {
+    const bad = await remindedPerson();
+    const good = await remindedPerson();
+    const server = refusing(new Set([bad.email]));
+    const tried = () => server.tries.get(bad.email) ?? 0;
+    const backdate = (minutes: number) =>
+      t.sql`UPDATE operator_reminders SET refused_at = now() - make_interval(mins => ${minutes}) WHERE user_id = ${bad.id}`;
+    await waiting(10);
+    await roundWith(server.mailer);
+    expect([tried(), t.mail.to(good.email).length]).toEqual([1, 1]);
+    // A newer request a colleague is reminded of: the held-back person is not tried for it.
+    await waiting(8);
+    await roundWith(server.mailer);
+    expect([tried(), t.mail.to(good.email).length]).toEqual([1, 2]);
+    // 2 minutes after the first refusal: tried again; then 4 minutes.
+    await backdate(3);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(2);
+    await backdate(3);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(2);
+    await backdate(5);
+    await roundWith(server.mailer);
+    expect(tried()).toBe(3);
+    // However many refusals, never longer than an hour.
+    await t.sql`UPDATE operator_reminders SET refusals = 12, refused_at = now() - interval '61 minutes' WHERE user_id = ${bad.id}`;
+    await roundWith(server.mailer);
+    expect(tried()).toBe(4);
+  });
+
+  it("organizations take turns in a round, and a long list is cut in the e-mail", async () => {
+    const p = await remindedPerson();
+    await manyWaiting(250, 30);
+    const other = await otherOrg();
+    await waiting(6, other.site, other.tenant, other.assistant);
+    expect(await round()).toBe(2);
+    expect(t.mail.to(other.person.email)).toHaveLength(1);
+    const [mail] = t.mail.to(p.email);
+    expect(mail!.subject).toBe("199 requests are waiting: Acme console");
+    expect(mail!.text.split("\n").filter((l) => l.includes(": waiting since "))).toHaveLength(20);
+    expect(mail!.text).toContain("- and 179 more");
+  });
+
   it("tries again next round when the mail server refuses, without sending twice", async () => {
     const u = await remindedPerson();
     await waiting(10);
@@ -349,9 +436,13 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(await round()).toBe(0);
     expect((await t.sql`SELECT 1 FROM operator_reads WHERE user_id = ${u.id} AND reminded_at IS NOT NULL`).length).toBe(0);
     t.mail.fail = false;
+    // Held back for 2 minutes after a refusal, then tried again; a reminder sent clears the count.
+    expect(await round()).toBe(0);
+    await t.sql`UPDATE operator_reminders SET refused_at = now() - interval '3 minutes' WHERE user_id = ${u.id}`;
     expect(await round()).toBe(1);
     expect(await round()).toBe(0);
     expect(t.mail.to(u.email)).toHaveLength(1);
+    expect((await t.sql<{ refusals: number }[]>`SELECT refusals FROM operator_reminders WHERE user_id = ${u.id}`)[0]!.refusals).toBe(0);
   });
 });
 
