@@ -1281,8 +1281,9 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
 /**
  * Conversation `id` goes on under a new anonymous id, `next`, and the id it had ends (1.0.56): the visitor keeps it on the
  * device no more, and the tab showing it goes on. Only while the id owns exactly that conversation (as closeIdentity
- * counts), and `next` was never used. Under the owner locks of both ids. The links that count one visitor once name the
- * new id. False: nothing changed.
+ * counts), and `next` was never used. A closure is not lifted by it: the new id is closed to the conversation too, until
+ * the same end. Under the owner locks of both ids. The links that count one visitor once name the new id. False: nothing
+ * changed.
  */
 export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string): Promise<boolean> {
   if (next === owner.subjectId) return false;
@@ -1299,6 +1300,10 @@ export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: stri
     if ((await owned(to)).length || (await closedTo(tx, to)).length) return false;
     if ((await tx`SELECT 1 FROM visitor_links WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND ${next} IN (subject_id, root_subject_id)`).length) return false;
     await tx`UPDATE conversations SET subject_id = ${next} WHERE id = ${id} AND tenant_id = ${owner.tenantId}`;
+    await tx`
+      INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until)
+      SELECT tenant_id, widget_id, ${next}, conversation_id, until FROM closed_identities
+      WHERE tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId} AND subject_id = ${owner.subjectId}`;
     await tx`
       UPDATE visitor_links SET subject_id = CASE WHEN subject_id = ${owner.subjectId} THEN ${next} ELSE subject_id END,
         root_subject_id = CASE WHEN root_subject_id = ${owner.subjectId} THEN ${next} ELSE root_subject_id END

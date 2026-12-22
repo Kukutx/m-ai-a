@@ -89,7 +89,11 @@ const configWith = (features: object, extra: object = {}) =>
       if (path === "/v1/sessions/end") {
         const { anonymousId: a, conversationId: c, nextAnonymousId: next } = body;
         if (owners[c!] !== a) return refused(404, "not_found");
-        if (next) owners[c!] = next;
+        if (next) {
+          owners[c!] = next;
+          // The closure goes with it.
+          if (closed[a!]) closed[next] = closed[a!]!;
+        }
         ended.push(a!);
         return new Response(null, { status: 204 });
       }
@@ -104,6 +108,7 @@ const configWith = (features: object, extra: object = {}) =>
       const one = /^\/v1\/conversations\/([^/]+)(\/messages)?$/.exec(path);
       if (one) return owners[one[1]!] === anon ? json(one[2] ? { items: [], nextCursor: null } : { id: one[1], title: null, createdAt: "2026-12-14T10:00:00Z", updatedAt: "2026-12-14T10:00:00Z" }) : refused(404, "not_found");
       if (path === "/v1/conversations" && method === "POST") {
+        if (closed[anon]) return refused(409, "conflict", "identity_closed");
         const id = `conv_${Object.keys(owners).length + 10}`;
         owners[id] = anon;
         return json({ id, title: null, createdAt: "2026-12-14T10:00:00Z", updatedAt: "2026-12-14T10:00:00Z" });
@@ -286,7 +291,7 @@ describe("conversations kept on this device", () => {
     expect((await fetch("https://a.example/v1/conversations/conv_1", { headers: { authorization: `Bearer ${session.token}` } })).status).toBe(401);
   });
 
-  it("stopping while a person is followed in it: New conversation still finds that request, under the new id", async () => {
+  it("stopping while a person is followed in it: after New conversation, History still finds that request, under the new id", async () => {
     const c = await tab();
     await c.keep("conv_1");
     c.set("handoff", JSON.stringify({ c: "conv_1", t: Date.now() }));
@@ -294,7 +299,10 @@ describe("conversations kept on this device", () => {
     const next = c.get("anon")!;
     expect(JSON.parse(c.get("helped")!)).toMatchObject({ c: "conv_1", a: next });
     await c.createConversation();
-    expect(c.get("anon")).toBe(next);
+    expect(c.get("anon")).not.toBe(next);
+    expect((await c.heldConversations()).map((x) => x.id)).toEqual(["conv_1"]);
+    await c.listMessages("conv_1");
+    expect(sent.at(-1)).toMatchObject({ path: "/v1/conversations/conv_1/messages", anon: next });
   });
 
   it("stopping, and New conversation before the server answers: History finds the one kept no more under its new id, and opens it", async () => {

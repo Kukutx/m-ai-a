@@ -617,15 +617,17 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
         const [person] = thread ? await tx<{ widget_id: string; address: string }[]>`SELECT widget_id, address FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread}` : [];
         if (person) await lockAddress(tx, person.widget_id, person.address);
         const erased = [
-          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id`,
+          await tx`DELETE FROM conversations WHERE tenant_id = ${tid(c)} AND ${ofSubject(tx, tid(c), subjectId)} RETURNING id, subject_id`,
           await tx`DELETE FROM memories WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId} RETURNING id`,
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
         ] as const;
-        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
-        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect. With every id the
+        // conversations erased had (moveIdentity).
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR conversation_id = ANY(${erased[0].map((r) => r.id as string)}))`;
         // Its links to the other ids of its tab (1.0.55), either way.
-        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
+        const ids = [subjectId, ...erased[0].map((r) => r.subject_id as string)];
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ANY(${ids}) OR root_subject_id = ANY(${ids}))`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         const [conversations, memories, threads] = erased;
         await emitSubjectErased(tx, tid(c), {

@@ -192,9 +192,10 @@ for a signed-in user. `POST /v1/sessions/end` does the same without a session, a
 `{ widgetId, anonymousId, conversationId }` may be sent as `text/plain` (no preflight, so `fetch` with `keepalive`
 still delivers it), the widget's origin is checked as for a session, and it answers `204` when the id is ended, now or
 before, `404` when it does not own the conversation. With `nextAnonymousId` (1.0.56) the conversation goes on under that
-new id and the one it had ends: the visitor keeps it on the device no more, and the open tab still shows it. Only while
-the id owns that conversation and no other, and the new one was never used: otherwise `409 conflict` and nothing
-changes. An id past its closure's days, or ended so, never opens again:
+new id and the one it had ends: the visitor keeps it on the device no more, and the open tab still shows it. A closure
+goes with it: the new id is closed to the conversation until the same end. Only while the id owns that conversation and
+no other, and the new one was never used: otherwise `409 conflict` and nothing changes. An id past its closure's days,
+or ended so, never opens again:
 
 - `POST /v1/sessions` answers `409 conflict` with `details.reason` `identity_ended`.
 - Every route of a session it already has answers `401 unauthorized` with `details.reason` `identity_ended`, and an

@@ -394,8 +394,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
         "for a session. 204 when ended, now or before; 404 when the id does not own the conversation. With " +
         "`nextAnonymousId` (1.0.56) the conversation goes on under that new id, in the tab that still shows it: the id " +
-        "kept on the device ends, and nothing is lost for the visitor. Only while the id owns that conversation and no " +
-        "other, and the new one was never used: otherwise 409 `conflict` and nothing changes.",
+        "kept on the device ends, and nothing is lost for the visitor. Where the id was closed to the conversation, the " +
+        "new one is too, until the same end. Only while the id owns that conversation and no other, and the new one was " +
+        "never used: otherwise 409 `conflict` and nothing changes.",
       auth: "none",
       body: EndIdentityRequest,
       response: { status: 204, description: "Ended" },

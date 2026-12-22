@@ -419,7 +419,7 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
     it("nothing reads it with the id the device kept; the tab reads it, and may keep it again, with the new one", async () => {
       const v = await visitor();
       const a = await json(create(v.token), 201);
-      await json(close(v.token, a.id), 200);
+      const { until } = await json(close(v.token, a.id), 200);
       const copy = (await json(session(v.anonymousId), 201)).token as string;
       const next = fresh();
       await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: next }), 204);
@@ -428,11 +428,13 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       expect(await reason(session(v.anonymousId), 409)).toBe("identity_ended");
       await refusedEverywhere(copy, { id: a.id, attachmentId: "att_none" });
 
+      // Closed to it as the earlier id was, until the same end: what the closure held for that id holds for this one.
       const sess = await json(session(next), 201);
-      expect(sess.closedTo).toBeNull();
+      expect(sess.closedTo).toBe(a.id);
+      expect(await reason(create(sess.token), 409)).toBe("identity_closed");
       expect((await json(req("GET", "/v1/conversations", { token: sess.token }), 200)).items.map((c: { id: string }) => c.id)).toEqual([a.id]);
       await json(req("GET", `/v1/conversations/${a.id}/messages`, { token: sess.token }), 200);
-      expect((await json(close(sess.token, a.id), 200)).conversationId).toBe(a.id);
+      expect(await json(close(sess.token, a.id), 200)).toEqual({ conversationId: a.id, until });
       // Told twice (the first answer lost): the id has nothing left to end there, and nothing moves back.
       await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: fresh() }), 404);
       expect(await ownerIs(a.id)).toBe(`anon:${next}`);
@@ -502,7 +504,11 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       const a = await json(create(v.token), 201);
       const other = await visitor();
       const b = await json(create(other.token), 201);
-      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: fresh() }), 204);
+      await json(close(v.token, a.id), 200);
+      const next = fresh();
+      await json(end({ widgetId, anonymousId: v.anonymousId, conversationId: a.id, nextAnonymousId: next }), 204);
+      await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: fresh(), previousSession: (await json(session(next), 201)).token } }), 201);
+      expect(await links(next)).toHaveLength(1);
       // The end stays while the conversation does, past its days too.
       await purgeExpired(sql, 0);
       expect(await rowsOf(v.anonymousId)).toHaveLength(1);
@@ -516,6 +522,8 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
       expect(await ownerIs(a.id)).toBeUndefined();
       expect(await ownerIs(b.id)).toBe(`anon:${other.anonymousId}`);
       expect(await rowsOf(v.anonymousId)).toEqual([]);
+      expect(await rowsOf(next)).toEqual([]);
+      expect(await links(next)).toEqual([]);
     });
   });
 

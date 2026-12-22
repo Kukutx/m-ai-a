@@ -273,7 +273,7 @@ A conversation stays on the device as the widget's storage says (above). What a 
   the server, kept or not: it gets no session any more, the sessions it has are refused at once, and a chat open with it
   elsewhere (a copy of the tab) receives nothing more. After **Stop keeping** the conversation goes on in the tab that
   shows it, until the tab closes: the server moves it to a new anonymous id, which no device keeps, as it ends the one it
-  was kept with. When the server cannot be told (no connection, after two more tries), at **Delete conversation** and
+  was kept with; the new id is closed to it too, until the same end. When the server cannot be told (no connection, after two more tries), at **Delete conversation** and
   **No** the chat says the conversation went from this device only, and that another tab open on it may still show it; at
   **Stop keeping** the tab goes on under the id it has, which ends with its days. An id that also reaches
   a conversation a person was asked for in stays for that one: the conversation deleted is only hidden on the device.
