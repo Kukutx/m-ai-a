@@ -1,4 +1,4 @@
-### Fixed
+### Fixes
 
 - **Tables of the console**: the values, pills, choices and actions of a row stand on one line; no vertical line before the
   actions where nothing scrolls under them, and the line under the column names is the same from end to end; every table
