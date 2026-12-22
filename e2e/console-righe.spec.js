@@ -833,7 +833,8 @@ test("Channels: a moved provider address names the saved secrets it clears, judg
     await expect(warn).toBeVisible();
     await expect(warn).toContainText("Access token");
     await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
-    await address.fill("");
+    // (An emptied box would be the address to fill in: required.)
+    await address.fill("https://graph.instagram.com");
     await expect(warn).toBeHidden();
     await expect(line).toHaveText("To fill in before switching on: App secret");
     // Saved with the moved address and its token typed again: that address is the saved one now, and the token kept.
@@ -850,7 +851,7 @@ test("Channels: a moved provider address names the saved secrets it clears, judg
     await expect(warn).toBeVisible();
     await expect(warn).toContainText("Access token");
     await expect(line).toHaveText("To fill in before switching on: Access token, App secret");
-    await address.fill("");
+    await address.fill("https://graph.instagram.com/");
     await expect(warn).toBeVisible();
   } finally {
     await ch.done();
