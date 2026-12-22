@@ -1576,7 +1576,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
   // Not shown: what visitors see all the same, in place of where the notice's text is.
-  const aiNotice = narrow(field(tx("AI notice"), f.aiNotice));
+  const aiNotice = field(tx("AI notice"), f.aiNotice);
   const syncAiNotice = () =>
     setHint(aiNotice, f.aiNotice.value === "off" ? tx("Visitors see the “AI” tag beside the assistant's name, at the top of the chat.") : tx("The text is in the assistant, under “{0}”.", tx("Disclaimer")));
   f.aiNotice.addEventListener("change", syncAiNotice);
@@ -1610,7 +1610,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
-    aiNotice,
+    narrow(aiNotice),
     field(
       tx("Line while a person answers (optional)"),
       f.humanNotice,

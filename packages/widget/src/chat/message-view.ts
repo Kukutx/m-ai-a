@@ -349,7 +349,7 @@ function speaker(env: Env, vm: ViewMessage): string {
 }
 
 /** The fixed AI tag: the short tag shown (its meaning on hover), the meaning read out, in the language of its texts. */
-export const aiTag = ({ t, aiLang }: Env) =>
+const aiTag = ({ t, aiLang }: Env) =>
   h("span", { class: "ga-ai", lang: aiLang }, h("span", { "aria-hidden": "true", title: t.aiAssistant, text: t.aiTag }), h("span", { class: "ga-sr", text: t.aiAssistant }));
 
 /** Who wrote a message, read out before it (the line under it shows the name to the eye only). */

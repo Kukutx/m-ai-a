@@ -16,6 +16,8 @@ test.afterAll(async ({ request }) => {
 });
 
 async function open(page, widget, query = "") {
+  // The time under an answer comes and goes with a fade: measured at rest.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`/demo?widget=${widget.id}${query}`);
   await page.locator(".ga-launcher").click();
   await expect(page.locator(".ga-panel")).toHaveClass(/ga-open/);
@@ -24,7 +26,7 @@ async function ask(page) {
   await page.locator(".ga-suggestion").first().click();
   await expect(page.locator(".ga-msg-assistant .ga-actions").first()).toBeVisible();
 }
-const tag = (page) => page.locator(".ga-header .ga-tag");
+const tag = (page) => page.locator(".ga-header h2[data-ai=AI]");
 const footer = (page) => page.locator(".ga-footer .ga-disclaimer");
 const start = (page) => page.locator(".ga-body .ga-disclaimer");
 const menuLink = async (page) => {
@@ -53,7 +55,8 @@ for (const welcomeStyle of ["bubble", "hero"]) {
     const link = await menuLink(page);
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", PRIVACY);
-    await expect(link).toHaveAttribute("target", "_blank");
+    // A page of this site opens here, as the widget's other links do.
+    await expect(link).not.toHaveAttribute("target");
     await expectAccessible(page);
   });
 }
@@ -103,6 +106,8 @@ test("off, a new widget's own: no line at all; the AI tag beside the name before
   await open(page, w);
   await expect(start(page)).toHaveCount(0);
   await expect(tag(page)).toBeVisible();
+  // Seen, and read out once in full: in the panel's description, not with the name.
+  expect(await tag(page).evaluate((el) => getComputedStyle(el, "::before").content)).toMatch(/^"AI"/);
   await expect(page.locator(".ga-panel")).toHaveAccessibleDescription("Assistant powered by artificial intelligence");
   await expectAccessible(page);
   await ask(page);
@@ -113,7 +118,7 @@ test("off, a new widget's own: no line at all; the AI tag beside the name before
   await expect(await menuLink(page)).toHaveAttribute("href", PRIVACY);
 });
 
-test("off: beside a long name the AI tag is whole, and the header's buttons keep their place, down to 320 px and with large text", async ({ page }) => {
+test("off: the AI tag before a long name takes none of its width, and the header's height and buttons stay as they are, down to 320 px and with large text", async ({ page }) => {
   test.setTimeout(90_000); // twelve page loads
   const [assistant] = await (await page.request.get("/v1/admin/assistants", { headers: headers() })).json();
   const made = await page.request.post("/v1/admin/assistants", { headers: headers(), data: { name: "Virtual assistant of the public relations office of the municipality", sourceIds: assistant.sourceIds, handoff: { enabled: true, message: "A person will answer.", url: null, label: null } } });
@@ -123,12 +128,20 @@ test("off: beside a long name the AI tag is whole, and the header's buttons keep
       const root = document.querySelector("[data-m-ai-a]").shadowRoot;
       const box = (el) => el.getBoundingClientRect();
       const panel = box(root.querySelector(".ga-panel"));
-      const t = root.querySelector(".ga-tag");
+      const name = root.querySelector(".ga-title h2");
       const buttons = [...root.querySelectorAll(".ga-header .ga-icon-btn")].filter((b) => b.checkVisibility());
+      const drawn = getComputedStyle(name, "::before");
+      // Where the name's first letter stands: after the tag on its line, or on the next one.
+      const letter = document.createRange();
+      letter.setStart(name.lastChild, 0);
+      letter.setEnd(name.lastChild, 1);
+      const [first, own] = [letter.getBoundingClientRect(), box(name)];
       return {
         buttons: buttons.map((b) => Math.round(panel.right - box(b).right)),
         inside: buttons.every((b) => box(b).right <= panel.right && box(b).left >= panel.left),
-        tag: t && { word: t.querySelector("[aria-hidden]").textContent, clear: box(t).left >= box(root.querySelector(".ga-title h2")).right && box(t).right <= Math.min(...buttons.filter((b) => box(b).left > box(t).left).map((b) => box(b).left)), inHeader: box(t).top >= box(root.querySelector(".ga-header")).top && box(t).bottom <= box(root.querySelector(".ga-header")).bottom, whole: t.scrollWidth <= t.clientWidth && box(t).height > 10 },
+        name: [Math.round(own.left - panel.left), Math.round(own.width)],
+        head: Math.round(box(root.querySelector(".ga-header")).height),
+        tag: name.dataset.ai ? { word: name.dataset.ai, drawn: drawn.display, room: first.left - own.left >= 18 || first.top - own.top >= 12 } : null,
       };
     });
   try {
@@ -145,9 +158,9 @@ test("off: beside a long name the AI tag is whole, and the header's buttons keep
         }
         const at = `${preset} ${width} px, text ${textScale}`;
         expect(seen[0].tag, at).toBeNull();
-        expect(seen[1].tag, at).toEqual({ word: "AI", clear: true, inHeader: true, whole: true });
+        expect(seen[1].tag, at).toEqual({ word: "AI", drawn: "inline-block", room: true });
         expect(seen[1].inside, at).toBe(true);
-        expect(seen[1].buttons, at).toEqual(seen[0].buttons);
+        for (const same of ["buttons", "name", "head"]) expect(seen[1][same], `${at}: ${same}`).toEqual(seen[0][same]);
       }
     }
   } finally {

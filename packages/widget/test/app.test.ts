@@ -2753,7 +2753,7 @@ describe("the AI notice", () => {
     const w = mount(undefined, {}, (path) => (path.endsWith("/config") ? helpConfig() : path === "/v1/help/collections" ? json({ items: [] }) : undefined));
     w.handle.open();
     await until(() => w.$(".ga-ask"));
-    expect(w.$(".ga-header .ga-tag")).toBeNull();
+    expect(w.$(".ga-header [data-ai]")).toBeNull();
     expect(w.$(".ga-title-sub")!.hidden).toBe(true); // no subtitle: nothing under the name
     const desc = w.$("#ga-ai")!;
     expect(desc.className).toBe("ga-sr");
@@ -6377,17 +6377,16 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-msg-assistant .ga-ai")).not.toBeNull();
   });
 
-  /** The AI tag beside the assistant's name in the header: its short word seen, its meaning read out, no button; null without it. */
+  /** The AI tag at the assistant's name in the header, as styles/panel.ts draws it; null without it. */
   const headerTag = (w: ReturnType<typeof mount>) => {
-    const tag = w.$(".ga-header .ga-title h2 + .ga-tag");
-    if (!tag) return null;
-    expect(tag.id).toBe("ga-ai"); // what the panel is described by
-    expect(tag.closest("[hidden],[aria-hidden=true],button,a")).toBeNull();
-    expect(tag.querySelectorAll("button,a,[tabindex]")).toHaveLength(0);
-    expect(w.$$(".ga-header .ga-ai")).toHaveLength(1);
-    return [...tag.querySelectorAll(".ga-ai > span")].map((s) => [s.getAttribute("aria-hidden") === "true" ? "seen" : s.className, s.textContent]);
+    const name = w.$(".ga-header .ga-title h2")!;
+    expect(name.closest("[hidden],[aria-hidden=true],button,a")).toBeNull();
+    // Read out once and in full, with the tag as without it: what the panel is described by, not the name.
+    expect(w.$$("#ga-ai").map((el) => [el.className, el.textContent])).toEqual([["ga-sr", IT.aiAssistant]]);
+    expect(name.textContent).not.toContain(IT.aiAssistant);
+    return name.getAttribute("data-ai");
   };
-  const TAG = [["seen", IT.aiTag], ["ga-sr", IT.aiAssistant]];
+  const TAG = IT.aiTag;
 
   it("aiNotice off: the AI tag stands beside the assistant's name before the first answer and wherever the header has that name", async () => {
     vi.stubGlobal("localStorage", memoryStorage());
@@ -6412,7 +6411,6 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     w.$$(".ga-tab")[2]!.click();
     await until(() => w.$(".ga-title h2")!.textContent === IT.tabHelp);
     expect(headerTag(w)).toBeNull();
-    expect([w.$("#ga-ai")!.className, w.$("#ga-ai .ga-sr")!.textContent]).toEqual(["ga-sr", IT.aiAssistant]);
     w.$$(".ga-tab")[0]!.click();
     await until(() => w.$(".ga-title h2")!.textContent !== IT.tabHelp);
     expect(headerTag(w)).toEqual(TAG);
@@ -6437,11 +6435,11 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
       expect(headerTag(w), JSON.stringify(theme)).toEqual(TAG);
       w.handle.destroy();
     }
-    // Nor does a rule of the widget's own styles: it stands beside the box that cuts a long name, not in it.
-    const rules = STYLES.split("}").filter((r) => /\.ga-tag|\.ga-name|#ga-ai/.test(r.split("{")[0]!.replace(/\/\*[^]*\*\//, "")));
-    expect(rules).toHaveLength(2);
-    expect(rules.join()).not.toMatch(/display:none|visibility|opacity|overflow/);
-    expect(rules[1]).toContain(".ga-tag{flex:none;");
+    // Nor does a rule of the widget's own styles: one draws it, before the name, so that a long name is cut at its end only.
+    const rules = STYLES.split("}").filter((r) => /data-ai|#ga-ai|h2::/.test(r.split("{")[0]!));
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toContain('h2[data-ai]::before{content:attr(data-ai);content:attr(data-ai)/"";display:inline-block;');
+    expect(rules[0]!.slice(rules[0]!.indexOf("h2[data-ai]"))).not.toMatch(/display:none|visibility|opacity|overflow/);
   });
 
   it("aiNotice start, always and absent: no tag in the header", async () => {
@@ -6450,20 +6448,21 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
       expect(headerTag(w)).toBeNull();
-      expect([w.$("#ga-ai")!.className, w.$("#ga-ai .ga-sr")!.textContent]).toEqual(["ga-sr", IT.aiAssistant]);
       w.handle.destroy();
     }
   });
 
   it("the privacy notice is in the menu whatever aiNotice says, and never without an address", async () => {
-    for (const [aiNotice, theme, hidden] of [["start", {}, false], ["off", {}, false], ["always", {}, false], ["start", { privacyUrl: null }, true]] as const) {
+    for (const [aiNotice, theme, hidden] of [["start", {}, false], ["off", {}, false], ["always", {}, false], ["off", { privacyUrl: "https://privacy.example.net/notice" }, false], ["start", { privacyUrl: null }, true]] as const) {
       const w = told(aiNotice, null, theme);
       w.handle.open();
       await until(() => w.$(".ga-suggestion"));
       expect([aiNotice, !menuLink(w)]).toEqual([aiNotice, hidden]);
       if (!hidden) {
         const a = menuLink(w);
-        expect([a.getAttribute("href"), a.target, a.rel, a.textContent]).toEqual([PRIVACY, "_blank", "noopener noreferrer", `${IT.privacy} ${IT.newTab}`]);
+        // It opens as the widget's other links do: a page of this site here, one of another site in a new tab, and says so.
+        const there = "privacyUrl" in theme && theme.privacyUrl;
+        expect([a.getAttribute("href"), a.target, a.rel, a.textContent]).toEqual(there ? [there, "_blank", "noopener noreferrer", `${IT.privacy} ${IT.newTab}`] : [PRIVACY, "", "", IT.privacy]);
         // In the menu's own keys: the arrows reach it.
         w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
         w.$(".ga-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));

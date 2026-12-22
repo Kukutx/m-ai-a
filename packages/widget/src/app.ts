@@ -14,7 +14,7 @@
 import type { PublicWidgetConfig } from "@m-ai-a/protocol";
 import { ApiError, Client, notTheirs } from "./client.js";
 import { ChatController, type ChatView } from "./chat/controller.js";
-import { aiTag, MessageView } from "./chat/message-view.js";
+import { MessageView } from "./chat/message-view.js";
 import { availability, handoffTexts } from "./chat/human.js";
 import type { Part, ViewMessage } from "./chat/model.js";
 import { downloadTranscript } from "./chat/transcript.js";
@@ -1034,7 +1034,7 @@ class App {
     this.subtitle = h("p", { class: "ga-subtitle", hidden: true });
     // Read out when the chat opens: an AI assistant. Every AI answer carries the visible tag (EU AI Act, art. 50); with
     // the AI notice off, the name in the header too, before the first answer (syncSubtitle).
-    this.aiDesc = h("span", { id: "ga-ai" });
+    this.aiDesc = h("span", { class: "ga-sr", id: "ga-ai" });
     this.titleSub = h("div", { class: "ga-title-sub" }, this.subtitle);
     this.avatar = h("div", { class: "ga-avatar" });
     this.backBtn = h("button", { class: "ga-icon-btn", type: "button", html: I.back, hidden: true, "data-role": "back" });
@@ -1134,7 +1134,7 @@ class App {
         "div",
         { class: "ga-header" },
         this.backBtn,
-        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-text" }, h("div", { class: "ga-name" }, title, this.aiDesc), this.titleSub)),
+        h("div", { class: "ga-title" }, this.avatar, h("div", { class: "ga-title-text" }, title, this.titleSub, this.aiDesc)),
         this.handoffBtn,
         h("div", { class: "ga-menu-wrap" }, this.menuBtn, this.menu),
         this.expandBtn,
@@ -1561,7 +1561,8 @@ class App {
     const { env } = this;
     const t = env.t;
     this.panel.setAttribute("aria-label", env.cfg?.assistant.name ?? t.poweredBy);
-    this.aiDesc.replaceChildren(aiTag(env));
+    this.aiDesc.textContent = t.aiAssistant;
+    this.aiDesc.lang = env.aiLang;
     label(this.backBtn, t.back);
     this.historyBtn.lastElementChild!.textContent = t.history;
     this.newBtn.lastElementChild!.textContent = t.newChat;
@@ -1710,9 +1711,10 @@ class App {
             : t.handoffWaiting
           : null;
     const text = main ? (status ?? env.cfg?.theme?.subtitle?.trim() ?? "") : "";
-    // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view beside the assistant's name, wherever the header has that
-    // name; its meaning alone is read out, with the tag as without it.
-    this.aiDesc.className = main && env.cfg?.theme.aiNotice === "off" ? "ga-tag" : "ga-sr";
+    // The AI notice off (theme.aiNotice, 1.0.56): the AI tag in view at the assistant's name, wherever the header has that
+    // name (drawn by styles/panel.ts); what is read out is its meaning (aiDesc), with the tag as without it.
+    if (main && env.cfg?.theme.aiNotice === "off") this.titleText.dataset.ai = env.t.aiTag;
+    else delete this.titleText.dataset.ai;
     this.subtitle.lang = status ? l : env.lang;
     this.subtitle.textContent = text;
     this.subtitle.hidden = !text;
