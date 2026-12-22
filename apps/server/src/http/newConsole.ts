@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Hono } from "hono";
+import { newConsoleOn } from "../config.js";
 import type { AppEnv, Services } from "./env.js";
 import { themedPage } from "./consolePage.js";
 import { serveDir } from "./static.js";
@@ -29,7 +30,7 @@ export function resolveNewConsoleDir(configured: string | undefined): string {
 
 /** `theme`: the installation's console theme, written into the page (consolePage.ts). */
 export function newConsoleRoutes(app: Hono<AppEnv>, s: Pick<Services, "cfg" | "log">, dir: string, theme: () => Promise<string>): void {
-  if (!s.cfg.CONSOLE_PREVIEW && !s.cfg.CONSOLE_PREVIEW_PLATFORM) return;
+  if (!newConsoleOn(s.cfg)) return;
   if (!existsSync(join(dir, "index.html"))) s.log.warn({ dir }, "new console not built; run `pnpm build` (/console/ answers 404)");
   const serve = serveDir({
     root: dir,

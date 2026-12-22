@@ -31,6 +31,8 @@ export function signInMessage(err: unknown, t: T): string {
       return t("This link has expired, was used or was replaced. Ask whoever invited you for a new one.");
     case "password_rule":
       return passwordRuleText(err.details?.rule, t);
+    case "https_required":
+      return t("On this server this console signs in only over https. Until its address starts with https://, use the classic console at /admin/.");
   }
   if (err.status === 429) return t("Too many attempts. Wait a few minutes and try again.");
   if (err.status === 503) return t("The server is busy. Try again in a moment.");

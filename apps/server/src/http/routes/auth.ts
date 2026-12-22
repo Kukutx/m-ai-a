@@ -45,6 +45,7 @@ import {
 } from "../../auth/localPasswords.js";
 import { authorizationUrl, completeLogin, discover, newAuthRequest, OidcError, type AuthRequest } from "../../auth/oidc.js";
 import { canManageRole, permissionsOf, requireOwner, scopable, sitesOf, widensSites } from "../../auth/permissions.js";
+import { newConsoleOn } from "../../config.js";
 import { recordAudit } from "../../lib/audit.js";
 import { brandEtag, DEFAULT_BRAND, logoHeaders, logoImage, readBrand, signInLogoUrl, signInTenant } from "../../lib/brand.js";
 import { readSignInPage, signInPageFor } from "../../lib/signInPage.js";
@@ -283,7 +284,7 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
         await audit(c, sso.tenant_id, "auth.login-denied", { id: null, name: identity.email ?? identity.subject }, { reason: result.reason });
         return fail(result.reason);
       }
-      const browser = cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
+      const browser = newConsoleOn(cfg) && (await hasLiveCookieSession(sql, result.user.id, cfg.CONSOLE_IDLE_MINUTES));
       await audit(c, sso.tenant_id, "auth.login", { id: result.user.id, name: result.user.email }, browser ? { browserSession: true } : null);
       if (result.user.role === "owner") await afterOwnerSignIn(c, sso.tenant_id, identity.issuer, sso.updated_at);
       return c.redirect(consoleUrl({ code: await createLoginCode(sql, result.user.id) }), 302);
@@ -350,7 +351,9 @@ export function authRoutes(app: Hono<AppEnv>, s: Services): void {
 
   route(app, {
       method: "post", path: "/v1/admin/logout", tag: A, summary: "End the console session",
-      description: "A session in the browser's cookie (CONSOLE_PREVIEW) ends and its cookie is cleared. An admin key in Authorization is not affected.",
+      description:
+        "A session in the browser's cookie (the new console) ends in every tab and its cookie is cleared; from a tab inside a customer's console, only that " +
+        "support session ends. An admin key in Authorization is not affected.",
       auth: "admin", response: { status: 204 },
     },
     async (c) => {

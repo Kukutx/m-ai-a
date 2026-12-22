@@ -2,7 +2,11 @@
  * Requests as the new console sends them with its session in the browser's cookie (ADR 0008), against a consoleApp on
  * its https address: the cookie, the console header, the session's public id, a page of the same origin.
  */
+import type { PlatformRole } from "@m-ai-a/protocol";
 import { Secret, TOTP } from "otpauth";
+import { newTotpSecret } from "../../src/auth/totp.js";
+import { encrypt } from "../../src/lib/crypto.js";
+import { createOperator } from "../../src/platform/operators.js";
 import { ORIGIN, type ConsoleApp } from "./consoleApp.js";
 
 export const COOKIE_NAME = "__Host-ga_console";
@@ -28,6 +32,19 @@ export const codeOf = (secret: string, at = Date.now()) =>
 /** The session token a Set-Cookie answer carries. */
 export const cookieOf = (r: Res): string | null => /__Host-ga_console=(ga_cc_[\w-]+)/.exec(r.headers.get("set-cookie") ?? "")?.[1] ?? null;
 
+/** A signed-in tab: its cookie and its session's public id. */
+export interface Tab {
+  cookie: string;
+  id: string;
+}
+
+/** Someone who signs in with the password PW, and with codes of this secret when they have an authenticator app. */
+export interface Someone {
+  id: string;
+  email: string;
+  secret: string | null;
+}
+
 export function cookieClient(t: ConsoleApp) {
   let n = 0;
   const ip = () => `10.41.${Math.floor(++n / 250)}.${(n % 250) + 1}`;
@@ -46,11 +63,6 @@ export function cookieClient(t: ConsoleApp) {
     return t.app.request(path, { method, headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined }).then(parse);
   };
 
-  /** A signed-in tab: its cookie and its session's public id. */
-  interface Tab {
-    cookie: string;
-    id: string;
-  }
   const admin = (tab: Tab, method: string, path: string, body?: unknown) => page(tab.cookie, method, `/v1/admin${path}`, { id: tab.id, body });
   const confirm = (tab: Tab, input: Record<string, unknown>) => admin(tab, "POST", "/session/confirm", input);
 
@@ -92,5 +104,24 @@ export function cookieClient(t: ConsoleApp) {
     return codeOf(secret);
   };
 
-  return { ip, page, admin, confirm, keyTab, handedOver, person, freshCode };
+  /** An operator of the provider's organization, with a password and an authenticator app. */
+  async function operator(platformId: string, role: PlatformRole = "operations"): Promise<{ id: string; email: string; secret: string }> {
+    const email = `op-${ip().replaceAll(".", "-")}@provider.example.org`;
+    const op = await t.sql.begin((tx) => createOperator(tx, platformId, { email, name: `Operator ${n}`, role }));
+    const secret = newTotpSecret();
+    await t.sql`
+      UPDATE console_users SET password_hash = ${await t.passwords.hash(PW)}, totp_secret_enc = ${encrypt(t.s.secretsKey, secret)}, totp_confirmed_at = now()
+      WHERE id = ${op.id}`;
+    return { id: op.id, email, secret };
+  }
+
+  /** The new console's sign-in with the password (and a code): its last answer. `cookie`: one the browser already holds. */
+  const signInAnswer = async (who: Someone, cookie: string | null = null): Promise<Res> => {
+    const first = await page(cookie, "POST", "/auth/password", { body: { email: who.email, password: PW } });
+    if (first.body?.next !== "second-factor") return first;
+    return page(cookie, "POST", "/auth/second-factor", { body: { pending: first.body.pending, code: await freshCode(who.id, who.secret!) } });
+  };
+  const signIn = async (who: Someone, cookie: string | null = null): Promise<Tab> => started(await signInAnswer(who, cookie));
+
+  return { ip, page, admin, confirm, keyTab, handedOver, person, freshCode, operator, signInAnswer, signIn };
 }

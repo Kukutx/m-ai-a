@@ -20,12 +20,18 @@
  *   address; the row with address '*' counts the e-mail's attempts in the current hour.
  * - A sign-in ends in the same `ga_cs_` session as single sign-on; its `auth.login` audit entry is
  *   written in the session's transaction, so there is no session without its entry.
+ * - One asked from a page of the new console (`meta.cookie`) ends in a session in the browser's cookie instead, with the
+ *   same checks before it; its token goes only to the cookie (ADR 0008). A pending sign-in goes on in the console it was
+ *   started from.
  */
 import { createHmac } from "node:crypto";
 import type { Context } from "hono";
 import { ErrorCode, type SignInStep } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
 import type { AppEnv, Services } from "../http/env.js";
+import { CONSOLE_PLATFORM_ONLY, platformOnly } from "../platform/consoleGate.js";
+import { platformRoleOf } from "../platform/organization.js";
+import { newConsoleOn } from "../config.js";
 import { handlerRoute } from "../http/handlerRoute.js";
 import { recordAudit } from "../lib/audit.js";
 import { inBackground } from "../lib/background.js";
@@ -39,7 +45,7 @@ import { teamTimeZone } from "../lib/orgTimeZone.js";
 import { activeTraceIds } from "../lib/telemetry.js";
 import { iso } from "../lib/time.js";
 import { createSession, secondFactors, toConsoleUser, userExtras, type SecondFactor, type UserRow } from "./console.js";
-import { hasLiveCookieSession } from "./cookieSession.js";
+import { createCookieSession, endCookieSessions, hasLiveCookieSession, type NewCookieSession } from "./cookieSession.js";
 import {
   BACKOFF_FAILURES_PER_HOUR,
   BACKOFF_TRY_SECONDS,
@@ -83,7 +89,25 @@ export interface RequestMeta {
   requestId: string | null;
   method: string;
   route: string;
+  /** A sign-in asked from a page of the new console: it ends in the browser's cookie. Set by the route, after its checks. */
+  cookie?: CookieSignIn;
 }
+
+/** What a sign-in into the browser's cookie takes and gives (http/routes/signIn.ts sets the cookie from `issued`, once it is committed). */
+export interface CookieSignIn {
+  /** The session cookies the request came with: their sessions end with this sign-in. */
+  replaces: string[];
+  /** The session opened, null until then. Its token is for the cookie alone: in no answer. */
+  issued: { session: NewCookieSession; person: AccountRow; factor: SecondFactor | null } | null;
+}
+
+/**
+ * The prefix of a pending sign-in started from the new console. Its later steps are taken only from there, and those of
+ * any other only outside it: neither can end in the other's kind of session, nor its token reach a page.
+ */
+const COOKIE_PENDING_PREFIX = "ga_pc_";
+/** Whether this pending sign-in was started where this request comes from. */
+export const pendingBelongs = (token: string, meta: RequestMeta): boolean => token.startsWith(COOKIE_PENDING_PREFIX) === !!meta.cookie;
 
 export const requestMeta = (c: Context<AppEnv>): RequestMeta => ({
   ip: c.get("clientAddress") ?? null,
@@ -416,17 +440,20 @@ export class SignIns {
   async next(tx: Tx, account: AccountRow, meta: RequestMeta, counted: boolean): Promise<SignInStep> {
     const factors = secondFactors(account);
     const address = counted ? this.address(meta) : null;
+    // Before a second factor is set up for a console that will not open; with one, only after it (openSession): the
+    // password alone says nothing about the account.
+    if (!factors.length) await this.staffOnly(tx, account, meta);
     if (factors.length) {
       const left = await recoveryCodesLeft(tx, this.recoveryKeys, account.id);
       // `has_passkey` counts passkeys of this address of the console only (not those of a copied database).
-      const pending = await this.createPending(tx, account.id, "second-factor", false, address);
+      const pending = await this.createPending(tx, account.id, "second-factor", false, address, meta);
       const methods = [...(account.totp_secret_enc ? (["totp"] as const) : []), ...(account.has_passkey ? (["passkey"] as const) : []), ...(left > 0 ? (["recovery"] as const) : [])];
       return { next: "second-factor", pending, methods };
     }
     if (secondFactorRequired(account)) {
       const due = account.second_factor_due_at;
       const postponable = due !== null && due.getTime() > Date.now();
-      const pending = await this.createPending(tx, account.id, "setup", postponable, address);
+      const pending = await this.createPending(tx, account.id, "setup", postponable, address, meta);
       // Reset by an owner or admin, and no factor added by the person since: the setup says why it is asked again.
       // (Factors added in My account are recorded with the person as actor, not as target.)
       const [r] = await tx<{ reset: boolean }[]>`
@@ -446,8 +473,8 @@ export class SignIns {
    * A pending sign-in: shown once, only its hash stored; it opens nothing but the next step of its purpose.
    * `address`: where its password attempt was counted from (address()), null when none was.
    */
-  async createPending(tx: Tx, userId: string, purpose: "second-factor" | "setup", postponable: boolean, address: string | null): Promise<string> {
-    const token = randomToken(32);
+  async createPending(tx: Tx, userId: string, purpose: "second-factor" | "setup", postponable: boolean, address: string | null, meta: RequestMeta): Promise<string> {
+    const token = (meta.cookie ? COOKIE_PENDING_PREFIX : "") + randomToken(32);
     await tx`
       INSERT INTO console_pending_sign_ins (token_hash, user_id, purpose, postponable, expires_at, address)
       VALUES (${sha256(token)}, ${userId}, ${purpose}, ${postponable}, now() + make_interval(secs => ${PENDING_SECONDS}), ${address})`;
@@ -455,8 +482,21 @@ export class SignIns {
   }
 
   /**
+   * CONSOLE_PREVIEW=platform: a sign-in in the new console ends in no session for anyone but the provider's staff. The
+   * caller's transaction rolls back, so nothing of it is used up: the same code or recovery code works in the classic
+   * console, where the page sends the person.
+   */
+  private async staffOnly(tx: Tx, account: AccountRow, meta: RequestMeta): Promise<void> {
+    if (!meta.cookie || !this.s.cfg.CONSOLE_PREVIEW_PLATFORM || (await platformRoleOf(tx, account.id))) return;
+    metrics.signIns.inc({ outcome: "refused" });
+    inBackground(this.s.log, "sign-in audit", () => this.audit(this.s.sql, account, "auth.login-denied", { reason: CONSOLE_PLATFORM_ONLY }, meta));
+    throw platformOnly();
+  }
+
+  /**
    * The session at the end of a password sign-in, its `auth.login` entry in the same transaction, and a
-   * fresh count for this address. `factor`: the second factor just checked (null: none needed or postponed).
+   * fresh count for this address. In the browser's cookie for a sign-in from the new console (`meta.cookie.issued`),
+   * otherwise a bearer token in the answer. `factor`: the second factor just checked (null: none needed or postponed).
    * `counted`: the attempts this sign-in counted from this address (see succeeded).
    */
   async openSession(
@@ -467,15 +507,26 @@ export class SignIns {
     extra: { recoveryCodes?: string[]; recoveryCodesLeft?: number } = {},
     counted = 0,
   ): Promise<SignInStep> {
-    const s = await createSession(tx, account.id, this.s.cfg.CONSOLE_SESSION_HOURS, { ip: meta.ip, userAgent: meta.userAgent }, "password", factor);
+    await this.staffOnly(tx, account, meta);
+    const hours = this.s.cfg.CONSOLE_SESSION_HOURS;
+    const client = { ip: meta.ip, userAgent: meta.userAgent };
+    let bearer: { token: string; expiresAt: Date } | null = null;
+    let cookie: NewCookieSession | null = null;
+    if (meta.cookie) {
+      // A replaced cookie leaves no live session behind, as with the hand-over.
+      await endCookieSessions(tx, meta.cookie.replaces);
+      cookie = await createCookieSession(tx, { userId: account.id }, { method: "password", factor, hours, ...client });
+    } else bearer = await createSession(tx, account.id, hours, client, "password", factor);
     await tx`UPDATE console_users SET last_login_at = now() WHERE id = ${account.id}`;
-    // A classic sign-in while the person has a live session in a browser's cookie (the new console, CONSOLE_PREVIEW) is marked.
-    const browser = this.s.cfg.CONSOLE_PREVIEW && (await hasLiveCookieSession(tx, account.id, this.s.cfg.CONSOLE_IDLE_MINUTES));
-    await this.audit(tx, account, "auth.login", { method: "password", factor, ...(browser ? { browserSession: true } : {}) }, meta);
+    // A classic sign-in while the person has a live session in a browser's cookie (the new console) is marked.
+    const browser = !cookie && newConsoleOn(this.s.cfg) && (await hasLiveCookieSession(tx, account.id, this.s.cfg.CONSOLE_IDLE_MINUTES));
+    await this.audit(tx, account, "auth.login", { method: "password", factor, ...(cookie ? { carrier: "cookie" } : {}), ...(browser ? { browserSession: true } : {}) }, meta);
     await this.succeeded(tx, account, meta, factor === "totp" || factor === "passkey" || factor === "recovery", counted);
     metrics.signIns.inc({ outcome: "done" });
     const user = (await this.account(account.id, tx))!;
-    return { next: "done", token: s.token, expiresAt: s.expiresAt.toISOString(), user: toConsoleUser(user), ...extra };
+    if (meta.cookie && cookie) meta.cookie.issued = { session: cookie, person: user, factor };
+    const opened = (cookie ?? bearer)!;
+    return { next: "done", ...(bearer ? { token: bearer.token } : {}), expiresAt: opened.expiresAt.toISOString(), user: toConsoleUser(user), ...extra };
   }
 
   // ---------------------------------------------------------------- audit and notices

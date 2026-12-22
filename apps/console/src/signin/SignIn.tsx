@@ -7,7 +7,7 @@
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { AuthMethods, PasswordLinkInfo, SignInStep, TotpSetup } from "@m-ai-a/protocol";
+import type { AuthMethods, ConsoleSessionInfo, PasswordLinkInfo, SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Checkbox } from "@m-ai-a/ui/components/checkbox";
@@ -37,8 +37,8 @@ type Step =
   | { kind: "set-password"; token: string }
   | { kind: "setup"; pending: string; postponable: boolean; dueAt: string | null; afterReset: boolean }
   | { kind: "totp"; pending: string; setup: TotpSetup; postponable: boolean }
-  | { kind: "codes"; codes: string[]; token: string }
-  | { kind: "codes-left"; left: number; token: string };
+  | { kind: "codes"; codes: string[]; session: ConsoleSessionInfo }
+  | { kind: "codes-left"; left: number; session: ConsoleSessionInfo };
 
 /** Where a set-password link's token is kept in this tab once it is out of the address bar (as the classic console). */
 const LINK_KEY = "m-ai-a-set-password";
@@ -141,11 +141,11 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     } else if (answer.next === "setup") {
       setStep({ kind: "setup", pending: answer.pending, postponable: answer.postponable, dueAt: answer.dueAt, afterReset: answer.afterReset ?? false });
     } else if (answer.recoveryCodes?.length) {
-      setStep({ kind: "codes", codes: answer.recoveryCodes, token: answer.token });
+      setStep({ kind: "codes", codes: answer.recoveryCodes, session: answer.session! });
     } else if (answer.recoveryCodesLeft !== undefined) {
-      setStep({ kind: "codes-left", left: answer.recoveryCodesLeft, token: answer.token });
+      setStep({ kind: "codes-left", left: answer.recoveryCodesLeft, session: answer.session! });
     } else {
-      await session.signedIn(answer.token);
+      await session.signedIn(answer.session!);
     }
   };
 
@@ -227,14 +227,14 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
     case "totp":
       return <TotpEnrolment pending={current.pending} setup={current.setup} onAnswer={follow} onRestart={restart} onBack={() => restart()} />;
     case "codes":
-      return <RecoveryCodesView codes={current.codes} onDone={() => session.signedIn(current.token)} />;
+      return <RecoveryCodesView codes={current.codes} onDone={() => session.signedIn(current.session)} />;
     case "codes-left":
       return (
         <AuthLayout title={t("You used a recovery code")}>
           <div className="flex flex-col gap-4">
             <p className="text-sm">{t("You signed in with a recovery code, which no longer works now. Recovery codes left: {0}.", current.left)}</p>
             <p className="text-sm text-muted-foreground">{t("Make new recovery codes in My account before they run out.")}</p>
-            <Button wrap className="w-full" onClick={() => void session.signedIn(current.token)}>
+            <Button wrap className="w-full" onClick={() => void session.signedIn(current.session)}>
               {t("Continue")}
             </Button>
           </div>
@@ -438,9 +438,9 @@ function KeyStep({ methods, onBack }: { methods: AuthMethods; onBack?: () => voi
     e.preventDefault();
     const key = String(new FormData(e.currentTarget).get("key") ?? "").trim();
     void run(
-      () => session.signedIn(key),
+      () => session.signInWithKey(key),
       (err) => {
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        if (err instanceof ApiError && err.status === 401) {
           setError(t("This key is not valid, or it was revoked."));
           return true;
         }

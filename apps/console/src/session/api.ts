@@ -1,34 +1,32 @@
 /**
- * Every call of the console goes through here: one place for how a request is made and proven.
+ * Every call of the console goes through here: one place for how a request is made and whose it is.
  *
- * Target (design note "Sessione della console nel browser" §2.3): an HttpOnly cookie the page cannot read, a fixed
- * console header on every request, and a header with the session's public id.
- *
- * DEVELOPMENT BRIDGE until this console signs in through the server's cookie session: today's sign-in answers a
- * bearer token, which is kept in this module's memory only (never in storage, the address or the DOM) and lost on
- * reload. The server has the cookie session (#172); moving this console onto it and removing `bridge*` below is
- * lane C's follow-up. Until then CONSOLE_PREVIEW=true stays off in every release (§5, docs/configuration.md); with
- * `platform` only the provider's staff sign in here, on this bridge.
+ * Whoever is signed in is in the browser's cookie (ADR 0008), which this page cannot read: it holds no credential, in
+ * memory or storage. Every request carries the console header, which no page of another site can send, and those to /v1
+ * name the session this tab is on by its public id, which opens nothing by itself. So a reload and a new tab find the
+ * session again, and a tab left on one person never writes into another's.
  */
+import type { ConsoleSessionInfo } from "@m-ai-a/protocol";
 
-/** Fixed console header (§2.3 check 1). Its name is a placeholder until the server reads it. */
+/** The console's own header (protocol CONSOLE_HEADER; written here so the page does not load every schema for it). */
 export const CONSOLE_HEADER = "X-M-AI-A-Console";
+/** The public id of the session this tab is on (protocol CONSOLE_SESSION_HEADER). */
+export const SESSION_HEADER = "X-M-AI-A-Session";
 
-/** One sign-in's credential. A new sign-in is a new object, even with the same text (a typed admin key). */
-let bridge: { credential: string } | null = null;
+/** One sign-in as this tab knows it. A new sign-in is a new object; the same person's session replaced in another tab changes its id. */
+let current: { id: string } | null = null;
 
-/** Development bridge: the credential today's sign-in returned, in memory. */
-export function bridgeSignIn(credential: string): void {
-  bridge = { credential };
+/** From now on this tab's requests are made on this session (null: on none). */
+export function runOn(id: string | null): void {
+  current = id === null ? null : { id };
 }
 
-export function bridgeSignOut(): void {
-  bridge = null;
-}
+/** The session this tab is on, by its public id. */
+export const sessionId = (): string | null => current?.id ?? null;
 
-export function bridgeSignedIn(): boolean {
-  return bridge !== null;
-}
+/** An operator's tab inside a customer's console: it names the support session, never the operator's own. */
+const SUPPORT_ID = /^sps_[0-9A-Z]{26}$/;
+export const isSupportId = (id: unknown): id is string => typeof id === "string" && SUPPORT_ID.test(id);
 
 /** An error the server answered, with its stable code and reason (AGENTS.md: errors carry a code). */
 export class ApiError extends Error {
@@ -43,40 +41,53 @@ export class ApiError extends Error {
   }
 }
 
-/** Called once when a signed-in request is refused as unauthenticated: the session ended. */
-let onEnded: (() => void) | null = null;
-export function onSessionEnded(fn: (() => void) | null): void {
-  onEnded = fn;
+/** What the session module does when a request learns that this tab's session is over, or that the browser is on another one. */
+export interface SessionWatch {
+  /** Refused as unauthenticated: the session ended. Called once. */
+  ended: () => void;
+  /**
+   * Signed in again in another tab: true when it is the same person, who goes on with that session here; false when it is
+   * someone else, and this tab starts over with them.
+   */
+  changed: (now: ConsoleSessionInfo) => boolean;
+}
+let watch: SessionWatch | null = null;
+export function watchSession(w: SessionWatch | null): void {
+  watch = w;
 }
 
 export interface CallOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
-  /** Development bridge: a credential to check before it is signed in (its refusal ends no session). */
-  credential?: string;
-  /** Headers of this call only (a confirmation code); never Authorization or the console's own. */
+  /** Another session than this tab's, by its public id: one just made and not taken yet, or one to end. Its refusal ends nothing here. */
+  session?: string;
+  /** Headers of this call only (a confirmation code); never the console's own. */
   headers?: Readonly<Record<string, string>>;
 }
 
 /**
  * CONSOLE_PREVIEW=platform: this console is for the provider's staff (and the support sessions they open). Anyone else
- * is refused on their first call; the sign-in made here is ended and the page goes to the classic console.
+ * is refused, at the sign-in or on their first call; a session of theirs is ended and the page goes to the classic console.
  */
 export const CLASSIC_CONSOLE = "/admin/";
 export const CONSOLE_PLATFORM_ONLY = "console_platform_only";
 /** Where the page goes; replaced in tests. */
 export const leave = { to: (path: string): void => window.location.replace(path) };
 
+/** The answer of a call whose page is going away: it never comes, so nothing is drawn after it. */
+const never = () => new Promise<never>(() => undefined);
+
 /** One request, refused or not: the response when the server agreed, else an ApiError with its code. */
 async function request(path: string, opts: CallOptions, accept: string): Promise<Response> {
+  // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
+  const sentFor = opts.session !== undefined ? { id: opts.session } : path.startsWith("/v1/") ? current : null;
+  const named = sentFor?.id;
   const headers: Record<string, string> = { ...opts.headers, Accept: accept, [CONSOLE_HEADER]: "1" };
+  if (named !== undefined) headers[SESSION_HEADER] = named;
   // A FormData body (files) goes as is: the browser writes its multipart Content-Type with the boundary.
   const form = opts.body instanceof FormData;
   if (opts.body !== undefined && !form) headers["Content-Type"] = "application/json";
-  // The sign-in this request is sent for: a refusal ends that sign-in only, never one made since.
-  const sentFor = opts.credential !== undefined ? { credential: opts.credential } : path.startsWith("/v1/") ? bridge : null;
-  if (sentFor) headers.Authorization = `Bearer ${sentFor.credential}`;
   let res: Response;
   try {
     res = await fetch(path, {
@@ -97,22 +108,37 @@ async function request(path: string, opts: CallOptions, accept: string): Promise
   // A proxy or gateway in front of the server answers without the server's error: its status says what happened.
   const gateway = res.status === 504 ? "timeout" : res.status === 502 || res.status === 503 ? "unreachable" : "unknown";
   const err = new ApiError(res.status, e?.code ?? gateway, e?.details?.reason as string | undefined, e?.details, e?.message ?? res.statusText);
-  if (res.status === 401 && sentFor !== null && sentFor === bridge) {
-    bridge = null;
-    onEnded?.();
+  if (sentFor !== null && sentFor === current) {
+    const replaced = res.status === 409 && err.reason === "session_changed" && !isSupportId(named);
+    if (res.status === 401 || replaced) {
+      // Refused before the server did anything. For the session this tab has since moved from: once more, on the one it is on.
+      if (named !== current.id) return request(path, opts, accept);
+      const now = replaced ? (err.details?.session as ConsoleSessionInfo | undefined) : undefined;
+      if (now && now.id !== named) {
+        if (!watch?.changed(now)) return never();
+        current.id = now.id;
+        return request(path, opts, accept);
+      }
+      if (!replaced) {
+        current = null;
+        watch?.ended();
+      }
+    }
   }
-  if (res.status === 403 && err.reason === CONSOLE_PLATFORM_ONLY && sentFor !== null) {
-    if (sentFor === bridge) bridge = null;
-    // Ends the sign-in made here (the server lets this call through), even as the page leaves.
-    void fetch("/v1/admin/logout", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${sentFor.credential}`, [CONSOLE_HEADER]: "1" },
-      credentials: "same-origin",
-      keepalive: true,
-    }).catch(() => undefined);
+  if (res.status === 403 && err.reason === CONSOLE_PLATFORM_ONLY) {
+    if (sentFor !== null) {
+      if (sentFor === current) current = null;
+      // Ends the session (the server lets this call through), even as the page leaves.
+      void fetch("/v1/admin/logout", {
+        method: "POST",
+        headers: { [CONSOLE_HEADER]: "1", [SESSION_HEADER]: sentFor.id },
+        credentials: "same-origin",
+        keepalive: true,
+      }).catch(() => undefined);
+    }
     leave.to(CLASSIC_CONSOLE);
-    // The page is leaving: the call stays pending, so nothing is drawn for a person this console is not for.
-    return new Promise<never>(() => undefined);
+    // Nothing is drawn for a person this console is not for.
+    return never();
   }
   throw err;
 }
@@ -129,7 +155,7 @@ export const isPicture = (contentType: string | null): boolean => ["image/png", 
 
 /**
  * A picture behind the sign-in (a visitor's attached image), for a thumbnail: null when the server answers anything but
- * a raster image. Once the new console moves onto #172's cookie session, a plain <img src> works and this helper can go.
+ * a raster image. A plain <img src> does not carry the console's headers, without which the server reads no cookie.
  */
 export async function blob(path: string, opts: Pick<CallOptions, "signal"> = {}): Promise<Blob | null> {
   const res = await request(path, opts, "image/png, image/jpeg, image/gif, image/webp");

@@ -1,6 +1,12 @@
 /**
  * Who is signed in, and the moves between signed out, signed in and "session ended".
  *
+ * The session is in the browser's cookie (ADR 0008), so it is the browser's, not this tab's: opening the console asks
+ * the server who it is (a reload and a new tab stay signed in), a sign-out ends it in every tab, and a tab learns of both
+ * at once from the others (a BroadcastChannel) or, at the latest, when it is looked at again or sends its next request.
+ * An operator inside a customer's console is the exception: that tab is on its support session, whose name it keeps in
+ * its own tab storage (not a credential: without the operator's cookie it opens nothing), and leaving ends that alone.
+ *
  * Whenever the person changes (sign-out, session ended, sign-in), every request still running is cancelled and every
  * answer kept in memory is dropped before anything is drawn for the next person, as TanStack Query advises for a
  * sign-out. And every key of the signed-in person's data starts with their organisation and themselves
@@ -8,36 +14,104 @@
  *
  * A session that ends on its own while signed in (it expired, or the key was revoked) keeps the pages as they are,
  * under a sign-in (`expired`), as the classic console's "Sign in again": the same person signing in again goes on
- * where they were, with what they typed; anyone else starts afresh.
+ * where they were, with what they typed; anyone else starts afresh. A sign-out, in whichever tab, keeps nothing.
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Me } from "@m-ai-a/protocol";
-import { abortDownloads, api, bridgeSignIn, bridgeSignOut, onSessionEnded } from "./api";
+import type { ConsoleSessionInfo, ConsoleSessionProbe, ConsoleSessionStarted, Me } from "@m-ai-a/protocol";
+import { abortDownloads, api, ApiError, isSupportId, runOn, sessionId, watchSession } from "./api";
 
 export type SessionState =
-  | { status: "signed-out"; ended: boolean }
+  /** Asking the server who the browser's session is. `failed`: it did not answer, the browser holds two sessions, or a sign-out did not reach it. */
+  | { status: "loading"; failed?: "open" | "two-sessions" | "sign-out" }
+  /** `ended`: a session was there and ended. `support`: this tab was inside a customer's console, and is no longer. */
+  | { status: "signed-out"; ended: boolean; support?: boolean }
   | { status: "signed-in"; me: Me; expired?: boolean };
 
 interface SessionApi {
   state: SessionState;
-  /** Development bridge: the credential today's sign-in answered (a session token or a typed admin key). */
-  signedIn: (credential: string) => Promise<void>;
+  /** Takes the session a sign-in just put in the browser's cookie (`session` of its last answer). */
+  signedIn: (started: ConsoleSessionInfo) => Promise<void>;
+  /** Signs in with an admin key, sent once and kept nowhere. */
+  signInWithKey: (key: string) => Promise<void>;
+  /** Puts this tab inside a customer's console, on the support session of this name (platform/SupportEntry.tsx). */
+  enterSupport: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Tries again what `failed`. */
+  retry: () => Promise<void>;
   /** A permission of the signed-in caller (the menu is drawn from these; the server refuses as today). */
   can: (permission: string | null) => boolean;
 }
 
 const SessionContext = React.createContext<SessionApi | null>(null);
 
-export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = React.useState<SessionState>({ status: "signed-out", ended: false });
+/** Between the tabs of this browser: someone signed in ("in"), or out ("out"). It says that much and nothing else. */
+const CHANNEL = "m-ai-a-console-session";
+
+/** This tab's support session, by name: kept with the tab and gone with it. */
+const SUPPORT_KEY = "m-ai-a-support-session";
+const supportTab = {
+  name: (): string | null => {
+    try {
+      const name = sessionStorage.getItem(SUPPORT_KEY);
+      return isSupportId(name) ? name : null;
+    } catch {
+      return null;
+    }
+  },
+  keep: (name: string): void => {
+    try {
+      sessionStorage.setItem(SUPPORT_KEY, name);
+    } catch {
+      // Storage refused: the tab works until its next reload.
+    }
+  },
+  forget: (): void => {
+    try {
+      sessionStorage.removeItem(SUPPORT_KEY);
+    } catch {
+      // Storage refused: nothing was kept there.
+    }
+  },
+};
+
+/** An open console says so this often, so its session ends after the last tab closed, not while someone reads. */
+const KEEP_ALIVE_MS = 4 * 60_000;
+const everyMs = (idleMinutes: number): number => (idleMinutes > 0 ? Math.min(KEEP_ALIVE_MS, (idleMinutes * 60_000) / 3) : KEEP_ALIVE_MS);
+/** Says it, and learns whether the session still is there: an ended or replaced one is handled as for any request. */
+const keepAlive = (): Promise<void> => api<void>("/v1/admin/session/keep-alive", { method: "POST" }).catch(() => undefined);
+
+/** Whether the browser's session is the one of the person on this tab's pages, in the same role (an operator is a person of their organization). */
+const samePerson = (me: Me, now: ConsoleSessionInfo): boolean =>
+  now.tenantId === me.tenantId && now.actor.type === (me.type === "operator" ? "user" : me.type) && now.actor.id === me.id && now.actor.role === me.role;
+
+/**
+ * `ownWay`: this page signs in by itself, whoever the browser's session is (a set-password link is for one person's
+ * account; the tab opened to enter a customer's console waits for its own session): nothing is looked for then.
+ */
+export function SessionProvider({ children, ownWay = () => false }: { children: React.ReactNode; ownWay?: () => boolean }) {
+  const [state, setShown] = React.useState<SessionState>({ status: "loading" });
   const queryClient = useQueryClient();
+  /** The state as the handlers below read it: they outlive a render. */
+  const now = React.useRef<SessionState>(state);
+  const setState = React.useCallback((next: SessionState) => {
+    now.current = next;
+    setShown(next);
+  }, []);
+  const own = React.useRef(ownWay);
+  own.current = ownWay;
+  const [idleMinutes, setIdleMinutes] = React.useState(0);
+  const others = React.useRef<BroadcastChannel | null>(null);
+  /** Each move to another session or person takes the next number: what an earlier one still waits for is dropped. */
+  const moves = React.useRef(0);
+  /** A sign-out of this tab is on its way: a refusal of it is not an ended session. */
+  const leaving = React.useRef(false);
+
   /**
    * Between two people: stop what is running for the last one (files too) and forget every answer they got.
-   * Every later way to change person or organisation in place (an organisation switch, a "session gone" check of the
-   * session module) calls this first: a page that keeps its previous answer while the next loads (`keepPreviousData`,
-   * UsagePage) would otherwise show the last one's figures until the next one's arrive.
+   * Every way to change person or organisation in place (someone else signed in in another tab, say) calls this first: a
+   * page that keeps its previous answer while the next loads (`keepPreviousData`, UsagePage) would otherwise show the
+   * last one's figures until the next one's arrive.
    */
   const forget = React.useCallback(async () => {
     abortDownloads();
@@ -46,39 +120,214 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
-  React.useEffect(() => {
-    onSessionEnded(() => setState((s) => (s.status === "signed-in" ? { ...s, expired: true } : s)));
-    return () => onSessionEnded(null);
-  }, []);
+  /** Nobody on this tab from now on: nothing of the last person stays, then `next` is shown. */
+  const leaveTo = React.useCallback(
+    async (next: SessionState) => {
+      const move = ++moves.current;
+      leaving.current = false;
+      runOn(null);
+      await forget();
+      if (move === moves.current) setState(next);
+    },
+    [forget, setState],
+  );
 
-  const value = React.useMemo<SessionApi>(
-    () => ({
-      state,
-      signedIn: async (credential) => {
-        // A credential refused here is a failed sign-in, not an ended session: it is sent with this check only.
-        const me = await api<Me>("/v1/admin/me", { credential });
-        bridgeSignIn(credential);
-        const before = state.status === "signed-in" && state.expired ? state.me : null;
-        if (before && before.tenantId === me.tenantId && before.type === me.type && before.id === me.id) {
-          // The same person again: the pages go on as they were, and read their data again.
-          setState({ status: "signed-in", me });
-          void queryClient.invalidateQueries();
+  /** Goes on with a session, once the server says who it is. False: something else happened meanwhile. */
+  const take = React.useCallback(
+    async (id: string, idle: number): Promise<boolean> => {
+      const move = ++moves.current;
+      // A session refused here is a failed sign-in, not an ended session: it is named with this check only.
+      const me = await api<Me>("/v1/admin/me", { session: id });
+      if (move !== moves.current) return false;
+      runOn(id);
+      setIdleMinutes(idle);
+      const s = now.current;
+      const before = s.status === "signed-in" && s.expired ? s.me : null;
+      if (before && before.tenantId === me.tenantId && before.type === me.type && before.id === me.id) {
+        // The same person again: the pages go on as they were, and read their data again.
+        setState({ status: "signed-in", me });
+        void queryClient.invalidateQueries();
+        return true;
+      }
+      await forget();
+      if (move !== moves.current) return false;
+      setState({ status: "signed-in", me });
+      return true;
+    },
+    [forget, queryClient, setState],
+  );
+
+  /** Goes on with the browser's session, if there is one: the console opened, or someone signed in in another tab. */
+  const find = React.useCallback(async (): Promise<void> => {
+    const move = ++moves.current;
+    // Under the sign-in of an ended session the pages stay, whatever is found missing: the person can sign in there.
+    const covered = now.current.status === "signed-in";
+    const show = (next: SessionState) => (move === moves.current && !covered ? leaveTo(next) : undefined);
+    try {
+      const { session } = await api<ConsoleSessionProbe>("/auth/console-session");
+      if (move !== moves.current) return;
+      if (!session) return show({ status: "signed-out", ended: false });
+      await take(session.id, session.idleMinutes);
+    } catch (err) {
+      if (move !== moves.current && move + 1 !== moves.current) return;
+      if (covered) return;
+      const refused = err instanceof ApiError ? err : null;
+      // Ended between the two questions, or this server has no such session: the sign-in.
+      if (refused?.status === 401 || refused?.status === 404) return leaveTo({ status: "signed-out", ended: false });
+      return leaveTo({ status: "loading", failed: refused?.reason === "cookie_ambiguous" ? "two-sessions" : "open" });
+    }
+  }, [leaveTo, take]);
+
+  const enterSupport = React.useCallback(
+    async (name: string) => {
+      if (!isSupportId(name)) throw new ApiError(0, "unknown", undefined, undefined, "not a support session");
+      if (await take(name, 0)) supportTab.keep(name);
+    },
+    [take],
+  );
+
+  /** What this tab opens on: the customer's console it is inside, or the browser's session. */
+  const open = React.useCallback(async (): Promise<void> => {
+    setState({ status: "loading" });
+    if (own.current()) {
+      supportTab.forget();
+      return leaveTo({ status: "signed-out", ended: false });
+    }
+    const name = supportTab.name();
+    if (!name) return find();
+    try {
+      await enterSupport(name);
+    } catch (err) {
+      if (!(err instanceof ApiError && (err.status === 401 || err.status === 403))) return leaveTo({ status: "loading", failed: "open" });
+      supportTab.forget();
+      return leaveTo({ status: "signed-out", ended: true, support: true });
+    }
+  }, [enterSupport, find, leaveTo, setState]);
+
+  /** This tab's session is over: its pages stay as they were, under a sign-in (or, for a support session, under its end). */
+  const ended = React.useCallback(() => {
+    const s = now.current;
+    if (leaving.current || s.status !== "signed-in" || s.expired) return;
+    if (s.me.type === "support") supportTab.forget();
+    moves.current++;
+    runOn(null);
+    setState({ ...s, expired: true });
+  }, [setState]);
+
+  React.useEffect(() => {
+    watchSession({
+      ended,
+      changed: (session) => {
+        const s = now.current;
+        if (s.status === "signed-in" && samePerson(s.me, session)) {
+          // The same person signed in again in another tab: this one goes on, and asks who they are now (their sites may
+          // have changed).
+          const move = ++moves.current;
+          setIdleMinutes(session.idleMinutes);
+          void api<Me>("/v1/admin/me", { session: session.id }).then(
+            (me) => move === moves.current && setState({ status: "signed-in", me }),
+            () => undefined,
+          );
+          return true;
+        }
+        // Someone else, or the same person in another role: nothing of the last one stays, and the console opens for them.
+        void leaveTo({ status: "loading" }).then(find);
+        return false;
+      },
+    });
+    void open();
+    return () => watchSession(null);
+    // Once, as the console opens: every function here keeps its identity.
+  }, [ended, find, leaveTo, open, setState]);
+
+  // What happened in the other tabs of this browser.
+  React.useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const bus = new BroadcastChannel(CHANNEL);
+    others.current = bus;
+    bus.onmessage = ({ data }: MessageEvent) => {
+      if (data !== "in" && data !== "out") return;
+      const s = now.current;
+      // The operator's own session ended or was replaced, and the support sessions opened from it ended with it.
+      if (s.status === "signed-in" && s.me.type === "support") return ended();
+      if (data === "out") {
+        if (s.status === "signed-in") void leaveTo({ status: "signed-out", ended: false });
+        return;
+      }
+      // This tab's session was replaced (asking tells it by whom), or it has none and there is one now.
+      if (s.status === "signed-in" && !s.expired) void keepAlive();
+      else if (!own.current() && !(s.status === "signed-out" && s.support)) void find();
+    };
+    return () => {
+      bus.close();
+      others.current = null;
+    };
+  }, [ended, find, leaveTo]);
+
+  // A tab looked at again asks at once: one left open while its session ended shows the sign-in before it is read. A
+  // support session is not kept alive: it ends after a while without use, as the customer was told.
+  const live = state.status === "signed-in" && !state.expired && state.me.type !== "support";
+  React.useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => void keepAlive(), everyMs(idleMinutes));
+    const seen = () => {
+      if (document.visibilityState === "visible") void keepAlive();
+    };
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) void keepAlive();
+    };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [live, idleMinutes]);
+
+  const signOut = React.useCallback(async () => {
+    const id = sessionId();
+    const inSupport = isSupportId(id);
+    if (id !== null) {
+      leaving.current = true;
+      try {
+        await api("/v1/admin/logout", { method: "POST" });
+      } catch (err) {
+        // Already over: signed out all the same. Anything else: the browser is still signed in, and the page says so.
+        if (!(err instanceof ApiError && err.status === 401)) {
+          moves.current++;
+          await forget();
+          setState({ status: "loading", failed: "sign-out" });
           return;
         }
-        await forget();
-        setState({ status: "signed-in", me });
+      } finally {
+        leaving.current = false;
+      }
+    }
+    if (inSupport) supportTab.forget();
+    else others.current?.postMessage("out");
+    await leaveTo({ status: "signed-out", ended: false, ...(inSupport ? { support: true } : {}) });
+  }, [forget, leaveTo, setState]);
+
+  const value = React.useMemo<SessionApi>(() => {
+    const signedIn = async (started: ConsoleSessionInfo) => {
+      await take(started.id, started.idleMinutes);
+      others.current?.postMessage("in");
+    };
+    return {
+      state,
+      signedIn,
+      signInWithKey: async (key) => {
+        const { session } = await api<ConsoleSessionStarted>("/auth/console-session/key", { method: "POST", body: { key } });
+        await signedIn(session);
       },
-      signOut: async () => {
-        await api("/v1/admin/logout", { method: "POST" }).catch(() => undefined);
-        bridgeSignOut();
-        await forget();
-        setState({ status: "signed-out", ended: false });
-      },
+      enterSupport,
+      signOut,
+      retry: () => (state.status === "loading" && state.failed === "sign-out" ? signOut() : open()),
       can: (permission) =>
         permission === null || (state.status === "signed-in" && (state.me.permissions as string[]).includes(permission)),
-    }),
-    [state, forget, queryClient],
-  );
+    };
+  }, [state, take, enterSupport, signOut, open]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

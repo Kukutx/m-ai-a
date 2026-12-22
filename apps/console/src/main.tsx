@@ -10,13 +10,16 @@ import { CATALOGS } from "./i18n";
 import { ThemeProvider } from "./prefs";
 import { router } from "./router";
 import { ApiError } from "./session/api";
+import { Opening } from "./session/Opening";
 import { SessionProvider, useSession } from "./session/session";
 import { holdMoves } from "./shell/unsaved";
-import { SignIn } from "./signin/SignIn";
+import { SignIn, takeLinkToken } from "./signin/SignIn";
 import { SignInAgain } from "./signin/SignInAgain";
 
-/** The tab an operator opens to enter a customer's console (platform/management.tsx): it signs in from its opener. */
+/** The tab an operator opens to enter a customer's console (platform/management.tsx): it learns its session from its opener. */
 const atSupportEntry = () => /^\/console\/assistenza\/?$/.test(window.location.pathname);
+/** Pages that sign in by themselves, whoever is signed in on this browser: that tab, and a set-password link (for one person's account). */
+const ownWay = () => atSupportEntry() || takeLinkToken() !== null;
 const SupportEntry = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEntry })));
 const SupportEnded = React.lazy(() => import("./platform/SupportEntry").then((m) => ({ default: m.SupportEnded })));
 
@@ -38,14 +41,17 @@ function Root() {
   const expired = state.status === "signed-in" && state.expired === true;
   // Under the sign-in, the pages stay where they are: Back and every other move do nothing until someone signs in.
   React.useEffect(() => (expired ? holdMoves(router.history) : undefined), [expired]);
-  if (state.status !== "signed-in")
-    return atSupportEntry() && !state.ended ? (
-      <React.Suspense fallback={null}>
-        <SupportEntry />
-      </React.Suspense>
-    ) : (
-      <SignIn ended={state.ended} />
-    );
+  if (state.status === "loading") return <Opening failed={state.failed} />;
+  if (state.status === "signed-out") {
+    // A tab that was inside a customer's console asks nobody to sign in: it says that is over.
+    if (state.support || atSupportEntry())
+      return (
+        <React.Suspense fallback={null}>
+          {state.support ? <SupportEnded /> : <SupportEntry />}
+        </React.Suspense>
+      );
+    return <SignIn ended={state.ended} />;
+  }
   return (
     <>
       {/* Drawn afresh for another person; for the same one signing in again, it stays as it was. */}
@@ -69,7 +75,7 @@ createRoot(document.getElementById("root")!).render(
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            <SessionProvider>
+            <SessionProvider ownWay={ownWay}>
               <Root />
             </SessionProvider>
           </TooltipProvider>

@@ -1,5 +1,5 @@
 /**
- * The console's session in the browser's cookie (CONSOLE_PREVIEW; ADR 0008): its rows, how one is found, the hand-over
+ * The console's session in the browser's cookie (the new console; ADR 0008): its rows, how one is found, the hand-over
  * of a bearer session, a key's session, and the proofs of confirming again. The HTTP side (the cookie, the checks on
  * every request) is in http/consoleSession.ts.
  *
