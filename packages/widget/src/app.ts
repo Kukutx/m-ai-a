@@ -467,7 +467,7 @@ class App {
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
-      asks: () => this.tabs?.asks(this.chat.conversationId),
+      asks: (failed) => this.tabs?.asks(this.chat.conversationId, failed),
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
@@ -1039,7 +1039,7 @@ class App {
     this.tabs = tabProbe(
       client.key("tabs"),
       () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
-      (id) => (chat.human.elsewhere = id),
+      (id, failed) => chat.human.heard(id, failed),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
@@ -1628,7 +1628,7 @@ class App {
     // With operator hours (1.0.49): a dot on the button says whether someone answers now, its name says when (the text).
     const team = requested ? null : availability(this.env);
     const name = this.env.cfg?.handoff?.label || t.talkToHuman;
-    label(this.handoffBtn, requested ? t.handoffRequested : team ? `${name}. ${team.text}` : name);
+    label(this.handoffBtn, requested ? t.handoffRequested : team?.lang === l ? `${name}. ${team!.text}` : name);
     if (team) this.handoffBtn.dataset.open = String(team.open);
     else delete this.handoffBtn.dataset.open;
     if (requested) {
@@ -1667,16 +1667,15 @@ class App {
     // Outside operator hours (1.0.49): when the team is back, not the minutes waited. While nothing limits the wait (1.0.54):
     // the request is left for the team, nobody is waited for: one line (its notice says the team answers here once someone
     // is there), and outside the hours when the team is back.
-    const team = availability(this.env);
-    const closed = team && !team.open ? team.text : null;
     const { left } = human;
     const text = left ? human.leftText(t) : minutes ? t.handoffWaitingFor.replace("{n}", new Intl.NumberFormat(l).format(minutes)) : t.handoffWaiting;
     Object.assign(this.waitBar, { lang: l, dir: RTL.has(l) ? "rtl" : "ltr" });
     if (this.waitText.textContent !== text) this.waitText.textContent = text;
-    // The settings' texts are in the interface's language. A request to a group (1.0.56): by its own hours only.
-    const more = left ? (human.team ? handoffTexts(this.env)?.teams?.back?.[human.team] : this.raw?.handoff?.availability?.opensAt && closed) : (closed ?? t.handoffMeanwhile);
-    this.waitMore.textContent = more || "";
-    this.waitMore.lang = left || closed ? this.env.lang : l;
+    // When someone is back where the request went, by its own hours and in its language (1.0.56): the server's line; no
+    // other one's. For a request left only with an opening known: its notice says the rest.
+    const back = this.env.cfg?.handoff?.returns?.find((r) => r.teams.includes(human.team ?? null));
+    const more = (back && (back.at || !left) && back.texts[l]) || (left ? "" : t.handoffMeanwhile);
+    this.waitMore.textContent = more;
     this.waitMore.hidden = !more || this.nav.view === "paused";
     this.cancelBtn.hidden = !cancel;
     if (cancel && this.cancelBtn.textContent !== cancel) this.cancelBtn.textContent = cancel;
@@ -2077,7 +2076,9 @@ class App {
     const { human } = chat;
     const line = new Text();
     (this.keepLine = () => {
-      const { left, contactGiven } = human;
+      const { contactGiven } = human;
+      // Also while it is not known how another tab's request stands: No deletes nothing then.
+      const left = human.left || human.elsewhere === id;
       line.data = [
         own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`,
         client.replacesKept(id) && this.replacesText(),
