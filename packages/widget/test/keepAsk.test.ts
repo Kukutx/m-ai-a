@@ -850,18 +850,20 @@ describe("the question at the first close whether to keep the conversation (keep
       });
     });
 
-    it("asked from this page in vain while the card asks: No ends nothing, the conversation stays", async () => {
+    it("asked from this page while the card asks, in vain after No: nothing ends, the conversation stays", async () => {
       configExtra = { handoff: { enabled: true, url: null, label: null } };
       handoffFails = true;
+      let answer!: () => void;
+      handoffGate = new Promise<void>((r) => (answer = r));
       const sent = server(ASK);
       const w = mount();
       await ask(w);
       await closeAsks(w);
       w.$<HTMLButtonElement>(`button[aria-label="${IT.talkToHuman}"]`)!.click();
       await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/handoff"));
-      await new Promise((r) => setTimeout(r, 50));
       no(w).click();
       await closed(w);
+      answer();
       await new Promise((r) => setTimeout(r, 50));
       expect(sent.filter((r) => r.path === "/v1/sessions/end")).toEqual([]);
       expect(window.sessionStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
