@@ -16,23 +16,17 @@
 import { createECDH, createHmac } from "node:crypto";
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import type { Logger } from "pino";
-import { ROLE_PERMISSIONS, type Role } from "@m-ai-a/protocol";
-import { scopable } from "../auth/permissions.js";
 import type { Config } from "../config.js";
 import type { Sql } from "../db/pool.js";
 import { assignmentOf, INBOX_WAITING, type ConversationRow } from "../db/store.js";
 import { enqueueJob, type JobRow } from "../knowledge/jobs.js";
 import { guardedFetch } from "../knowledge/safeFetch.js";
+import { eligible, eligibleUsers } from "./eligible.js";
 import { decrypt, encrypt, isCurrent } from "../lib/crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
 export type AlertKind = "request" | "message";
-
-/** The roles that may answer visitors (conversations:reply). */
-const REPLY_ROLES = (Object.keys(ROLE_PERMISSIONS) as Role[]).filter((r) => ROLE_PERMISSIONS[r].includes("conversations:reply"));
-/** Of those, the ones a limit to some sites applies to (see scopable). */
-const SCOPED_ROLES = REPLY_ROLES.filter(scopable);
 
 export interface AlertConversation {
   id: string;
@@ -40,33 +34,38 @@ export interface AlertConversation {
   widget_id: string;
   mode: string;
   assignee_id: string | null;
+  /** The group the request is in (1.0.55); null or absent: the general queue. */
+  team_id?: string | null;
 }
 
 /**
  * The console users an alert about `conv` goes to: those who may answer it today. A request nobody handles yet: every
- * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it). A request a
- * person handles: that person alone, while they still may. One an API key handles (a helpdesk bridge): nobody here.
- * The one place that decides it, so a narrower rule (groups of people) changes only this function.
+ * enabled person whose role may answer and who works on its site (all sites, or a limit that includes it); in a group
+ * (1.0.55), only the group's members among them, or all of them when none of its members may answer it (a group with
+ * no members, or none left who may). A request a person handles: that person alone, while they still may. One an API
+ * key handles (a helpdesk bridge): nobody here. Who may: eligible.ts, the rule the presence and the office e-mail share.
  */
 export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise<string[]> {
-  if (conv.mode === "human" && !conv.assignee_id) return [];
-  const rows = await sql<{ id: string }[]>`
-    SELECT u.id FROM console_users u
-    WHERE u.tenant_id = ${conv.tenant_id} AND ${answersOnSite(sql, sql`${conv.widget_id}`)}
-      ${conv.mode === "human" ? sql`AND u.id = ${conv.assignee_id}` : sql``}
-    ORDER BY u.id`;
-  return rows.map((r) => r.id);
+  if (conv.mode === "human") return conv.assignee_id ? eligibleUsers(sql, conv, { user: conv.assignee_id }) : [];
+  const team = conv.team_id ?? null;
+  const members = team ? await eligibleUsers(sql, conv, { team }) : [];
+  return members.length ? members : eligibleUsers(sql, conv);
 }
 
 type Fragment = import("postgres").PendingQuery<import("postgres").Row[]>;
 
 /**
- * alertRecipients' rule for a request nobody handles yet, as a condition on the console user `u` and the request's site:
- * also for a query that must leave out, before its limit, what nobody may be told of (inbox/reminders.ts).
+ * alertRecipients' rule for a request nobody handles yet, as a condition on the console user `u` and the request `c`
+ * (its tenant_id, widget_id and team_id): for a query that must leave out, before its limit, what nobody may be told
+ * of (inbox/reminders.ts).
  */
-export const answersOnSite = (sql: Tx, site: Fragment): Fragment =>
-  sql`NOT u.disabled AND u.role = ANY(${REPLY_ROLES})
-    AND (NOT (u.role = ANY(${SCOPED_ROLES})) OR u.widget_scope IS NULL OR ${site} = ANY(u.widget_scope))`;
+export const alertedOf = (sql: Tx): Fragment =>
+  sql`${eligible(sql, "u", sql`c.widget_id`)}
+    AND (c.team_id IS NULL
+      OR u.id IN (SELECT m.user_id FROM team_members m WHERE m.tenant_id = c.tenant_id AND m.team_id = c.team_id)
+      OR NOT EXISTS (
+        SELECT 1 FROM console_users u JOIN team_members m ON m.user_id = u.id AND m.tenant_id = c.tenant_id AND m.team_id = c.team_id
+        WHERE u.tenant_id = c.tenant_id AND ${eligible(sql, "u", sql`c.widget_id`)}))` as Fragment;
 
 /**
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's
@@ -468,7 +467,7 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
   const holding = async (): Promise<Row | null> => {
     const [conv] = await sql<Row[]>`
       SELECT c.*, w.name AS site FROM (
-        SELECT id, tenant_id, widget_id, mode, assignee_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
+        SELECT id, tenant_id, widget_id, mode, assignee_id, team_id, assignee_key_id, assigned_at, handoff_at, handoff_released_at, handoff_resolved_at, assignment_rev,
           (${sql.unsafe(INBOX_WAITING)}) AS waiting FROM conversations
         WHERE tenant_id = ${job.tenant_id} AND id = ${p.conversationId!}
       ) c JOIN widgets w ON w.id = c.widget_id`;

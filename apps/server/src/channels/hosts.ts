@@ -30,13 +30,17 @@ export function providerHosts(adapter: ChannelAdapter, policy: ProviderPolicy): 
 
 /**
  * Whether `url` is an address the hosts allow: any with null, else https:// to one of them, on the default port when
- * listed by name, on the port listed with it otherwise (`host:port`).
+ * listed by name, on the port listed with it otherwise (`host:port`). `*.name` takes any host under `name` on the
+ * default port: a provider serves the files people send from many hosts of its own (1.0.55).
  */
 export function hostAllowed(url: string, hosts: readonly string[] | null): boolean {
   if (hosts === null) return true;
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && ((u.port === "" && hosts.includes(u.hostname.toLowerCase())) || hosts.includes(u.host.toLowerCase()));
+    if (u.protocol !== "https:") return false;
+    const name = u.hostname.toLowerCase();
+    if (u.port === "" && hosts.some((h) => h.startsWith("*.") && name.endsWith(h.slice(1)) && name.length > h.length - 1)) return true;
+    return (u.port === "" && hosts.includes(name)) || hosts.includes(u.host.toLowerCase());
   } catch {
     return false;
   }

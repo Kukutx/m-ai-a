@@ -7,7 +7,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { auditAction, purgeAudit, redactForAudit } from "../src/lib/audit.js";
+import { auditAction, auditSubjectKey, purgeAudit, redactForAudit, subjectRef } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -184,7 +184,10 @@ describe.skipIf(!DB)("audit log (postgres)", () => {
     expect((await admin("GET", "/audit-log?limit=1")).items[0]).toMatchObject({ action: "keys.create", target: { id: k.apiKey.id } });
     await admin("DELETE", `/keys/${k.apiKey.id}`, undefined, 204);
     const recent = (await admin("GET", "/audit-log?limit=4")).items.map((e: { action: string; target: { id: string } }) => `${e.action}:${e.target.id}`);
-    expect(recent).toEqual([`keys.revoke:${k.apiKey.id}`, `keys.create:${k.apiKey.id}`, "subjects.erase:user-42", "conversations.export:null"]);
+    // An erased person is named by a keyed hash of their id, and found by the id.
+    const erased = subjectRef(auditSubjectKey("test-secret-key-0123456789abcdefghijkl"), tenantId, "user-42");
+    expect(recent).toEqual([`keys.revoke:${k.apiKey.id}`, `keys.create:${k.apiKey.id}`, `subjects.erase:${erased}`, "conversations.export:null"]);
+    expect((await admin("GET", "/audit-log?targetId=user-42")).items.map((e: { action: string }) => e.action)).toEqual(["subjects.erase"]);
 
     await sql`UPDATE audit_log SET at = now() - interval '500 days' WHERE action = 'webhooks.create'`;
     expect(await purgeAudit(sql, 400)).toBe(1);

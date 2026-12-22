@@ -5,10 +5,18 @@
  * English (the model answers in the visitor's language), unless a text has its own for
  * operators who will edit them in that language.
  */
-import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type WidgetInput } from "@m-ai-a/protocol";
+import { type AssistantTemplate, DEFAULT_HANDOFF_MESSAGE, type TeamLabel, type WidgetInput } from "@m-ai-a/protocol";
 
 type Locale = "en" | "it" | "zh";
 type WidgetPreset = WidgetInput["theme"]["preset"];
+/**
+ * A sector's widget values, set together when a widget is created from the template (never on widgets that exist):
+ * features and look fields as the API names them.
+ */
+interface WidgetSetup {
+  features?: Partial<Pick<WidgetInput["features"], "storage">>;
+  theme?: Partial<Pick<WidgetInput["theme"], "resumeConversation">>;
+}
 
 interface LocalText {
   name: string;
@@ -57,14 +65,16 @@ export interface TemplateDef {
    * off in every template (1.0.50). Visitors' files and pictures are stored and read by the model, so the site owner
    * turns them on when they decide to, never a template.
    */
-  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset };
+  widget: { helpCenter: boolean; attachments: boolean; preset?: WidgetPreset } & WidgetSetup;
+  /** The word for groups of people who answer requests (1.0.55), set by Quick setup while there are no groups. */
+  teams?: { label: TeamLabel };
   disclaimer: Record<Locale, string>;
   text: Record<Locale, LocalText>;
 }
 
 /** A template as listed, with the optional settings the protocol type does not name yet. */
 export type ListedTemplate = AssistantTemplate & {
-  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string };
+  widget: AssistantTemplate["widget"] & { preset?: WidgetPreset; defaultLocale?: string } & WidgetSetup;
 };
 
 /** Audience tag: some visitors may be minors. */
@@ -346,7 +356,17 @@ export const TEMPLATES: TemplateDef[] = [
       "You are the information assistant of a public organisation. Help people find services, opening hours, requirements, fees, deadlines and how to apply. " +
       "Use plain language and give the exact documents, steps and dates from the knowledge. " +
       "You cannot see personal applications or records: point to the right office or online service.",
-    widget: { helpCenter: true, attachments: false, preset: "institutional" },
+    // A public body's widget (1.0.55), for public computers (counters, libraries): the conversation stays in the open tab
+    // only, as the console recommends there (no keeping on the device); a reopened chat starts a new one, the last one a
+    // tap away in that tab.
+    widget: {
+      helpCenter: true,
+      attachments: false,
+      preset: "institutional",
+      features: { storage: "session" },
+      theme: { resumeConversation: "new" },
+    },
+    teams: { label: "offices" },
     tone: "formal",
     length: "medium",
     handoff: true,
@@ -489,6 +509,7 @@ export function templateFor(def: TemplateDef, locale: Locale = "en"): ListedTemp
       ...(t.refusalMessage ? { refusalMessage: t.refusalMessage } : {}),
     },
     widget: { teaser: t.teaser, ...def.widget, ...(t.widgetLocale ? { defaultLocale: t.widgetLocale } : {}) },
+    ...(def.teams ? { teams: def.teams } : {}),
   };
 }
 

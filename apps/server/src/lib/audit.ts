@@ -10,6 +10,7 @@
  * webhook event. There is no API to edit or delete them; the retention job
  * removes entries older than AUDIT_RETENTION_DAYS.
  */
+import { createHmac } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 import type { AuditEvent } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
@@ -17,6 +18,7 @@ import type { AppEnv, Services } from "../http/env.js";
 import { emitWebhook } from "../webhooks/webhooks.js";
 import { newId } from "./ids.js";
 import { activeTraceIds } from "./telemetry.js";
+import { deriveKey } from "./crypto.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -45,6 +47,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /model-connections/models": "model-connections.list-models",
   "POST /sources/test-api": "sources.test",
   "POST /sources/test-feed": "sources.test",
+  // A test e-mail to the office's saved addresses (1.0.55).
+  "POST /handoff-mail/test": "handoff-mail.test",
   "PATCH /assistants/:id/suggestions/:itemId": ["assistants.hide-suggestion", "id"],
   "POST /sources/:id/answers/import": ["answers.import", "id"],
   // A person confirms a readiness item of the widget, or withdraws it (the check is in the body).
@@ -102,6 +106,20 @@ const BODY_NOT_RECORDED = new Set([
 
 /** Sensitive reads that are audited like changes. */
 const AUDITED_READS = new Set(["GET /conversations/export"]);
+
+/** Path parameters naming a visitor or user (a subject): an entry records them as subjectRef gives them, never as sent. */
+const SUBJECT_PARAMS = new Set(["subjectId"]);
+
+/** The key subjectRef hashes with, from SECRET_KEY. */
+export const auditSubjectKey = (secret: string): Buffer => deriveKey(secret, "audit-subject");
+
+/**
+ * How the audit log names a visitor or user (1.0.55): a keyed hash per organization, the same for the same subject,
+ * from which the subject's id cannot be had back. `GET /v1/admin/audit-log?targetId=<the id>` still finds its entries.
+ */
+export function subjectRef(key: Buffer, tenantId: string, subjectId: string): string {
+  return `subject:${createHmac("sha256", key).update(`${tenantId}\n${subjectId}`).digest("base64url").slice(0, 22)}`;
+}
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
@@ -273,10 +291,25 @@ function storable(text: string): string {
   return text.replace(LONE_SURROGATE, "\ufffd").replaceAll("\u0000", "\ufffd");
 }
 
-/** Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened. */
+/** A `data:` URL (an uploaded picture or file): its type and size are kept, never its content. */
+const DATA_URL = /^data:([^,]{0,200}),/i;
+function withoutPayload(value: string): string | null {
+  const m = DATA_URL.exec(value);
+  if (!m) return null;
+  const payload = value.slice(m[0].length);
+  const bytes = /;base64$/i.test(m[1]!) ? Buffer.byteLength(payload, "base64") : payload.length;
+  return storable(`data:${m[1]},… (${bytes} bytes)`);
+}
+
+/**
+ * Copy of a request body that is safe to keep: secrets redacted, also inside addresses, long values shortened; a `data:`
+ * URL keeps its type and size only (its bytes as uploaded could carry what the picture's metadata says, 1.0.55).
+ */
 export function redactForAudit(value: unknown, depth = 0, parentKey = ""): unknown {
   if (value === null || value === undefined) return value ?? null;
   if (typeof value === "string") {
+    const data = withoutPayload(value);
+    if (data !== null) return data;
     if (value.length <= MAX_STRING) return storable(redactAddresses(value));
     return storable(`${redactAddresses(cutBeforeRedacting(value))}… (${value.length} chars)`);
   }
@@ -379,25 +412,30 @@ const namedNow = (sql: Sql, tenantId: string, like: string) => sql`
   UNION ALL SELECT id FROM actions WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
-  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
+  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
+  UNION ALL SELECT id FROM teams WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
 
-/** The WHERE of a page of the log: the organization and every filter but the search. */
-const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery) => {
+/**
+ * The WHERE of a page of the log: the organization and every filter but the search. `targetId` matches as recorded, or
+ * as subjectRef names it under any of `subjectKeys` (the current SECRET_KEY's, then each SECRET_KEY_PREVIOUS one's), so
+ * that entries recorded before a key rotation are still found by the subject's id.
+ */
+const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[]) => {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
   return sql`
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
-      ${q.targetId ? sql`AND target_id = ${q.targetId}` : sql``}
+      ${q.targetId ? sql`AND target_id IN ${sql([q.targetId, ...subjectKeys.map((k) => subjectRef(k, tenantId, q.targetId!))])}` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
       ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}`;
 };
 
 /** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`); `q` searches by name or ID. */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
-  if (q.q) return searchAudit(sql, tenantId, q, q.q);
-  const rows = await sql<AuditRow[]>`SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${q.limit + 1}`;
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[] = []): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+  if (q.q) return searchAudit(sql, tenantId, q, q.q, subjectKeys);
+  const rows = await sql<AuditRow[]>`SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKeys)} ORDER BY id DESC LIMIT ${q.limit + 1}`;
   const more = rows.length > q.limit;
   const items = more ? rows.slice(0, q.limit) : rows;
   return { items, nextCursor: more ? items[items.length - 1]!.id : null };
@@ -408,16 +446,16 @@ export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Prom
  * or with that ID. Bounded: it reads the AUDIT_SEARCH_WINDOW newest entries the other filters leave, through the
  * (tenant_id, id) index; when they hold fewer matches than a page, `nextCursor` goes on after the last one read.
  */
-async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string, subjectKeys: readonly Buffer[]): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const like = `%${text.replace(/[%_\\]/g, "\\$&")}%`;
   // One statement, so the matches and where the read stopped come from the same entries: a write in between
   // cannot move the cursor past entries that were never read, or back over ones already returned.
   const rows = await sql<(AuditRow & { read_n: number; read_oldest: string | null })[]>`
-    WITH recent AS MATERIALIZED (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}),
+    WITH recent AS MATERIALIZED (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKeys)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}),
     read AS (SELECT count(*)::int AS read_n, min(id) AS read_oldest FROM recent),
     hits AS (
       SELECT * FROM recent
-      WHERE target_id = ${text} OR target_id IN (${namedNow(sql, tenantId, like)})
+      WHERE target_id IN ${sql([text, ...subjectKeys.map((k) => subjectRef(k, tenantId, text))])} OR target_id IN (${namedNow(sql, tenantId, like)})
          OR changes->>'name' ILIKE ${like} OR changes->>'title' ILIKE ${like} OR changes->>'email' ILIKE ${like}
       ORDER BY id DESC LIMIT ${q.limit + 1})
     SELECT hits.*, read.read_n, read.read_oldest FROM read LEFT JOIN hits ON true ORDER BY hits.id DESC`;
@@ -453,6 +491,7 @@ async function createdId(res: Response): Promise<string | null> {
 
 /** Records successful admin changes. Mount after admin authentication. */
 export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
+  const subjectKey = auditSubjectKey(s.cfg.SECRET_KEY);
   return async (c, next) => {
     await next();
     const status = c.res.status;
@@ -468,7 +507,8 @@ export function auditTrail(s: Services): MiddlewareHandler<AppEnv> {
         changes = redactForAudit(await c.req.json().catch(() => null));
         if (JSON.stringify(changes ?? null).length > MAX_JSON) changes = { truncated: true };
       }
-      const targetId = (a.targetParam ? c.req.param(a.targetParam) : null) ?? (await createdId(c.res));
+      const named = a.targetParam ? (c.req.param(a.targetParam) ?? null) : null;
+      const targetId = (named !== null && SUBJECT_PARAMS.has(a.targetParam!) ? subjectRef(subjectKey, actor.tenantId, named) : named) ?? (await createdId(c.res));
       const ids = activeTraceIds();
       const entry: AuditInput = {
         tenant_id: actor.tenantId,
