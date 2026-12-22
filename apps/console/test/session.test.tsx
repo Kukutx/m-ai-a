@@ -222,6 +222,16 @@ describe("two tabs of one browser", () => {
     expect(two.session.state).toEqual(signedInAs("A"));
   });
 
+  it("the same person signed in again in the other tab while something is typed here: told of it, this one goes on with that session at once", async () => {
+    const b = browser(() => json({ ok: true }));
+    b.signIn("A");
+    const [one, two] = [await open(), await open(undefined, true)];
+    expect(two.api.sessionId()).toBe("ses_A1");
+    await act(() => one.session.signedIn(b.signIn("A")));
+    await settle();
+    expect([two.session.state, two.api.sessionId()]).toEqual([signedInAs("A"), "ses_A2"]);
+  });
+
   it("an operator's tab knows its own person (the session says user, the page operator)", async () => {
     vi.stubGlobal("BroadcastChannel", undefined);
     const b = browser(() => json({ rows: [] }));

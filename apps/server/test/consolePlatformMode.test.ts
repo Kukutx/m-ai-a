@@ -13,7 +13,6 @@ import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { createCookieSession } from "../src/auth/cookieSession.js";
 import { HOLD_FAILURES } from "../src/auth/limits.js";
 import { recoveryCodesLeft, recoveryKeys, replaceRecoveryCodes } from "../src/auth/recoveryCodes.js";
-import { SignIns } from "../src/auth/signIn.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createTenant } from "../src/db/store.js";
 import { loadConfig } from "../src/config.js";
@@ -429,19 +428,25 @@ describe.skipIf(!DB)("CONSOLE_PREVIEW=platform (postgres)", () => {
       const h = { "x-forwarded-for": c.ip() };
       for (let i = 0; i < 6; i++) await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: "not this one at all", tenant: other }, h });
       const { pending } = (await c.page(null, "POST", "/auth/password", { body: { email: who.email, password: PW, tenant: t.tenantId }, h })).body;
-      // Both codes are counted before either is looked at.
-      const completing = SignIns.prototype.completing;
-      let arrived = 0;
-      let bothHere = () => {};
-      const both = new Promise<void>((r) => (bothHere = r));
-      const spy = vi.spyOn(SignIns.prototype, "completing").mockImplementation(async function (this: SignIns, ...args) {
-        if (++arrived === 2) bothHere();
-        await both;
-        return completing.apply(this, args);
-      });
+      // Both are refused at their end before either takes back what the sign-in counted.
+      const begin = t.s.sql.begin as (...args: unknown[]) => Promise<unknown>;
+      let refused = 0;
+      let bothRefused = () => {};
+      const both = new Promise<void>((r) => (bothRefused = r));
+      const spy = vi.spyOn(t.s.sql, "begin").mockImplementation((async (...args: unknown[]) => {
+        try {
+          return await begin(...args);
+        } catch (err) {
+          if ((err as { details?: { reason?: string } }).details?.reason === "console_platform_only") {
+            if (++refused === 2) bothRefused();
+            await both;
+          }
+          throw err;
+        }
+      }) as never);
       try {
         const answers = await Promise.all(who.codes.slice(0, 2).map((code) => c.page(null, "POST", "/auth/second-factor", { body: { pending, code }, h })));
-        expect(answers.map(reasonOf)).toContain("console_platform_only");
+        expect(answers.map(reasonOf)).toEqual(["console_platform_only", "console_platform_only"]);
         expect(answers.map((r) => r.headers.get("set-cookie"))).toEqual([null, null]);
       } finally {
         spy.mockRestore();
