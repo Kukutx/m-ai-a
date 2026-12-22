@@ -15,10 +15,12 @@ const LANES = 6;
 const HEIGHT = 790;
 const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 /**
- * The Inbox measures its own layout and changes it (views/inbox.js, views/inboxMailReply.js): small steps, and each of
- * the four tests starts its own a quarter further on, so together they read it every 12 px from 880 to 2000.
+ * The Inbox measures its own layout and changes it (views/inbox.js), so its widths go in small steps, and each of the
+ * four tests starts its own a quarter of a step further on: an open request, whose header asks whether its reason is cut,
+ * and the bar the channels are in from 901 to 1180 px, where a loop can be as narrow as the width of one digit.
  */
-const FINE = (quarter) => [...range(880 + 12 * quarter, 2000, 48), 2200, 2576];
+const REQUEST = (quarter) => [890, 960, 1040, 1120, ...range(1188 + 12 * quarter, 2000, 48), 2200, 2576];
+const BAR = (quarter) => [...range(901 + quarter, 1181, 4), 1281, 1440, 1760, 2576];
 /** The other pages: the ranges between the breakpoints of the console's style sheets, and common screens. */
 const COARSE = [700, 890, 940, 1024, 1110, 1190, 1281, 1366, 1440, 1526, 1760, 2210, 2576];
 
@@ -89,7 +91,8 @@ test.beforeAll(async ({ request }) => {
     // Two of those waiting have a limit: «ends at … if nobody joins» goes with the wait.
     for (const name of ["waiting, long reason", "waiting, one-line reason"])
       await sql`INSERT INTO handoff_waits (conversation_id, tenant_id, requested_at, expires_at) SELECT id, tenant_id, handoff_at, now() + interval '3 hours' FROM conversations WHERE id = ${made.requests[name][1]}`;
-    for (let i = 0; i < 24; i++) await add(4 + (i % 6), 2 * HOUR + i * 7 * MIN, `Richiesta in attesa ${i + 1}`, i % 2 ? { handoff_reason: i % 4 === 1 ? LONG : SHORT } : {});
+    // Requests waiting on every channel, so those the bar puts behind «More channels» are said in its words.
+    for (let i = 0; i < 24; i++) await add(i % made.widgets.length, 2 * HOUR + i * 7 * MIN, `Richiesta in attesa ${i + 1}`, i % 2 ? { handoff_reason: i % 4 === 1 ? LONG : SHORT } : {});
   });
 });
 
@@ -102,8 +105,8 @@ test.afterAll(async ({ request }) => {
 
 /** What people keep open: every page of the menu, the two outside it, the editors, a conversation, the Inbox's requests. */
 const targets = (views, quarter) => [
-  ...Object.entries(made.requests).map(([name, [tab, cid]]) => ({ name: `inbox, ${name}`, hash: `#/inbox?tab=${tab}&c=${cid}`, widths: FINE(quarter), polls: 9000 })),
-  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: v === "inbox" ? FINE(quarter) : COARSE, polls: v === "inbox" ? 9000 : 2000 })),
+  ...Object.entries(made.requests).map(([name, [tab, cid]]) => ({ name: `inbox, ${name}`, hash: `#/inbox?tab=${tab}&c=${cid}`, widths: REQUEST(quarter), polls: 9000 })),
+  ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: v === "inbox" ? BAR(quarter) : COARSE, polls: v === "inbox" ? 9000 : 2000 })),
   { name: "an assistant", hash: `#/assistants?open=${made.assistant.id}`, dialog: true, widths: COARSE, polls: 2000 },
   { name: "a widget", hash: `#/widgets?open=${made.widgets[0].id}`, dialog: true, widths: COARSE, polls: 2000 },
   { name: "a conversation", hash: "#/conversations", dialog: true, open: (shown) => shown.locator("tbody .cell-btn").first().click(), widths: COARSE, polls: 2000 },
