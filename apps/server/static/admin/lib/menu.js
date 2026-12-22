@@ -104,6 +104,10 @@ export function mountMenu() {
       reached = null;
     }, SETTLED);
   });
+  // The person moves the page on themselves: it goes where they take it.
+  const letGo = () => void (reached = null);
+  for (const type of ["wheel", "touchstart", "pointerdown"]) on(window, type, letGo);
+  on(window, "keydown", ({ key }) => key === "Tab" || key === "Shift" || letGo());
   on(window, "resize", measure);
   on(menu, "scroll", measure);
   const sizes = new ResizeObserver(measure);

@@ -2,7 +2,7 @@
 // row-actions-phone.spec.js), what deletes too, always with its word as its name; the word shows over it under the pointer
 // and on keyboard focus (lib/tip.js; how it looks and behaves: float-look.spec.js). The row looks the same whether it is
 // pointed at or not.
-import { expect, openPage, seed, signIn, signInAs, test } from "./helpers.js";
+import { expect, fromSources, openPage, seed, signIn, signInAs, test } from "./helpers.js";
 
 const PAGE = "section.page:not(.pending)";
 const shown = (page) => page.locator(PAGE);
@@ -203,6 +203,7 @@ test("every list of every page, with long names and questions: a row's actions s
   const cdp = await page.context().newCDPSession(page);
   const textSize = (px) => cdp.send("Page.setFontSizes", { fontSizes: { standard: px, fixed: Math.round(px * 0.8) } });
   await withLongRows(page, async (filled) => {
+    await fromSources(page);
     await signIn(page);
     const pages = await page.evaluate(async () => Object.keys((await import("/admin/lib/pages.js")).VIEWS));
     expect(pages.length).toBeGreaterThan(15);
@@ -267,6 +268,7 @@ test("My account: a passkey's actions are as tall as each other and look as thos
     const passkeys = ["Laptop", "Phone"].map((name) => ({ id: name.toLowerCase(), name, createdAt: at, lastUsedAt: null }));
     await route.fulfill({ response: res, json: { ...(await res.json()), password: true, localPasswords: true, secondFactors: ["passkey"], recoveryCodesLeft: 8, passkeys } });
   });
+  await fromSources(page);
   const id = await signInAs(page, "agent");
   try {
     await page.evaluate(() => (location.hash = "#/account"));
