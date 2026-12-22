@@ -129,7 +129,8 @@ describe("telemetry", () => {
         headers: { authorization: `Bearer ${adminKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
-    const serverSpan = (path: string) => exporter.getFinishedSpans().find((x) => x.kind === SpanKind.SERVER && x.attributes["url.path"] === path)!;
+    // The request's own server span: the last one since the exporter was reset (spans carry the route, not the path).
+    const serverSpan = () => exporter.getFinishedSpans().filter((x) => x.kind === SpanKind.SERVER).at(-1)!;
     const counted = (route: string, status: number) => metrics.render().includes(`ga_http_requests_total{method="GET",route="${route}",status="${status}"}`);
 
     beforeAll(async () => {
@@ -157,16 +158,17 @@ describe("telemetry", () => {
       const created = (await (await admin("POST", "/assistants", { name: "Help" })).json()) as { id: string };
       exporter.reset();
       expect((await admin("GET", `/assistants/${created.id}`)).status).toBe(200);
-      const span = serverSpan(`/v1/admin/assistants/${created.id}`);
+      const span = serverSpan();
       expect(span.name).toBe("GET /v1/admin/assistants/:id");
       expect(span.attributes).toMatchObject({ "http.route": "/v1/admin/assistants/:id", "http.response.status_code": 200 });
       expect(counted("/v1/admin/assistants/:id", 200)).toBe(true);
 
       // The export also matches GET /v1/admin/conversations/:id, registered after it.
+      exporter.reset();
       const exported = await admin("GET", "/conversations/export");
       expect(exported.status).toBe(200);
       await exported.text();
-      expect(serverSpan("/v1/admin/conversations/export").attributes).toMatchObject({ "http.route": "/v1/admin/conversations/export" });
+      expect(serverSpan().attributes).toMatchObject({ "http.route": "/v1/admin/conversations/export" });
       expect(counted("/v1/admin/conversations/export", 200)).toBe(true);
       expect(counted("/v1/admin/conversations/:id", 200)).toBe(false);
     });
