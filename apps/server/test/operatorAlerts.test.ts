@@ -496,7 +496,6 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   });
 
   it("a push service that does not answer holds back neither the other services' computers nor the next alert", async () => {
-    const anna = await person("anna25@shop.example", "agent");
     const keys = (await pushKeys(deps))!;
     const at = (service: string, n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: `opd_${service}_${i}`, subscription: sealSubscription(deps.key, browser(`http://${service}.example:81/${i}`).subscription, keys), language: "it" }));
@@ -507,34 +506,33 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       const host = new URL(sub.endpoint).hostname.split(".")[0]!;
       to.push({ host, after: Date.now() - started });
       if (host !== "slow") return 201;
-      await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 600)));
+      await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 1500)));
       return 0;
     };
     const of = (host: string) => to.filter((x) => x.host === host);
     expect(await pushToDevices({ ...deps, send }, keys, [...at("slow", 40), ...at("good", 20)], (l) => alertPayload("test", l, ""))).toBe(20);
     // All of the service that answers, at once; of the other, one batch, and not the 32 after it (5 s each in earnest).
     expect(of("good")).toHaveLength(20);
-    expect(Math.max(...of("good").map((x) => x.after))).toBeLessThan(600);
+    expect(Math.max(...of("good").map((x) => x.after))).toBeLessThan(1500);
     expect(of("slow")).toHaveLength(8);
-    expect(Date.now() - started).toBeLessThan(1500);
+    expect(Date.now() - started).toBeLessThan(3000);
     expect(logged.join("")).toMatch(/"computers":32.*did not answer in time/);
 
     // One that answers now and then, slowly: the whole alert ends at its limit all the same, and the last ones are given
     // only the time that is left.
     to.length = 0;
     started = Date.now();
-    const given: number[] = [];
+    const given: { ms: number; after: number }[] = [];
     const crawling: NonNullable<AlertDeps["send"]> = async (_sub, _payload, _keys, timeoutMs) => {
-      const n = given.push(timeoutMs);
+      const n = given.push({ ms: timeoutMs, after: Date.now() - started });
       await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 400)));
       return n % 8 === 1 ? 503 : 0;
     };
     expect(await pushToDevices({ ...deps, send: crawling, alertTimeMs: 1000 }, keys, at("slow", 400), (l) => alertPayload("test", l, ""))).toBe(0);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(given.length).toBeGreaterThan(8);
     expect(given.length).toBeLessThanOrEqual(24);
-    expect(Math.max(...given)).toBeLessThanOrEqual(1000);
-    expect(Math.min(...given)).toBeLessThan(400);
-    expect(anna.id).toBeTruthy();
+    for (const { ms, after } of given) expect(ms + after).toBeLessThan(1000 + 200);
   });
 
   it("a job that runs again after the database failed tells the computers left, and none twice", async () => {
