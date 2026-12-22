@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask, rowAction } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
@@ -223,7 +223,8 @@ function keysCard(keys) {
         ? h("td", { class: "small muted", text: tx("Only an Owner can change this key.") })
         : h(
             "td",
-            { class: "row" },
+            // Rename and Revoke on one line (admin.css td.row.keep-line), the other columns wrapping first.
+            { class: "row keep-line" },
             renameKey(k, reload),
             inUse(k)
               ? null
@@ -348,10 +349,7 @@ function eraseCard() {
 
 /** Rename button of an API key; the name shows at the bottom of the menu while signed in with that key. */
 function renameKey(k, reload) {
-  return h("button", {
-    class: "btn",
-    type: "button",
-    text: tx("Rename"),
+  return rowAction("edit", tx("Rename"), {
     onclick: () => {
       const input = h("input", { name: "name", value: k.name, maxlength: 100, required: true });
       const err = h("div");

@@ -1,6 +1,7 @@
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
+import { rowAction } from "../lib/ui.js";
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
@@ -19,10 +20,9 @@ export async function knowledge(main) {
     const now = await readItem(`/sources/${s.id}`, tx("The source “{0}” was deleted meanwhile.", s.name));
     if (!signal.aborted) sourceEdit(now);
   }, forms);
-  // A row's actions, two sets (admin.css .row-wide/.row-narrow, as the other lists): in a wide card all of them as
-  // buttons, Delete behind «⋯»; in a narrow one (a tablet, a phone) the main one (Edit; for those who only read, the
-  // documents or the answers) and the rest under «⋯», Delete last, as GitHub's and Linear's lists, instead of a stack
-  // of buttons four high.
+  // A row's actions (lib/ui.js rowAction): their words on a large screen, their icons on a phone, a tablet and a small
+  // laptop, the word as each one's name; Delete behind «⋯», asking first, as on Widgets and Conversations. One set at every
+  // size: the icons take the room of one button, so nothing is moved into «⋯» on a narrow screen.
   const rowActions = (s) => {
     const sync = !isPushed(s) && canEdit();
     const syncing = s.status === "queued" || s.status === "running";
@@ -36,28 +36,18 @@ export async function knowledge(main) {
       await deleteItem(`/sources/${s.id}`);
       route();
     });
-    // Each action once, for a button (an event) or a menu item (its «⋯»).
-    const main = s.type === "answers" ? { label: tx("Answers"), run: () => answersDialog(s) } : s.type === "suggestions" ? null : { label: tx("Documents"), run: () => documentsDialog(s) };
-    const upload = s.type === "manual" && canEdit() ? { label: tx("Upload files"), run: () => uploadDialog(s) } : null;
-    const editIt = editable ? { label: tx("Edit"), run: (e) => edit(s)(e) } : null;
-    const syncIt = sync ? { label: tx("Sync"), run: (e) => runSync(e), disabled: syncing } : null;
-    // Delete behind «⋯», asking first, as on Widgets and Conversations.
-    const del = canEdit() ? { label: tx("Delete"), danger: true, run: (e) => remove(e) } : null;
-    const button = (it, cls) => h("button", { class: `btn ${cls}`.trim(), type: "button", onclick: it.run, text: it.label, disabled: it.disabled });
-    // A menu item runs with its «⋯» as the button it was asked from.
-    const item = (it) => it && !it.disabled && { label: it.label, danger: it.danger, run: (trigger) => it.run({ currentTarget: trigger }) };
-    const menu = (items, cls) => {
-      const box = rowMenu(tx("More actions for {0}", s.name), items.map(item));
-      box?.classList.add(cls);
-      return box;
-    };
-    const first = editIt ?? main;
-    const rest = menu([first === main ? null : main, upload, syncIt, del], "row-narrow-menu");
+    const main =
+      s.type === "answers"
+        ? rowAction("list", tx("Answers"), { onclick: () => answersDialog(s) })
+        : s.type === "suggestions"
+          ? null
+          : rowAction("document", tx("Documents"), { onclick: () => documentsDialog(s) });
     return [
-      ...[main, upload, editIt, syncIt].filter(Boolean).map((it) => button(it, "row-wide")),
-      del ? menu([del], "row-wide") : null,
-      // One box, so the two stay on one line in a narrow column.
-      first || rest ? h("span", { class: "row-narrow", style: "gap:6px;align-items:center" }, first ? button(first, "") : null, rest) : null,
+      main,
+      s.type === "manual" && canEdit() ? rowAction("upload", tx("Upload files"), { onclick: () => uploadDialog(s) }) : null,
+      editable ? rowAction("edit", tx("Edit"), { onclick: (e) => edit(s)(e) }) : null,
+      sync ? rowAction("refresh", tx("Sync"), { onclick: (e) => runSync(e), disabled: syncing }) : null,
+      canEdit() ? rowMenu(tx("More actions for {0}", s.name), [{ label: tx("Delete"), danger: true, run: (trigger) => remove({ currentTarget: trigger }) }]) : null,
     ];
   };
   const badge = (src) => {

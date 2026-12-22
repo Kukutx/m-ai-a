@@ -5,7 +5,7 @@
 // labels show until translations are added below.
 import { allowed, isOwner } from "../lib/auth.js";
 import { tx } from "../lib/i18n.js";
-import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, fmtElapsed, fmtNumber, guardUnsaved, h, hashParam, headRow, markField, MAX_TOKEN_BUDGET, modal, NOT_SIGN_IN, opener, phoneExample, ownerNote, readItem, readOnly, safely, savedMeanwhile, secretInput, showError, technicalDetails, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { route } from "../lib/nav.js";
 import { advanced as advancedFold, check, field, narrow, row as fieldRow, setHint } from "../lib/form.js";
 import { readinessBox } from "../lib/readiness.js";
@@ -450,9 +450,11 @@ export async function channels(main) {
                     h(
                       "td",
                       { class: "row" },
-                      h("button", { class: "btn", type: "button", onclick: edit(w), text: write ? tx("Set up") : tx("View") }),
-                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route() }) : null,
-                      write && c && adapterOf(c.provider)?.capabilities.simulate ? h("button", { class: "btn", type: "button", onclick: opener(() => tryIt(w, c), forms), text: tx("Try it") }) : null,
+                      // Icons on a small screen, words on a large one (rowAction); Switch on, the row's main action, and
+                      // Delete keep their words.
+                      rowAction(write ? "tools" : "document", write ? tx("Set up") : tx("View"), { onclick: edit(w) }),
+                      write && c ? switchButton(w, c, adapterOf(c.provider), { done: () => route(), inRow: true }) : null,
+                      write && c && adapterOf(c.provider)?.capabilities.simulate ? rowAction("send", tx("Try it"), { onclick: opener(() => tryIt(w, c), forms) }) : null,
                       write && isOwner()
                         ? h("button", {
                             class: "btn danger",
@@ -491,20 +493,19 @@ export async function channels(main) {
  * (Telegram) it registers first, then the widget is resumed. Switch off: paused, people who write are told so.
  * A provider's refusal goes to `report` (the form's status line), or to a message dialog.
  */
-function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")) }) {
+function switchButton(w, c, adapter, { done, beforeOn = async () => true, report = (r) => showError([actionWhy(r, adapter), r.detail].filter(Boolean).join("\n\n")), inRow = false }) {
   if (c.enabled) {
-    return h("button", {
-      class: "btn",
-      type: "button",
+    // In a list's row an icon on a small screen (rowAction); in the channel's window its words.
+    const props = {
       "data-focus-key": "switch",
-      text: tx("Switch off"),
       onclick: safely(async () => {
         const question = ask(tx("Switch off \"{0}\"? People who write are told that the assistant is paused; what they send meanwhile is not answered later. Conversations with a person go on."), w.name);
         if (!(await confirmAction(question, tx("Switch off")))) return;
         await api("POST", `/widgets/${w.id}/pause`, { mode: "notice" });
         await done();
       }),
-    });
+    };
+    return inRow ? rowAction("power", tx("Switch off"), props) : h("button", { class: "btn", type: "button", text: tx("Switch off"), ...props });
   }
   return h("button", {
     class: "btn primary",

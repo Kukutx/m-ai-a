@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ playbooks
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, deleteItem, errorNotice, errorText, explainPattern, fmtDuration, fmtNumber, guardUnsaved, h, headRow, markField, unmarkField, modal, notCalledText, argumentProblems, opener, parseJson, readItem, savedMeanwhile, showError, helpLine, formActions, ask, rowAction } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, follow } from "../lib/form.js";
@@ -73,7 +73,8 @@ export async function playbooks(main) {
                   h(
                     "td",
                     { class: "row" },
-                    h("button", { class: "btn", onclick: edit(x), text: canWrite ? tx("Edit") : tx("View") }),
+                    // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
+                    rowAction(canWrite ? "edit" : "document", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     canWrite
                       ? h("button", {
                           class: "btn danger",

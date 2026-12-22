@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
-import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
@@ -30,7 +30,8 @@ export async function insights(main) {
   /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers. */
   const question = (text) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }));
   /** A button that opens a dialog after loading: pressed once, failures shown. */
-  const act = (label, open) => h("button", { class: "btn", type: "button", text: label, onclick: safely(open) });
+  // A row's action: its icon on a small screen, its word on a large one (rowAction), as on every list.
+  const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
   const list = (title, hint, rows, empty) =>
     h(
       "div",
@@ -133,7 +134,7 @@ function quoteLists(ins, { list, question, act }) {
           d.corrected
             ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
             : d.question && allowed("knowledge:write")
-              ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({
+              ? h("td", { class: "row" }, act("edit", tx("Correct this answer"), () => verifyAnswerDialog({
                   question: maskedText(d.question),
                   answer: withoutCitations(d.answer ?? ""),
                   assistantId: d.assistantId ?? null,
@@ -157,7 +158,7 @@ function quoteLists(ins, { list, question, act }) {
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
           // Shown to visitors only once a person adds it, masked, and rewrites it if needed.
-          allowed("config:write") ? h("td", { class: "row" }, act(tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
+          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
         ),
       ),
       tx("No questions yet."),
@@ -213,7 +214,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
         { class: "row" },
         // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
         allowed("knowledge:write")
-          ? act(tx("Write the answer"), () =>
+          ? act("edit", tx("Write the answer"), () =>
               verifyAnswerDialog({
                 question: maskedText(q.question),
                 fromVisitor: true,
@@ -235,7 +236,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        allowed("config:write") ? act("evals", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);

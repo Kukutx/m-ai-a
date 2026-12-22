@@ -2,7 +2,7 @@
 // A thin page over GET and PUT /v1/admin/operator-hours: the server checks the schedule and computes whether it is open now.
 import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
-import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, icon, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine } from "../lib/ui.js";
+import { announce, api, busySubmit, changedWhileSaving, errorNotice, guardUnsaved, h, icon, markField, markUnsaved, notice, present, readOnly, viewerZone, helpLine, rowAction } from "../lib/ui.js";
 import { field, narrow, saveBar } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { zoneSelect } from "../lib/timezones.js";
@@ -343,11 +343,10 @@ export function weekBox(s, { write, changed }) {
           );
         }),
         ranges.length ? null : h("span", { class: "muted", text: tx("Closed") }),
+        // «+» on a small screen, its words on a large one (rowAction), as a calendar's working hours; its name says which day.
         write && ranges.length < MAX_RANGES
-          ? h("button", {
-              class: "btn small",
-              type: "button",
-              text: tx("Add a range"),
+          ? rowAction("plus", tx("Add a range"), {
+              class: "small",
               "aria-label": tx("Add a range to {0}", label),
               onclick: (e) => {
                 const next = nextRange(ranges);
