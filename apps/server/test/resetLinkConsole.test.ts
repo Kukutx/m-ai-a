@@ -2,7 +2,7 @@
  * Which console a set-password link opens (auth/links.ts linkConsole), at each place that makes one and under each
  * CONSOLE_PREVIEW. An operator of the provider works in the new console, so their links open it wherever it is served to
  * them; everyone else's open the classic one. A "Forgot password?" link opens the console it was asked from, if that one
- * is served to the person (1.0.55; to operators alone since 1.0.56).
+ * is served to the person (1.0.55; to operators alone since 1.0.57).
  * Against Postgres (TEST_DATABASE_URL; the schema is dropped and recreated).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

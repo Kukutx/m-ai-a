@@ -1,4 +1,4 @@
-// A page that stands still (1.0.56): once settled, no part of it moves by itself, and pressing a control moves no
+// A page that stands still (1.0.57): once settled, no part of it moves by itself, and pressing a control moves no
 // other. Two measures that undo each other (a script that measures and resizes, a line that wraps and unwraps) shake a
 // page at some widths only, which one picture never shows.
 

@@ -11,7 +11,7 @@
   and every link with `false`, open the classic console, as before; links sent before the update still work.
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
   "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
-  the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
+  the code or a passkey, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
   and after too many wrong codes the step stays, says why, and offers the way back. The admin key, single sign-on and the
   choice of the organization have the same words, places and icons too; without an installation's logo the product's mark
   heads the texts in both. A test compares the two pages.
@@ -22,6 +22,9 @@
   authenticator app is set up, its field is outlined in red and has the focus, as at the code step. In the classic
   console's set-up a refused code is now said above the field, and a long button wraps instead of leaving the card.
   "Later (due by …)" says in fewer words until when the set-up can wait.
+- **New console: signing in with a passkey.** The code step offers "Use a passkey" under the code, and first where the
+  account has no authenticator app, as the classic console does; it asked such an account for a recovery code. A passkey
+  that is refused is now said as such in both consoles, not as a wrong code.
 - **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
   theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
   shows behind it: it fills the panel only when no picture is set.
@@ -49,6 +52,12 @@
   with the focus in it; a code used a moment ago is refused before anything is sent. Only a missing right speaks of the
   role. On a phone the message stood behind the buttons. In the API a refused code keeps `403 step_up` and adds `cause`
   (`code_wrong`, `code_used`); the limit of 10 checks in 15 minutes answers `429` with `code_limit`.
+- **Provider console: an operator's invitation names the console.** Its page, the operators' e-mails and the
+  authenticator app said "Platform operators", in English everywhere; until the provider's organization has a name of its
+  own, they now give the console's: the sign-in page's name, else the product's.
+- **New console: a busy server is called busy.** A 503 or 508 from a proxy in front of the server read as a server that
+  cannot be reached; it now has the classic console's words.
+- **New console, sign-in: with more than one organization the choice has the focus.** It could stay in the password.
 - **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
   says what is wrong. It warns before the last code the account may try, then says that the account has to wait; before,
   it blamed the network. In the API a wrong code at `POST /v1/admin/me/totp/confirm` adds `checksLeft`.
@@ -72,4 +81,4 @@
 ### Modifiche
 
 - **Pagina di accesso: la mascotte su un fondo in tinta unita.** Se è impostata una mascotte, lo sfondo scelto non compare più nella pagina di accesso; compare, nel riquadro accanto al modulo, solo quando non c'è una mascotte.
-- **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: **Mostra** è dentro il campo della password, la chiave di amministrazione è in **Altri modi per accedere** e un campo lasciato vuoto è segnalato sotto il campo stesso, nella lingua della pagina.
+- **Nuova console: si accede come nella console attuale.** Dove è attiva l'anteprima della nuova console, la sua pagina di accesso ha lo stesso aspetto e gli stessi passaggi: si può usare anche la passkey, **Mostra** è dentro il campo della password, la chiave di amministrazione è in **Altri modi per accedere** e un campo lasciato vuoto è segnalato sotto il campo stesso, nella lingua della pagina.
