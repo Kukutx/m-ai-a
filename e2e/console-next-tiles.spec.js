@@ -2,7 +2,7 @@
 // in the grid's own width (beside the side menu), at most eight, the rows as few and as even as they can be; the tiles
 // of a row equally tall (Stripe's, Vercel's and Tremor's KPI rows) and their values starting on one line. From a phone
 // to a wide screen.
-import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
+import { clearSignInLimits, expect, nextKeyField, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const OPENER = /^(Open the menu|Apri il menu)$/;
@@ -14,10 +14,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 
 async function signIn(page) {
   await page.goto("/console/overview");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
   await expect(field).toBeHidden();

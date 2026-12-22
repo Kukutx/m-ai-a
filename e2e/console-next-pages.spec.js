@@ -2,18 +2,14 @@
 // needed: every built page of the menu opens from it under its own title; a page whose code cannot be downloaded (a
 // tab opened before an upgrade) says so under its title, passes axe, and opens after Reload.
 import AxeBuilder from "@axe-core/playwright";
-import { allowConsoleError, clearSignInLimits, consolePages, expect, seed, test } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 test.beforeEach(() => clearSignInLimits(preview.database));
 
 /** Signs in with the seeded admin key on the sign-in shown now. */
 async function withKey(page) {
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: "Sign in with the admin key" });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(seed(preview.state).adminKey);
   await field.press("Enter");
 }
@@ -56,7 +52,7 @@ test("a page whose code cannot be downloaded says so under its title, and opens 
   await page.unroute(gone);
   await alert.getByRole("button", { name: "Reload the page" }).click();
   const heading = page.getByRole("heading", { level: 1, name: "Widgets" });
-  await expect(heading.or(page.locator("#signin-key")).or(page.getByRole("button", { name: "Sign in with the admin key" })).first()).toBeVisible();
+  await expect(heading.or(page.getByRole("heading", { level: 1, name: "Sign in" })).first()).toBeVisible();
   if (!(await heading.isVisible())) await withKey(page);
   await expect(heading).toBeVisible();
   await expect(page).toHaveURL(/\/console\/widgets$/);

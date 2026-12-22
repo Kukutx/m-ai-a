@@ -164,7 +164,7 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
   const [poweredLogoMissing, setPoweredLogoMissing] = React.useState(false);
 
   return (
-    <div
+    <main
       className="signin-page"
       data-panel={mascot || page.background ? "" : undefined}
       data-picture={mascot ? "" : undefined}
@@ -228,6 +228,6 @@ export function AuthLayout({ title, description, back, children }: StepHead & { 
           {mascot ? <PageImage src={mascot} alt="" onMissing={() => setMascotMissing(true)} /> : null}
         </div>
       ) : null}
-    </div>
+    </main>
   );
 }

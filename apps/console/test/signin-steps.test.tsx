@@ -307,7 +307,7 @@ describe("a set-password link", () => {
     signIn();
     await screen.findByRole("heading", { level: 1, name: "This link no longer works" });
     fireEvent.click(screen.getByRole("button", { name: "Ask for a new link" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Set a new password" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Forgot password?" })).toBeTruthy();
     expect(sessionStorage.length).toBe(0);
   });
 

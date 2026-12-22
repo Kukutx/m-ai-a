@@ -6,7 +6,7 @@
 // every control in order, each with a visible focus ring.
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { adminKeyForm, allowConsoleError, consolePages, expect, seed, test } from "./helpers.js";
+import { adminKeyForm, allowConsoleError, consolePages, expect, nextKeyField, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const key = () => seed(preview.state).adminKey;
@@ -41,11 +41,7 @@ async function visitor(request, baseURL, question, { person = false } = {}) {
 
 async function signIn(page, path = "/console/overview") {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  // A fresh database has no password yet: the admin key is the first way in; otherwise it is one click away.
-  await expect(field.or(keyWay)).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
 }

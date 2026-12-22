@@ -9,7 +9,7 @@
 // scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { allowConsoleError, clearSignInLimits, expect, seed, test as base } from "./helpers.js";
+import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
 
 const test = base.extend({
@@ -36,10 +36,7 @@ test.beforeEach(() => clearSignInLimits(preview.database));
 /** Signs in with the admin key on the page at `path` (a new page load signs out: the credential stays in memory). */
 async function signIn(page, path = "/console/overview") {
   await page.goto(path);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();
@@ -80,10 +77,7 @@ test("with CONSOLE_PREVIEW=platform, a customer's person who signs in to the new
     return route.fulfill({ status: 204 });
   });
   await page.goto("/console/");
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await page.waitForURL(/\/admin\//);
