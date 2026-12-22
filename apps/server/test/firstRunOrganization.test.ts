@@ -7,8 +7,10 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { FIRST_RUN_ORGANIZATION, markFirstRunOrganization } from "../src/lib/firstRunOrganization.js";
+import { DEFAULT_BRAND, writeBrand } from "../src/lib/brand.js";
+import { FIRST_RUN_ORGANIZATION, markFirstRunOrganization, organizationForPeople, PRODUCT_NAME } from "../src/lib/firstRunOrganization.js";
 import { createLogger } from "../src/lib/log.js";
+import { writeSignInPage } from "../src/lib/signInPage.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
 
@@ -60,9 +62,15 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     expect(await me(key)).toMatchObject({ tenantName: "Default", tenantNameFromSetup: true });
     // With the platform API on too: the mark says which one it is.
     expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: true });
-    // Another organization, even one given the same name: its name is its own.
-    const other = await keyFor(await createTenant(sql, FIRST_RUN_ORGANIZATION));
+    // Another organization, even one given the same name: its name is its own; and beside it, the setup's name is
+    // what tells the two apart, so it is shown there too, also with the platform API on.
+    const otherTenant = await createTenant(sql, FIRST_RUN_ORGANIZATION);
+    const other = await keyFor(otherTenant);
     expect(await me(other)).toMatchObject({ tenantName: "Default", tenantNameFromSetup: false });
+    expect(await me(key)).toMatchObject({ tenantNameFromSetup: false });
+    expect(await me(key, platformApp)).toMatchObject({ tenantNameFromSetup: false });
+    // Alone again: left out again.
+    await sql`DELETE FROM tenants WHERE id = ${otherTenant}`;
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: true });
     // Renamed (the platform API names organizations): shown.
     await sql`UPDATE tenants SET name = 'Comune di Esempio' WHERE id = ${first}`;
@@ -83,5 +91,23 @@ describe.skipIf(!DB)("the first setup's organization name (postgres)", () => {
     await sql`DELETE FROM tenants WHERE id <> ${only}`;
     await sql`UPDATE tenants SET name = 'Comune di Prova' WHERE id = ${only}`;
     expect(await me(key)).toMatchObject({ tenantNameFromSetup: false });
+  });
+
+  it("e-mails and authenticator apps name the console, not the setup's name: its brand, the sign-in page's name, else the product", async () => {
+    await sql`DELETE FROM tenants`;
+    const first = await createTenant(sql, FIRST_RUN_ORGANIZATION);
+    await markFirstRunOrganization(sql, first);
+    const named = () => sql<{ name: string }[]>`SELECT name FROM tenants WHERE id = ${first}`.then(([t]) => organizationForPeople(sql, { id: first, name: t!.name }, false));
+    expect(await named()).toBe(PRODUCT_NAME);
+    await writeSignInPage(sql, { logoName: "Servizi digitali" }, { name: "test", tenantId: null });
+    expect(await named()).toBe("Servizi digitali");
+    await writeBrand(sql, first, { ...DEFAULT_BRAND, name: "Sportello digitale" });
+    expect(await named()).toBe("Sportello digitale");
+    // Beside another organization, or once named: its own name.
+    const second = await createTenant(sql, "Comune");
+    expect(await named()).toBe("Default");
+    await sql`DELETE FROM tenants WHERE id = ${second}`;
+    await sql`UPDATE tenants SET name = 'Comune di Esempio' WHERE id = ${first}`;
+    expect(await named()).toBe("Comune di Esempio");
   });
 });

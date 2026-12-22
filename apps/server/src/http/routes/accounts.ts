@@ -12,6 +12,7 @@ import { issueLink, linkUrl } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
 import { canManageRole, requireOwner } from "../../auth/permissions.js";
 import { badRequest, conflictBecause, forbidden, notFound } from "../../lib/errors.js";
+import { organizationForPeople } from "../../lib/firstRunOrganization.js";
 import { trySend } from "../../lib/mail.js";
 import { actorName, param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -73,10 +74,11 @@ export function accountRoutes(app: Hono<AppEnv>, s: Services): void {
         return issueLink(tx, u.id, body.purpose, `${actor.type}:${actor.id}`);
       });
       const url = linkUrl(cfg.PUBLIC_BASE_URL, link.token);
+      const organisation = await organizationForPeople(sql, { id: account.tenant_id, name: account.tenant_name }, !!cfg.PLATFORM_ADMIN_TOKEN);
       const text =
         body.purpose === "invite"
-          ? mailText({ kind: "invite", organisation: account.tenant_name, inviter: actor.type === "user" ? actorName(c) : null, url, hours: LINK_SECONDS.invite / 3600 })
-          : mailText({ kind: "reset", organisation: account.tenant_name, url, minutes: LINK_SECONDS.reset / 60 });
+          ? mailText({ kind: "invite", organisation, inviter: actor.type === "user" ? actorName(c) : null, url, hours: LINK_SECONDS.invite / 3600 })
+          : mailText({ kind: "reset", organisation, url, minutes: LINK_SECONDS.reset / 60 });
       const sent = send && (await trySend(s.mailer, s.log, body.purpose, { to: account.email, ...text }));
       const result: PasswordLinkResult = { expiresAt: link.expiresAt.toISOString(), sent, ...(sent ? {} : { url }) };
       return c.json(result);

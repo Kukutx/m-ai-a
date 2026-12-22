@@ -7,7 +7,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant, insertAdminKey } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
-import { AUDIT_SEARCH_WINDOW } from "../src/lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, listAudit } from "../src/lib/audit.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { createServices } from "../src/services.js";
@@ -87,8 +87,11 @@ describe.skipIf(!DB)("audit log search by name (postgres)", () => {
     const t = tenants.a!;
     await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes) VALUES
       ('aud_wild_1', ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_gone_1', 200, ${sql.json({ name: "Sito al 100% pronto" })}),
-      ('aud_wild_2', ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_gone_2', 200, ${sql.json({ name: "Sito_vecchio" })})`;
+      ('aud_wild_2', ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_gone_2', 200, ${sql.json({ name: "Sito_vecchio" })}),
+      ('aud_wild_3', ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_gone_3', 200, ${sql.json({ name: "Sito 1000 visite" })})`;
+    // Read as a wildcard, «100%» would find «1000» too, and «%» everything.
     expect((await search("a", "100%")).items.map((e) => e.changes?.name)).toEqual(["Sito al 100% pronto"]);
+    expect((await search("a", "%")).items.map((e) => e.changes?.name)).toEqual(["Sito al 100% pronto"]);
     expect((await search("a", "_")).items.map((e) => e.changes?.name)).toEqual(["Sito_vecchio"]);
   });
 
@@ -110,5 +113,59 @@ describe.skipIf(!DB)("audit log search by name (postgres)", () => {
     const plain = (await call("b", "GET", "/audit-log?limit=50")) as { items: unknown[]; nextCursor: string | null };
     expect(plain.items).toHaveLength(50);
     expect(plain.nextCursor).toBeTruthy();
+  });
+
+  it("takes the matches and where the read stopped from the same entries: an entry written meanwhile repeats nothing", async () => {
+    const t = await createTenant(sql, "Comune c");
+    // More entries than one read; the match is old, but inside the first read even after a few newer ones.
+    await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes)
+      SELECT 'aud_r' || lpad(n::text, 8, '0'), ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_r', 200,
+             jsonb_build_object('name', CASE WHEN n = 20 THEN 'Ago' ELSE 'Fieno' END)
+      FROM generate_series(1, ${AUDIT_SEARCH_WINDOW + 5}) n`;
+    // Each statement the first page runs is followed by ten new entries, as on a busy organization.
+    let batch = 0;
+    const busy = new Proxy(sql, {
+      apply(target, self, args) {
+        const query = Reflect.apply(target, self, args) as PromiseLike<unknown> & { then: PromiseLike<unknown>["then"] };
+        const then = query.then.bind(query);
+        query.then = ((ok, ko) =>
+          then(async (rows) => {
+            const b = ++batch;
+            await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status, changes)
+              SELECT 'aud_r9' || lpad((${b} * 100 + n)::text, 7, '0'), ${t}, 'api_key', 'widgets.update', 'PATCH', '/v1/admin/widgets/:id', 'widgets', 'wgt_r', 200, '{"name":"Fieno"}'::jsonb
+              FROM generate_series(1, 10) n`;
+            return rows;
+          }).then(ok, ko)) as typeof query.then;
+        return query;
+      },
+    }) as Sql;
+    const ids: string[] = [];
+    let page = await listAudit(busy, t, { limit: 50, q: "Ago" });
+    for (;;) {
+      ids.push(...page.items.map((e) => e.id));
+      if (!page.nextCursor) break;
+      page = await listAudit(sql, t, { limit: 50, q: "Ago", cursor: page.nextCursor });
+    }
+    expect(ids).toEqual(["aud_r00000020"]);
+  });
+
+  it("finds every entry about what is named so now, however many things are", async () => {
+    const t = await createTenant(sql, "Comune d");
+    const n = 1005;
+    await sql`INSERT INTO admin_keys (id, tenant_id, name, key_hash, prefix)
+      SELECT 'key_many_' || lpad(i::text, 5, '0'), ${t}, 'Chiave sportello ' || i, decode(md5('many' || i), 'hex'), 'mai_'
+      FROM generate_series(1, ${n}) i`;
+    // Entries that name nothing themselves: only the keys' names now lead to them.
+    await sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, method, route, target_type, target_id, status)
+      SELECT 'aud_many_' || lpad(i::text, 5, '0'), ${t}, 'api_key', 'keys.update', 'PATCH', '/v1/admin/keys/:id', 'keys', 'key_many_' || lpad(i::text, 5, '0'), 200
+      FROM generate_series(1, ${n}) i`;
+    const found = new Set<string>();
+    let page = await listAudit(sql, t, { limit: 200, q: "sportello" });
+    for (;;) {
+      for (const e of page.items) found.add(e.id);
+      if (!page.nextCursor) break;
+      page = await listAudit(sql, t, { limit: 200, q: "sportello", cursor: page.nextCursor });
+    }
+    expect(found.size).toBe(n);
   });
 });

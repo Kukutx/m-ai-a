@@ -355,9 +355,9 @@ export const AUDIT_SEARCH_WINDOW = 5000;
 
 /**
  * IDs of this organization's objects whose name, title or e-mail holds `like` now: the kinds the console names in the
- * log (never conversations, visitors or what they remember).
+ * log (never conversations, visitors or what they remember). A subquery of the search, so none is left out.
  */
-const namedNow = (sql: Sql, tenantId: string, like: string) => sql<{ id: string }[]>`
+const namedNow = (sql: Sql, tenantId: string, like: string) => sql`
   SELECT id FROM assistants WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
   UNION ALL SELECT id FROM widgets WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
   UNION ALL SELECT id FROM knowledge_sources WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
@@ -366,8 +366,7 @@ const namedNow = (sql: Sql, tenantId: string, like: string) => sql<{ id: string 
   UNION ALL SELECT id FROM actions WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM mcp_servers WHERE tenant_id = ${tenantId} AND (title ILIKE ${like} OR name ILIKE ${like})
   UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
-  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}
-  LIMIT 1000`;
+  UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
 
 /** The WHERE of a page of the log: the organization and every filter but the search. */
 const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery) => {
@@ -398,20 +397,24 @@ export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery): Prom
  */
 async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const like = `%${text.replace(/[%_\\]/g, "\\$&")}%`;
-  const ids = (await namedNow(sql, tenantId, like)).map((r) => r.id);
-  const rows = await sql<AuditRow[]>`
-    WITH recent AS (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW})
-    SELECT * FROM recent
-    WHERE target_id = ${text} OR target_id = ANY(${ids}::text[])
-       OR changes->>'name' ILIKE ${like} OR changes->>'title' ILIKE ${like} OR changes->>'email' ILIKE ${like}
-    ORDER BY id DESC LIMIT ${q.limit + 1}`;
-  if (rows.length > q.limit) {
-    const items = rows.slice(0, q.limit);
+  // One statement, so the matches and where the read stopped come from the same entries: a write in between
+  // cannot move the cursor past entries that were never read, or back over ones already returned.
+  const rows = await sql<(AuditRow & { read_n: number; read_oldest: string | null })[]>`
+    WITH recent AS MATERIALIZED (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}),
+    read AS (SELECT count(*)::int AS read_n, min(id) AS read_oldest FROM recent),
+    hits AS (
+      SELECT * FROM recent
+      WHERE target_id = ${text} OR target_id IN (${namedNow(sql, tenantId, like)})
+         OR changes->>'name' ILIKE ${like} OR changes->>'title' ILIKE ${like} OR changes->>'email' ILIKE ${like}
+      ORDER BY id DESC LIMIT ${q.limit + 1})
+    SELECT hits.*, read.read_n, read.read_oldest FROM read LEFT JOIN hits ON true ORDER BY hits.id DESC`;
+  const read = rows[0]!;
+  const found: AuditRow[] = rows.filter((r) => r.id !== null).map(({ read_n: _n, read_oldest: _o, ...r }) => r);
+  if (found.length > q.limit) {
+    const items = found.slice(0, q.limit);
     return { items, nextCursor: items[items.length - 1]!.id };
   }
-  const [read] = await sql<{ n: number; oldest: string | null }[]>`
-    SELECT count(*)::int AS n, min(id) AS oldest FROM (SELECT id FROM audit_log ${auditFilters(sql, tenantId, q)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}) recent`;
-  return { items: rows, nextCursor: read!.n >= AUDIT_SEARCH_WINDOW ? read!.oldest : null };
+  return { items: found, nextCursor: read.read_n >= AUDIT_SEARCH_WINDOW ? read.read_oldest : null };
 }
 
 export async function purgeAudit(sql: Sql, days: number): Promise<number> {

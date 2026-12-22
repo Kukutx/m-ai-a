@@ -33,6 +33,9 @@ const targetName = (e, names) => {
 const targetType = (e) => RESOURCES[e.target.type] ?? null;
 const actorName = (a) => a.name ?? (a.type === "system" ? tx("System") : (a.id ?? a.type));
 
+/** Requests a search by name makes at most before it stops and offers «Load more» (each reads a bounded part of the log). */
+const SEARCH_READS = 20;
+
 export async function auditLog(main) {
   const table = h("tbody");
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
@@ -47,7 +50,8 @@ export async function auditLog(main) {
   );
   const from = h("input", { type: "date", "aria-label": tx("From") });
   const to = h("input", { type: "date", "aria-label": tx("To") });
-  const filter = h("input", { type: "search", placeholder: tx("Filter by name or ID"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const filter = h("input", { type: "search", placeholder: tx("Filter by the name or ID of what was changed"), "aria-label": tx("Name or ID of what was changed"), style: "flex:1;min-width:220px;width:auto" });
+  const card = h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more);
   let cursor = null;
   let seq = 0;
   /** Names of the objects entries point at, by ID, from the lists read so far. */
@@ -122,10 +126,12 @@ export async function auditLog(main) {
     if (reset) cursor = null;
     const p = query();
     if (cursor && !reset) p.set("cursor", cursor);
+    card.setAttribute("aria-busy", "true");
     try {
       let page = await api("GET", `/audit-log?${p}`);
-      // A search reads a bounded part of the log per request: one that found nothing there goes on by itself.
-      for (let hops = 0; !page.items.length && page.nextCursor && hops < 20 && mine === seq; hops++) {
+      // A search reads a bounded part of the log per request: one that found nothing there goes on by itself, saying so.
+      for (let reads = 1; !page.items.length && page.nextCursor && reads < SEARCH_READS && mine === seq; reads++) {
+        if (reads === 1) status.replaceChildren(h("p", { class: "muted", role: "status", text: tx("Searching…") }));
         p.set("cursor", page.nextCursor);
         page = await api("GET", `/audit-log?${p}`);
       }
@@ -134,12 +140,17 @@ export async function auditLog(main) {
       if (mine !== seq) return;
       status.replaceChildren();
       if (reset) table.replaceChildren();
+      table.querySelector("tr.empty")?.remove();
       table.append(...page.items.map(row));
       cursor = page.nextCursor;
       more.hidden = !cursor;
-      if (!table.children.length) table.append(h("tr", {}, h("td", { colspan: 5, class: "muted", text: tx("No entries.") })));
+      // Not «No entries» while older entries are still to be searched.
+      const none = cursor ? tx("Nothing found in the most recent entries. Load more to search further back.") : tx("No entries.");
+      if (!table.children.length) table.append(h("tr", { class: "empty" }, h("td", { colspan: 5, class: "muted", text: none })));
     } catch (err) {
       if (mine === seq) status.replaceChildren(errorNotice(err));
+    } finally {
+      if (mine === seq) card.removeAttribute("aria-busy");
     }
   };
   more.onclick = (e) => busy(e.currentTarget, () => load(false));
@@ -162,7 +173,7 @@ export async function auditLog(main) {
       filter,
     ),
     status,
-    h("div", { class: "card" }, h("table", { class: "stacked" }, headRow(tx("When"), tx("Action"), tx("What"), tx("By"), ""), table), more),
+    card,
   );
   await load(true);
 }
