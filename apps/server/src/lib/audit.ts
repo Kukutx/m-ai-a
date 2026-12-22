@@ -73,6 +73,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /me/passkeys": "auth.second-factor-added",
   "PATCH /me/passkeys/:id": "auth.passkey-renamed",
   "DELETE /me/passkeys/:id": "auth.second-factor-removed",
+  // A question to the console's help (who asked and when; the question itself is never stored, see BODY_NOT_RECORDED).
+  "POST /help/ask": "help.asked",
   // Alerts on a person's computer (1.0.55): the generated names would read «device» and «test».
   "PUT /me/alerts/device": "alerts.device-on",
   "DELETE /me/alerts/device": "alerts.device-off",
@@ -85,6 +87,8 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
+  // The console's help: staff may type a citizen's name or details into a question.
+  "POST /help/ask",
   // A person's own sign-in: passwords and codes.
   "PUT /me/password",
   "POST /me/totp",
@@ -117,9 +121,11 @@ export function subjectRef(key: Buffer, tenantId: string, subjectId: string): st
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
- * and confirming again, which records its own `auth.step-up` without the proof it carries.
+ * confirming again, which records its own `auth.step-up` without the proof it carries, marking the notice of what
+ * changed as seen (a flag of the console's own display), and searching the user guide (a read, sent as a POST so the
+ * question is in no address).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen", "POST /help/search"]);
 
 export interface AuditAction {
   action: string;
