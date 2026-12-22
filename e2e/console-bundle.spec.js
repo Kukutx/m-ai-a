@@ -230,11 +230,12 @@ for (const engine of [chromium, firefox])
     test(`${engine.name()}: each file cut in the middle twice, ${how}: the console opens by itself, whole`, async ({ baseURL, launchOptions }) => {
       test.skip(engine !== chromium && !existsSync(engine.executablePath()), "not installed");
       const asked = {};
+      const { hostname, port } = new URL(baseURL);
       const host = createServer((req, res) => {
         const file = Object.keys(FILES).find((name) => FILES[name].test(req.url));
         const cut = file && (asked[file] = (asked[file] ?? 0) + 1) <= 2;
         const headers = { ...req.headers, ...(how === "nothing telling" ? { "accept-encoding": "identity" } : {}) };
-        const up = ask(new URL(req.url, baseURL), { method: req.method, headers }, async (from) => {
+        const up = ask({ hostname, port, path: req.url, method: req.method, headers }, async (from) => {
           const chunks = [];
           for await (const chunk of from) chunks.push(chunk);
           const body = Buffer.concat(chunks);
