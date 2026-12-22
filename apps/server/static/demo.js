@@ -169,7 +169,11 @@ async function start() {
   }
   if (widget) {
     const { lang, own, questions, accent } = await single(widget);
-    const draw = (l) => render({ ...(PRODUCTS[l] ?? PRODUCTS.en), ...(accent ? { accent } : {}), suggestions: questions(l), asks: l }, null, null);
+    // The page in a language, and the look switch in its words (nothing yet before the chat is embedded).
+    const draw = (l) => {
+      render({ ...(PRODUCTS[l] ?? PRODUCTS.en), ...(accent ? { accent } : {}), suggestions: questions(l), asks: l }, null, null);
+      lookChoices();
+    };
     draw(lang);
     // The chat in the same language, unless its own setting decides it (as on any site).
     if (!own) params.set("locale", lang);
