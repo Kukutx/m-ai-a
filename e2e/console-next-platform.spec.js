@@ -424,7 +424,7 @@ test.describe("the provider console's customers", () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await asOperator(page);
     await signIn(page, "/console/");
-    /** Where each value under the rows starts, by its label; the names and the parts whose words are broken. */
+    /** Where each value under the rows starts, by its label; whether the table passes its box, or its names are held wide. */
     const drawn = (path) => async () => {
       await go(page, path);
       await expect(page.locator('[role="status"][aria-label]')).toHaveCount(0);
@@ -435,11 +435,11 @@ test.describe("the provider console's customers", () => {
           (starts[label.textContent] ??= new Set()).add(Math.round(text.getBoundingClientRect().left));
         }
         const { left, right } = table.parentElement.getBoundingClientRect();
-        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0 };
+        return { starts: Object.fromEntries(Object.entries(starts).map(([k, v]) => [k, v.size])), columns: table.querySelectorAll("thead th").length, past: Math.round(table.getBoundingClientRect().right - right) > 1 || left < 0, held: parseFloat(getComputedStyle(table.querySelector("[data-slot=row-name]")).minWidth) > 0 };
       });
     };
     for (const [path, columns] of [["/console/platform/operators", 5], ["/console/platform/access", 5]]) {
-      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false });
+      expect(await drawn(path)(), path).toEqual({ starts: {}, columns, past: false, held: false });
     }
     const customers = await drawn("/console/platform?view=list")();
     expect(customers.past).toBe(false);
