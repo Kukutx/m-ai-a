@@ -99,6 +99,8 @@ export interface CookieSignIn {
   replaces: string[];
   /** The session opened, null until then. Its token is for the cookie alone: in no answer. */
   issued: { session: NewCookieSession; person: AccountRow; factor: SecondFactor | null } | null;
+  /** Set when the person was right and this console is not for them (staffOnly): what `completing` takes back. */
+  refused?: { codeChecked: boolean; counted: number };
 }
 
 /**
@@ -321,6 +323,30 @@ export class SignIns {
   }
 
   /**
+   * The transaction that completes a sign-in. One refused at its end because the console is not for this person
+   * (staffOnly) rolls back, so no code is used up; the person was right all the same, so the attempts it counted are
+   * taken back as after any completed sign-in, and the classic console, where the page sends them, does not hold them
+   * off. `pending`: the pending sign-in it completes. It ends with the refusal: one caller ends it, so the attempts it
+   * counted are taken back once.
+   */
+  async completing(account: AccountRow, meta: RequestMeta, pending: string | null, run: (tx: Tx) => Promise<SignInStep>): Promise<SignInStep> {
+    try {
+      return await this.s.sql.begin(run);
+    } catch (err) {
+      const refused = meta.cookie?.refused;
+      if (refused) {
+        await this.s.sql
+          .begin(async (tx) => {
+            const ended = pending === null || (await tx`DELETE FROM console_pending_sign_ins WHERE token_hash = ${sha256(pending)} RETURNING 1`).length > 0;
+            if (ended) await this.succeeded(tx, account, meta, refused.codeChecked, refused.counted);
+          })
+          .catch((e: unknown) => this.s.log.error({ err: e }, "the attempts of a refused sign-in were not taken back"));
+      }
+      throw err;
+    }
+  }
+
+  /**
    * The e-mails among these that also have an account in another organization. Holds count per e-mail
    * across organizations, so one organization neither sees nor clears them for such an e-mail: they end
    * on their own.
@@ -419,7 +445,7 @@ export class SignIns {
       const rehashed = phc ? await sql`UPDATE console_users SET password_hash = ${phc} WHERE id = ${account.id} AND password_hash = ${verified} RETURNING 1` : [];
       if (phc && rehashed.length) verified = phc;
     }
-    return sql.begin(async (tx) => {
+    return this.completing(account, meta, null, async (tx) => {
       // The account as it is now, under the person's row lock (as a role change takes it): a promotion, a reset or a
       // change of the password since it was read above cleared or replaced the password checked, so this sign-in fails.
       await tx`SELECT 1 FROM console_users WHERE id = ${account.id} FOR NO KEY UPDATE`;
@@ -442,7 +468,7 @@ export class SignIns {
     const address = counted ? this.address(meta) : null;
     // Before a second factor is set up for a console that will not open; with one, only after it (openSession): the
     // password alone says nothing about the account.
-    if (!factors.length) await this.staffOnly(tx, account, meta);
+    if (!factors.length) await this.staffOnly(tx, account, meta, null, counted ? 1 : 0);
     if (factors.length) {
       const left = await recoveryCodesLeft(tx, this.recoveryKeys, account.id);
       // `has_passkey` counts passkeys of this address of the console only (not those of a copied database).
@@ -484,10 +510,11 @@ export class SignIns {
   /**
    * CONSOLE_PREVIEW=platform: a sign-in in the new console ends in no session for anyone but the provider's staff. The
    * caller's transaction rolls back, so nothing of it is used up: the same code or recovery code works in the classic
-   * console, where the page sends the person.
+   * console, where the page sends the person; its attempts are taken back (see completing).
    */
-  private async staffOnly(tx: Tx, account: AccountRow, meta: RequestMeta): Promise<void> {
+  private async staffOnly(tx: Tx, account: AccountRow, meta: RequestMeta, factor: SecondFactor | null, counted: number): Promise<void> {
     if (!meta.cookie || !this.s.cfg.CONSOLE_PREVIEW_PLATFORM || (await platformRoleOf(tx, account.id))) return;
+    meta.cookie.refused = { codeChecked: factor !== null, counted };
     metrics.signIns.inc({ outcome: "refused" });
     inBackground(this.s.log, "sign-in audit", () => this.audit(this.s.sql, account, "auth.login-denied", { reason: CONSOLE_PLATFORM_ONLY }, meta));
     throw platformOnly();
@@ -507,7 +534,7 @@ export class SignIns {
     extra: { recoveryCodes?: string[]; recoveryCodesLeft?: number } = {},
     counted = 0,
   ): Promise<SignInStep> {
-    await this.staffOnly(tx, account, meta);
+    await this.staffOnly(tx, account, meta, factor, counted);
     const hours = this.s.cfg.CONSOLE_SESSION_HOURS;
     const client = { ip: meta.ip, userAgent: meta.userAgent };
     let bearer: { token: string; expiresAt: Date } | null = null;
@@ -521,7 +548,7 @@ export class SignIns {
     // A classic sign-in while the person has a live session in a browser's cookie (the new console) is marked.
     const browser = !cookie && newConsoleOn(this.s.cfg) && (await hasLiveCookieSession(tx, account.id, this.s.cfg.CONSOLE_IDLE_MINUTES));
     await this.audit(tx, account, "auth.login", { method: "password", factor, ...(cookie ? { carrier: "cookie" } : {}), ...(browser ? { browserSession: true } : {}) }, meta);
-    await this.succeeded(tx, account, meta, factor === "totp" || factor === "passkey" || factor === "recovery", counted);
+    await this.succeeded(tx, account, meta, factor !== null, counted);
     metrics.signIns.inc({ outcome: "done" });
     const user = (await this.account(account.id, tx))!;
     if (meta.cookie && cookie) meta.cookie.issued = { session: cookie, person: user, factor };

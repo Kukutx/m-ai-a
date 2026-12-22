@@ -42,14 +42,27 @@ export const publicOrigin = (cfg: Pick<Config, "PUBLIC_BASE_URL">): string => ne
 export const cookieSessionsRefused = (cfg: Pick<Config, "PUBLIC_BASE_URL" | "NODE_ENV">): boolean =>
   cfg.NODE_ENV === "production" && !secureAddress(cfg) && !isLocalAddress(cfg.PUBLIC_BASE_URL);
 
+/**
+ * A part of a Cookie header without the white space around it: the space and the tab, as the standard writes it (RFC 6265,
+ * section 5.2). Every other character is part of the name or the value, unlike for `trim()`.
+ */
+function unspaced(part: string): string {
+  const space = (at: number) => part[at] === " " || part[at] === "\t";
+  let from = 0;
+  let to = part.length;
+  while (from < to && space(from)) from++;
+  while (to > from && space(to - 1)) to--;
+  return part.slice(from, to);
+}
+
 /** Every value of the cookie `name` in a Cookie header, in order (a planted second one included). */
 export function cookieValues(header: string | undefined, name: string): string[] {
   if (!header || !header.includes(name)) return [];
   const out: string[] = [];
   for (const part of header.split(";")) {
     const eq = part.indexOf("=");
-    if (eq < 0 || part.slice(0, eq).trim() !== name) continue;
-    let v = part.slice(eq + 1).trim();
+    if (eq < 0 || unspaced(part.slice(0, eq)) !== name) continue;
+    let v = unspaced(part.slice(eq + 1));
     if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
     out.push(v);
   }

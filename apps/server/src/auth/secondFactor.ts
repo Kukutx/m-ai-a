@@ -286,7 +286,7 @@ export class SecondFactors {
     if (checks === null) throw pendingExpired();
     let used: { factor: "totp" | "recovery"; left?: number } | null = null;
     try {
-      const step = await this.s.sql.begin(async (tx) => {
+      const step = await this.signIns.completing(account, meta, token, async (tx) => {
         const taken = await this.takePending(tx, token, "second-factor");
         if (!taken) throw pendingExpired();
         const checked = await this.checkCode(tx, account, code);
@@ -590,7 +590,7 @@ export class SecondFactors {
     if (checks === null) throw pendingExpired();
     const challenge = await this.takeChallenge(token, "second-factor");
     try {
-      return await this.s.sql.begin(async (tx) => {
+      return await this.signIns.completing(account, meta, token, async (tx) => {
         if (!challenge) throw new WrongCode();
         const taken = await this.takePending(tx, token, "second-factor");
         if (!taken) throw pendingExpired();

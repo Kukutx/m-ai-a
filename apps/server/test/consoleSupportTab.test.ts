@@ -75,6 +75,19 @@ for (const preview of ["true", "platform"] as const) {
       expect([own.body.type, own.body.tenantId]).toEqual(["operator", platformId]);
     });
 
+    it("an answer with its own cache rule (a visitor's attachment) is not stored either", async () => {
+      const { support, tenant, grant } = await inside();
+      // Conversations are read only with an owner's approval.
+      await t.sql`UPDATE support_grants SET scope = 'conversations', instruction = ${t.sql.json({ by: "owner" })} WHERE id = ${grant}`;
+      const [ast, wgt, cnv, att] = ["ast", "wgt", "cnv", "att"].map((p) => `${p}_cache${n}`) as [string, string, string, string];
+      await t.sql`INSERT INTO assistants (id, tenant_id, name, greeting) VALUES (${ast}, ${tenant}, 'A', 'Hi')`;
+      await t.sql`INSERT INTO widgets (id, tenant_id, assistant_id, name, identity_secret, features, theme) VALUES (${wgt}, ${tenant}, ${ast}, 'W', 'x', '{}', '{}')`;
+      await t.sql`INSERT INTO conversations (id, tenant_id, assistant_id, widget_id, subject_id, subject_kind) VALUES (${cnv}, ${tenant}, ${ast}, ${wgt}, 'anon:x', 'anonymous')`;
+      await t.sql`INSERT INTO attachments (id, tenant_id, conversation_id, media_type, size, data) VALUES (${att}, ${tenant}, ${cnv}, 'image/png', 1, '\\x00')`;
+      const r = await c.admin(support, "GET", `/conversations/${cnv}/attachments/${att}`);
+      expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "image/png", "no-store"]);
+    });
+
     it("keeps the support session within its scope, and out of the operator's own account and session", async () => {
       const { support, op } = await inside();
       for (const [method, path, body] of [
