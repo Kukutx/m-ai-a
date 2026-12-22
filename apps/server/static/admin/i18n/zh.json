@@ -3280,5 +3280,7 @@
 "The same text went to this address a few minutes ago; it is in the conversation.": "几分钟前已向此地址发送过相同的内容，它已在对话中。",
 "The mail server did not confirm the e-mail: it may have gone out. It is kept in the conversation; check before sending it again.": "邮件服务器没有确认这封邮件：它可能已经发出。它保留在对话中；再次发送前请先确认。",
 "E-mail to {0}, not confirmed by the mail server": "发往 {0} 的邮件，邮件服务器未确认",
-"E-mail not confirmed by the mail server": "邮件服务器未确认此邮件"
+"E-mail not confirmed by the mail server": "邮件服务器未确认此邮件",
+"The same text went to this address a few minutes ago, but the mail server did not confirm it: it may have gone out. It is in the conversation.": "几分钟前已向此地址发送过相同的内容，但邮件服务器没有确认：它可能已经发出。它在对话中。",
+"The same text is being sent to this address from another window. Check the conversation in a minute.": "相同的内容正从另一个窗口发送到此地址。请一分钟后查看对话。"
 }

@@ -362,17 +362,34 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
 
   it("holds back no other reply of the organization while the mail server is slow", async () => {
     const [one, two] = [await visitor(), await visitor()];
-    mail.holding = true;
-    const first = reply(one, "Primo.", 201, agentToken, { key: "slow-key-0001" });
-    await new Promise((r) => setTimeout(r, 300));
-    mail.holding = false; // the first stays held; the next sends go through
-    const second = await Promise.race([reply(two, "Secondo.", 201, otherAgentToken), new Promise((r) => setTimeout(() => r("stalled"), 3000))]);
-    expect(second).not.toBe("stalled");
-    // The held one is kept as being sent: a reader sees it may not have gone out.
-    const thread = await admin("GET", `/conversations/${one}/messages`, undefined, 200);
-    expect(thread.items.find((m: { content: string }) => m.content === "Primo.")).toMatchObject({ via: "email", viaUncertain: true });
-    mail.release();
-    expect(await first).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
+    // The mail server holds the first e-mail until released; the next ones go through.
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const inFirst = new Promise<void>((r) => (entered = r));
+    let calls = 0;
+    const send = mail.send;
+    mail.send = async (m: MailMessage) => {
+      if (calls++ === 0) {
+        entered();
+        await held;
+      }
+      mail.sent.push(m);
+    };
+    try {
+      const first = reply(one, "Primo.", 201, agentToken, { key: "slow-key-0001" });
+      await inFirst;
+      const second = await Promise.race([reply(two, "Secondo.", 201, otherAgentToken), new Promise((r) => setTimeout(() => r("stalled"), 3000))]);
+      expect(second).not.toBe("stalled");
+      // The held one is kept as being sent: a reader sees it may not have gone out.
+      const thread = await admin("GET", `/conversations/${one}/messages`, undefined, 200);
+      expect(thread.items.find((m: { content: string }) => m.content === "Primo.")).toMatchObject({ via: "email", viaUncertain: true });
+      release();
+      expect(await first).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
+    } finally {
+      release();
+      mail.send = send;
+    }
     const after = await admin("GET", `/conversations/${one}/messages`, undefined, 200);
     expect(after.items.find((m: { content: string }) => m.content === "Primo.").viaUncertain).toBeUndefined();
     expect(mail.sent).toHaveLength(2);
@@ -400,5 +417,65 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(JSON.stringify(b)).toContain(a.id);
     await reply(conv, "Buongiorno, ancora.", 201, agentToken, { key: "tab-b-key-0002" });
     expect(mail.sent).toHaveLength(2);
+  });
+
+  it("sends one e-mail for the same key, and for the same text, from tabs sending at the same moment", async () => {
+    const [one, two] = [await visitor(), await visitor()];
+    const post = (conv: string, content: string, key: string) =>
+      req("POST", `/v1/admin/conversations/${conv}/reply/email`, { token: agentToken, body: { content, to: VISITOR_MAIL, key } });
+    const sameKey = await Promise.all([post(one, "Uguale.", "race-key-0001"), post(one, "Uguale.", "race-key-0001"), post(one, "Uguale.", "race-key-0001")]);
+    const sameText = await Promise.all([post(two, "Stesso testo.", "race-tab-0001"), post(two, "Stesso testo.", "race-tab-0002"), post(two, "Stesso testo.", "race-tab-0003")]);
+    expect(sameKey.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    expect(sameText.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+    expect(mail.sent).toHaveLength(2);
+    expect((await sql`SELECT count(*)::int AS n FROM messages WHERE conversation_id IN (${one}, ${two}) AND role = 'assistant'`)[0]!.n).toBe(2);
+    // One key per conversation and author, also without the lock.
+    const [a] = await sql<{ message_id: string; tenant_id: string }[]>`SELECT message_id, tenant_id FROM message_authors WHERE conversation_id = ${one} AND request_key = 'race-key-0001'`;
+    const author = (await sql<{ author_id: string }[]>`SELECT author_id FROM message_authors WHERE message_id = ${a!.message_id}`)[0]!.author_id;
+    await expect(
+      sql`INSERT INTO message_authors (message_id, conversation_id, tenant_id, author_id, request_key) VALUES (${newId("msg")}, ${one}, ${a!.tenant_id}, ${author}, 'race-key-0001')`,
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("tells another tab the same text is being sent, not that it went, and a refusal then keeps nothing", async () => {
+    const conv = await visitor();
+    let go!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    const inSend = new Promise<void>((r) => (entered = r));
+    const send = mail.send;
+    mail.send = async () => {
+      entered();
+      await gate;
+      throw Object.assign(new Error("550 no"), { responseCode: 550, code: "EENVELOPE" });
+    };
+    try {
+      const a = reply(conv, "Testo unico.", 503, agentToken, { key: "ref-key-0001" });
+      await inSend;
+      const b = await reply(conv, "Testo unico.", 409, agentToken, { key: "ref-key-0002" });
+      expect(JSON.stringify(b)).toContain("being_sent");
+      expect(JSON.stringify(b)).not.toContain("already_sent");
+      go();
+      await a;
+    } finally {
+      go();
+      mail.send = send;
+    }
+    expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(0);
+    expect(mail.sent).toHaveLength(0);
+    // Sent again now, it goes.
+    await reply(conv, "Testo unico.", 201, agentToken, { key: "ref-key-0003" });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("says a same text not confirmed by the mail server may have gone out", async () => {
+    const conv = await visitor();
+    await failing(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT" }), true, async () => {
+      await reply(conv, "Forse partita.", 202, agentToken, { key: "unc-key-0001" });
+    });
+    const b = await reply(conv, "Forse partita.", 409, agentToken, { key: "unc-key-0002" });
+    expect(JSON.stringify(b)).toMatch(/already_sent/);
+    expect(JSON.stringify(b)).toContain("uncertain");
+    expect(mail.sent).toHaveLength(1);
   });
 });

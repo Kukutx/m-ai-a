@@ -3280,5 +3280,7 @@
 "The same text went to this address a few minutes ago; it is in the conversation.": "Lo stesso testo è già stato inviato a questo indirizzo pochi minuti fa; è nella conversazione.",
 "The mail server did not confirm the e-mail: it may have gone out. It is kept in the conversation; check before sending it again.": "Il server di posta non ha confermato l'e-mail: potrebbe essere partita. Resta nella conversazione; controlla prima di inviarla di nuovo.",
 "E-mail to {0}, not confirmed by the mail server": "E-mail a {0}, non confermata dal server di posta",
-"E-mail not confirmed by the mail server": "E-mail non confermata dal server di posta"
+"E-mail not confirmed by the mail server": "E-mail non confermata dal server di posta",
+"The same text went to this address a few minutes ago, but the mail server did not confirm it: it may have gone out. It is in the conversation.": "Lo stesso testo è stato inviato a questo indirizzo pochi minuti fa, ma il server di posta non l'ha confermato: potrebbe essere partito. È nella conversazione.",
+"The same text is being sent to this address from another window. Check the conversation in a minute.": "Lo stesso testo è in invio a questo indirizzo da un'altra finestra. Controlla la conversazione tra un minuto."
 }

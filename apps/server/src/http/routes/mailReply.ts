@@ -12,8 +12,8 @@
  * No transaction is open while the mail server has the e-mail. A short one, under the conversation's row lock, compares the
  * address the caller saw with the one stored (409 `contact_changed`), sees a colleague who took the request over
  * (`already_handled`), returns the first e-mail's message for a repeat of the same key (a retry from the same dialog), refuses
- * the same text to the same address by the same person within MAIL_REPLY_REPEAT_MINUTES (`already_sent`: another tab or
- * dialog), counts the limits (every try counts) and keeps the reply as being sent (via_state 'sending'). Then the e-mail is
+ * the same text to the same address by the same person within MAIL_REPLY_REPEAT_MINUTES (another tab or dialog:
+ * `already_sent`, with `state: "uncertain"` when not confirmed, or `being_sent` while the other is still being sent), counts the limits (every try counts) and keeps the reply as being sent (via_state 'sending'). Then the e-mail is
  * sent (at most SEND_DEADLINE_MS, lib/mail.ts). Sent: the mark is cleared. Refused by the mail server: the reply is removed
  * and the caller may try again. No answer (a timeout, a lost connection): it may have gone out, so the reply stays, marked
  * uncertain (202), and the console says to check before sending again.
@@ -96,10 +96,10 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
         "public address (`replyTo` of the GET); with none, the footer says answers are not read. " +
         "The text is also kept in the conversation as a reply with `via: \"email\"` (201, the message), as conversation reads show it. The request is not taken over and stays as it is. " +
         "With `key` (one per reply being written), a repeat returns the first e-mail's message (200) and sends nothing. " +
-        `The same text to the same address by the same person within ${MAIL_REPLY_REPEAT_MINUTES} minutes is refused (409 \`already_sent\`, \`messageId\` in the details). ` +
+        `The same text to the same address by the same person within ${MAIL_REPLY_REPEAT_MINUTES} minutes is refused (409 \`already_sent\`, \`messageId\` and, when the mail server did not confirm it, \`state: "uncertain"\` in the details; \`being_sent\` while it is still being sent). ` +
         "202 when the mail server did not confirm it (a timeout, a lost connection): it may have gone out, the message is kept with `viaUncertain`; check before sending again. " +
         "409: `mail_reply_off` (the organization does not reply by e-mail), `mail_not_configured` (this server sends no e-mail), `no_contact_email` (no address left), " +
-        "`contact_changed` (the person left another address meanwhile: `to` in the details; nothing sent), `already_handled` (someone else is handling it). " +
+        "`contact_changed` (the person left another address meanwhile: `to` in the details; nothing sent), `already_handled` (someone else is handling it), `already_sent`, `being_sent`. " +
         `429 past ${MAIL_REPLY_LIMITS.conversationPerHour} tries per conversation an hour, ${MAIL_REPLY_LIMITS.personPerHour} per person an hour or ` +
         `${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day (every try counts). ` +
         "503 `mail_failed` when the mail server refused it: nothing is kept, try again.",
@@ -129,12 +129,23 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
           throw conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
         }
         // The same text to the same address by the same person a few minutes ago (another tab or dialog): not again.
-        const [same] = await tx<{ id: string }[]>`
-          SELECT m.id FROM message_authors a JOIN messages m ON m.id = a.message_id AND m.tenant_id = a.tenant_id
+        const [same] = await tx<{ id: string; via_state: string | null }[]>`
+          SELECT m.id, a.via_state FROM message_authors a JOIN messages m ON m.id = a.message_id AND m.tenant_id = a.tenant_id
           WHERE a.conversation_id = ${conv.id} AND a.author_id = ${actor.id} AND a.via = 'email' AND lower(a.via_address) = ${to.toLowerCase()}
             AND m.content = ${body.content} AND m.created_at > now() - make_interval(mins => ${MAIL_REPLY_REPEAT_MINUTES})
           LIMIT 1`;
-        if (same) throw conflictBecause("the same text went to this address a few minutes ago: it is in the conversation", "already_sent", { messageId: same.id });
+        // Being sent (another window): it may still be refused, so not said to have gone; not confirmed: it may have gone.
+        if (same?.via_state === "sending") throw conflictBecause("the same text is being sent to this address from another window: check the conversation in a minute", "being_sent", { messageId: same.id });
+        if (same) {
+          const uncertain = same.via_state === "uncertain";
+          throw conflictBecause(
+            uncertain
+              ? "the same text went to this address a few minutes ago, not confirmed by the mail server: it may have gone out; it is in the conversation"
+              : "the same text went to this address a few minutes ago: it is in the conversation",
+            "already_sent",
+            { messageId: same.id, ...(uncertain ? { state: "uncertain" } : {}) },
+          );
+        }
         // Every try counts, and the counters' rows are held only by this short transaction.
         await s.limiter.hit(`mail-reply:conversation:${conv.id}`, MAIL_REPLY_LIMITS.conversationPerHour, 3600, tx);
         await s.limiter.hit(`mail-reply:person:${actor.id}`, MAIL_REPLY_LIMITS.personPerHour, 3600, tx);
