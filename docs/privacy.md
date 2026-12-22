@@ -230,7 +230,7 @@ A conversation stays on the device as the widget's storage says (above). What a 
   the chat open (another tab, or a tab closed with the chat open, is asked); while another tab of this browser shows
   that conversation in the same widget's open chat (it is in view there anyway; not History, Help or another screen:
   before asking, the tabs are asked through a `BroadcastChannel` named after the widget, with only the conversation
-  id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks); and for a
+  id and a random request id, and a tab still deciding does not answer; no answer within 150 ms, or no `BroadcastChannel`, asks); and for a
   conversation the visitor chose to keep on the device (**Keep for 7 days**, whose notice says that anyone using the
   browser can open it). Until the chat has decided, the message box is out of reach, and a question sent meanwhile
   waits, then starts a new conversation if the visitor is asked.
@@ -249,9 +249,17 @@ A conversation stays on the device as the widget's storage says (above). What a 
   privacy notice's link when the widget has one). **Yes, keep it** keeps it as **Keep for 7 days** does; **No** does what
   **Delete conversation** does, on this device only, the words typed and not sent included. Either then closes the chat
   or starts the new conversation. Asked once per conversation: closing again without choosing closes, and it is
-  not asked again (also after a reload of the tab). Not asked while a request for a person is open or a person on the
-  team is answering (the visitor must find the reply again), for a conversation already kept, with nothing answered yet,
-  or to signed-in users (keeping is not offered to them: their conversations follow their account). Closing the tab or
+  not asked again (also after a reload of the tab). Not asked while a person is waited for or answers (the visitor must
+  find the reply again), for a conversation already kept, with nothing answered yet, or to signed-in users (keeping is
+  not offered to them: their conversations follow their account). With a request left while nobody of the team can answer
+  it is asked too (1.0.56), also with nothing answered yet, and the card adds that the request stays active either way and,
+  unless the visitor left a contact with it, that without keeping the conversation the reply can be read only while the
+  tab is open. **No** then deletes nothing: the conversation goes on in the tab, where the reply comes. So it does when
+  the request was left in another tab of the same conversation (a duplicated tab), also while the card is on screen: the
+  tab that asks for a person tells the others at once, through the `BroadcastChannel` named above, with only the
+  conversation id. It tells them too when that request failed (the same id and that it failed): then, or 15 seconds after
+  a request of which nothing more was heard (that tab was closed), the tab asks the server, and with no request there
+  **No** deletes the conversation again. Closing the tab or
   the browser asks nothing, and the widget adds no "leave this page?" box: then the storage setting decides, so with tab
   storage a conversation not kept is gone. With `ask` as well, a visitor who closed without choosing is asked again at
   the next opening, so `new` goes better with it. Like keeping itself, it is for widgets whose visitors use their own

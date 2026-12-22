@@ -656,7 +656,8 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   handoffEndedAt: isoOrNull(handoffEndedAt(r)),
   // Whether the open request has a contact (1.0.54): only that, never the contact.
   ...(visitorWaitingSince(r) && r.handoff_contact ? { handoffContactLeft: true } : {}),
-  // Moved to another group while a person had it (1.0.55): the visitor waits for that group; only where its name was read.
+  // The group the visitor waits for (1.0.56), only where its name was read; and when it was moved there (1.0.55).
+  ...(visitorWaitingSince(r) && r.team !== undefined ? { handoffTeam: r.team?.name ?? null } : {}),
   ...(visitorWaitingSince(r) && r.handoff_transferred_at && r.team !== undefined ? { handoffTransfer: { at: iso(r.handoff_transferred_at), team: r.team?.name ?? null } } : {}),
   mode: r.mode ?? "assistant",
   agentName: r.mode === "human" ? (r.assignee_name ?? null) : null,

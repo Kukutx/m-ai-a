@@ -397,6 +397,15 @@ export const PublicWidgetConfig = z.object({
        * of it can answer now (its hours, or the organization's, and its members online), up to a minute late.
        */
       teams: z.array(PublicTeam).optional(),
+      /**
+       * When someone is back for an open request, by where it went (1.0.56): each entry's `teams` are the groups offered (by
+       * name; null: the general queue) nobody of which can answer now, with the same return. `at`: the opening by their own
+       * hours (null: within them, or not within 400 days); `texts`: that as a line, in every language the server has texts
+       * in, also those the site has none in. Only with operator hours; absent on older servers and while each can answer.
+       */
+      returns: z
+        .array(z.object({ teams: z.array(z.string().nullable()), at: Timestamp.nullable(), texts: z.record(z.string(), z.string()) }))
+        .optional(),
     })
     .optional(),
   /**
@@ -653,6 +662,12 @@ export const Conversation = z.object({
    * there, so a client shows no wait. Never the contact itself. Absent on older servers and when none was left.
    */
   handoffContactLeft: z.boolean().optional(),
+  /**
+   * The group the visitor waits for (1.0.56): the name of the one they chose, or of the one the request was moved to;
+   * null: the general queue. Absent while the visitor does not wait, on older servers, and on an event that does not say
+   * it (nothing changed then).
+   */
+  handoffTeam: z.string().nullable().optional(),
   /**
    * The latest request moved to another group by a person of the team (1.0.55): when, and the group's name (null: the
    * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move

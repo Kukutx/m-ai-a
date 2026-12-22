@@ -1,4 +1,4 @@
-import { expect, openPage, seed, signIn, test, withTestDatabase } from "./helpers.js";
+import { expect, openPage, seed, signIn, test, withTestDatabase, withTriggersOff } from "./helpers.js";
 
 // A channel conversation open in the Inbox is read again every 2.5 seconds (1.0.52). What a person opened there (the
 // window's «Details», a failed reply's «Technical details») and the button they are on stay as they are while nothing
@@ -37,7 +37,7 @@ test("the refresh of a channel conversation leaves open details and the focus wh
     const replies = ["First reply", "Second reply", "Third reply"].map((t) => all.find((o) => o.messageId && o.text.includes(t) && o.state === "sent"));
     return replies.every(Boolean) ? replies : null;
   });
-  await withTestDatabase(async (sql) => {
+  await withTriggersOff(async (sql) => {
     await sql`UPDATE channel_outbound SET state = 'failed', error = 'provider said 503' WHERE id = ${first.id}`;
     await sql`UPDATE channel_outbound SET state = 'kept' WHERE id = ${second.id}`;
     // The channel's own line «… is answering you» before the replies, failed too.
@@ -87,7 +87,7 @@ test("the refresh of a channel conversation leaves open details and the focus wh
   await expect(joined).toHaveAttribute("data-e2e-mark", "kept");
 
   // Another reply fails meanwhile: its line and the window line change, the first reply's line stays as it is.
-  await withTestDatabase((sql) => sql`UPDATE channel_outbound SET state = 'failed', error = 'provider said 500' WHERE id = ${third.id}`);
+  await withTriggersOff((sql) => sql`UPDATE channel_outbound SET state = 'failed', error = 'provider said 500' WHERE id = ${third.id}`);
   await expect(bar).toContainText("Replies not delivered: 2");
   await refreshes(1);
   await stillThere();
