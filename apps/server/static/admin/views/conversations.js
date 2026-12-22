@@ -67,7 +67,7 @@ export async function conversations(main) {
   const table = h("tbody");
   const more = h("button", { class: "btn", type: "button", text: tx("Load more"), hidden: true });
   let cursor = null;
-  /** Conversations on screen, each with its table row (a deleted one's row is no longer connected). */
+  /** Conversations in the list, each with its table row (a deleted one's row is no longer in the table). */
   const loaded = [];
   // Site, assistant and search (1.0.51) go to the server, in the URL, so a filtered list can be shared and reloaded;
   // the period filters what is loaded.
@@ -92,7 +92,8 @@ export async function conversations(main) {
   const filter = () => {
     const days = Number(period.value);
     const since = days === 1 ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * DAY : 0;
-    const rows = loaded.filter((x) => x.row.isConnected);
+    // In the table, not «in the page»: the first rows are counted before the page is drawn.
+    const rows = loaded.filter((x) => table.contains(x.row));
     let shown = 0;
     for (const { c, row } of rows) {
       row.hidden = !(!since || Date.parse(c.updatedAt) >= since);

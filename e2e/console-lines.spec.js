@@ -384,7 +384,8 @@ test("a conversation's state stands on the line of its title, and the rows with 
   await page.setViewportSize({ width: 1526, height: 790 });
   await signIn(page);
   await openPage(page, "conversations");
-  const rows = page.locator("section.page:not(.pending) tbody tr");
+  // The line for an empty list is a row too, out of sight while there are conversations.
+  const rows = page.locator("section.page:not(.pending) tbody tr:not([hidden])");
   await expect(rows).toHaveCount(2);
   const at = await rows.nth(1).evaluate((tr) => {
     const [title, state] = [tr.querySelector(".cell-btn"), tr.querySelector("td .badge")].map((el) => el.getBoundingClientRect());
