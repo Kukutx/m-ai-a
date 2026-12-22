@@ -1,6 +1,6 @@
 import { withSpan } from "../lib/telemetry.js";
 import type { Logger } from "pino";
-import type { ClientToolDef, OrganizationSector, PageContext } from "@m-ai-a/protocol";
+import type { ClientToolDef, Message, OrganizationSector, PageContext } from "@m-ai-a/protocol";
 import { listActions } from "../actions/actions.js";
 import type { Sql } from "../db/pool.js";
 import { finishMessage, getMessage, guardrailsOf, handoffOf, insertMessage, lawSourcesOf, officialSourcesOf, recordProposal, styleOf, toMessage, VISITOR_WAITING, widgetPausedNow, type AssistantRow, type MessageRow } from "../db/store.js";
@@ -218,6 +218,8 @@ export interface EndedRun {
   default_locale: string | null | undefined;
   answer_languages?: string[] | null | undefined;
   address?: string | null | undefined;
+  /** What its answer did, when it was not finished: said to the visitor (stepsLine). */
+  tool_calls?: ToolLogEntry[] | null | undefined;
 }
 
 /** The server's texts for such a run: in the run's language (within the widget's answer languages) and its assistant's form of address. */
@@ -256,7 +258,7 @@ interface ToolLogEntry {
   args?: string;
   /**
    * Beside `args`: a model has finished an answer that knew of this call, this one or one to the same question sent again,
-   * so the person was told. Missing in answers older versions saved: read as not told (callsBefore).
+   * so that answer tells the person; whether it reached them is not known. Missing in answers older versions saved: read as not told (callsBefore).
    */
   told?: true;
   /** While such a call is under way (left when the run ended first): it holds the conversation (ask.ts), and its step has no end yet. */
@@ -280,21 +282,22 @@ const sameQuestion = (a: AskedQuestion, b: AskedQuestion): boolean => a.content.
 
 /** What earlier answers did, or may have done, elsewhere, as far as it limits this one's calls. */
 export interface CallsBefore {
-  /** Calls (callKey) not made by themselves, with their outcome: the same question sent again, and nobody told the person yet. */
+  /** Calls (callKey) not made by themselves, with their outcome: the same question sent again, and no finished answer tells the person yet. */
   held: Map<string, "done" | "unknown">;
   /** Calls whose outcome is still unknown, made again only once the person allows it on the card, where one can be shown. */
   asked: Set<string>;
-  /** Tools the answers to this same question called: with other arguments they ask first too, or are `held` where nobody can be asked. */
+  /** Tools the answers to this same question called: whatever the arguments they ask first, or are `held` where nobody can be asked. `unknown`: the card says that a request like it was sent. */
   tools: Map<string, { held: boolean; unknown: boolean }>;
-  /** The answers whose calls the person was not told of yet: told once a model finishes this answer. */
+  /** The answers whose calls no finished answer tells the person of yet: this one does, once a model finishes it. */
   untold: string[];
 }
 
 /**
  * What limits the calls of the answer to `question`. The same question sent again (the widget's «Try again» sends the same
  * words and files as a new question) is not the person's word for a second time: until a model has finished an answer
- * that knew of them, calls done or perhaps done are held. In other words, or after such an answer, the person has said
- * so: a call done is made again as its tool is set, one whose outcome is still unknown only through the card.
+ * that knew of them, calls done or perhaps done are held. After such an answer they are made only through the card, which
+ * says so: a model finished it, but nobody knows that it reached the person. In other words the person has said so: a
+ * call done is made again as its tool is set, one whose outcome is still unknown only through the card.
  * `rows`: the conversation before the question, newest first.
  */
 export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuestion & { id: string; role: string; tool_calls: readonly ToolLogEntry[] | null })[]): CallsBefore {
@@ -319,9 +322,9 @@ export function callsBefore(question: AskedQuestion, rows: readonly (AskedQuesti
         seen.add(key);
         if (same && !c.told) before.held.set(key, c.outcome);
         else if (c.outcome === "unknown") before.asked.add(key);
-        if (!same || (c.told && c.outcome === "done")) continue;
+        if (!same) continue;
         const tool = before.tools.get(c.name);
-        before.tools.set(c.name, { held: !c.told || !!tool?.held, unknown: c.outcome === "unknown" || !!tool?.unknown });
+        before.tools.set(c.name, { held: !c.told || !!tool?.held, unknown: !!c.told || c.outcome === "unknown" || !!tool?.unknown });
       }
     }
     answers = [];
@@ -339,6 +342,40 @@ async function fileMarks(sql: Sql, tenantId: string, messageIds: string[]): Prom
 }
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
+type Fragment = import("postgres").PendingQuery<import("postgres").Row[]>;
+
+/** A lost run as the reaper ends it (reapStale). */
+interface LostRun extends EndedRun {
+  status: string;
+  conversation_id: string;
+  widget_id: string;
+  assistant_id: string;
+  subject_id: string;
+  subject_kind: RunSubject["kind"];
+  user_message_id: string;
+  source_count: number | null;
+  guardrail: string | null;
+  guardrail_detail: string | null;
+}
+
+/** The `message.completed` webhook. `usage` and `deploymentId` are null for an answer whose server was lost once it was stored. */
+interface AnswerEvent {
+  conversationId: string;
+  widgetId: string;
+  assistantId: string;
+  runId: string;
+  subject: RunSubject;
+  question: { id: string; content: string };
+  answer: Message;
+  tools: ReturnType<typeof callsForOthers>;
+  sourceCount: number;
+  deploymentId: string | null;
+  usage: { inputTokens: number; outputTokens: number } | null;
+  guardrail: { kind: string; detail: string | null } | null;
+}
+
+/** What finishMessage takes of an answer. */
+type FinishedAnswer = Parameters<typeof finishMessage> extends [unknown, unknown, unknown, ...infer Rest] ? Rest : never;
 
 /** Marks the calls of these answers as told to the person (ToolLogEntry.told). */
 const markTold = (sql: Tx, tenantId: string, messageIds: string[]) => sql`
@@ -385,14 +422,19 @@ export function stepsLine(t: Pick<Messages, "stepsDone" | "stepsUnknown" | "step
 /** `text`, then the line on the steps (stepsLine) when there is one. */
 const withSteps = (text: string, line: string, gap = "\n\n"): string => (line && text.trim() ? `${text}${gap}${line}` : line || text);
 
-/** The run.failed text for a run whose executor was lost, in the run's language. */
-export function lostRunMessage(r: EndedRun): string {
-  return endedRunTexts(r).failed.executor_lost;
+/** What a run that ended without its executor did, or may have done, for the visitor; empty when nothing. */
+export function lostRunSteps(r: EndedRun): string {
+  return stepsLine(endedRunTexts(r), r.tool_calls ?? []);
 }
 
-/** The run.cancelled text for a question cut off by a pause of the widget, in the run's language. */
+/** The run.failed text for a run whose executor was lost, in the run's language, with its steps. */
+export function lostRunMessage(r: EndedRun): string {
+  return withSteps(endedRunTexts(r).failed.executor_lost, lostRunSteps(r), " ");
+}
+
+/** The run.cancelled text for a question cut off by a pause of the widget, in the run's language, with its steps. */
 export function pausedRunMessage(r: EndedRun): string {
-  return endedRunTexts(r).paused;
+  return withSteps(endedRunTexts(r).paused, lostRunSteps(r), " ");
 }
 
 /** What a past question carried, for the history: images are not sent again; files are in <user_files>. */
@@ -553,48 +595,112 @@ export class RunExecutor {
   }
 
   /**
-   * End runs whose executor died (no heartbeat for `staleMs`): runs in progress are marked failed
-   * (executor_lost); runs cancelled from another instance whose executor never confirmed it are
-   * closed as cancelled. Safe on every instance: each run is updated by one of them only.
+   * End runs whose executor died (no heartbeat for `staleMs`): one whose answer is stored completes with it; others in
+   * progress are marked failed (executor_lost), those cancelled from another instance whose executor never confirmed it
+   * are closed as cancelled. Safe on every instance: each run is ended by one of them only.
    */
   async reapStale(staleMs = LOST_AFTER_MS): Promise<number> {
-    const rows = await this.sql<({ id: string; status: string; assistant_message_id: string | null; tool_calls: ToolLogEntry[] | null } & EndedRun)[]>`
-      UPDATE runs SET
-        status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'failed' END,
-        error_code = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'executor_lost' END,
-        error_message = CASE WHEN status = 'cancelled' THEN error_message ELSE 'run interrupted' END,
-        finished_at = now()
-      WHERE finished_at IS NULL AND status IN ('queued', 'running', 'cancelled')
-        AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})
-      RETURNING id, status, assistant_message_id, context->>'locale' AS locale,
-        (SELECT tool_calls FROM messages WHERE id = assistant_message_id AND status = 'streaming') AS tool_calls,
-        (SELECT content FROM messages WHERE id = user_message_id) AS question,
-        (SELECT default_locale FROM widgets WHERE id = widget_id) AS default_locale,
-        (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
-        (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = runs.widget_id) AS address`;
+    const lost = (db: Tx) => db`finished_at IS NULL AND status IN ('queued', 'running', 'cancelled')
+      AND coalesce(heartbeat_at, created_at) < now() - make_interval(secs => ${staleMs / 1000})`;
+    const rows = await this.sql<{ id: string; tenant_id: string; assistant_message_id: string | null }[]>`
+      SELECT id, tenant_id, assistant_message_id FROM runs WHERE ${lost(this.sql)}`;
+    let ended = 0;
     // One run at a time, each on its own: a failure leaves the others unaffected. A run left without
-    // its final event is still ended for the visitor by its stream (status already set above).
+    // its final event is still ended for the visitor by its stream (chat.ts, endedWithoutFinalEvent).
     for (const r of rows) {
       try {
-        // What it did, or may have done, elsewhere (its journal): said to the visitor, whose text of the answer is lost.
-        const steps = stepsLine(endedRunTexts(r), r.tool_calls ?? []);
-        const open = r.tool_calls?.find((c) => c.callId);
+        const answer = r.assistant_message_id ? await getMessage(this.sql, r.tenant_id, r.assistant_message_id) : null;
+        const stored = answer?.status === "complete" ? toMessage(answer) : null;
+        // Before the run ends: a run that ended is not looked at again, and its clients would never get the answer.
+        if (stored) await this.bus.appendNext(r.id, "message.completed", { message: stored, answerMode: answer!.answer_mode ? "quotes" : null }, true);
+        const run = await this.endLost(r, lost, !!stored);
+        if (!run) continue;
+        ended++;
+        if (stored) {
+          await this.answerWebhooks(r.tenant_id, {
+            conversationId: run.conversation_id,
+            widgetId: run.widget_id,
+            assistantId: run.assistant_id,
+            runId: r.id,
+            subject: { id: run.subject_id, kind: run.subject_kind, name: null },
+            question: { id: run.user_message_id, content: run.question ?? "" },
+            answer: stored,
+            tools: callsForOthers(run.tool_calls ?? []),
+            sourceCount: run.source_count ?? 0,
+            deploymentId: null,
+            usage: null,
+            guardrail: run.guardrail ? { kind: run.guardrail, detail: run.guardrail_detail } : null,
+          });
+          await this.bus.appendNext(r.id, "run.completed", { usage: null });
+          continue;
+        }
+        const open = run.tool_calls?.find((c) => c.callId);
         // The step under way when its server was lost ends here: whether it was done is not known.
         if (open && !(await this.sql`SELECT 1 FROM run_events WHERE run_id = ${r.id} AND type = 'tool.completed' AND data->>'callId' = ${open.callId!}`).length) {
           await this.bus.appendNext(r.id, "tool.completed", { callId: open.callId!, name: open.name, isError: true, outcome: "unknown" });
         }
-        if (r.assistant_message_id) {
-          await this.sql`
-            UPDATE messages SET status = ${r.status === "cancelled" ? "cancelled" : "failed"}, content = CASE WHEN content = '' THEN ${steps} ELSE content END
-            WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
-        }
-        if (r.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", steps ? { message: steps } : {});
-        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: withSteps(lostRunMessage(r), steps, " ") });
+        const steps = lostRunSteps(run);
+        if (run.status === "cancelled") await this.bus.appendNext(r.id, "run.cancelled", steps ? { message: steps } : {});
+        else await this.bus.appendNext(r.id, "run.failed", { code: "executor_lost", message: lostRunMessage(run) });
       } catch (err) {
         this.log.error({ err, run: r.id }, "failed to record a lost run's end");
       }
     }
-    return rows.length;
+    return ended;
+  }
+
+  /**
+   * Ends a lost run and its answer together, the answer first, as the deletion of a conversation takes them. Null when
+   * that is not this pass's to do: the run was ended or goes on, its answer is not what was read (`stored`), or another
+   * connection holds one of them (skipped, so that one held for long does not hold back the runs after it).
+   */
+  private endLost(r: { id: string; assistant_message_id: string | null }, lost: (db: Tx) => Fragment, stored: boolean): Promise<LostRun | null> {
+    return this.sql.begin(async (tx) => {
+      const [answer] = r.assistant_message_id
+        ? await tx<{ status: string; tool_calls: ToolLogEntry[] }[]>`SELECT status, tool_calls FROM messages WHERE id = ${r.assistant_message_id} FOR NO KEY UPDATE SKIP LOCKED`
+        : [];
+      if (r.assistant_message_id && (!answer || (answer.status === "complete") !== stored)) return null;
+      const [run] = await tx<LostRun[]>`
+        SELECT id, status, conversation_id, widget_id, user_message_id, source_count, guardrail, guardrail_detail, context->>'locale' AS locale,
+          (SELECT c.assistant_id FROM conversations c WHERE c.id = conversation_id) AS assistant_id,
+          (SELECT c.subject_id FROM conversations c WHERE c.id = conversation_id) AS subject_id,
+          (SELECT c.subject_kind FROM conversations c WHERE c.id = conversation_id) AS subject_kind,
+          (SELECT m.content FROM messages m WHERE m.id = user_message_id) AS question,
+          (SELECT w.default_locale FROM widgets w WHERE w.id = widget_id) AS default_locale,
+          (SELECT w.answer_languages FROM widgets w WHERE w.id = runs.widget_id) AS answer_languages,
+          (SELECT a.style->>'address' FROM widgets w JOIN assistants a ON a.id = w.assistant_id WHERE w.id = runs.widget_id) AS address
+        FROM runs WHERE id = ${r.id} AND assistant_message_id IS NOT DISTINCT FROM ${r.assistant_message_id} AND ${lost(tx)} FOR NO KEY UPDATE SKIP LOCKED`;
+      if (!run) return null;
+      run.tool_calls = answer?.tool_calls ?? null;
+      if (stored) {
+        await tx`UPDATE runs SET status = 'completed', error_code = NULL, error_message = NULL, finished_at = now() WHERE id = ${r.id}`;
+        return run;
+      }
+      const cancelled = run.status === "cancelled";
+      if (answer) {
+        // What it did, or may have done, elsewhere (its journal): said to the visitor, whose text of the answer is lost.
+        await tx`
+          UPDATE messages SET status = ${cancelled ? "cancelled" : "failed"}, content = CASE WHEN content = '' THEN ${lostRunSteps(run)} ELSE content END
+          WHERE id = ${r.assistant_message_id} AND status = 'streaming'`;
+      }
+      await tx`
+        UPDATE runs SET status = ${cancelled ? "cancelled" : "failed"}, error_code = ${cancelled ? "cancelled" : "executor_lost"},
+          error_message = ${cancelled ? tx`error_message` : "run interrupted"}, finished_at = now()
+        WHERE id = ${r.id}`;
+      return run;
+    });
+  }
+
+  /** What an answer's end tells the organization's webhooks: the answer, and the guardrail that replaced it, if one did. */
+  private async answerWebhooks(tenantId: string, e: AnswerEvent): Promise<void> {
+    try {
+      await emitWebhook(this.sql, tenantId, "message.completed", e);
+      if (!e.guardrail) return;
+      const { conversationId, widgetId, assistantId, runId, subject, question } = e;
+      await emitWebhook(this.sql, tenantId, "guardrail.triggered", { conversationId, widgetId, assistantId, runId, subject, rule: e.guardrail.kind, detail: e.guardrail.detail, question });
+    } catch (err) {
+      this.log.warn({ err, run: e.runId }, "webhook enqueue failed");
+    }
   }
 
   /** Wait for the widget's answer to a tool.input_required event: the answer given for this very call, taken once. */
@@ -734,8 +840,14 @@ export class RunExecutor {
     };
 
     let assistantMsg: MessageRow | null = null;
-    /** The answer is stored as complete. */
-    let answered = false;
+    /** The answer once it is stored as complete: from then on its run ends as completed, whatever fails after it. */
+    let stored: Message | null = null;
+    /** What the run's end says beside the answer, known before it is stored. */
+    let ending: { unanswered: boolean; noFit?: boolean; sourceCount: number; guardrail: AnswerEvent["guardrail"] } | null = null;
+    /** `message.completed` is among the run's events. */
+    let announced = false;
+    /** The run ended as completed here. */
+    let completed = false;
     let text = "";
     /** The passages the answer is given, once found (the same array as `sources` below). */
     let passages: SourcePassage[] = [];
@@ -781,11 +893,18 @@ export class RunExecutor {
       }
       underWay.call = call;
     };
+    /** The answer as complete, unless another server that took this one for lost has ended it: what it told the visitor stands. */
+    const finishAnswer = async (db: Tx, ...as: FinishedAnswer): Promise<MessageRow> => {
+      const row = await finishMessage(db, job.tenantId, assistantMsg!.id, ...as);
+      if (!row) throw new RunTakenOver("finished");
+      return row;
+    };
     /** Stores the answer as complete. An error does not say it was not stored (the connection lost after the commit): what is stored counts. */
     const store = async (write: () => Promise<MessageRow>): Promise<MessageRow> => {
       try {
         return await write();
       } catch (err) {
+        if (err instanceof RunTakenOver) throw err;
         const id = assistantMsg!.id;
         // FOR SHARE: a commit still under way ends first.
         const kept = await sql<{ status: string }[]>`SELECT status FROM messages WHERE tenant_id = ${job.tenantId} AND id = ${id} FOR SHARE`
@@ -795,6 +914,55 @@ export class RunExecutor {
         this.log.warn({ err, run: job.runId }, "answer stored although the database call failed");
         return kept;
       }
+    };
+    /** The client hears of the stored answer, also after an event before it could not be sent. Before the run ends: then it offers no second try. */
+    const announce = async (answer: Message) => {
+      if (announced) return;
+      try {
+        await send("message.completed", { message: answer, answerMode });
+      } catch (err) {
+        this.log.warn({ err, run: job.runId }, "message.completed append failed; retrying");
+        await bus.appendNext(job.runId, "message.completed", { message: answer, answerMode }, true);
+      }
+      announced = true;
+    };
+    /** Ends the run with its stored answer. Where the database refuses that too, the reaper does. */
+    const complete = async (answer: Message) => {
+      const { unanswered, noFit, sourceCount, guardrail } = ending!;
+      await announce(answer);
+      stopHeartbeat();
+      this.finishTimings(job, timings, builtin, firstTokenMs, started);
+      // Every model call of the run counts: the answer and its helper calls (budget, usage, cost).
+      const total = withHelpers(usage, timings);
+      // Unless another instance already ended the run (then it wrote the final event).
+      const [done] = await sql`
+        UPDATE runs SET status = 'completed', finished_at = now(), deployment_id = ${deploymentId},
+          input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
+          timings = ${sql.json(timings as never)}, unanswered = ${unanswered}${noFit ? sql`, source_count = 0` : sql``}
+        WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
+      if (!done) throw new RunTakenOver("finished");
+      completed = true;
+      usageCounted = true;
+      await this.endCompleted(job, send, { usage: total, answerMode });
+      this.logEnd(job, "completed", null, deploymentId, timings);
+      void this.answerWebhooks(job.tenantId, {
+        conversationId: job.conversationId,
+        widgetId: job.widgetId,
+        assistantId: job.assistant.id,
+        runId: job.runId,
+        subject: job.subject,
+        question: { id: job.userMessage.id, content: job.userMessage.content },
+        answer,
+        tools: callsForOthers(toolLog),
+        sourceCount,
+        deploymentId,
+        usage: total,
+        guardrail,
+      });
+      metrics.runs.inc({ status: "completed", deployment: deploymentId ?? "none" });
+      metrics.tokens.inc({ direction: "input", deployment: deploymentId ?? "none" }, usage.inputTokens);
+      metrics.tokens.inc({ direction: "output", deployment: deploymentId ?? "none" }, usage.outputTokens);
+      if (firstTokenMs !== null) metrics.ttft.observe(firstTokenMs, { deployment: deploymentId ?? "none" });
     };
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
@@ -1022,39 +1190,12 @@ export class RunExecutor {
         assistantMsg = await this.beginAnswer(job);
         await send("message.started", { messageId: assistantMsg.id });
         await onHandoff(visitor.question.slice(0, 500));
-        const messageId = assistantMsg.id;
-        const answer = toMessage(await store(() => finishMessage(sql, job.tenantId, messageId, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true })));
-        answered = true;
-        // No model was asked (answerMode null): the client's start screen stays as it is.
-        await send("message.completed", { message: answer, answerMode: null });
-        stopHeartbeat();
-        this.finishTimings(job, timings, builtin, firstTokenMs, started);
-        // Only the summary written for the team, if any, used tokens (none for an offer). A request for a person is no
-        // question without an answer; an offer alone is no answer either (offer_only: Insights leave it out).
-        const total = withHelpers(usage, timings);
-        const [done] = await sql`
-          UPDATE runs SET status = 'completed', finished_at = now(), input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens},
-            timings = ${sql.json(timings as never)}, unanswered = false
-          WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
-        if (!done) throw new RunTakenOver("finished");
-        usageCounted = true;
-        await this.endCompleted(job, send, { usage: total, answerMode: null });
-        this.logEnd(job, "completed", null, null, timings);
-        void emitWebhook(sql, job.tenantId, "message.completed", {
-          conversationId: job.conversationId,
-          widgetId: job.widgetId,
-          assistantId: a.id,
-          runId: job.runId,
-          subject: job.subject,
-          question: { id: job.userMessage.id, content: job.userMessage.content },
-          answer,
-          tools: [],
-          sourceCount: 0,
-          deploymentId: null,
-          usage: total,
-          guardrail: null,
-        }).catch((err) => this.log.warn({ err }, "webhook enqueue failed"));
-        metrics.runs.inc({ status: "completed", deployment: "none" });
+        // No question without an answer; an offer alone is no answer either (offer_only: Insights leave it out). No model
+        // was asked (answerMode null): the client's start screen stays as it is. Only the summary written for the team, if
+        // any, used tokens (none for an offer).
+        ending = { unanswered: false, sourceCount: 0, guardrail: null };
+        stored = toMessage(await store(() => finishAnswer(sql, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true })));
+        await complete(stored);
         return;
       }
       const guard = checkQuestion(
@@ -1528,79 +1669,37 @@ export class RunExecutor {
       answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
       // In list mode the model was told the listed language chosen for this run (runLanguage), whatever the question's.
       const lang = spokenIn.languages && answerMode === "model" ? language : answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
-      const finish = (db: Tx) => finishMessage(db, job.tenantId, assistantMsg!.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      const finish = (db: Tx) => finishAnswer(db, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
       // With the answer that tells the person of them, never before it: the calls it made, and those of the answers before.
       const nowTold = told ? [...before.untold, ...(toolLog.some((c) => c.args) ? [assistantMsg.id] : [])] : [];
-      const finished = await store(() =>
-        nowTold.length
-          ? sql.begin(async (tx) => {
-              await markTold(tx, job.tenantId, nowTold);
-              return finish(tx);
-            })
-          : finish(sql),
-      );
+      ending = { unanswered, noFit, sourceCount: foundCount(), guardrail };
       // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
-      await send("message.completed", { message: answer, answerMode });
+      stored = toMessage(
+        await store(() =>
+          nowTold.length
+            ? sql.begin(async (tx) => {
+                await markTold(tx, job.tenantId, nowTold);
+                return finish(tx);
+              })
+            : finish(sql),
+        ),
+      );
+      await announce(stored);
 
-      // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
-      if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
-        // Paused while they are asked for: none (the answer stays complete, the run completes).
-        const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(withoutStepsLine(text, toolLog)), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name }).catch((err: unknown) => {
-          if (err instanceof WidgetPaused) return [];
-          throw err;
-        });
-        if (suggestions.length) {
-          await sql`UPDATE messages SET suggestions = ${sql.json(suggestions)} WHERE id = ${assistantMsg.id}`;
-          await send("message.suggestions", { messageId: assistantMsg.id, suggestions });
+      try {
+        // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
+        if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {
+          const suggestions = await suggestFollowUps(helpers, { alias: aux, question: visitor.question, answer: withoutServerLines(withoutStepsLine(text, toolLog)), sources: withoutListTotals(sources), signal, beforeFailover, language: spokenIn.languages && spokenIn.choice.name });
+          if (suggestions.length) {
+            await sql`UPDATE messages SET suggestions = ${sql.json(suggestions)} WHERE id = ${assistantMsg.id}`;
+            await send("message.suggestions", { messageId: assistantMsg.id, suggestions });
+          }
         }
+      } catch (err) {
+        // Paused, stopped or failed while they are asked for: none. The answer stays complete, and so does its run.
+        if (!(err instanceof WidgetPaused)) this.log.warn({ err, run: job.runId }, "no follow-up questions");
       }
-
-      stopHeartbeat();
-      this.finishTimings(job, timings, builtin, firstTokenMs, started);
-      // Every model call of the run counts: the answer and its helper calls (budget, usage, cost).
-      const total = withHelpers(usage, timings);
-      // Unless another instance already ended the run (then it wrote the final event).
-      const [done] = await sql`
-        UPDATE runs SET status = 'completed', finished_at = now(), deployment_id = ${deploymentId},
-          input_tokens = ${total.inputTokens}, output_tokens = ${total.outputTokens}, first_token_ms = ${firstTokenMs},
-          timings = ${sql.json(timings as never)}, unanswered = ${unanswered}${noFit ? sql`, source_count = 0` : sql``}
-        WHERE id = ${job.runId} AND tenant_id = ${job.tenantId} AND finished_at IS NULL RETURNING id`;
-      if (!done) throw new RunTakenOver("finished");
-      usageCounted = true;
-      await this.endCompleted(job, send, { usage: total, answerMode });
-      this.logEnd(job, "completed", null, deploymentId, timings);
-      void emitWebhook(sql, job.tenantId, "message.completed", {
-        conversationId: job.conversationId,
-        widgetId: job.widgetId,
-        assistantId: a.id,
-        runId: job.runId,
-        subject: job.subject,
-        question: { id: job.userMessage.id, content: job.userMessage.content },
-        answer,
-        tools: callsForOthers(toolLog),
-        sourceCount: foundCount(),
-        deploymentId,
-        usage: total,
-        guardrail,
-      }).catch((err) => this.log.warn({ err }, "webhook enqueue failed"));
-      if (guardrail) {
-        void emitWebhook(sql, job.tenantId, "guardrail.triggered", {
-          conversationId: job.conversationId,
-          widgetId: job.widgetId,
-          assistantId: a.id,
-          runId: job.runId,
-          subject: job.subject,
-          rule: guardrail.kind,
-          detail: guardrail.detail,
-          question: { id: job.userMessage.id, content: job.userMessage.content },
-        }).catch((err) => this.log.warn({ err }, "webhook enqueue failed"));
-      }
-      metrics.runs.inc({ status: "completed", deployment: deploymentId ?? "none" });
-      metrics.tokens.inc({ direction: "input", deployment: deploymentId ?? "none" }, usage.inputTokens);
-      metrics.tokens.inc({ direction: "output", deployment: deploymentId ?? "none" }, usage.outputTokens);
-      if (firstTokenMs !== null) metrics.ttft.observe(firstTokenMs, { deployment: deploymentId ?? "none" });
+      await complete(stored);
     } catch (err) {
       stopHeartbeat();
       if (flushTimer) clearTimeout(flushTimer);
@@ -1622,24 +1721,25 @@ export class RunExecutor {
               : "internal_error";
         const code = paused ? "widget_paused" : cancelled ? "cancelled" : failure;
         const open = underWay.call;
-        let steps = answered ? "" : stepsLine(t, open ? [...toolLog, open] : toolLog);
+        const steps = stepsLine(t, open ? [...toolLog, open] : toolLog);
         // Without the line an answer that failed while it was stored already ends with: it is added below.
         const words = withoutStepsLine(text, toolLog);
         try {
           const total = withHelpers(usage, timings);
           // The run and its answer end together: where the database refuses one, the reaper ends both. The answer first, as
           // the deletion of a conversation takes them: in the other order each would wait for the other.
-          const end = await sql
-            .begin(async (tx) => {
-              let stands: MessageRow | null = null;
-              // A complete answer stays as it is (the run ended while adding suggestions), also one stored that
-              // could not be read again after an error (store). Stored without citations, so without their markers too.
-              if (assistantMsg && !answered) {
+          const standing =
+            stored ??
+            (await sql.begin(async (tx) => {
+              if (assistantMsg) {
+                // Stored without citations, so without their markers too.
                 const content = withSteps(citedAnswer(lawGate && words.trim() ? lawGate(words) : words, passages, false).text, steps);
                 const [stopped] = await tx`
                   UPDATE messages SET content = ${content}, status = ${status}
                   WHERE tenant_id = ${job.tenantId} AND id = ${assistantMsg.id} AND status = 'streaming' RETURNING id`;
-                if (!stopped) stands = await getMessage(tx, job.tenantId, assistantMsg.id);
+                // Stored as complete, but it could not be read again after an error (store).
+                const kept = stopped ? null : await getMessage(tx, job.tenantId, assistantMsg.id);
+                if (kept?.status === "complete") return toMessage(kept);
               }
               const [ended] = await tx`
                 UPDATE runs SET status = ${status}, finished_at = now(), error_code = ${code},
@@ -1649,42 +1749,38 @@ export class RunExecutor {
                 WHERE id = ${job.runId} AND finished_at IS NULL RETURNING id`;
               // Another instance ended the run (e.g. marked it lost after a database stall): nothing of this is kept.
               if (!ended) throw new RunTakenOver("finished");
-              return { stands };
-            })
-            .catch((failed: unknown) => {
-              if (failed instanceof RunTakenOver) return null;
-              throw failed;
-            });
-          if (end) {
-            const { stands } = end;
+              return null;
+            }));
+          if (standing) {
+            this.log.warn({ err, run: job.runId }, "error after the answer was stored; its run completes");
+            await complete(standing);
+          } else {
             usageCounted = true;
             this.logEnd(job, status, code, deploymentId, timings, cancelled ? undefined : err);
-            if (stands) steps = "";
             // The step under way ends with the run: whether it was done is not known.
             if (open) await send("tool.completed", { callId: open.callId, name: open.name, isError: true, outcome: "unknown" }).catch(() => {});
             // The text held back for its numbers goes out first: the widget keeps what is stored.
-            if (assistantMsg && !answered && !stands) await sendRest?.().catch(() => {});
+            if (assistantMsg) await sendRest?.().catch(() => {});
             // A stopped answer shows no error text, so what it did follows its words; a failed one's error text says it.
             if (assistantMsg && cancelled && steps) await send("message.delta", { messageId: assistantMsg.id, text: withSteps(words, steps).slice(words.trim() ? words.length : 0) }).catch(() => {});
             // After the run's real last event, whatever failed before.
             await appending;
-            // The client hears of the answer that stands before the run's end: it offers no second try.
-            if (stands) await bus.appendNext(job.runId, "message.completed", { message: toMessage(stands), answerMode });
             if (cancelled) await bus.appendNext(job.runId, "run.cancelled", paused ? { reason: "widget_paused", message: withSteps(t.paused, steps, " ") } : steps ? { message: steps } : {});
             else await bus.appendNext(job.runId, "run.failed", { code, message: withSteps(t.failed[failure], steps, " ") });
-          } else {
-            takenOver = new RunTakenOver("finished");
           }
         } catch (inner) {
-          this.logEnd(job, status, code, deploymentId, timings, err);
-          this.log.error({ err: inner, run: job.runId }, "failed to record run failure");
+          if (inner instanceof RunTakenOver) takenOver = inner;
+          else {
+            this.logEnd(job, status, code, deploymentId, timings, err);
+            this.log.error({ err: inner, run: job.runId }, "failed to record the run's end");
+          }
         }
       }
       // Another instance ended this run and wrote its last event: nothing more is written.
       if (takenOver) this.logEnd(job, "failed", "taken_over", deploymentId, timings, err);
       // Deleted with its conversation while it ran: its tokens still count (daily budget, usage).
       if (!usageCounted && createdAt) await this.countDeletedRun(job, createdAt, withHelpers(usage, timings));
-      metrics.runs.inc({ status, deployment: deploymentId ?? "none" });
+      if (!completed) metrics.runs.inc({ status, deployment: deploymentId ?? "none" });
     } finally {
       if (slot) this.releaseSlot();
       stopHeartbeat();
@@ -1828,8 +1924,8 @@ export class RunExecutor {
       metrics.tools.inc({ tool: tool.kind, status: "error" });
       return { content: HELD.other, isError: true, outcome: "not_done" };
     }
-    // Asked for again, but the one before may have been done: the person allows it knowing that. Where no card can be
-    // shown (a channel) their words are the answer.
+    // Asked for again, but the one before may have been done, or was, in an answer that may not have reached the person:
+    // they allow it knowing that. Where no card can be shown (a channel) their words are the answer.
     const mayBeDone = writes && (keys.some((k) => effects.before.asked.has(k)) || !!used?.unknown);
     const asks = tool.confirm || (!job.textOnly && (!!used || mayBeDone));
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.

@@ -140,8 +140,9 @@ a certificate from your organization's own authority: run the check with
   its stream can be read on any instance. When an instance stops, answers in
   progress get `SHUTDOWN_GRACE_MS` to finish (see
   [stopping and restarting](#stopping-and-restarting)); when it dies, the
-  others end its answers as failed (`executor_lost`) once they had no
-  heartbeat for `RUN_REAPER_STALE_MS` (12 seconds), checking every
+  others end its answers as failed (`executor_lost`), or as completed when
+  they were already stored (1.0.57), once they had no heartbeat for
+  `RUN_REAPER_STALE_MS` (12 seconds), checking every
   `RUN_REAPER_INTERVAL_MS` (5 seconds). A visitor then waits 12 to 17
   seconds, not until the stream times out. An answer marked lost while its
   instance was only stalled (a long database pause) is stopped there at its

@@ -1229,8 +1229,19 @@ export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promi
       if (rows.length) await dropOrphanConfirmations(tx, tenantId);
       return rows.length > 0;
     });
-  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade:
-  // Postgres stops one side, and this is tried again, unless it is part of a wider transaction, which is over then.
+  // A visitor ending or keeping a conversation of it at that moment (closed_identities) can deadlock with the cascade.
+  return retryDeletion(sql, once);
+}
+
+/** Times a deletion is tried while the database stops it for others (retryDeletion). */
+const DELETE_TRIES = 4;
+
+/**
+ * Runs `once`, a deletion in a transaction of its own. Its cascade can deadlock with what is written at that moment (an
+ * answer being stored, say): Postgres stops one side, and this is tried again, unless it is part of a wider transaction,
+ * which is over then.
+ */
+export async function retryDeletion<T>(sql: Tx, once: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
       return await once();
@@ -1239,9 +1250,6 @@ export async function deleteWidget(sql: Tx, tenantId: string, id: string): Promi
     }
   }
 }
-
-/** Times a widget's deletion is tried while the database stops it for others (deleteWidget). */
-const DELETE_TRIES = 4;
 
 // ---------------------------------------------------------------------------
 // Conversations and messages
@@ -1501,15 +1509,17 @@ export async function listOwnedConversations(
 
 /** Visitors' deletions are permanent (messages, runs and events cascade). */
 export async function deleteOwnedConversation(sql: Tx, owner: Owner, id: string): Promise<boolean> {
-  return inTransaction(sql, async (tx) => {
-    await liftStatementLimit(tx);
-    const rows = await tx`
-      DELETE FROM conversations
-      WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
-        AND subject_id = ${owner.subjectId}
-      RETURNING id`;
-    return rows.length > 0;
-  });
+  return retryDeletion(sql, () =>
+    inTransaction(sql, async (tx) => {
+      await liftStatementLimit(tx);
+      const rows = await tx`
+        DELETE FROM conversations
+        WHERE id = ${id} AND tenant_id = ${owner.tenantId} AND widget_id = ${owner.widgetId}
+          AND subject_id = ${owner.subjectId}
+        RETURNING id`;
+      return rows.length > 0;
+    }),
+  );
 }
 
 export async function listMessages(
@@ -1574,6 +1584,7 @@ export async function recordProposal(sql: Tx, m: { tenantId: string; conversatio
     ON CONFLICT (message_id) DO NOTHING`;
 }
 
+/** Null when the answer is not being written any more: another server ended it (the reaper), or its conversation was deleted. */
 export async function finishMessage(
   sql: Tx,
   tenantId: string,
@@ -1590,25 +1601,25 @@ export async function finishMessage(
   proposal: { reason: string | null; only: boolean } | null = null,
   /** The language the answer is written in (Message.lang, in message_languages), null when it has none of its own. */
   lang: string | null = null,
-): Promise<MessageRow> {
+): Promise<MessageRow | null> {
   const rows = await sql<MessageRow[]>`
     WITH offer AS (
       INSERT INTO handoff_proposals (message_id, conversation_id, tenant_id, reason, offer_only)
       SELECT id, conversation_id, tenant_id, ${proposal?.reason ?? null}, ${proposal?.only ?? false} FROM messages
-      WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
       ON CONFLICT (message_id) DO UPDATE SET reason = EXCLUDED.reason, offer_only = EXCLUDED.offer_only
       RETURNING message_id),
     language AS (
       INSERT INTO message_languages (message_id, conversation_id, tenant_id, lang)
       SELECT id, conversation_id, tenant_id, ${lang} FROM messages
-      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id}
+      WHERE ${lang !== null} AND tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
       ON CONFLICT (message_id) DO UPDATE SET lang = EXCLUDED.lang
       RETURNING lang)
     UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}
-    WHERE tenant_id = ${tenantId} AND id = ${id}
+    WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'streaming'
     RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed,
       coalesce((SELECT lang FROM language), (SELECT l.lang FROM message_languages l WHERE l.message_id = messages.id)) AS lang`;
-  return rows[0]!;
+  return rows[0] ?? null;
 }
 
 export async function setFeedback(

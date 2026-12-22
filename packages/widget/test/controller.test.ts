@@ -536,6 +536,27 @@ describe("asking", () => {
     expect(t.chat.messages[1]).toMatchObject({ status: "failed", retryText: "Please book it" });
   });
 
+  it("an answer whose stream is lost offers «Try again», which sends the same words as a new question; the card it may bring says why (1.0.57)", async () => {
+    const s = setup();
+    s.client.streamRun.mockRejectedValueOnce(new ApiError(0, "network", "network error"));
+    await s.chat.send("Please book it");
+    const lost = s.chat.messages[1]!;
+    expect(lost).toMatchObject({ status: "failed", retryText: "Please book it" });
+
+    // The server had completed that answer, so it asks before it books again (its toolOutcomes tests).
+    const note = "A request like this was already sent.";
+    s.stream.events = [
+      ev("message.started", { messageId: "msg_b" }),
+      ev("tool.input_required", { callId: "c1", name: "book", title: "Booking", kind: "confirmation", input: {}, note, timeoutMs: 120000 }),
+      ev("tool.completed", { callId: "c1", name: "book", isError: true }),
+      ...ANSWER.slice(3),
+    ];
+    s.chat.retry(lost);
+    await vi.waitFor(() => expect(s.chat.messages.at(-1)!.status).toBe("complete"));
+    expect(s.client.createRun.mock.calls.map(([, content]) => content)).toEqual(["Please book it", "Please book it"]);
+    expect(s.chat.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
   it("an action approved before the pause stopped the answer (the approval taken, then the stop): stopped, not under way", async () => {
     const s = setup({
       hold: true,

@@ -148,7 +148,7 @@ describe("readiness checks", () => {
       { page: "actions", id: "act_2" },
     ]);
     // A POST that only reads: the list is confirmed as it is, and opens again when another action joins it.
-    const confirmation = { by: "Anna", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "reads only", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_confirm")!, ctx, "not_asking") };
     expect(item(ctx, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("confirmed");
     const more = ready({ actions: [...ctx.actions!, { id: "act_3", title: "Cancel", method: "DELETE", url: "https://shop.example/cancel", confirm: false }] });
     expect(item(more, "actions_confirm", new Map([["actions_confirm", confirmation]]))!.state).toBe("todo");
@@ -175,7 +175,7 @@ describe("readiness checks", () => {
       { page: "actions", id: "act_1" },
     ]);
     // Meant for the website: confirmed as it is, and open again when another action joins the list.
-    const confirmation = { by: "Anna", at: "2026-12-17T10:00:00.000Z", note: "for the website", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_channel")!, ctx, "cannot_ask") };
+    const confirmation = { by: "an administrator", at: "2026-12-17T10:00:00.000Z", note: "for the website", scope: "widget" as const, fingerprint: fingerprint(checkById("actions_channel")!, ctx, "cannot_ask") };
     expect(item(ctx, "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("confirmed");
     expect(item(channel([hours, book, own, { ...book, id: "act_4" }]), "actions_channel", new Map([["actions_channel", confirmation]]))!.state).toBe("todo");
     // Each item in its own place: the website's on a widget, the channel's on a channel.

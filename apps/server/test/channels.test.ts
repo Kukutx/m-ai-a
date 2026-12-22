@@ -15,7 +15,7 @@ import { ChannelService } from "../src/channels/core.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, insertMessage } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { messages } from "../src/i18n/messages.js";
@@ -1499,6 +1499,48 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
     model.handler = null;
     // Starting a second process and stopping it in the middle takes a while on a slow machine.
   }, 45_000);
+
+  /** An answer being written in the conversation of `address`, by a server lost a minute ago; `ended`: only its run was ended, as servers before 1.0.57 could leave it. */
+  const lostAnswer = async (address: string, ended: boolean) => {
+    const conversationId = (await threadOf(address))!.conversation_id!;
+    const id = `run_lost_${address.slice(1)}`;
+    const m = { tenantId, conversationId, runId: id };
+    const question = await insertMessage(sql, { tenantId, conversationId, role: "user", content: "Which papers do I need?", status: "complete" });
+    const answer = await insertMessage(sql, { ...m, role: "assistant", content: "", status: "streaming" });
+    await sql`
+      INSERT INTO runs (id, tenant_id, conversation_id, widget_id, user_message_id, assistant_message_id, status, model_alias, assistant_version, heartbeat_at, finished_at)
+      VALUES (${id}, ${tenantId}, ${conversationId}, ${widgetId}, ${question.id}, ${answer.id}, ${ended ? "failed" : "running"}, 'standard', 1, now() - interval '1 minute', ${ended ? sql`now()` : null})`;
+    return answer.id;
+  };
+
+  it("an answer whose end the database refused once is ended with its run at the next try, and the answers after it arrive", async () => {
+    await play([msg("+390016", "Hello?")]);
+    await waitFor(() => sentTo("+390016").length === 1);
+    const id = await lostAnswer("+390016", false);
+    await sql.unsafe(`
+      CREATE SEQUENCE refusals;
+      CREATE FUNCTION refuse_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF nextval('refusals') = 1 THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER refusal BEFORE UPDATE OF status ON messages FOR EACH ROW WHEN (NEW.status = 'failed') EXECUTE FUNCTION refuse_once();`);
+    try {
+      expect(await s.executor.reapStale()).toBe(0);
+      expect(await s.executor.reapStale()).toBe(1);
+    } finally {
+      await sql.unsafe("DROP TRIGGER refusal ON messages; DROP FUNCTION refuse_once; DROP SEQUENCE refusals;");
+    }
+    expect((await sql`SELECT status FROM messages WHERE id = ${id}`)[0]!.status).toBe("failed");
+    await play([msg("+390016", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390016").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390016").slice(1)).toEqual([EN.failed.executor_lost, "Answer to: And on Sunday?"]);
+  });
+
+  it("an answer left as being written although its run ended (before 1.0.57) counts as failed: the answers after it arrive", async () => {
+    await play([msg("+390017", "Hello?")]);
+    await waitFor(() => sentTo("+390017").length === 1);
+    await lostAnswer("+390017", true);
+    await play([msg("+390017", "And on Sunday?")]);
+    await waitFor(() => sentTo("+390017").length === 3, 10_000, "the next answer");
+    expect(sentTo("+390017").slice(1)).toEqual([T.failed, "Answer to: And on Sunday?"]);
+  });
 
   it("sends a text that waited across a restart, and tries a failed send again", async () => {
     simulatorLog.failNext(widgetId, { ok: false, retry: true, error: "HTTP 503" }, { ok: false, retry: true, error: "HTTP 503" });
