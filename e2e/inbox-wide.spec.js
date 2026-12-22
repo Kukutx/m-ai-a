@@ -1112,6 +1112,7 @@ test("«Prendi in carico» with the conversation read from its start: the greeti
     await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
     expect(await mine.locator(".ib-thread").evaluate((t) => Math.round(t.scrollTop))).toBeLessThanOrEqual(1);
   } finally {
+    await page.goto("about:blank");
     await drop([cid]);
   }
 });
@@ -1170,6 +1171,7 @@ test("what is news with the conversation read from its start: a message of the p
     }
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.goto("about:blank");
     await drop(ids);
   }
 });

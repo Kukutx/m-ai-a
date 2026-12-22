@@ -335,6 +335,8 @@ test("on a phone «Mostra tutto» keeps its room while it is not needed: the hea
     }
     expect(loops).toEqual({});
   } finally {
+    // Left first: an open request is read again every few seconds.
+    await page.goto("about:blank");
     await withTestDatabase((sql) => sql`DELETE FROM conversations WHERE id = ${cid}`);
     await admin("DELETE", `/widgets/${widget.id}`);
     await admin("DELETE", `/assistants/${assistant.id}`);
