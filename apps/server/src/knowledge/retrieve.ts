@@ -80,12 +80,6 @@ const termsHeld = (c: PassageText, terms: Set<string>, credit?: (words: string[]
 };
 /** Whether a passage's words hold a term itself, every word of a term of several. */
 const holdsItself = (t: string, words: Set<string>) => t.split(" ").every((w) => termMatches(w, words));
-/** Whether a passage holds one of the question's glossary terms (`units`, unitKey) itself, not by an alternative. */
-const holdsGlossaryTerm = (c: PassageText, units: readonly string[]): boolean => {
-  if (!units.length) return false;
-  const words = new Set(searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`));
-  return units.some((t) => holdsItself(t, words));
-};
 
 /**
  * How many of `plain` (the question's words no glossary term matched, folded as the search's terms are) a passage holds
@@ -98,6 +92,17 @@ const plainHeld = (c: PassageText, plain: readonly string[]): number => {
 };
 /** Whether a passage holds every one of the question's other words (plainHeld); true without any. */
 export const holdsEveryPlainWord = (c: PassageText, plain: readonly string[]): boolean => plainHeld(c, plain) === plain.length;
+/**
+ * Whether a passage is about the question as it was asked: it holds one of the question's glossary terms (`units`,
+ * unitKey) itself, not by an alternative, and one of its other words (`plain`), or any passage holding the term when the
+ * question has no other words. The glossary never moves a passage above it (withGlossaryPassages). A passage that only
+ * names the term, such as a listing of an office's services for "orari dell'anagrafe", is not.
+ */
+const aboutAsAsked = (c: PassageText, units: readonly string[], plain: readonly string[]): boolean => {
+  if (!units.length) return false;
+  const words = new Set(searchTokens(`${c.title} ${c.heading ?? ""} ${c.content}`));
+  return units.some((t) => holdsItself(t, words)) && (!plain.length || plainHeld(c, plain) > 0);
+};
 
 /**
  * Whether a passage's title or heading (a verified answer's: its question) holds an alternative for a term of the
@@ -126,8 +131,8 @@ export function glossaryHits<T extends PassageText>(found: T[], terms: Set<strin
  * retrieve(): its title or heading names a term only by an alternative, it holds every other word of the question, and
  * the list was not ranked by meaning). A passage that moves goes before the first of the question's own that does not and holds
  * fewer (an office's page for "anagrafe opening hours" before pages that only have "opening hours"), never before one
- * that holds the question's glossary term itself (`holdsTerm`: the page about "carta d'identità elettronica" stays
- * above the one that names it "CIE"); one of the question's own only ever moves up, so its place does not depend on
+ * about the question as it was asked (`holdsTerm`, aboutAsAsked: the page about booking a "carta d'identità
+ * elettronica" stays above the one that names it "CIE"); one of the question's own only ever moves up, so its place does not depend on
  * whether its own search or the glossary's found it. The others keep their order; a glossary passage that does not move
  * goes after them. On a tie the question's own come first; the glossary's keep their order.
  */
@@ -702,8 +707,8 @@ export async function retrieve(
   // festa"), nor one that holds none of them when the question's own found any (not five listings of the office for
   // "telefono servizi demografici"; a page on refuse collection for "rubbish timetable" when nothing else). A passage whose title
   // or heading names a term of the question only by an alternative, and that holds every other word of the question,
-  // goes before the question's own that hold fewer of its terms and not the glossary's term itself
-  // (withGlossaryPassages), unless the list was ranked by meaning: the best passage of the vector search or the
+  // goes before the question's own that hold fewer of its terms, never before one that holds the glossary's term itself
+  // and another word of the question (withGlossaryPassages), unless the list was ranked by meaning: the best passage of the vector search or the
   // reranker often holds few words.
   const fromGlossary = new Set<string>();
   const raised = new Set<string>();
@@ -740,7 +745,7 @@ export async function retrieve(
         added,
         (x) => termsHeld(x.c, glossary.terms, glossary.credit),
         (x) => moves(x.c),
-        (x) => holdsGlossaryTerm(x.c, glossary.units),
+        (x) => aboutAsAsked(x.c, glossary.units, glossary.plain),
       );
       // The question's own that the glossary placed above one its own search ranked higher.
       const rank = new Map(picked.map((x, i) => [x.c.id, i] as const));

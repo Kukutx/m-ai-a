@@ -706,6 +706,27 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
   });
 
+  it("puts a page above one that only names the question's glossary term, such as a listing of an office's services", async () => {
+    const t = await tenant([
+      { title: "Library", content: "Hours: nine to twelve. Hours in summer: nine to eleven. Hours on Saturday: closed." },
+      { title: "Registry services", content: "Registry: every service of the registry, registry certificates, registry records." },
+      { title: "Municipality office", content: "Hours: Monday to Friday." },
+    ]);
+    const before = marked(await find(t.tenantId, "registry hours"));
+    expect(before.indexOf("Registry services")).toBeLessThan(before.indexOf("Municipality office"));
+    expect((await t.save([group(["registry", "municipality office"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "registry hours"))[0]).toBe("Municipality office");
+  });
+
+  it("moves nothing above a page that holds the glossary's term itself when the question has no other words", async () => {
+    const t = await tenant([
+      { title: "Registry", content: "Registry, registry, registry." },
+      { title: "Municipality office and reading room", content: "Desk on the ground floor." },
+    ]);
+    expect((await t.save([group(["registry", "municipality office"]), group(["library", "reading room"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "registry library"))).toEqual(["Registry", "+Municipality office and reading room"]);
+  });
+
   it("never quotes alone, or names for a suggested question, a verified answer the glossary placed first", async () => {
     const t = await tenant([{ title: "Orari di apertura degli uffici", content: "Orari degli uffici: dal lunedì al venerdì, dalle 9 alle 12. Orari estivi: dalle 9 alle 11. Orari del sabato: chiuso." }]);
     const answers = await t.call("POST", "/sources", { name: "Risposte", type: "answers" });
