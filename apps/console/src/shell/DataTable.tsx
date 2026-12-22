@@ -215,27 +215,17 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
   ));
   return (
     <li>
-      <div className={cn("relative flex min-h-11 items-start gap-2 px-4 py-3", folds && "has-[>button:active]:bg-muted/50")}>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div
-            id={`${id}-name`}
-            className={cn(
-              "min-w-0 break-words",
-              folds && "[&_:is(a,button)]:relative [&_:is(a,button)]:z-10",
-              folds && !open && "[&>:not(:first-child)]:hidden [&>div:first-child>:not(:first-child)]:hidden",
-            )}
-          >
-            {first.cell(row)}
-          </div>
-          {glances.length ? (
-            <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10", WRAPS)}>
-              {glances.map(({ c, node }) => (
-                <div key={c.head} className="min-w-0">
-                  {node}
-                </div>
-              ))}
-            </div>
-          ) : null}
+      {/* The name and the arrow or the menu on a line, what is said of the row under both, as wide as the row. */}
+      <div className={cn("relative isolate flex min-h-11 flex-wrap items-start gap-x-2 gap-y-1 px-4 py-3", folds && "has-[>button:active]:bg-muted/50")}>
+        <div
+          id={`${id}-name`}
+          className={cn(
+            "min-w-0 flex-1 break-words",
+            folds && "[&_:is(a,button)]:relative [&_:is(a,button)]:z-10",
+            folds && !open && "[&>:not(:first-child)]:hidden [&>div:first-child>:not(:first-child)]:hidden",
+          )}
+        >
+          {first.cell(row)}
         </div>
         {folds ? (
           <button
@@ -250,6 +240,15 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
         ) : (
           menu
         )}
+        {glances.length ? (
+          <div className={cn("flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground [&_:is(a,button)]:relative [&_:is(a,button)]:z-10", WRAPS)}>
+            {glances.map(({ c, node }) => (
+              <div key={c.head} className="min-w-0">
+                {node}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>

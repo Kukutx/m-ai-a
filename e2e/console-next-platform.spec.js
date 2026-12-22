@@ -419,6 +419,22 @@ test.describe("the provider console's customers", () => {
     await expect(page).toHaveURL(/\/console\/platform\/customers\/ten_e2e_1\/sites$/);
     await expect(row("Sportello telematico")).toContainText("2 punti bloccanti");
   });
+
+  test("on a phone a customer's name passes under the bar at the top of the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await go(page, "/console/platform?view=list");
+    const name = page.getByRole("link", { name: "Unione dei comuni di esempio" });
+    await expect(name).toBeVisible();
+    const under = await name.evaluate((link) => {
+      const middle = () => link.getBoundingClientRect().top + link.getBoundingClientRect().height / 2;
+      scrollBy({ top: middle() - 28, behavior: "instant" });
+      const { left, top } = link.getBoundingClientRect();
+      return { middle: Math.round(middle()), pressed: link.contains(document.elementFromPoint(left + 10, top + 10)) };
+    });
+    expect(under).toEqual({ middle: 28, pressed: false });
+  });
 });
 
 test.describe("how the provider looks after each customer", () => {
