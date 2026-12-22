@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EVIDENCE_TOPICS, type Connection, type InboundRequest } from "../src/channels/adapter.js";
+import { EVIDENCE_TOPICS, requiredFor, type Connection, type InboundRequest } from "../src/channels/adapter.js";
 import { ADAPTERS, adapterInfo } from "../src/channels/adapters/index.js";
 import { simulator } from "../src/channels/adapters/simulator.js";
 import { htmlToPlain, telegram, TELEGRAM_SECRET_HEADER } from "../src/channels/adapters/telegram.js";
@@ -196,8 +196,12 @@ describe("WhatsApp adapter", () => {
     const body = fixture("whatsapp-text.json");
     expect(whatsapp.verify(post(body, { "x-webhook-token": "verify-me" }), g)).toBe(true);
     expect(whatsapp.verify(post(body, { "x-webhook-token": "nope" }), g)).toBe(false);
-    expect(whatsapp.requiredFor!({ ...settings, verification: "header" })).toEqual(["verifyHeader"]);
-    expect(whatsapp.requiredFor!(settings)).toEqual(["appSecret"]);
+    expect(requiredFor(whatsapp, { ...settings, verification: "header" })).toEqual(["verifyHeader"]);
+    expect(requiredFor(whatsapp, settings)).toEqual(["appSecret"]);
+    // Empty, the check is its default (the signature); a template asks for its language, an emptied one no more.
+    expect(requiredFor(whatsapp, { ...settings, verification: null })).toEqual(["appSecret"]);
+    expect(requiredFor(whatsapp, { ...settings, reopenTemplate: "riapri_chat" })).toEqual(["appSecret", "reopenLanguage"]);
+    expect(requiredFor(whatsapp, { ...settings, reopenTemplate: " " })).toEqual(["appSecret"]);
   });
 });
 
