@@ -93,14 +93,14 @@ it("says of a closed card its title and its first two values (one that needs its
 
 it("says first what is wrong, then what waits, and not what the view hides", async () => {
   const [wrong, waits, asked, ...rest] = await draw(
-    card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "It did not answer." })),
+    card("A", ui.h("p", { class: "notice warn", text: "Kept forever." }), ui.h("p", { class: "small bad", text: "The service did not answer. The last answer is from Monday." })),
     card("B", ui.h("form", {}, ui.h("p", { class: "notice warn", text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
     card("R", ui.h("form", {}, form.field("Name", input({ value: "Example" }))), ui.h("div", { class: "notice", role: "group", "aria-label": "Request from Anna" }, "Anna asks for two hours.")),
     // Closed, a caution says what it is about; what to do about it is in the card. A time and «no. 3» do not end it.
     ...["Conversations are kept forever: set a retention period.", "Asks for 2 more hours. Reason: one more test.", "Open until 18:30 for article no. 3 only.", "对话会永久保留：请设置保留期。"].map((text, i) => card(`W${i}`, ui.h("p", { class: "notice warn", text }))),
     card("C", ui.h("form", {}, ui.h("p", { class: "notice", text: "Set by the operator." }), ui.h("p", { class: "notice warn", hidden: true, text: "Kept forever." }), form.field("Name", input({ value: "Example" })))),
   );
-  expect([line(wrong!).className, line(wrong!).textContent]).toEqual(["card-state bad", "It did not answer."]);
+  expect([line(wrong!).className, line(wrong!).textContent]).toEqual(["card-state bad", "The service did not answer. The last answer is from Monday."]);
   expect([line(waits!).className, line(waits!).textContent]).toEqual(["card-state warn", "Kept forever."]);
   expect([line(asked!).className, line(asked!).textContent]).toEqual(["card-state warn", "Request from Anna"]);
   expect(rest.slice(0, 4).map((c) => line(c).textContent)).toEqual(["Conversations are kept forever", "Asks for 2 more hours", "Open until 18:30 for article no. 3 only.", "对话会永久保留"]);
@@ -134,6 +134,10 @@ it("stays open with changes not saved, and after the save until it is closed", a
   saved();
   await turn();
   expect([isOpen(a!), head(a!).getAttribute("aria-disabled")]).toEqual([true, null]);
+  // Its view draws it again with what was saved: still open.
+  a!.replaceChildren(ui.h("h2", { text: "A" }), ui.h("p", { text: "After" }));
+  await turn();
+  expect(isOpen(a!)).toBe(true);
   head(a!).click();
   expect(isOpen(a!)).toBe(false);
 });
