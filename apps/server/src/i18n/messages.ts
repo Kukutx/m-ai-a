@@ -931,7 +931,8 @@ export function handoffShown(a: AssistantTexts, visitor: VisitorLanguage, team?:
  */
 export function handoffForeign(a: AssistantTexts, visitor: VisitorLanguage, message: string): boolean {
   const h = handoffFor(a, visitor);
-  return h.foreign && h.message === message;
+  // The group a request went to by itself is named before it (1.0.56).
+  return h.foreign && message.endsWith(h.message);
 }
 
 /**

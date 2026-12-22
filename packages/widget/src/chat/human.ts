@@ -357,13 +357,16 @@ export class Human {
     }
     this.setMode(conv.mode ?? "assistant", conv.agentName ?? null, true, ended, once);
     this.track(conv);
-    // An offer made as the wait ended (the server offers once nothing waits; its event may come first): open now.
-    if (was && !this.waiting)
+    // The card to change the request's group (1.0.56) goes with the wait. An offer made as the wait ended (the server offers
+    // once nothing waits; its event may come first): open now.
+    if (was && !this.waiting) {
+      this.closeOffers();
       for (const m of this.chat.messages)
         if (m.proposal && !m.proposal.open && this.offered(m)) {
           m.proposal.open = true;
           this.d.view.changed(m);
         }
+    }
   }
 
   /**
@@ -560,15 +563,16 @@ export class Human {
 
   /**
    * Whether the person button asks first (1.0.47): the settings say so and give the card's texts. Not while a request
-   * would not reach the team (1.0.54, outside the hours in contact mode): it shows the office's contacts at once.
+   * would not reach the team (1.0.54, outside the hours in contact mode): it shows the office's contacts at once. Nor in a
+   * conversation whose request finds its group by itself (1.0.56): the server says what to ask (request).
    */
   confirming(): boolean {
     const h = this.d.env.cfg?.handoff;
-    return !!h?.confirm && (h.availability?.recorded !== false || !!h.teams?.length) && !!cardTexts(this.d.env);
+    return !!h?.confirm && !(h.auto && this.chat.conversationId) && (h.availability?.recorded !== false || !!h.teams?.length) && !!cardTexts(this.d.env);
   }
 
-  /** The person button's card in the conversation (nothing sent), or the card already open, which takes the focus again. */
-  offer(quiet = false) {
+  /** The person button's card in the conversation (nothing sent; `texts`: the server's, 1.0.56), or the card already open, which takes the focus again. */
+  offer(quiet = false, texts?: ProposalTexts) {
     const open = this.chat.messages.find((m) => m.proposal?.open);
     if (open) {
       open.proposal!.focus = true;
@@ -576,7 +580,7 @@ export class Human {
       this.d.view.changed(open);
       return;
     }
-    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true, quiet } }));
+    this.chat.append(localMessage("notice", "", { proposal: { open: true, focus: true, quiet, texts } }));
   }
 
   /**
@@ -628,7 +632,8 @@ export class Human {
       const latest = last(this.chat.messages);
       if (said === "n" && latest?.role === "notice" && latest.content === t.offerNo) return;
       if (said === "n" && !keep && this.chat.messages.every((m) => m.role === "notice")) return;
-      if (said) this.chat.append(localMessage("notice", saidText(t, said)));
+      // After the card that changes the group (1.0.56), no line: the notice says where the request is.
+      if (said && !p.texts?.label) this.chat.append(localMessage("notice", saidText(t, said)));
       return;
     }
     Object.assign(p, { open: false, busy: false, focus: false, said: said ?? this.said(vm) });
@@ -784,9 +789,9 @@ export class Human {
 
   /**
    * The visitor asks for a person, once the privacy notice is acknowledged; `offer`: the card they answered Yes (1.0.47;
-   * the assistant's is sent by its id). True when asked; rejects when the request fails.
+   * the assistant's is sent by its id). True when asked; rejects when the request fails. `quiet`: a card shown for it, as offer().
    */
-  async request(offer?: ViewMessage, team?: string | null): Promise<boolean> {
+  async request(offer?: ViewMessage, team?: string | null, quiet?: boolean): Promise<boolean> {
     const { chat } = this;
     const { client, ctx, view } = this.d;
     await this.d.ready();
@@ -801,8 +806,11 @@ export class Human {
     if (left()) return false;
     let r: HandoffResult | null;
     try {
-      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(conversationId, () => client.handoff(conversationId, offer?.role === "notice" ? undefined : (offer?.id ?? undefined), team))));
+      r = await chat.withAck(conversationId, async () => (left() ? null : this.sent(conversationId, () => client.handoff(conversationId, offer?.id ?? undefined, team, offer ? undefined : this.d.env.cfg?.handoff?.auto, this.waiting || undefined))));
     } catch (err) {
+      // The visitor is asked first (1.0.56): whether they want a person, naming the group, or which group.
+      const card = (err as { details?: { card?: ProposalTexts } }).details?.card;
+      if (card) return left() || this.offer(quiet, card), false;
       // The group chosen is no longer offered (1.0.55): nobody was asked; the card asks again with the groups of now.
       if (!teamGone(err)) throw err;
       if (!left()) await this.regroup(offer);
@@ -825,7 +833,7 @@ export class Human {
       view.announce(handoffParts(handoff));
       return true;
     }
-    if (this.team === undefined) this.team = this.d.env.cfg?.handoff?.teams?.find((g) => g.id === team)?.name;
+    this.team = r.team?.name ?? this.d.env.cfg?.handoff?.teams?.find((g) => g.id === team)?.name;
     this.asked(r);
     // As the box shows it, each part in its language, then the strip's first line: the visitor waits, or the request was
     // left for the team (1.0.54), in the request's language (1.0.54).

@@ -61,6 +61,7 @@ export default {
       leaveNote: "Če pustite zahtevo, vam bo ekipa odgovorila tukaj, ko bo kdo na voljo.",
     },
     teamCard: { pick: "Komu bi želeli pisati?", suggested: "Priporočeno", unavailable: "Trenutno ni na voljo", any: "Ne vem" },
+    teamAuto: { by: "Zahtevo obravnava: {team}.", change: "Spremeni prejemnika", keep: "Pusti tako" },
     contactNames: { page: "Stran s kontakti", call: "Pokliči", mail: "Pošlji e-pošto", newTab: "(odpre se v novem zavihku)" },
     handoffUnavailable: "Trenutno ni na voljo nikogar iz ekipe.",
     nextAvailable: "Ekipa bo spet na voljo: {when}.",

@@ -38,7 +38,7 @@ export default {
   searchOne: "1 个结果",
   contactEmailInvalid: "请检查电子邮件地址。",
   contactPhoneInvalid: "请检查电话号码。",
-  disclaimerShort: "AI 生成的回答，请核实",
+  disclaimerShort: "AI 回答可能有误",
   retry: "重试",
   thinking: "思考中…",
   searching: "正在查找相关内容…",

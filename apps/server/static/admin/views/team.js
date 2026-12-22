@@ -1,11 +1,12 @@
 // ------------------------------------------------------------------ team and sign-in
 import { isOwner, me } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowDetails, rowMenu } from "../lib/ui.js";
+import { address, api, busySubmit, changedWhileSaving, confirmAction, copyButton, csv, deleteItem, errorNotice, fmtDate, guardUnsaved, h, headRow, icon, modal, NOT_SIGN_IN, notice, ownerNote, platformRoleName, readOnly, roleName, safely, secretInput, showError, helpLine, formActions, ask, rowAction, rowDetails, rowMenu } from "../lib/ui.js";
 import { toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { onIdentityChange } from "../lib/session.js";
+import { providerFlagField, withProviderFlag } from "./ssoProviderFlag.js";
 
 const ROLES = [
   ["owner", tx("Owner: everything, including other owners")],
@@ -104,6 +105,7 @@ function scopeDialog(u, widgets) {
           if (some.checked && !ids.length) return msg.replaceChildren(notice(tx("Choose at least one site, or every site."), true));
           try {
             await api("PATCH", `/users/${u.id}`, { widgetScope: some.checked ? ids : null });
+            saved();
             dlg.close();
             toast(tx("Sites of {0} saved.", who));
             await backToRow(u.id);
@@ -116,9 +118,10 @@ function scopeDialog(u, widgets) {
     h("label", { class: "check" }, all, tx("Every site")),
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
+  // Closing the dialog with sites chosen and not saved asks first.
+  const saved = guardUnsaved(form);
   const dlg = modal(tx("Sites of {0}", who), form);
 }
 
@@ -128,7 +131,7 @@ function scopeDialog(u, widgets) {
  * else their set-password link), the others behind «⋯», Remove last after a line (GitHub's and Linear's member lists).
  */
 function rowActions(u, { who, mail, passwords, signInReset }) {
-  const link = passwords && !u.disabled && signInReset ? { label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
+  const link = passwords && !u.disabled && signInReset ? { glyph: mail ? "mail" : u.password ? "key" : "copy", label: mail ? tx("Send set-password link") : u.password ? tx("New password") : tx("Copy link"), run: () => passwordLink(u, mail) } : null;
   const reset = u.secondFactors?.length && signInReset
     ? {
         label: tx("Reset verification"),
@@ -176,7 +179,8 @@ function rowActions(u, { who, mail, passwords, signInReset }) {
   // A menu item runs with its «⋯» as the button it was asked from (busy, and the focus after it).
   const items = [unlock, link, reset, toggle, remove].filter((it) => it && it !== main).map((it) => ({ label: it.label, danger: it.danger, run: (trigger) => safely(it.run)({ currentTarget: trigger }) }));
   return [
-    main ? h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }) : null,
+    // Unlock and Enable keep their word: short, and what the person needs now.
+    !main ? null : main.glyph ? rowAction(main.glyph, main.label, { "data-focus-key": "main", onclick: safely(main.run) }) : h("button", { class: "btn", type: "button", "data-focus-key": "main", text: main.label, onclick: safely(main.run) }),
     rowMenu(tx("More actions for {0}", who), items),
   ];
 }
@@ -238,9 +242,11 @@ export async function team(main) {
         h(
           "td",
           { "data-label": tx("Role") },
-          role,
+          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone,
+          // without sites, which never limit an operator.
+          u.platformRole ? platformRoleName(u.platformRole) : role,
           // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
-          (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
+          !u.platformRole && ((widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope)
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
                 ? h("span", { class: "small muted", text: scopeText(u) })
                 : h("button", { class: "btn small tm-scope", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), onclick: () => scopeDialog(u, widgets) }, icon("widgets"), h("span", { text: scopeText(u) })))
@@ -415,8 +421,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
       field(tx("Name (optional)"), name),
     ),
     roleField,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") }), { msg }),
   );
   const saved = guardUnsaved(form);
   return form;
@@ -428,7 +433,7 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048 });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
   // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
   const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
@@ -458,14 +463,15 @@ function ssoCard(sso, { passwords }) {
         busySubmit(e, async () => {
           const newSecret = !!clientSecret.value;
           try {
-            await api("PUT", "/sso", {
+            const body = {
               enabled: enabled.checked,
               issuer: issuer.value.trim(),
               clientId: clientId.value.trim(),
               ...(newSecret ? { clientSecret: clientSecret.value } : {}),
               allowedDomains: csv(domains.value),
               autoProvisionRole: auto.value || null,
-            });
+            };
+            await api("PUT", "/sso", withProviderFlag(body, form));
             // The secret box shows empty once saved (stored, never shown): that is how the form now starts. One typed
             // while it saved is not the one saved: it stays, unsaved.
             if (!changedWhileSaving(form, clientSecret)) clientSecret.value = "";
@@ -489,10 +495,12 @@ function ssoCard(sso, { passwords }) {
           }
         }),
     },
-    field(tx("Issuer URL"), issuer),
+    // The example under the box, where it wraps: on a phone the box cut the part a person has to replace.
+    field(tx("Issuer URL"), issuer, owner && !kept ? address(tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0")) : null),
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
+    providerFlagField(sso),
     check(enabled, tx("Single sign-on enabled"), kept ? tx("Passwords are off, so the provider cannot be changed, switched off or removed: turn passwords on first.") : null),
   );
   const remove =

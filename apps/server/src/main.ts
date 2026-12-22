@@ -12,6 +12,7 @@ import { refreshUpdateCheck } from "./updates/releases.js";
 import { purgeAudit } from "./lib/audit.js";
 import { purgeSessions } from "./auth/console.js";
 import { closeDatabase, createServices, serverVersion } from "./services.js";
+import type { Sql } from "./db/pool.js";
 import { initTelemetry } from "./lib/telemetry.js";
 import { deliverWebhook } from "./webhooks/webhooks.js";
 import { deliverOperatorAlert, pushKeys } from "./inbox/alerts.js";
@@ -92,9 +93,10 @@ const preparePushKeys = (wait = 30_000): void => {
 preparePushKeys();
 /**
  * A periodic task that runs on one instance at a time: with several replicas, the one that
- * takes the task's advisory lock runs it and the others skip that round.
+ * takes the task's advisory lock runs it and the others skip that round. `db` is the task's own
+ * connection, without the statement limit (see withMaintenanceLock).
  */
-const maintenance = (task: string, ms: number, fn: () => Promise<unknown>) =>
+const maintenance = (task: string, ms: number, fn: (db: Sql) => Promise<unknown>) =>
   setInterval(() => void withMaintenanceLock(sql, task, fn).catch((err) => log.warn({ err, task }, "maintenance task failed")), ms);
 
 /**
@@ -105,21 +107,22 @@ let backfilling = false;
 const backfill = () => {
   if (!worker || backfilling) return;
   backfilling = true;
-  // One instance at a time: every worker would otherwise read and embed the same chunks.
+  // One instance at a time: every worker would otherwise read and embed the same chunks. On the pool: its statements
+  // are batches of a few passages, and a vector index it starts is built there.
   void withMaintenanceLock(sql, "embedding-backfill", () => embedStale(s.ingest))
     .catch((err) => log.warn({ err }, "embedding backfill failed"))
     .finally(() => (backfilling = false));
 };
 backfill();
 // Suggested questions not checked in the last day (or never, after an upgrade): at start, then every hour.
-const suggestionChecks = () => withMaintenanceLock(sql, "suggestion-checks", () => scheduleSuggestionChecks(sql));
+const suggestionChecks = () => withMaintenanceLock(sql, "suggestion-checks", (db) => scheduleSuggestionChecks(db));
 if (worker) void suggestionChecks().catch((err) => log.warn({ err }, "suggestion checks could not be scheduled"));
 
 // Whether a newer version is published (1.0.55): asked at most once a day per installation (the answer is kept in the
 // database), at start and then every hour to see whether the day has passed; one instance at a time.
 const updateCheck = () =>
-  withMaintenanceLock(sql, "update-check", () =>
-    refreshUpdateCheck(sql, { url: cfg.UPDATE_CHECK_URL, notesUrl: cfg.UPDATE_NOTES_URL, version: s.version }, log),
+  withMaintenanceLock(sql, "update-check", (db) =>
+    refreshUpdateCheck(db, { url: cfg.UPDATE_CHECK_URL, notesUrl: cfg.UPDATE_NOTES_URL, version: s.version }, log),
   ).catch((err) => log.debug({ err }, "update check failed"));
 if (cfg.UPDATE_CHECK) void updateCheck();
 
@@ -151,31 +154,31 @@ const timers = [
   setInterval(() => void readLanguage(), INSTALLATION_REFRESH_MS),
   // Every instance mails the office about waiting requests: each organization under its settings row, skipped when held.
   setInterval(mailDue, HANDOFF_MAIL_INTERVAL_MS),
-  maintenance("rate-limit-sweep", 3600_000, () => s.limiter.sweep()),
+  maintenance("rate-limit-sweep", 3600_000, (db) => s.limiter.sweep(db)),
   // Scheduled re-crawls (sources with syncIntervalHours).
-  maintenance("sync-scheduler", 5 * 60_000, () => scheduleDueSyncs(sql)),
+  maintenance("sync-scheduler", 5 * 60_000, (db) => scheduleDueSyncs(db)),
   setInterval(backfill, 5 * 60_000),
-  maintenance("retention", 3600_000, async () => {
-    const n = await purgeExpired(sql, cfg.DEFAULT_RETENTION_DAYS, {
+  maintenance("retention", 3600_000, async (db) => {
+    const n = await purgeExpired(db, cfg.DEFAULT_RETENTION_DAYS, {
       // Conversations kept past their period: an operator should know, until the next passes catch up.
       onBacklog: (deleted) => log.warn({ deleted }, "retention: more conversations past their period than one pass deletes; the rest go in the next passes"),
     });
     if (n) log.info({ deleted: n }, "retention: conversations deleted");
   }),
   // Streamed text pieces of answers that ended over an hour ago (the messages keep the text).
-  maintenance("run-event-compaction", 3600_000, () => compactRunEvents(sql)),
-  maintenance("audit-purge", 6 * 3600_000, () => purgeAudit(sql, cfg.AUDIT_RETENTION_DAYS)),
+  maintenance("run-event-compaction", 3600_000, (db) => compactRunEvents(db)),
+  maintenance("audit-purge", 6 * 3600_000, (db) => purgeAudit(db, cfg.AUDIT_RETENTION_DAYS)),
   // Weekly insights digests (tenants with weeklyDigest); it takes its own lock.
   setInterval(() => void scheduleDigests(sql).catch((err) => log.warn({ err }, "digest scheduler failed")), 15 * 60_000),
-  maintenance("session-purge", 3600_000, () => purgeSessions(sql, cfg.CONSOLE_IDLE_MINUTES)),
-  maintenance("suggestion-checks", 3600_000, () => scheduleSuggestionChecks(sql)),
+  maintenance("session-purge", 3600_000, (db) => purgeSessions(db, cfg.CONSOLE_IDLE_MINUTES)),
+  maintenance("suggestion-checks", 3600_000, (db) => scheduleSuggestionChecks(db)),
   ...(cfg.UPDATE_CHECK ? [setInterval(() => void updateCheck(), 3600_000)] : []),
   // Organizations whose scheduled deletion is due, and recovery links whose wait has passed (1.0.55).
-  maintenance("tenant-lifecycle", 5 * 60_000, lifecycleRound(s)),
+  maintenance("tenant-lifecycle", 5 * 60_000, (db) => lifecycleRound({ ...s, sql: db })()),
   // Stored secrets of servers before 1.0.45 move to the new salt once none of those can be running.
   maintenance("secret-salt", SALT_MOVE_AFTER_MS, secretSaltMover(sql, s.secretsKey, log)),
   // E-mail reminders of requests nobody took and a person has not opened (1.0.55): only with mail set up.
-  ...(remindersAvailable(cfg, s.mailer) ? [maintenance("operator-reminders", 30_000, () => sendReminders({ sql, mailer: s.mailer, log, cfg }))] : []),
+  ...(remindersAvailable(cfg, s.mailer) ? [maintenance("operator-reminders", 30_000, (db) => sendReminders({ sql: db, mailer: s.mailer, log, cfg }))] : []),
 ];
 
 if (!cfg.METRICS_TOKEN && cfg.NODE_ENV === "production") {

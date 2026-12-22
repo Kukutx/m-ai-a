@@ -138,8 +138,7 @@ function openDialog(path, shown, status, input) {
         : notice(tx("Answers to this e-mail are not read: it asks the person to come back to the site. To receive them, set the office e-mail in the assistant's handoff settings or in the group's contacts.")),
     ),
     field(tx("Reply"), text, tx("It ends with a line saying it answers the request left on the site. It is also kept in this conversation; the request stays as it is.")),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Send by e-mail") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Send by e-mail") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Reply by e-mail"), form);

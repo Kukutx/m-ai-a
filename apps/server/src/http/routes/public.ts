@@ -17,9 +17,9 @@ import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
 import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, moveIdentity, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
 import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
-import { hoursForTeam, offeredTeams, teamsNow } from "../../inbox/teams.js";
+import { hoursForTeam, offeredTeams, teamSettings, teamsNow } from "../../inbox/teams.js";
 import { LANGUAGES, messages } from "../../i18n/messages.js";
-import { contactNamesIn, currentWording, publicTextsOf, shownNotice } from "../../i18n/versions.js";
+import { contactNamesIn, currentWording, productNotices, publicTextsOf, shownNotice } from "../../i18n/versions.js";
 import { cachedLogo, logoHeaders, widgetLogoUrl } from "../../lib/brand.js";
 import { cachedSector } from "../../lib/sector.js";
 import { launcherLookOf } from "../../lib/launcherLook.js";
@@ -94,9 +94,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
 
   async function savedTheme(widget: WidgetRow): Promise<PublicWidgetConfig["theme"]> {
     // How an empty chat starts (themeOf): `bubble`, what the widget does without it, is left out, so a widget that does
-    // not set it serves the config it served before.
-    const { welcomeStyle, ...saved } = themeOf(widget);
-    const shown = withoutFontDefaults(welcomeStyle === "hero" ? { ...saved, welcomeStyle } : saved);
+    // not set it serves the config it served before. So is the AI notice under the input box (`always`, 1.0.56).
+    const { welcomeStyle, aiNotice, ...saved } = themeOf(widget);
+    const shown = withoutFontDefaults({ ...saved, ...(welcomeStyle === "hero" ? { welcomeStyle } : {}), ...(aiNotice === "always" ? {} : { aiNotice }) });
     const t = shown.teaser ? { ...shown, teaser: currentWording(shown.teaser) } : shown;
     if (t.icon !== "brand") return { ...t, icon: t.icon };
     const logo = await cachedLogo(s.sql, widget.tenant_id);
@@ -153,9 +153,14 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       // Only people who may answer on this site count (eligible.ts), as for the alerts.
       const team = handoff.enabled ? await teamNow(s.sql, widget.tenant_id, now, null, widget.id) : null;
       const hours = team?.hours ?? null;
+      // The groups a request may go to: by the visitor's choice when asking first, by itself (1.0.56) also without it.
+      const alone = handoff.enabled && (await teamSettings(s.sql, widget.tenant_id)).choice === "auto";
+      const places = handoff.enabled ? await offeredTeams(s.sql, assistant, alone) : [];
+      const groupsNow = places.length ? await teamsNow(s.sql, widget.tenant_id, places, now, widget.id) : null;
       // Groups (1.0.55), asking first only: the card offers them, each with whether someone of it can answer now.
-      const groups = handoff.enabled ? await offeredTeams(s.sql, assistant) : [];
-      const groupsNow = groups.length ? await teamsNow(s.sql, widget.tenant_id, groups, now, widget.id) : null;
+      const groups = handoff.confirm ? places : [];
+      // A request finds its group by itself (1.0.56): the person button asks the server first.
+      const auto = groups.length > 0 && alone;
       // With groups, someone can answer when the general queue or a group offered can: the start screen and the person
       // button never say the team is away while the card offers a group that is there. When none is, a return time only
       // when every one is closed by its hours (anyDestination): within the hours of one, nobody is there now.
@@ -175,7 +180,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       const returns = new Map<string, { teams: (string | null)[]; at: string | null; texts: Record<string, string> }>();
       for (const [name, state, own] of [
         [null, team?.status, hours] as const,
-        ...groups.map((g) => [g.name, groupsNow?.get(g.id), hoursForTeam(g, hours)] as const),
+        ...places.map((g) => [g.name, groupsNow?.get(g.id), hoursForTeam(g, hours)] as const),
       ]) {
         if (!state || !own || state.open) continue;
         const at = state.opensAt ? new Date(state.opensAt) : null;
@@ -201,6 +206,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           )
         : local.languages;
       const { keep, keepDays, keepAsk, ...features } = widget.features;
+      const disclaimer = shownNotice(local.assistant.disclaimer, local.mainLocale);
+      // Only when there are some (1.0.56), so the other configs are as before.
+      const stockNotices = productNotices([disclaimer, ...Object.values(lists.texts).map((v) => v.disclaimer)]);
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -209,7 +217,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           suggestions: lists.main.suggestions,
           suggestionsQuotesReady: lists.main.suggestionsQuotesReady,
           placeholder: local.assistant.placeholder,
-          disclaimer: shownNotice(local.assistant.disclaimer, local.mainLocale),
+          disclaimer,
           ...(address && address !== "default" ? { address } : {}),
         },
         theme: look.theme,
@@ -218,6 +226,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         mainLocale: local.mainLocale,
         texts: lists.texts,
         languages,
+        ...(Object.keys(stockNotices).length ? { stockNotices } : {}),
         ...(answerLanguages.mode === "list" ? { answerLanguages: answerLanguages.list } : {}),
         // Absent for every other organization, so their config is as before.
         ...(sector === "public" ? { sector } : {}),
@@ -254,6 +263,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(status ? { availability: { open: status.open, opensAt: status.opensAt?.toISOString() ?? null, closesAt: status.closesAt?.toISOString() ?? null, recorded } } : {}),
           // Only with groups (1.0.55), so the other configs are as before.
           ...(groups.length ? { teams: groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true })) } : {}),
+          ...(auto ? { auto: true as const } : {}),
           ...(returns.size ? { returns: [...returns.values()] } : {}),
         },
         privacyAck: publicAck(privacyAckOf(widget)),
