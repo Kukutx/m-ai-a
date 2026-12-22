@@ -5,6 +5,7 @@ export * from "./themes.ts";
 export * from "./fonts.ts";
 export * from "./accent.ts";
 export * from "./brand.ts";
+export * from "./icons.ts";
 export * from "./console.ts";
 export * from "./float.ts";
 export * from "./widget.ts";

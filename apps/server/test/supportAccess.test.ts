@@ -10,6 +10,7 @@ import { createLoginCode, redeemLoginCode } from "../src/auth/console.js";
 import { newTotpSecret } from "../src/auth/totp.js";
 import { createSource, createTenant } from "../src/db/store.js";
 import { routeRegistry } from "../src/http/define.js";
+import { pushKeys } from "../src/inbox/alerts.js";
 import { encrypt } from "../src/lib/crypto.js";
 import { createPlatformKey } from "../src/platform/keys.js";
 import { createOperator, removeOperator, updateOperator } from "../src/platform/operators.js";
@@ -188,6 +189,14 @@ describe.skipIf(!DB)("support access (postgres)", () => {
     const text = JSON.stringify(people.body);
     for (const u of [owner, admin, viewer]) expect(text).not.toContain(u.email);
     expect(text).toContain("•••@acme.example");
+    // Whether people have alerts on is for the organization's own administrators (1.0.56).
+    await pushKeys({ sql: t.sql, cfg: t.s.cfg, key: t.s.secretsKey, log: t.s.log }, { make: true });
+    await t.sql`UPDATE console_users SET last_login_at = now() WHERE id = ${owner.id}`;
+    const told = async (token: string) => [
+      (await t.call(token, "GET", "/users")).body.some((u: object) => "alertsOn" in u),
+      "nobodyAlerted" in (await t.call(token, "GET", "/overview?days=7&tz=UTC")).body.attention,
+    ];
+    expect([await told(owner.token), await told(sp)]).toEqual([[true, true], [false, false]]);
     const log = await t.call(sp, "GET", "/audit-log");
     expect(JSON.stringify(log.body)).not.toContain(owner.email);
 

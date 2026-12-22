@@ -155,6 +155,50 @@
   }
 }
 
+/* menu-column: the side menu's column, as tall as the page (sidebar.tsx). In it the menu is at least as tall as the window
+   with the frame's band in sight (--cf-top, frame.css), or as the column, and its foot is never higher than the window's
+   bottom. One taller than the window (data-moves) is never lower than with its top at the window's either, and goes from
+   one edge to the other with the page. --menu-h its height, --menu-at where it rests in the column: lib/moving-menu.ts.
+   The place kept above it adds nothing to the column's height, so to the page's. As the classic console's .side-col
+   (look.css). */
+@utility menu-column {
+  flex-direction: column;
+  overflow-anchor: none;
+  &::before {
+    content: "";
+    flex: none;
+    height: max(0rem, min(var(--menu-at, 0rem), 100% - var(--menu-h, 0rem)));
+  }
+  & > * {
+    flex: none;
+    position: sticky;
+    top: calc(100svh - var(--menu-h, 100svh));
+    min-height: min(100svh - var(--cf-top, 0rem), 100%);
+  }
+  &[data-moves] > * {
+    bottom: calc(100svh - var(--menu-h));
+  }
+}
+
+/* quiet-scrollbar: the menu drawer's own: thin, and in sight under the pointer or while the focus is inside (sidebar.tsx). */
+@utility quiet-scrollbar {
+  @media (pointer: fine) {
+    &::-webkit-scrollbar {
+      width: calc(var(--spacing) * 1.5);
+    }
+    &::-webkit-scrollbar-thumb {
+      border-radius: var(--radius-pill);
+      background: transparent;
+    }
+    &:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+      background: var(--input);
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

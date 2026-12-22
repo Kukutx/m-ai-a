@@ -27,7 +27,9 @@ export async function signedIn() {
   setBrand(me.brand, "console");
   const first = Object.entries(VIEWS).find(([, v]) => allowed(v.perm));
   const current = location.hash.replace(/^#\//, "").split(/[/?]/)[0];
-  if (!VIEWS[current] || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}`;
+  // An address without a page's name keeps what follows (the days: #/?days=30), as route() does (admin.js).
+  const rest = current ? "" : location.hash.replace(/^#?\/?/, "");
+  if (!Object.hasOwn(VIEWS, current) || !allowed(VIEWS[current].perm)) location.hash = `#/${first ? first[0] : "overview"}${rest}`;
   render();
 }
 
@@ -99,6 +101,15 @@ const firstEmpty = (el) => [...el.querySelectorAll("input")].find((i) => !i.valu
  * other way set up, the key form is the page. On a new installation (no account has a password yet and
  * there is no single sign-on) the key comes first and the password form is folded.
  */
+/**
+ * Whether this browser lacks something the console's pages are drawn with (the guides name the first versions with all of
+ * it, «Signing in to the console»): asked of the browser itself, never read from its name.
+ */
+const tooOld = () =>
+  !("popover" in HTMLElement.prototype) ||
+  !("CSSPropertyRule" in globalThis) ||
+  !["selector(:has(a))", "(container-type:inline-size)", "(grid-template-rows:subgrid)", "(color:color-mix(in srgb,red,blue))"].every((need) => globalThis.CSS?.supports?.(need) ?? true);
+
 export function loginView(error) {
   signInBrand();
   // After Sign out, "Signed in." must not stay in the status line of the sign-in page.
@@ -142,7 +153,8 @@ export function loginView(error) {
     });
   };
   load();
-  return signInCard(null, lead, msg, methods, others);
+  const old = tooOld() ? h("div", { class: "notice warn", text: tx("This browser is too old for the console: some pages will not work. Update it to Chrome or Edge 117, Firefox 128, Safari 17 or later.") }) : null;
+  return signInCard(null, lead, old, msg, methods, others);
 }
 
 /** Single sign-on: one button, and the organization id when several organizations use it. */
@@ -318,15 +330,17 @@ const askFor = (person) => {
   if (person || !writing(3000)) signInAgain(person);
   else putOff = setTimeout(() => !asking && !signedInHere() && askFor(false), 250);
 };
-/** The same once `ready`, and once the request has said for itself that it was refused (signInAgain takes that over). */
+/** The same once `ready`, and a turn later: what the request itself says of the refusal is there by then, and signInAgain takes it over. */
 function askOnce(ready, person) {
   asking = true;
   askedMeanwhile = person;
-  ready.then((session) => {
-    asking = false;
-    if (session) resumed(me).catch(() => askFor(askedMeanwhile));
-    else askFor(askedMeanwhile);
-  });
+  ready.then((session) =>
+    setTimeout(() => {
+      asking = false;
+      if (session) resumed(me).catch(() => askFor(askedMeanwhile));
+      else askFor(askedMeanwhile);
+    }),
+  );
 }
 // How the browser's console session that ended was signed in: a tab that found it never signed in itself.
 let endedWay = null;
@@ -346,7 +360,7 @@ function ended(key, sentOn = cookieSession()?.id ?? null, person = false) {
     // With neither a key nor that session (after "Sign in again" was closed, say), a refused request of the person's asks
     // again, one of the page's own does not; while the dialog is open, a late answer changes nothing.
     if (asking) askedMeanwhile ||= person;
-    else askOnce(new Promise((ok) => setTimeout(ok)), person);
+    else askOnce(Promise.resolve(), person);
     return true;
   }
   endedWay = null;

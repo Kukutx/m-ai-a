@@ -27,6 +27,8 @@ import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ADDED = "107_final_states.sql";
+/** The migrations that came after it: they apply on top, and are no part of what is tried here. */
+const LATER = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f > ADDED).sort();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -171,19 +173,26 @@ describe.skipIf(!DB)("a final state never turns back (postgres)", () => {
 describe.skipIf(!DB)("migration 107 on a database in use (postgres)", () => {
   let sql: Sql;
   let other: Sql;
+  /** Folders with the migrations before 107, and with those up to it. */
   let before: string;
+  let upTo: string;
 
   beforeAll(() => {
     sql = createSql(DB!, 1);
     other = createSql(DB!, 1);
-    before = mkdtempSync(join(tmpdir(), "m-ai-a-107-"));
-    for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f < ADDED)) copyFileSync(join(MIGRATIONS_DIR, f), join(before, f));
+    const folder = (some: (f: string) => boolean) => {
+      const dir = mkdtempSync(join(tmpdir(), "m-ai-a-107-"));
+      for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && some(f))) copyFileSync(join(MIGRATIONS_DIR, f), join(dir, f));
+      return dir;
+    };
+    before = folder((f) => f < ADDED);
+    upTo = folder((f) => f <= ADDED);
   });
 
   afterAll(async () => {
     await other?.end({ timeout: 5 });
     await sql?.end({ timeout: 5 });
-    if (before) rmSync(before, { recursive: true, force: true });
+    for (const dir of [before, upTo]) if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
   /** The schema before 107, with a row in each table. */
@@ -210,7 +219,7 @@ describe.skipIf(!DB)("migration 107 on a database in use (postgres)", () => {
       out: await sql`SELECT * FROM channel_outbound`,
     });
     const was = await rows();
-    expect(await migrate(sql)).toEqual([ADDED]);
+    expect(await migrate(sql, upTo)).toEqual([ADDED]);
     expect(await rows()).toEqual(was);
     const once = await triggers();
     expect(once).toHaveLength(7);
@@ -219,6 +228,8 @@ describe.skipIf(!DB)("migration 107 on a database in use (postgres)", () => {
     expect((await sql`UPDATE eval_runs SET status = 'failed' WHERE id = 'evrun'`).count).toBe(1);
     expect((await sql`UPDATE channel_inbound SET state = 'waiting' WHERE id = 'in'`).count).toBe(1);
     expect((await sql`UPDATE runs SET finished_at = now() WHERE id = 'run'`).count).toBe(1);
+    expect(await migrate(sql)).toEqual(LATER);
+    expect(await triggers()).toEqual(once);
   });
 
   it("lets reads go on while it runs; writes wait for its commit", async () => {
@@ -289,7 +300,7 @@ describe.skipIf(!DB)("migration 107 on a database in use (postgres)", () => {
             (e: { code?: string }) => e.code,
           );
         await written;
-        const update = migrate(sql).catch((e: { code?: string }) => e.code);
+        const update = migrate(sql, upTo).catch((e: { code?: string }) => e.code);
         for (let i = 0; i < 100 && !(await waits()).length; i++) await sleep(50);
         expect(await waits(), name).toHaveLength(1);
         goOn();

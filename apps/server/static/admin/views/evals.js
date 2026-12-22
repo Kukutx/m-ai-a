@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ evaluations
 import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
-import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask } from "../lib/ui.js";
+import { api, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, headRow, lines, modal, parseJson, safely, technicalDetails, formActions, ask, rowAction } from "../lib/ui.js";
 import { refreshLater, route } from "../lib/nav.js";
 import { advanced, field, narrow, row } from "../lib/form.js";
 import { GUARDRAIL_LABELS } from "./insights.js";
@@ -41,13 +41,13 @@ export async function evals(main) {
               suites.items.map((x) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": x.id },
                   h("td", {}, h("strong", { dir: "auto", text: x.name }), x.description ? h("div", { class: "small muted", dir: "auto", text: x.description }) : null),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: names.get(x.assistantId) ?? x.assistantId }),
                   h("td", { "data-label": tx("Questions"), text: fmtNumber(x.caseCount) }),
                   h("td", { "data-label": tx("Last run") }, x.lastRun ? runBadge(x.lastRun) : h("span", { class: "muted small", text: tx("never") }), x.lastRun ? h("div", { class: "small muted", text: fmtDate(x.lastRun.createdAt) }) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(x.lastRun?.score) }),
-                  h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: tx("Open"), onclick: () => (location.hash = `#/evals/${x.id}`) })),
+                  h("td", { class: "row" }, rowAction("open", tx("Open"), { onclick: () => (location.hash = `#/evals/${x.id}`) })),
                 ),
               ),
             ),
@@ -83,8 +83,7 @@ function suiteForm(suite, assistantsList, done = () => route()) {
     },
     row(field(tx("Name"), f.name), field(tx("Assistant"), f.assistantId)),
     field(tx("Description (optional)"), f.description),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: suite ? tx("Save") : tx("Create") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(suite ? tx("Edit test set") : tx("New test set"), form);
@@ -149,8 +148,7 @@ function caseForm(suiteId, c, done) {
       field(tx("Earlier conversation (optional)"), f.history, tx("For follow-up questions: lines starting with User: or Assistant: (a line without one continues the turn above).")),
       row(field(tx("Visitor access groups (optional)"), f.access, tx("Besides public; for restricted knowledge.")), field(tx("Tags (optional)"), f.tags)),
     ),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: c ? tx("Save") : tx("Add") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(c ? tx("Edit question") : tx("Add question"), form, { wide: true });
@@ -269,8 +267,7 @@ function importCases(suiteId, done, existing = []) {
     },
     h("p", { class: "muted small", text: tx("One question per line, JSON Lines, or a JSON array of questions (fields: question, expectedAnswer, mustInclude, mustNotInclude, expectedSources, expectedOutcome, access, tags). Up to 500 per test set.") }),
     area,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Import") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Import") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Import questions"), form, { wide: true });
@@ -305,8 +302,7 @@ export async function addToSuite(question, { fromVisitor = false } = {}) {
     field(tx("Test set"), select),
     field(tx("Question"), q),
     field(tx("Must include (optional)"), must, tx("One phrase per line.")),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   guardUnsaved(form);
   const dlg = modal(tx("Add to a test set"), form);
@@ -370,7 +366,7 @@ async function evalSuite(main, id) {
           h("h2", { text: tx("Run") }),
           h(
             "div",
-            { class: "row" },
+            { class: "row filters" },
             h("label", { class: "check" }, tx("Assistant"), target),
             h("label", { class: "check" }, tx("Version"), version),
             h("label", { class: "check" }, judge, tx("Let an AI model compare answers with the reference answers")),
@@ -406,8 +402,8 @@ async function evalSuite(main, id) {
               runs.items.map((r) =>
                 h(
                   "tr",
-                  {},
-                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", text: r.createdBy ?? "" })),
+                  { "data-id": r.id },
+                  h("td", { class: "small", text: fmtDate(r.createdAt) }, h("div", { class: "muted", "data-label": tx("By"), text: r.createdBy ?? "" })),
                   h("td", { class: "small", dir: "auto", "data-label": tx("Assistant"), text: `${names.get(r.assistantId) ?? r.assistantId} v${r.assistantVersion}${r.pinnedVersion ? tx(" (saved version)") : ""}` }),
                   h("td", { "data-label": tx("Result") }, runBadge(r), r.error ? h("div", { class: "small bad" }, tx("The run stopped with an error."), technicalDetails(r.error)) : null),
                   h("td", { "data-label": tx("Score"), text: pctOf(r.score) }),
@@ -457,17 +453,15 @@ async function evalSuite(main, id) {
               cases.items.map((c) =>
                 h(
                   "tr",
-                  {},
+                  { "data-id": c.id },
                   h("td", {}, h("div", { dir: "auto", text: c.question }), h("div", { class: "row", style: "margin-top:4px" }, expectations(c))),
                   canWrite
                     ? h(
                         "td",
                         { class: "row" },
-                        h("button", { class: "btn", type: "button", text: tx("Edit"), onclick: () => caseForm(id, c, reload) }),
-                        h("button", {
-                          class: "btn danger",
-                          type: "button",
-                          text: tx("Delete"),
+                        rowAction("edit", tx("Edit"), { onclick: () => caseForm(id, c, reload) }),
+                        rowAction("trash", tx("Delete"), {
+                          danger: true,
                           onclick: safely(async () => {
                             const question = c.question.length > 80 ? `${c.question.slice(0, 80)}…` : c.question;
                             if (!(await confirmAction(ask(tx("Delete the question \"{0}\" from this test set?"), question), tx("Delete")))) return;
@@ -603,7 +597,7 @@ async function evalRunDialog(runId) {
           failedFirst.map((r) =>
             h(
               "tr",
-              {},
+              { "data-id": r.caseId },
               h(
                 "td",
                 {},
