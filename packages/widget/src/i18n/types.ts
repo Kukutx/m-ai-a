@@ -32,6 +32,30 @@ export interface Strings {
   helpful: string;
   notHelpful: string;
   thanks: string;
+  /**
+   * Downloading the conversation (1.0.55, the header menu): the item, what is read out after, the file's first line
+   * (`{name}`: the assistant, `{site}`: the site's address, `{date}`: when) and the word that starts its name.
+   */
+  download: string;
+  downloaded: string;
+  transcriptHead: string;
+  transcriptFile: string;
+  /** Asked before the menu's clearChat deletes the conversation from this device (1.0.55), with clearChat and `cancel` as its buttons. */
+  clearConfirm: string;
+  /** History's delete asks first (1.0.55): the conversation goes from the server, for good. */
+  deleteConfirm: string;
+  /** A button that goes back on a choice: in a notice (keeping, deleting). */
+  cancel: string;
+  /** In the downloaded conversation: a file the visitor sent (as attachedImage for a picture). */
+  attachedFile: string;
+  /** In the tab's title, after «(1)», while a reply waits unseen (the chat closed, or the tab in the background). */
+  titleReply: string;
+  /** Read out after a Help search: the articles found (`{n}`, 2 or more; searchOne for one, noArticles for none). */
+  searchCount: string;
+  searchOne: string;
+  /** Under the leave-a-contact form's field that is wrong (1.0.55). */
+  contactEmailInvalid: string;
+  contactPhoneInvalid: string;
   retry: string;
   thinking: string;
   searching: string;
@@ -253,6 +277,7 @@ export interface Strings {
   contactFormNeeded: string;
   contactFormInvalid: string;
   contactFormFailed: string;
+  /** `{contact}`: the e-mail address, else the phone number, the visitor left. */
   contactFormSent: string;
   contactFormTaken: string;
   /** Short fixed tag next to the assistant's name: it is an AI system. */

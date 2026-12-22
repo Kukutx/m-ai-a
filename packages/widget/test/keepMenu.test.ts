@@ -167,11 +167,15 @@ describe("keep the conversation on this device (menu)", () => {
     const end = new Date(record!.t);
     end.setDate(end.getDate() + 7);
     expect(record!.u).toBe(end.getTime());
-    // The weekday, the day, the month and the time, in the widget's language and this device's time zone.
+    // In the menu: the weekday, the day, the month and the time, in the widget's language and this device's time zone.
     const until7 = end.toLocaleString("it", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
-    expect(banner.textContent).toBe(`${IT.kept.replace("{date}", until7)} ${IT.keepServer}`);
+    // In the notice (XC-17): the date in figures, and the way back as a button in it.
+    const short7 = end.toLocaleString("it", { day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" });
+    const said = IT.kept.replace("{date}", short7);
+    expect(banner.textContent).toBe(`${said} ${IT.cancel}`);
+    expect(banner.querySelector(".ga-banner-text .ga-link-btn")!.textContent).toBe(IT.cancel);
     expect(IT.kept).toContain("chi lo usa potrà riaprirla");
-    await until(() => w.$("div.ga-sr[aria-live=polite]")?.textContent === banner.textContent);
+    await until(() => w.$("div.ga-sr[aria-live=polite]")?.textContent === said);
     expect(w.root.activeElement).toBe(menuBtn(w));
     expect(JSON.parse(window.localStorage.getItem(KEPT_KEY)!)).toHaveLength(1);
     // Only that record: the rest stays in the tab.
@@ -265,6 +269,26 @@ describe("keep the conversation on this device (menu)", () => {
     await until(() => sent.some((r) => r.path === "/v1/conversations/conv_1/messages"));
     await until(() => window.localStorage.getItem(KEPT_KEY) === null);
     await until(() => again.$(".ga-suggestion"));
+  });
+
+  it("Cancel in the notice after keeping stops keeping at once, and says so with the server's own keeping (XC-17)", async () => {
+    server(KEEP);
+    const w = mount();
+    await ask(w);
+    menuBtn(w).click();
+    keepItem(w).click();
+    expect(window.localStorage.getItem(KEPT_KEY)).not.toBeNull();
+    const cancel = w.$<HTMLButtonElement>(".ga-banner .ga-banner-text .ga-link-btn")!;
+    expect(cancel.textContent).toBe(IT.cancel);
+    cancel.focus();
+    cancel.click();
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    expect(w.$(".ga-banner")!.textContent).toBe(`${IT.unkept} ${IT.keepServer}`);
+    expect(w.$(".ga-banner .ga-link-btn")).toBeNull();
+    // The button that had the focus is gone: the focus stays in the chat.
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    menuBtn(w).click();
+    expect(itemText(keepItem(w))).toBe("Conserva per 7 giorni");
   });
 
   it("1 day: the item says so in the singular", async () => {
