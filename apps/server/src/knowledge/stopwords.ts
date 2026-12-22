@@ -79,6 +79,8 @@ export const STOP_WORDS: Readonly<Record<string, readonly string[]>> = {
     "darf", "dürfen", "werden", "wird", "würde", "gibt", "geben", "wissen", "machen",
     "ich", "du", "er", "sie", "es", "wir", "ihr", "mich", "mir", "dich", "dir", "uns", "euch", "sich",
     "mein", "meine", "meinen", "meinem", "meiner", "dein", "deine", "seine", "ihre", "unser", "unsere", "euer", "eure",
+    "meines", "deinen", "deinem", "deiner", "seinen", "seinem", "seiner", "ihren", "ihrem", "ihrer", "unseren", "unserem", "unserer", "euren",
+    "dieser", "diese", "dieses", "diesen", "diesem", "fürs", "ans", "aufs", "ums",
     "zu", "zum", "zur", "im", "am", "an", "auf", "aus", "bei", "mit", "nach", "von", "vor", "für", "über", "unter", "durch", "ohne", "um", "bis", "seit",
     "nicht", "kein", "keine", "keinen", "ja", "nein", "auch", "nur", "noch", "schon", "sehr", "hier", "dort", "da", "jetzt",
     "bitte", "danke", "hallo", "guten", "info", "infos", "information", "informationen", "stattdessen",
@@ -270,11 +272,41 @@ export const PHRASE_OPENERS: readonly string[] = [
   "les", "une", "des", "du", "au", "aux", "pour", "avec", "sur", "dans", "chez",
   "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "im", "zum", "zur", "vom", "beim", "ins",
   "fur", "mit", "von", "uber", "bei", "zu",
+  // Possessive and demonstrative determiners, and contractions ("il mio passaporto", "my passport", "mein Reisepass",
+  // "este certificado", "cette carte", "col bollettino", "fürs Auto").
+  "mio", "mia", "miei", "mie", "tuo", "tua", "tuoi", "tue", "suo", "sua", "suoi", "sue", "nostro", "nostra", "nostri", "nostre",
+  "vostro", "vostra", "vostri", "vostre", "questo", "questa", "questi", "queste", "quel", "quello", "quella", "quei", "quegli",
+  "quelle", "col", "coi", "d",
+  "my", "your", "his", "her", "its", "our", "their", "this", "that", "these", "those", "to", "by", "from",
+  "mein", "meine", "meinen", "meinem", "meiner", "meines", "dein", "deine", "deinen", "deinem", "deiner", "seine", "seinen",
+  "seinem", "seiner", "ihre", "ihren", "ihrem", "ihrer", "unser", "unsere", "unseren", "unserem", "unserer", "eure", "euren",
+  "dieser", "diese", "dieses", "diesen", "diesem", "furs", "aufs", "ums",
+  "nuestro", "nuestra", "nuestros", "nuestras", "vuestro", "vuestra", "este", "esta", "estos", "estas", "ese", "esa", "esos",
+  "esas", "aquel", "aquella", "sin", "hasta", "desde",
+  "cet", "cette", "ces", "notre", "votre", "leurs",
   "os", "um", "uma", "dos", "das", "na", "nos", "nas", "ao", "aos", "pelo", "pela", "com", "em",
 ];
 
-/** Openers that are other words in other languages ("I", "il", "am", "do", "no"): openers only in a question of their language. */
-export const LANGUAGE_OPENERS: Readonly<Record<string, readonly string[]>> = { it: ["il", "i"], de: ["am"], pt: ["o", "do", "no", "as"] };
+/** Of those, the ones that open a phrase also in a question of no language detected ("Si paga il bollo?"). */
+export const UNDETECTED_OPENERS: readonly string[] = ["il"];
+
+/** Openers that are other words in other languages ("I", "il", "am", "do", "no", "son", "ma"): openers only in a question of their language. */
+export const LANGUAGE_OPENERS: Readonly<Record<string, readonly string[]>> = {
+  it: ["il", "i"],
+  de: ["am", "ans", "sein", "ihr", "euer"],
+  es: ["mi", "mis", "tu", "tus", "su", "sus"],
+  fr: ["mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "nos", "vos", "leur", "ce"],
+  pt: ["o", "do", "no", "as"],
+};
+
+/**
+ * Interrogative determiners: after one and its noun, an article form is an object pronoun ("Fino a che età li
+ * prendono?", "¿Hasta qué edad los aceptan?"); after any other word, an article ("E se smarrisco la tessera?").
+ */
+export const INTERROGATIVE_DETERMINERS: readonly string[] = [
+  "che", "quale", "quali", "quanti", "quante", "what", "which", "welche", "welcher", "welches", "welchen", "welchem",
+  "que", "cual", "cuales", "cuantos", "cuantas", "quel", "quelle", "quels", "quelles", "qual", "quais", "quantos", "quantas",
+];
 
 /**
  * Of those, the forms that are also object pronouns before a verb ("E dove lo ritiro?", "je la récupère", "puis-je
@@ -297,7 +329,7 @@ export const GENERIC_SUBJECT_WORDS: readonly string[] = [
   "comune", "comuni", "comunale", "comunali", "servizio", "servizi", "municipale", "municipio", "cittadino", "cittadini", "pubblico", "pubblica",
   "pubblici", "pubbliche", "settore", "area", "service", "services", "city", "council", "municipal", "public", "town", "servicio", "servicios",
   "ayuntamiento", "publico", "mairie", "commune", "communal", "communale", "publique", "gemeinde", "stadt", "dienst", "dienste", "servico",
-  "servicos", "camara",
+  "servicos", "camara", "citizen", "citizens", "ciudadano", "ciudadanos", "citoyen", "citoyens", "burger", "cidadao", "cidadaos",
 ];
 
 /**
@@ -311,7 +343,7 @@ export const GROUP_WORDS: readonly string[] = [
   "famiglie", "famiglia", "figli", "figlio", "figlia", "figlie", "bambini", "bambino", "bambina", "bambine", "minori", "minore", "minorenni",
   "giovani", "giovane", "ragazzi", "ragazzo", "ragazza", "ragazze", "lavoratori", "lavoratore", "disoccupati", "disoccupato", "genitori",
   "genitore", "neonati", "nonni", "over", "numerose", "numerosa", "numerosi", "monoparentali", "monogenitoriali",
-  "pensioners", "pensioner", "seniors", "senior", "elderly", "retirees", "retired", "students", "student", "foreigners", "foreigner",
+  "pensioners", "pensioner", "seniors", "senior", "elderly", "retirees", "retired", "students", "student", "foreigners", "foreigner", "foreign",
   "residents", "resident", "nonresidents", "disabled", "families", "family", "children", "child", "kids", "minors", "minor", "young", "youth",
   "workers", "unemployed", "parents", "parent",
   "jubilados", "jubilado", "pensionistas", "pensionista", "mayores", "ancianos", "estudiantes", "estudiante", "extranjeros", "extranjero",
@@ -319,7 +351,7 @@ export const GROUP_WORDS: readonly string[] = [
   "desempleados", "padres",
   "retraites", "retraite", "etudiants", "etudiant", "etrangers", "etranger", "handicapes", "familles", "enfants",
   "enfant", "mineurs", "jeunes", "travailleurs", "chomeurs",
-  "rentner", "rentnerin", "senioren", "studenten", "studierende", "auslander", "einwohner", "bewohner", "behinderte", "familien", "familie",
+  "rentner", "rentnerin", "senioren", "studenten", "studierende", "auslander", "auslandische", "auslandischen", "auslandischer", "einwohner", "bewohner", "behinderte", "familien", "familie",
   "kinder", "minderjahrige", "jugendliche", "arbeitnehmer", "arbeitslose", "eltern",
   "aposentados", "aposentado", "idosos", "estudantes", "estrangeiros", "deficientes", "filhos", "criancas", "jovens",
   "trabalhadores", "desempregados",
