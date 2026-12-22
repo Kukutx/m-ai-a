@@ -19,3 +19,9 @@
   the answer already on its way had gone out.
 
 ## Per i clienti
+
+### Correzioni
+
+- **La copia di sicurezza notturna funziona anche con un database più recente.** Sui server installati in proprio che
+  tengono i dati in un PostgreSQL 17 o successivo separato, la copia di ogni notte non riusciva: ora usa da sola gli
+  strumenti della versione giusta. Se un'impostazione dell'indirizzo del database la impedisce, il registro dice quale.
