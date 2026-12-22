@@ -118,7 +118,8 @@ export async function widgets(main) {
                     w.paused ? pausedLine(w) : null,
                   ),
                   h("td", { dir: "auto", "data-label": tx("Assistant"), text: assistantsList.find((a) => a.id === w.assistantId)?.name ?? w.assistantId }),
-                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? address(w.allowedOrigins.join(", ")) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
+                  // Each address whole, the line breaking between them; only one longer than the column breaks inside (form.css).
+                  h("td", { class: "small", "data-label": tx("Allowed websites") }, w.allowedOrigins.length ? h("span", { class: "origins" }, w.allowedOrigins.flatMap((o, i) => (i ? [", ", address(o)] : [address(o)]))) : h("span", { class: "badge bad", text: tx("none (blocked everywhere)") })),
                   widgetActions(w),
                 ),
               ),
@@ -157,7 +158,9 @@ async function backToToggle(id) {
  * in the widget's form, where Resume points to its fields rather than to Edit and the button always shows its word.
  */
 function pauseButton(w, done, addTexts = null, inForm = false) {
-  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, props));
+  // In a row, the toggle is as wide as the longer of its two words (form.css [data-twin]), so the actions of every row
+  // stand in line whether the widget is paused or not.
+  const button = (glyph, text, props) => (inForm ? h("button", { class: "btn", type: "button", ...props, text }) : rowAction(glyph, text, { ...props, "data-twin": text === tx("Pause") ? tx("Resume") : tx("Pause") }));
   if (w.paused) {
     return button("play", tx("Resume"), {
       // One toggle: Resume and Pause take each other's place, and the focus (see backToToggle and pauseBox).
@@ -1571,7 +1574,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     tick(
       f.keep,
       tx("Visitors can keep a conversation on their device"),
-      tx("Visitors can keep a conversation after closing the browser. Leave it off on public computers."),
+      tx("Visitors can keep a conversation after closing the browser. Where computers are shared, turn on \"Ask when the chat is closed\" too: each person decides."),
       tx("Meanwhile anyone using the same browser can open it. Not offered to signed-in visitors. The server keeps conversations for the retention period in Settings either way."),
     ),
     narrow(keepDaysField),
@@ -1587,7 +1590,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+      tx("On a shared computer, No deletes the conversation from this device, as Delete conversation does; Yes keeps it for the days above. The server keeps it for the retention period in Settings either way. Not asked while a person is waited for or answers, nor to signed-in visitors. With a request left for the team it is asked also before an answer, and No then deletes nothing: the reply comes into the conversation. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
     askTexts,
@@ -2091,7 +2094,7 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
     {
       key: "privacy",
       label: tx("Privacy and features"),
-      intro: tx("How conversations are kept and what visitors can send. What you turn on here, remember to write in your privacy notice."),
+      intro: tx("How conversations are kept and what visitors can send. Remember to state in your privacy notice what you turn on here."),
       content: [
         group(
           tx("Conversation"),
@@ -2111,7 +2114,7 @@ function widgetSections(f, w, { look, texts, signIn, accessField, fontField, fon
         group(
           tx("Features"),
           tx("Off until you turn them on."),
-          tick(f.voice, tx("Voice input"), tx("Uses the browser's speech recognition."), tx("Chrome and Edge send the audio to their vendor's speech service; Safari may process it on the device.")),
+          tick(f.voice, tx("Voice input"), tx("Chrome and Edge send the audio to their maker to recognize it."), tx("It uses the browser's speech recognition; Safari may process it on the device.")),
           tick(f.attachments, tx("Attachments"), tx("PDF, Word, text files and screenshots."), tx("Files work with any model; images need a model that supports them (AI models).")),
           tick(
             f.attachmentsToPerson,

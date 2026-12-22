@@ -1,5 +1,6 @@
 import { allowed, isOwner, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
+import { nameList } from "../lib/words.js";
 import { accessLabel, api, ApiError, busy, busySubmit, confirmAction, currentPage, deleteItem, errorNotice, errorText, fmtDate, fmtDuration, fmtNumber, goneUnseen, guardUnsaved, h, hashParam, helpToggle, headRow, lines, markField, modal, namesSelect, notice, opener, ownerNote, phoneExample, readItem, safely, savedMeanwhile, showError, helpLine, typeName, ask, rowAction, unmarkField } from "../lib/ui.js";
 import { clock, toast } from "../lib/saving.js";
 import { showReadinessIfOpen } from "../lib/readiness.js";
@@ -538,7 +539,7 @@ function assistantForm(a, sources, models, actionList, mcpList, done, playbookLi
     ? previewPane(() => {
         const draft = collect();
         return { ...(a ? { assistantId: a.id } : {}), draft: { ...draft, name: draft.name || tx("New assistant") } };
-      })
+      }, (err) => offered.said(err))
     : null;
   // The categories follow the console's form pattern (lib/form.js, docs/console-form-pattern.md): what most assistants
   // set first, the settings most never change under «Advanced settings» at a category's end, closed; one short line under
@@ -874,7 +875,8 @@ function suggestionsShown(v, a, show) {
  */
 const answerBody = async (text) => answerNode(text, await loadMarkdown());
 
-function previewPane(config) {
+/** `refusal(err)`: words of the form for a refusal it knows (a deleted group), else null. */
+function previewPane(config, refusal = null) {
   let history = [];
   // Bumped by "Start over", so an answer still on its way does not bring the cleared turns back.
   let generation = 0;
@@ -937,7 +939,7 @@ function previewPane(config) {
       if (!r.guardrail) history = [...history, { role: "user", content: question }, { role: "assistant", content: (r.answer || "…").slice(0, 8000) }].slice(-20);
     } catch (err) {
       if (started !== generation) return;
-      pending.replaceChildren(h("div", { class: "who", text: tx("Assistant") }), notice(errorText(err), true));
+      pending.replaceChildren(h("div", { class: "who", text: tx("Assistant") }), notice(refusal?.(err) ?? errorText(err), true));
     } finally {
       askButton.disabled = false;
       input.focus();
@@ -1021,12 +1023,12 @@ const offerWords = (label = me?.teams?.label) =>
     ? {
         title: tx("Offices to choose from"),
         more: tx("Applies to the widget, the channels and the office the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any office."),
-        lost: tx("A chosen office no longer exists: reload the page and choose again."),
+        gone: [(n) => tx("The office “{0}” was deleted. Untick it and save again.", n), (n) => tx("These offices were deleted: {0}. Untick them and save again.", n), () => tx("An office ticked here was deleted meanwhile. Untick it and save again.")],
       }
     : {
         title: tx("Groups to choose from"),
         more: tx("Applies to the widget, the channels and the group the assistant suggests. Requests already open stay where they are, and an operator can transfer them to any group."),
-        lost: tx("A chosen group no longer exists: reload the page and choose again."),
+        gone: [(n) => tx("The group “{0}” was deleted. Untick it and save again.", n), (n) => tx("These groups were deleted: {0}. Untick them and save again.", n), () => tx("A group ticked here was deleted meanwhile. Untick it and save again.")],
       };
 
 /**
@@ -1071,6 +1073,16 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
   };
   for (const c of [all, only, confirm, ...boxes]) c.addEventListener("change", sync);
   sync();
+  // A group ticked here that someone deleted meanwhile (unknown_team, its id in details[].missing): named as when the form
+  // opened, and the person unticks it here and saves again, as the other lists say (ui.js GONE); nothing to reload.
+  const lost = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds.")) && x.reason === "unknown_team";
+  const goneSaid = (err) => {
+    if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return null;
+    const ids = [...new Set(err.details.filter(lost).flatMap((x) => (Array.isArray(x.missing) ? x.missing : [])))];
+    const names = ids.map((id) => groups.find((t) => t.id === id)?.name ?? id);
+    if (!names.length) return words.gone[2]();
+    return names.length === 1 ? words.gone[0](names[0]) : words.gone[1](nameList(names, LANG, (n) => tx("“{0}”", n)));
+  };
   return {
     el,
     /** The part of the handoff body: the choice made, the saved one while hidden, nothing for an older server. */
@@ -1084,14 +1096,16 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
      * this field's own words, marked under its ticks, with the other faults the server found.
      */
     notice: (err, form) => {
-      const lost = (x) => typeof x?.path === "string" && (x.path === "handoff.teamIds" || x.path.startsWith("handoff.teamIds.")) && x.reason === "unknown_team";
-      if (!(err instanceof ApiError) || !Array.isArray(err.details) || !err.details.some(lost)) return errorNotice(err, form);
+      const said = goneSaid(err);
+      if (!said) return errorNotice(err, form);
       const rest = err.details.filter((x) => !lost(x));
       const others = rest.length ? errorNotice(Object.assign(new ApiError(err.status, { error: { code: err.code, message: err.message } }), { details: rest }), form) : null;
       if (!rest.length) for (const el of form.querySelectorAll("[data-error-id]")) unmarkField(el);
-      markField(only, words.lost, picks);
-      return [notice(words.lost, true), others].filter(Boolean);
+      markField(only, said, picks);
+      return [notice(said, true), others].filter(Boolean);
     },
+    /** The same words for a refusal elsewhere (the test chat), or null when it is not about a deleted group. */
+    said: (err) => goneSaid(err),
   };
 }
 

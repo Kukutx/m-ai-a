@@ -213,3 +213,12 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
 /* What Save answers in the editors' footer (lib/sections.js answerRoom), as formActions' answer in other dialogs: its own
    line, at most about a third of the dialog, then it scrolls; the field it speaks of stays in sight above it. */
 .sf-foot>.form-answer{flex:1 1 100%;min-width:0;max-height:calc(33dvh - 2rem);overflow:auto;overflow-wrap:anywhere}
+/* Widgets list: each allowed address keeps together and the line breaks between them; one longer than its column still
+   breaks inside it (lib/ui.js address). The row's Pause or Resume is as wide as the longer of the two words where they
+   show (from 90rem, look.css), so every row's actions stand in line: the other word lies under it, unseen and unread. */
+.origins>.addr{display:inline-block;max-width:100%}
+@media (min-width:90rem){
+  .btn.row-act[data-twin]{display:inline-grid;justify-items:center}
+  .btn.row-act[data-twin]::before{content:attr(data-twin) / "";grid-area:1/1;visibility:hidden}
+  .btn.row-act[data-twin]>.row-act-name{grid-area:1/1}
+}

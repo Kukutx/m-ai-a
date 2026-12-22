@@ -536,6 +536,9 @@ test("the assistant editor: the server's quote floor named, the time zone from a
     const floor = dialog.locator('select[name="style.quotesMinRelevance"]');
     await expect(floor.locator('option[value=""]')).toHaveText("Server setting");
     await expect(floor).toHaveAccessibleDescription(/^The server's setting, now Lenient: if it changes, this assistant follows it\./);
+    // In Knowledge, under «Advanced settings», folded while it is the server's setting.
+    await openCategory(page, "Knowledge");
+    await dialog.locator("summary:visible", { hasText: "Advanced settings" }).click();
     await floor.selectOption("0.5");
     await expect(floor).toHaveAccessibleDescription(/^How closely a passage must match the question to be quoted\./);
     const zone = dialog.locator('[name="style.timeZone"]');
@@ -679,8 +682,10 @@ test("the widget's privacy choices say what they do and remind once of the priva
   const dialog = page.locator("dialog[open]");
   await tabOf(dialog, "Privacy e funzioni").click();
   const privacy = dialog.locator(".sf-panel:visible");
-  await expect(privacy.locator(".sf-head")).toContainText("Quello che attivi qui, ricordati di scriverlo nell'informativa privacy.");
-  await expect(privacy.getByText("ricordati di scriverlo nell'informativa", { exact: false })).toHaveCount(1);
+  await expect(privacy.locator(".sf-head")).toContainText("Ricordati di indicare nell'informativa privacy quello che attivi qui.");
+  await expect(privacy.getByText("Ricordati di indicare nell'informativa", { exact: false })).toHaveCount(1);
+  // The one fact of voice input that the privacy notice needs is in sight, not only behind «?».
+  await expect(privacy.getByText("Chrome ed Edge inviano l'audio al loro produttore per riconoscerlo.", { exact: true })).toBeVisible();
   await expect(privacy.getByText("Il visitatore può inviare file all'operatore che segue la conversazione.", { exact: true })).toBeVisible();
   await expect(privacy.getByText("Quando nessuno risponde, il visitatore può lasciare un recapito e un messaggio.", { exact: true })).toBeVisible();
   const said = await privacy.evaluate((p) => p.textContent);
@@ -871,7 +876,21 @@ test("the groups an assistant offers: shown with groups and the confirmation, se
     await save();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].handoff.teamIds).toEqual(["team_e2e_1"]);
-    await expect(dialog.locator(".notice.error", { hasText: "Un ufficio scelto non esiste più: ricarica la pagina e scegli di nuovo." })).toBeVisible();
+    // Named as the form knows it, to untick here and save again, as the other lists say; nothing to reload.
+    const gone = "L'ufficio «Tributi» è stato eliminato. Togli la spunta e salva di nuovo.";
+    await expect(dialog.locator(".notice.error", { hasText: gone })).toBeVisible();
+    // The test chat says the same, not that a value is not valid.
+    await dialog.page().route("**/v1/admin/assistants/preview", (route) =>
+      route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Invalid request", details: [{ path: "draft.handoff.teamIds", message: "no such group", code: "custom", reason: "unknown_team", missing: ["team_e2e_1"] }] } } }),
+    );
+    const peek = dialog.getByRole("button", { name: "Prova", exact: true });
+    if (await peek.isVisible()) await peek.click();
+    const question = dialog.getByPlaceholder("Fai una domanda…");
+    await question.fill("Orari dell'anagrafe?");
+    await question.press("Enter");
+    await expect(dialog.locator(".pv-log .notice", { hasText: gone })).toBeVisible();
+    await dialog.page().unroute("**/v1/admin/assistants/preview");
+    if (await peek.isVisible()) await page.keyboard.press("Escape");
 
     // Shown again; none ticked says where requests go, and sends an empty list; «Tutti» sends null.
     await confirm.check();
@@ -1003,4 +1022,55 @@ test("a new assistant offers no change note", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "New assistant" });
   await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: /note/i })).toHaveCount(0);
+});
+
+// The Widgets list: each allowed address keeps together, the line breaking between addresses (not after «http://»);
+// where the actions are words, Pause and Resume are as wide as each other, so Edit and Embed stand in line in every row.
+test("the widgets list keeps each address whole and its rows' actions in line, paused or not", async ({ page, request }) => {
+  const stamp = Date.now() % 100000;
+  const origins = ["http://localhost:20580", "http://localhost:3000", "http://localhost:5173", "http://localhost:8080"];
+  const assistantId = (await anyAssistant(request)).id;
+  const running = await made(request, "widgets", { assistantId, name: `Indirizzi e2e ${stamp}`, allowedOrigins: origins });
+  const paused = await made(request, "widgets", { assistantId, name: `Sospeso e2e ${stamp}`, allowedOrigins: origins });
+  try {
+    expect((await request.post(`/v1/admin/widgets/${paused.id}/pause`, { headers: auth(), data: { mode: "hide" } })).ok()).toBe(true);
+    await signIn(page, { lang: "it" });
+    for (const [width, height] of [
+      [312, 675],
+      [1366, 768],
+      [1920, 1080],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await openPage(page, "widgets");
+      const cell = page.locator(`tr[data-widget="${running.id}"] td[data-label]`).filter({ hasText: "localhost:3000" });
+      // Every address on one line: the tops of its characters' boxes are the same.
+      const split = await cell.evaluate((td, list) => {
+        const text = td.textContent;
+        const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+        return list.filter((o) => {
+          const at = text.indexOf(o);
+          const range = document.createRange();
+          let seen = 0;
+          for (const n of nodes) {
+            const len = n.textContent.length;
+            if (seen <= at && at < seen + len) range.setStart(n, at - seen);
+            if (seen < at + o.length && at + o.length <= seen + len) range.setEnd(n, at + o.length - seen);
+            seen += len;
+          }
+          return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 1;
+        });
+      }, origins);
+      expect(split, `${width} px`).toEqual([]);
+      if (width >= 1440) {
+        const lefts = (id) => page.locator(`tr[data-widget="${id}"] td.row .row-act`).evaluateAll((bs) => bs.slice(0, 3).map((b) => Math.round(b.getBoundingClientRect().left)));
+        await expect(page.locator(`tr[data-widget="${paused.id}"]`).getByRole("button", { name: "Riprendi", exact: true })).toBeVisible();
+        expect(await lefts(paused.id), `${width} px`).toEqual(await lefts(running.id));
+      }
+    }
+  } finally {
+    await removed(request, `widgets/${running.id}`);
+    await removed(request, `widgets/${paused.id}`);
+  }
 });
