@@ -282,7 +282,7 @@ test("eight languages at Extra large: the menu stays inside the chat and scrolls
   }
 });
 
-test("console: the reading aids follow the style chosen until changed there, and are saved as ticked", async ({ page, request }) => {
+test("console: the reading aids follow the style chosen until changed there; only a changed one is saved", async ({ page, request }) => {
   const w = await italianAssistant(request, undefined);
   try {
     await signIn(page);
@@ -316,7 +316,10 @@ test("console: the reading aids follow the style chosen until changed there, and
     const readiness = page.getByRole("dialog", { name: /^Readiness of / });
     if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    expect((await w.call("GET", `/widgets/${w.widget.id}`)).features).toMatchObject({ largerText: true, readAloud: false });
+    // The untouched one stays unsaved, so on the site it keeps following the style the page shows (data-preset).
+    const features = (await w.call("GET", `/widgets/${w.widget.id}`)).features;
+    expect(features).not.toHaveProperty("largerText");
+    expect(features.readAloud).toBe(false);
   } finally {
     await w.remove();
   }

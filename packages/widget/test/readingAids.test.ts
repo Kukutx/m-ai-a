@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/app.js";
 import { deviceVoice, parts, spokenText, start, stopReading } from "../src/access.js";
+import { fromMessage } from "../src/chat/model.js";
 import { STRINGS } from "../src/i18n/index.js";
 import { languageFile } from "./language-files.js";
 
@@ -20,7 +21,7 @@ const json = (body: unknown, status = 200) =>
 function sse(text: string, lang?: string): Response {
   const events: [string, Json][] = [
     ["message.started", { messageId: "msg_a" }],
-    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD }, lang }],
+    ["message.completed", { message: { id: "msg_a", conversationId: "conv_1", role: "assistant", content: text, citations: [], status: "complete", feedback: null, createdAt: OLD, ...(lang ? { lang } : {}) } }],
     ["run.completed", { usage: null }],
   ];
   const body = events.map(([type, data], i) => `id: ${i + 1}\nevent: ${type}\ndata: ${JSON.stringify({ seq: i + 1, runId: "run_1", ts: OLD, type, data })}\n\n`).join("");
@@ -236,6 +237,31 @@ describe("larger text", () => {
     }
   });
 
+  it("the menu fits under the header again when the window changes size while it is open", async () => {
+    server({ ...BOTH, readAloud: false });
+    const w = mount();
+    w.handle.open();
+    await until(() => sizeItems(w).length);
+    const panel = w.$(".ga-panel")!;
+    const menu = w.$("#ga-menu")!;
+    let bottom = 600;
+    vi.spyOn(panel, "getBoundingClientRect").mockImplementation(() => ({ top: 0, bottom }) as DOMRect);
+    vi.spyOn(menu, "getBoundingClientRect").mockImplementation(() => ({ top: 60, bottom: 400 }) as DOMRect);
+    menuBtn(w).click();
+    expect(menu.hidden).toBe(false);
+    expect(menu.style.maxHeight).toBe("532px");
+    // Rotated or zoomed: less room.
+    bottom = 300;
+    window.dispatchEvent(new Event("resize"));
+    expect(menu.style.maxHeight).toBe("232px");
+    // Closed: no longer followed.
+    menuBtn(w).click();
+    expect(menu.hidden).toBe(true);
+    bottom = 500;
+    window.dispatchEvent(new Event("resize"));
+    expect(menu.style.maxHeight).toBe("232px");
+  });
+
   it("not saved: offered with the institutional style in use, the embed's or else the saved one", async () => {
     const cases: [Json, Json, boolean][] = [
       [{ preset: "institutional" }, {}, true],
@@ -384,6 +410,29 @@ describe("answers read aloud", () => {
     expect(recognizing).toBe(1);
     expect(tts.synth.cancels).toBeGreaterThan(before);
     expect(speakBtn(again).getAttribute("aria-label")).toBe(IT.readAloud);
+  });
+
+  it("stops when the visitor sends another question", async () => {
+    const tts = speech([ITALIAN]);
+    server(BOTH);
+    const w = mount();
+    w.handle.open();
+    await ask(w);
+    await until(() => speakBtn(w));
+    speakBtn(w).click();
+    expect(speakBtn(w).getAttribute("aria-label")).toBe(IT.stopReading);
+    const before = tts.synth.cancels;
+    const input = w.$<HTMLTextAreaElement>("textarea")!;
+    input.value = "E il sabato?";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-send")!.click();
+    expect(tts.synth.cancels).toBeGreaterThan(before);
+  });
+
+  it("an answer loaded again with its conversation keeps the language it is written in", () => {
+    const m = { id: "msg_b", conversationId: "conv_1", role: "assistant", content: "Opening hours", citations: [], status: "complete", feedback: null, createdAt: OLD } as const;
+    expect(fromMessage({ ...m, lang: "en" }).lang).toBe("en");
+    expect(fromMessage(m).lang).toBeUndefined();
   });
 
   it("no button while the device has no voice for the language; it shows once the browser lists one", async () => {

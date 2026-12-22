@@ -47,7 +47,19 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode } from "../i18n/messages.js";
+import {
+  answerLanguage,
+  handoffForeign,
+  handoffMessage,
+  languageOf,
+  localizedDefault,
+  messages,
+  ownVersion,
+  statedLanguage,
+  textLanguage,
+  visitorLanguage,
+  type FailureCode,
+} from "../i18n/messages.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -174,6 +186,16 @@ const CHANGED_MEANWHILE =
   "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
+/**
+ * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
+ * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
+ * (no model asked); none for quotes from the sources, which stay in the sources' language.
+ */
+export function answerTextLanguage(mode: "quotes" | "model" | null, question: string, language: string, ...locales: (string | null | undefined)[]): string | null {
+  if (mode === "quotes") return null;
+  return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
+}
+
 export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
   return messages(answerLanguage(question ?? "", locale, defaultLocale)).failed.executor_lost;
 }
@@ -636,7 +658,7 @@ export class RunExecutor {
         const answer = toMessage(await finishMessage(sql, job.tenantId, assistantMsg.id, "", [], "complete", null, offer.proposal && { ...offer.proposal, only: true }));
         answered = true;
         // No model was asked (answerMode null): the client's start screen stays as it is.
-        await send("message.completed", { message: answer, answerMode: null, lang: language });
+        await send("message.completed", { message: answer, answerMode: null });
         stopHeartbeat();
         this.finishTimings(job, timings, builtin, firstTokenMs, started);
         // Only the summary written for the team, if any, used tokens (none for an offer). A request for a person is no
@@ -1069,14 +1091,15 @@ export class RunExecutor {
         searched: used.searched,
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
       });
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
-      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
-      await send("message.completed", { message: answer, answerMode, lang: language });
+      const lang = answerTextLanguage(answerMode, job.userMessage.content, language, job.context?.locale, job.locale);
+      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
+      answered = true;
+      const answer = toMessage(finished);
+      await send("message.completed", { message: answer, answerMode });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
       if (a.follow_ups && !refused && !handedOff && !offer.proposal && !guardrail && !(await widgetPausedNow(sql, job.tenantId, job.widgetId))) {

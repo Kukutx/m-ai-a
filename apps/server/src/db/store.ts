@@ -382,6 +382,8 @@ export interface MessageRow {
   answer_mode?: AnswerMode | null;
   /** The message offers the visitor a person (the yes/no card; handoff_proposals, 057, read with proposalMark). */
   handoff_proposed?: boolean | null;
+  /** The language the answer is written in (1.0.55, 106); null for quotes, replies by a person and older rows. */
+  lang?: string | null;
   created_at: Date;
 }
 
@@ -653,6 +655,7 @@ export const toMessage = (r: MessageRow): Message => ({
   ...(r.role === "assistant" && r.answer_mode ? { mode: r.answer_mode } : {}),
   ...(r.role === "assistant" && r.handoff_proposed ? { handoffProposed: true as const } : {}),
   ...(r.role === "assistant" && r.run_id ? { runId: r.run_id } : {}),
+  ...(r.role === "assistant" && r.lang ? { lang: r.lang } : {}),
   createdAt: iso(r.created_at),
 });
 
@@ -1285,6 +1288,8 @@ export async function finishMessage(
    * written when the offer is made, by recordProposal).
    */
   proposal: { reason: string | null; only: boolean } | null = null,
+  /** The language the answer is written in (Message.lang), null when it has none of its own. */
+  lang: string | null = null,
 ): Promise<MessageRow> {
   const rows = await sql<MessageRow[]>`
     WITH offer AS (
@@ -1293,7 +1298,7 @@ export async function finishMessage(
       WHERE ${proposal !== null} AND tenant_id = ${tenantId} AND id = ${id}
       ON CONFLICT (message_id) DO UPDATE SET reason = EXCLUDED.reason, offer_only = EXCLUDED.offer_only
       RETURNING message_id)
-    UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}
+    UPDATE messages SET content = ${content}, citations = ${sql.json(citations as never)}, status = ${status}, answer_mode = ${mode}, lang = ${lang}
     WHERE tenant_id = ${tenantId} AND id = ${id}
     RETURNING *, EXISTS (SELECT 1 FROM offer) OR EXISTS (SELECT 1 FROM handoff_proposals p WHERE p.message_id = messages.id) AS handoff_proposed`;
   return rows[0]!;

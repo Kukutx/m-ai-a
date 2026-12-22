@@ -490,6 +490,13 @@ export const Message = z.object({
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
    */
   runId: Id.optional(),
+  /**
+   * The language an assistant answer is written in (1.0.55), stored with it: the language the model was asked to write
+   * in, or the server's own texts' language for an answer of the server's texts. A client reads the answer aloud with a
+   * voice of that language and marks it so for screen readers. Absent on an answer of quotes from the sources (they are
+   * in the sources' language), on replies by a person, on older answers and from older servers.
+   */
+  lang: z.string().optional(),
   createdAt: Timestamp,
 });
 export type Message = z.infer<typeof Message>;
@@ -830,11 +837,6 @@ export const RunEvent = z.discriminatedUnion("type", [
        * handed over at once). A client's start screen follows it; null changes nothing. Absent on older servers.
        */
       answerMode: z.enum(["quotes", "model"]).nullable().optional(),
-      /**
-       * The language the server took the question to be in, and wrote its own texts of this answer in (1.0.55): a client
-       * reads the answer aloud with a voice of that language and marks it so for screen readers. Absent on older servers.
-       */
-      lang: z.string().optional(),
     }),
   }),
   z.object({

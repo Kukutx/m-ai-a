@@ -52,7 +52,7 @@ export interface ViewMessage {
   tools: ToolChip[];
   confirm: { runId: string; callId: string; title: string; input: Record<string, unknown>; busy: boolean } | null;
   handoff: Handoff | null;
-  /** The language of an answer, as the server took the question (message.completed, 1.0.55); absent: the panel's. */
+  /** The language an answer is written in, as the server stored it (Message.lang, 1.0.55); absent: the panel's. */
   lang?: string | undefined;
   /** Name of the person on the team who wrote this message (null = the AI assistant). */
   author?: string | null;
@@ -188,6 +188,7 @@ export function fromMessage(m: Message): ViewMessage {
     createdAt: m.createdAt,
     runId: m.status === "streaming" ? ((m as Message & Extra).runId ?? null) : null,
     quotes: quotesOnly(m),
+    ...(m.lang ? { lang: m.lang } : {}),
     // Past until the conversation's state says it is still open (Human.offers).
     ...(m.handoffProposed ? { proposal: { open: false } } : {}),
   });

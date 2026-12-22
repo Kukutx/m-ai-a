@@ -9,16 +9,28 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createConversation, createTenant, finishMessage, insertAdminKey, insertMessage, listMessages, toMessage } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { answerTextLanguage } from "../src/runs/executor.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://www.example.org";
+const RUSSIAN = "Какие документы нужны для паспорта?";
 
+describe("an answer's language (read aloud with its voice)", () => {
+  it("the language the model was asked to write in, the question's own beyond the server's texts; none for quotes", () => {
+    expect(answerTextLanguage("model", RUSSIAN, "it", "it")).toBe("ru");
+    expect(answerTextLanguage("model", "Quali documenti servono per il passaporto?", "it", "it")).toBe("it");
+    // Quotes from the sources are in the sources' language, whatever the question's.
+    expect(answerTextLanguage("quotes", RUSSIAN, "it", "it")).toBeNull();
+    // The server's own texts: their language.
+    expect(answerTextLanguage(null, RUSSIAN, "it", "it")).toBe("it");
+  });
+});
 
 describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
   let sql: Sql;
@@ -26,6 +38,7 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
   let app: ReturnType<typeof createApp>;
   let adminKey: string;
   let assistantId: string;
+  let tenantId: string;
 
   const req = (method: string, path: string, body?: unknown, token?: string) =>
     app.request(path, {
@@ -60,7 +73,7 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     const models = new ModelRegistry({ deployments: [], aliases: { standard: [] } });
     s = createServices(cfg, { sql, log: createLogger((process.env.TEST_LOG ?? "silent") as "silent"), models });
     app = createApp(s);
-    const tenantId = await createTenant(sql, "Reading");
+    tenantId = await createTenant(sql, "Reading");
     const k = generateAdminKey();
     await insertAdminKey(sql, tenantId, "ci", k.hash, k.prefix);
     adminKey = k.key;
@@ -98,6 +111,19 @@ describe.skipIf(!DB)("reading aids: the widget settings (postgres)", () => {
     const saved = await admin("PATCH", `/widgets/${plain.id}`, { features: { ...plain.features, largerText: false, readAloud: true } }, 200);
     expect(saved.features).toMatchObject({ largerText: false, readAloud: true });
     expect(await publicFeatures(plain.id)).toMatchObject({ largerText: false, readAloud: true });
+  });
+
+  it("an answer's language is stored with it and comes back with the conversation's messages", async () => {
+    const w = await widget({ preset: "default" });
+    const conv = await createConversation(sql, { tenantId, widgetId: w.id, subjectId: "anon:reader", assistantId, subjectKind: "anonymous" }, "Passaporto");
+    const answer = async (lang: string | null) => {
+      const m = await insertMessage(sql, { tenantId, conversationId: conv.id, role: "assistant", content: "", status: "streaming" });
+      return toMessage(await finishMessage(sql, tenantId, m.id, "Паспорт и фото.", [], "complete", null, null, lang));
+    };
+    expect((await answer("ru")).lang).toBe("ru");
+    expect(await answer(null)).not.toHaveProperty("lang");
+    const again = (await listMessages(sql, tenantId, conv.id, 10, null)).map(toMessage);
+    expect(again.map((m) => m.lang)).toEqual(["ru", undefined]);
   });
 
   it("refuses a value that is not true or false, marked where it is", async () => {

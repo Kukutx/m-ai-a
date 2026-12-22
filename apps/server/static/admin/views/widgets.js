@@ -1343,13 +1343,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     largerText: h("input", { type: "checkbox", checked: w?.features.largerText ?? w?.theme.preset === "institutional" }),
     readAloud: h("input", { type: "checkbox", checked: w?.features.readAloud ?? w?.theme.preset === "institutional" }),
   };
-  // Not saved yet and not changed here: they follow the style chosen in this window.
+  // Not saved yet and not changed here: they follow the style chosen in this window, and a save leaves them unsaved, so
+  // on the site they keep following the style it shows (its data-preset, else this one).
+  const aidChanged = { largerText: false, readAloud: false };
   for (const k of ["largerText", "readAloud"]) {
     if (w?.features[k] !== undefined) continue;
-    let changed = false;
-    f[k].addEventListener("change", () => (changed = true));
-    f.preset.addEventListener("change", () => changed || (f[k].checked = f.preset.value === "institutional"));
+    f[k].addEventListener("change", () => (aidChanged[k] = true));
+    f.preset.addEventListener("change", () => aidChanged[k] || (f[k].checked = f.preset.value === "institutional"));
   }
+  const aidValue = (k) => (w?.features[k] !== undefined || aidChanged[k] ? f[k].checked : undefined);
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
   f.assistantId.value = w?.assistantId ?? assistantsList[0]?.id;
@@ -1580,8 +1582,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
-            largerText: f.largerText.checked,
-            readAloud: f.readAloud.checked,
+            largerText: aidValue("largerText"),
+            readAloud: aidValue("readAloud"),
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;

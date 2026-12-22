@@ -328,6 +328,7 @@ class App {
       this.chat.human.unfollow();
       window.removeEventListener("popstate", this.onPopState);
       window.removeEventListener("storage", this.onStorage);
+      window.removeEventListener("resize", this.fitMenu);
       document.removeEventListener("visibilitychange", this.onVisibility);
       // A widget started again (the React package) leaves none of these behind.
       this.mediaDark?.removeEventListener?.("change", this.onDark);
@@ -1152,16 +1153,25 @@ class App {
     const items = this.menuItems();
     if (!items.length) return;
     this.menu.hidden = false;
-    // Within the panel: what does not fit under the header scrolls (the panel cuts off what overflows it).
-    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
-    this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
+    this.fitMenu();
+    // Again when the window changes size (rotated, zoomed, resized) while it is open.
+    window.addEventListener("resize", this.fitMenu);
     this.menuBtn.setAttribute("aria-expanded", "true");
     this.syncLatest();
     items[last ? items.length - 1 : 0]!.focus();
   }
 
+  /** Within the panel: what does not fit under the header scrolls (the panel cuts off what overflows it). */
+  private fitMenu = () => {
+    if (this.menu.hidden) return;
+    this.menu.style.maxHeight = "";
+    const room = this.panel.getBoundingClientRect().bottom - this.menu.getBoundingClientRect().top - 8;
+    this.menu.style.maxHeight = room > 0 ? `${room}px` : "";
+  };
+
   private closeMenu(focusButton: boolean) {
     if (!this.built || this.menu.hidden) return;
+    window.removeEventListener("resize", this.fitMenu);
     this.menu.hidden = true;
     this.menuBtn.setAttribute("aria-expanded", "false");
     this.syncLatest();
