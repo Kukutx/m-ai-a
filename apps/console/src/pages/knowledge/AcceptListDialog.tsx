@@ -12,6 +12,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { intoView } from "../../inView";
 import { listWords } from "../../knowledge/syncWords";
 import { api, ApiError } from "../../session/api";
 import { useQueryKey } from "../../session/session";
@@ -131,11 +132,15 @@ export function AcceptListDialog({ source: s, onClose, onCloseAutoFocus }: { sou
               <p>{w.why()}</p>
               <p className="text-muted-foreground">{w.exactly()}</p>
               {changedNote ? (
-                <p role="status" className="font-medium">
+                <p ref={intoView} role="status" className="font-medium">
                   {t("The list changed meanwhile: your acceptance was not sent. Check the new one.")}
                 </p>
               ) : null}
-              {error ? <ErrorNotice error={error} /> : null}
+              {error ? (
+                <div ref={intoView}>
+                  <ErrorNotice error={error} />
+                </div>
+              ) : null}
             </div>
             <DialogFooter>
               <Button ref={cancel} variant="outline" onClick={finish}>
