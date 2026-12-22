@@ -11,6 +11,7 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, ChevronDown, CircleCheck, Circle } from "lucide-react";
+import { EmailText } from "../shell/EmailText";
 import { TechnicalDetails } from "../shell/ErrorNotice";
 import { lastTry, signInWords } from "./errors";
 import { LockIcon, MailIcon, OrganizationIcon, OtherWaysIcon } from "./icons";
@@ -158,18 +159,14 @@ export function initials(email: string): string {
 /** Whose account the step is for, after the password, its address whole, with a way to another one while the sign-in goes on. */
 export function AccountChip({ email, onChange }: { email: string; onChange?: () => void }) {
   const { t } = useI18n();
-  const at = Math.max(0, email.lastIndexOf("@"));
   return (
     <div className="signin-account border">
       <Avatar className="size-9" aria-hidden="true">
         <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
       </Avatar>
       <div>
-        {/* An address longer than the line goes on under it from its "@". */}
         <strong dir="auto" className="font-semibold text-heading">
-          {email.slice(0, at)}
-          <wbr />
-          {email.slice(at)}
+          <EmailText email={email} />
         </strong>
         <span className="text-muted-foreground">{t("Password correct")}</span>
         {onChange ? (

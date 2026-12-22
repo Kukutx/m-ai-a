@@ -832,8 +832,8 @@ test.describe("the board without half of it empty", () => {
 test.describe("the provider's pages on a phone, text at 200 %", () => {
   test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], textScale: 2, locale: "it-IT" });
 
-  // The lists of customers and of operators are DataTable's, with a test of their own.
-  for (const [name, path, heading] of PAGES.filter(([p]) => !["customers-list", "operators"].includes(p)))
+  // The list of customers is DataTable's, with a test of its own.
+  for (const [name, path, heading] of PAGES.filter(([p]) => p !== "customers-list"))
     test(`${name}: nothing is wider than the screen`, async ({ page }) => {
       await asOperator(page);
       await signIn(page, "/console/");

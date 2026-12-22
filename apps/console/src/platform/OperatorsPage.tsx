@@ -13,6 +13,7 @@ import { UserCog } from "lucide-react";
 import { api } from "../session/api";
 import { useQueryKey } from "../session/session";
 import { DataTable, type Column } from "../shell/DataTable";
+import { EmailText } from "../shell/EmailText";
 import { LoadError } from "../shell/ErrorNotice";
 import { Section } from "../shell/Section";
 import { PlatformHeading } from "./PlatformHeading";
@@ -75,8 +76,12 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       head: t("Operator"),
       cell: (o) => (
         <div className="flex min-w-0 flex-col">
-          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? o.email}</span>
-          {o.name ? <span className="text-sm wrap-anywhere text-muted-foreground">{o.email}</span> : null}
+          <span className={`font-medium ${o.name ? "break-words" : "wrap-anywhere"}`}>{o.name ?? <EmailText email={o.email} />}</span>
+          {o.name ? (
+            <span className="text-sm wrap-anywhere text-muted-foreground">
+              <EmailText email={o.email} />
+            </span>
+          ) : null}
         </div>
       ),
     },
@@ -86,12 +91,12 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       stack: true,
       cell: (o) =>
         o.secondFactors.length ? (
-          <Badge variant="success">
+          <Badge wrap variant="success">
             <BadgeDot />
             {o.secondFactors.map((f) => (f === "passkey" ? t("Passkey") : t("Authenticator app"))).join(", ")}
           </Badge>
         ) : (
-          <Badge variant="attention">
+          <Badge wrap variant="attention">
             <BadgeDot />
             {t("Not set up")}
           </Badge>
@@ -107,11 +112,11 @@ function OperatorTable({ rows }: { rows: readonly PlatformOperator[] }) {
       stack: true,
       cell: (o) =>
         o.disabled ? (
-          <Badge variant="neutral">{t("Disabled")}</Badge>
+          <Badge wrap variant="neutral">{t("Disabled")}</Badge>
         ) : o.lastLoginAt ? (
           <span title={fullTime(lang, o.lastLoginAt)}>{ago(lang, o.lastLoginAt)}</span>
         ) : (
-          <Badge variant="warning">{t("Invitation pending")}</Badge>
+          <Badge wrap variant="warning">{t("Invitation pending")}</Badge>
         ),
     },
   ];
