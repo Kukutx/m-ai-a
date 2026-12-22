@@ -50,6 +50,7 @@ import { securityRoutes } from "./routes/security.js";
 import { channelRoutes } from "./routes/channels.js";
 import { CONSOLE_SESSION_PATHS, consoleSessionGate, consoleSessionRoutes } from "./routes/consoleSession.js";
 import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
+import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
@@ -328,6 +329,8 @@ export function createApp(s: Services): Hono<AppEnv> {
       if (!serveFonts || !/^[\w.-]+\.(?:woff2|css)$/.test(rel)) return c.notFound();
       return (await serveFonts(c, rel)) ?? c.notFound();
     });
+    // A picture on another site in the widget editor's preview, in a frame of its own (previewPicture.ts).
+    app.get(PREVIEW_PICTURE_PATH, previewPicture);
     // The frame's stylesheet, the same file the new console builds in.
     const frameCss = resolveFrameCss();
     if (!frameCss) s.log.warn("the frame stylesheet of @m-ai-a/tokens was not found (/admin/frame.css answers 404)");

@@ -28,6 +28,7 @@ const WRITES: Record<string, string> = {
 /** The GETs not reached with data here, with why. Each is checked to answer an error, and fails once it does not. */
 const UNREACHED: Record<string, string> = {
   "GET /auth/brand/logo": "no sign-in logo is set here (consoleBrand.test.ts): it reads the logo",
+  "GET /admin/preview-picture": "answers only as a frame of the console's own page (Sec-Fetch-Dest and Sec-Fetch-Site, not sent here) and reads no database (previewPicture.test.ts)",
   "GET /v1/admin/me/support-session": "a support session's own banner: a person gets 404 (supportAccess.test.ts reads it inside one)",
   "GET /auth/frame/{slot}": "no frame picture is set here (consoleFrame.test.ts): it reads the picture",
 };
