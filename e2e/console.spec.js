@@ -1943,10 +1943,11 @@ test("shows the readiness check on Embed and after a save, and records a confirm
     await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
     const after = page.locator("dialog[open]");
     await expect(after.locator(".top h2")).toHaveText("Readiness check");
-    await expect(after.locator(".top .dlg-sub")).toHaveText(name);
+    // Saved with the name touchName changed.
+    await expect(after.locator(".top .dlg-sub")).toHaveText(`${name} ·`);
     await after.locator('[data-check="allowed_websites"]').getByRole("link", { name: "Open Widgets" }).click();
     await expect(page.locator("dialog[open] .top h2")).toHaveText("Edit widget");
-    await expect(page.locator("dialog[open] .top .dlg-sub")).toHaveText(name);
+    await expect(page.locator("dialog[open] .top .dlg-sub")).toHaveText(`${name} ·`);
     await page.locator("dialog[open]").getByRole("button", { name: "Close" }).first().click();
 
     // Saving the assistant: the same open items are not shown again; something new missing is.

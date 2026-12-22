@@ -648,7 +648,11 @@ schedule. No downtime, no lost sessions:
    ask the people who sign in with a password to make new ones in **My
    account** (**Make new recovery codes**) before you remove it.
 4. After the longest session lifetime (`SESSION_TTL_SECONDS`, 12 hours by
-   default), remove `SECRET_KEY_PREVIOUS` and redeploy.
+   default), remove `SECRET_KEY_PREVIOUS` and redeploy. The audit log names
+   an erased visitor or user by a hash keyed with `SECRET_KEY`: once the
+   former key is removed, erasures recorded before the rotation are found by
+   action and date, no longer by the person's id (`?targetId=`). Look up the
+   ones you still need to show before removing it.
 
 Single sign-on attempts in progress during the switch (a few minutes) may
 need to be retried, and held sign-in attempts start over (they are keyed with

@@ -12,7 +12,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, linkVisitor, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { auditSubjectKey, subjectRef } from "../src/lib/audit.js";
@@ -21,7 +21,8 @@ import { createLogger } from "../src/lib/log.js";
 import { purgeExpired } from "../src/lib/retention.js";
 import { registerTracing } from "../src/lib/telemetry.js";
 import { ModelRegistry } from "../src/models/registry.js";
-import type { ChatChunk, ChatModel } from "../src/models/types.js";
+import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
+import { HANDOFF_TOOL } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
 import { ANSWERS_MIN_VISITORS, mostUsedAnswers } from "../src/suggestions/answersUsed.js";
 
@@ -40,8 +41,11 @@ class Eye implements ChatModel {
   available() {
     return true;
   }
-  async *stream(): AsyncIterable<ChatChunk> {
-    yield { type: "text", text: "ok" };
+  async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
+    // Asked to hand over "due volte": two calls of the hand-over tool in one step.
+    if (req.tools?.some((t) => t.name === HANDOFF_TOOL) && /due volte/.test(req.question ?? "") && req.messages.at(-1)?.role !== "tool") {
+      for (const id of ["call-1", "call-2"]) yield { type: "tool_call", call: { id, name: HANDOFF_TOOL, input: { reason: "wants a person" } } };
+    } else yield { type: "text", text: "ok" };
     yield { type: "usage", inputTokens: 1, outputTokens: 1 };
   }
 }
@@ -117,6 +121,8 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
       TRUST_PROXY: "true",
       RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET: "4",
       HANDOFFS_PER_HOUR_IP: "2",
+      // A visitor asks more than ten times a minute in one test.
+      RATE_LIMIT_RUNS_PER_MINUTE: "100",
       MESSAGES_PER_MINUTE_IP: "2",
       UPLOAD_BYTES_PER_DAY_IP: String(PNG.length * 2),
     });
@@ -169,6 +175,66 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     const c = await conversation(v.token, ip);
     expect((await json(req("POST", `/v1/conversations/${c}/handoff/contact`, { token: v.token, ip, body: { email: "nome@example.org" } }), 429)).error.code).toBe("rate_limited");
     await json(ask(address()), 200);
+  });
+
+  describe("the assistant's own requests for a person, not asked first", () => {
+    let site: string;
+    beforeAll(async () => {
+      const own = (await admin("POST", "/assistants", { name: "At once", followUps: false, queryRewrite: false, handoff: { enabled: true, message: "Una persona ti scriverà qui.", url: null, label: null, confirm: false } }, 201)).id as string;
+      site = (await admin("POST", "/widgets", { assistantId: own, name: "At once", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
+    });
+    /** Asks in a conversation (a new id and conversation at `from` unless `at` is given): the events of the run. */
+    const ask = async (from: string, at?: { v: { token: string }; c: string }, content = "Voglio parlare con una persona") => {
+      const v = at?.v ?? (await visitor(from, { widget: site }));
+      const c = at?.c ?? (await conversation(v.token, from));
+      const run = (await json(req("POST", `/v1/conversations/${c}/runs`, { token: v.token, ip: from, body: { content } }), 202)).run.id as string;
+      const text = await (await req("GET", `/v1/runs/${run}/events`, { token: v.token, ip: from })).text();
+      return { v, c, events: text.split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7).trim()) };
+    };
+    const button = async (v: { token: string }, ip: string) => req("POST", `/v1/conversations/${await conversation(v.token, ip)}/handoff`, { token: v.token, ip, body: {} });
+
+    it("count against the person button's limits per address; one already waiting is reminded, past them too", async () => {
+      const ip = address();
+      const first = await ask(ip);
+      expect(first.events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      // Past the limit of the address: offered a person instead, whose «Sì» meets the same limit.
+      const third = await ask(ip);
+      expect(third.events).not.toContain("handoff.requested");
+      expect(third.events).toContain("handoff.proposed");
+      expect((await json(button(third.v, ip), 429)).error.code).toBe("rate_limited");
+      // Already waiting: only reminded (a reminder is no new request), and not offered a person.
+      const again = await ask(ip, first);
+      expect(again.events).toContain("handoff.requested");
+      expect(again.events).not.toContain("handoff.proposed");
+      expect((await ask(address())).events).toContain("handoff.requested");
+    });
+
+    it("count against the person button's limit per visitor, 10 an hour, from any address", async () => {
+      const v = await visitor(address(), { widget: site });
+      for (let i = 0; i < 10; i++) expect((await ask(address(), { v, c: await conversation(v.token, address()) })).events, String(i)).toContain("handoff.requested");
+      const eleventh = await ask(address(), { v, c: await conversation(v.token, address()) });
+      expect(eleventh.events).not.toContain("handoff.requested");
+      expect(eleventh.events).toContain("handoff.proposed");
+      expect((await json(button(v, address()), 429)).error.code).toBe("rate_limited");
+    });
+
+    it("one answer past the address's limit counts once against the visitor's own: their next nine requests go through", async () => {
+      const ip = address();
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      // Refused by the address after counting one of the visitor's 10: decided once for the answer, not per call.
+      const v = await visitor(ip, { widget: site });
+      expect((await ask(ip, { v, c: await conversation(v.token, ip) }, "Passatemi a una persona, due volte")).events).toContain("handoff.proposed");
+      for (let i = 0; i < 9; i++) expect((await ask(address(), { v, c: await conversation(v.token, address()) })).events, String(i)).toContain("handoff.requested");
+    });
+
+    it("one answer that hands over twice uses one of the address's requests", async () => {
+      const ip = address();
+      expect((await ask(ip, undefined, "Passatemi a una persona, due volte")).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.proposed");
+    });
   });
 
   it("messages to a person per widget and address: a new id does not start them afresh", async () => {
@@ -234,6 +300,92 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     const five = await visitor(address(), { previousSession: `${one.token.slice(0, -4)}${one.token.endsWith("AAAA") ? "BBBB" : "AAAA"}` });
     await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: one.anonymousId, previousSession: one.token } }), 201);
     for (const v of [four, five, one]) expect(await rootOf(v.subjectId), v.subjectId).toBeNull();
+    // Nor an id the visitor ended (Delete, or No to keeping it): what they gave up is not carried on.
+    const declined = await visitor(address());
+    const declinedIn = await conversation(declined.token, address());
+    const end = async (anonymousId: string, conversationId: string) =>
+      (
+        await app.request("/v1/sessions/end", {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": address() },
+          body: JSON.stringify({ widgetId, anonymousId, conversationId }),
+        })
+      ).status;
+    expect(await end(declined.anonymousId, declinedIn)).toBe(204);
+    const after = await visitor(address(), { previousSession: declined.token });
+    expect(await rootOf(after.subjectId)).toBeNull();
+    // Nor one ended after the next id was linked to it: the link goes, and no id made later is linked to it.
+    const early = await visitor(address());
+    const earlyIn = await conversation(early.token, address());
+    const next = await visitor(address(), { previousSession: early.token });
+    expect(await rootOf(next.subjectId)).toBe(early.subjectId);
+    expect(await end(early.anonymousId, earlyIn)).toBe(204);
+    expect(await rootOf(next.subjectId)).toBeNull();
+    const later = await visitor(address(), { previousSession: next.token });
+    expect(await rootOf(later.subjectId)).toBe(next.subjectId);
+    // An id ended after it was linked loses its own link too.
+    const follower = await visitor(address(), { previousSession: next.token });
+    const followerIn = await conversation(follower.token, address());
+    expect(await rootOf(follower.subjectId)).toBe(next.subjectId);
+    expect(await end(follower.anonymousId, followerIn)).toBe(204);
+    expect(await rootOf(follower.subjectId)).toBeNull();
+    // An id already ended is not linked, whatever checked it before.
+    const own = (subjectId: string) => ({ tenantId, widgetId, subjectId });
+    const gone = await visitor(address());
+    await revokeIdentity(sql, own(gone.subjectId), await conversation(gone.token, address()));
+    await linkVisitor(sql, own(gone.subjectId), next.subjectId);
+    expect(await rootOf(gone.subjectId)).toBeNull();
+    // A root that moves while a link waits for its locks, and ends meanwhile: the link is read again under the new
+    // root's lock and goes to the id it names, never to the ended one.
+    const first = await visitor(address());
+    const firstIn = await conversation(first.token, address());
+    const waiting = await visitor(address());
+    const middle = await visitor(address());
+    const lock = (subjectId: string) => `owner:${tenantId}:${widgetId}:${subjectId}`;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let releaseHold!: () => void;
+    const hold = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lock(waiting.subjectId)}, 0))`;
+      await new Promise<void>((r) => (releaseHold = r));
+    });
+    await sleep(300);
+    const link = linkVisitor(sql, own(waiting.subjectId), middle.subjectId);
+    await sleep(300);
+    await linkVisitor(sql, own(middle.subjectId), first.subjectId);
+    expect(await rootOf(middle.subjectId)).toBe(first.subjectId);
+    let releaseEnd!: () => void;
+    const ending = sql.begin(async (tx) => {
+      await revokeIdentity(tx as never, own(first.subjectId), firstIn);
+      await new Promise<void>((r) => (releaseEnd = r));
+    });
+    await sleep(300);
+    releaseHold();
+    await hold;
+    await Promise.race([link, sleep(1000)]);
+    releaseEnd();
+    await ending;
+    await link;
+    expect(await rootOf(middle.subjectId)).toBeNull();
+    expect(await rootOf(waiting.subjectId)).toBe(middle.subjectId);
+    // The id itself ending at the same moment: the link waits for that end, then sees it.
+    const racing = await visitor(address());
+    const racingIn = await conversation(racing.token, address());
+    let releaseRace!: () => void;
+    const endingRace = sql.begin(async (tx) => {
+      await revokeIdentity(tx as never, own(racing.subjectId), racingIn);
+      await new Promise<void>((r) => (releaseRace = r));
+    });
+    await sleep(300);
+    const racingLink = linkVisitor(sql, own(racing.subjectId), next.subjectId);
+    await Promise.race([racingLink, sleep(500)]);
+    releaseRace();
+    await endingRace;
+    await racingLink;
+    expect(await rootOf(racing.subjectId)).toBeNull();
+    // Nor through an id past its days: a link to it stays (counted once already), none is made through it.
+    await sql`INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until) VALUES (${tenantId}, ${widgetId}, ${next.subjectId}, ${newId("conv")}, now() - interval '1 day')`;
+    const past = await visitor(address(), { previousSession: later.token });
+    expect(await rootOf(past.subjectId)).toBeNull();
     // A link holds once made: a later session of the id naming another before it changes nothing.
     await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: two.anonymousId, previousSession: four.token } }), 201);
     expect(await rootOf(two.subjectId)).toBe(one.subjectId);
@@ -302,5 +454,22 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     expect(elsewhere.items).toEqual([]);
     // The same id in another organisation has another name.
     expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
+
+    // After a rotation of SECRET_KEY, still found by the id while the former key is in SECRET_KEY_PREVIOUS.
+    const rotated = async (previous: string, by = "targetId") => {
+      const cfg = loadConfig({ SECRET_KEY: `${SECRET}-rotated`, SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+      const s2 = createServices(cfg, { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) });
+      try {
+        const r = await createApp(s2).request(`/v1/admin/audit-log?${by}=${encodeURIComponent(v.subjectId)}`, { headers: { authorization: `Bearer ${adminKey}` } });
+        expect(r.status).toBe(200);
+        return ((await r.json()) as { items: { action: string }[] }).items.map((e) => e.action).sort();
+      } finally {
+        await s2.executor.shutdown(1000);
+      }
+    };
+    expect(await rotated(SECRET)).toEqual(["memories.erase", "subjects.erase"]);
+    expect(await rotated(SECRET, "q")).toEqual(["memories.erase", "subjects.erase"]);
+    expect(await rotated("")).toEqual([]);
+    expect(await rotated("", "q")).toEqual([]);
   });
 });

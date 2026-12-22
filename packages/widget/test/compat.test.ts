@@ -11,6 +11,18 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSy
 type Found = { name: string; line: number; since: string; kind: string; key: string };
 /** As build.mjs checks it: through esbuild for the supported browsers, minified. */
 const shipped = (code: string) => transformSync(code, { target: TARGETS, minify: true, format: "esm" }).code;
+/**
+ * A sample's findings as build.mjs checks the bundles and as the source test checks the sources (as written: minifying
+ * folds `if (!c) return a; return b` into `c ? b : a`, so only this form reaches the early-exit rule).
+ */
+const both = (code: string) => {
+  const bundle = shipped(code);
+  const source = transformSync(code, { target: "esnext", format: "esm" }).code;
+  return [
+    { form: bundle, found: newerApis(bundle) as Found[] },
+    { form: source, found: newerApis(source, { ecmaVersion: "latest" }) as Found[] },
+  ];
+};
 /** Reading every source file takes seconds on a busy machine (the first test also loads ESLint). */
 const ALL_SOURCES = 60_000;
 
@@ -66,10 +78,31 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "/(?<y>a)|(?<y>b)/.test(s)",
       'new RegExp("(?i:a)b").test(s)',
       'new RegExp("(?<y>a)|(?<y>b)").test(s)',
+      // A check of something else, or the wrong way round, guards nothing: another receiver's field of the same name,
+      // a check that the built-in is missing, an early exit when it is there.
+      "return o.at && xs.at(-1)",
+      "return o.at ? xs.at(-1) : null",
+      'return typeof o.at === "string" ? xs.at(-1) : null',
+      'return typeof structuredClone !== "function" ? structuredClone(v) : v',
+      "if (xs.findLast) return 1; return xs.findLast(Boolean)",
+      "if (xs.findLast) return null; const y = xs.findLast(Boolean); for (const z of y) s(z)",
+      "return xs.at || xs.at(-1)",
+      "return xs.at === undefined ? xs.at(-1) : 0",
+      // A check of the same name on another owner, or of another name.
+      'return typeof o.structuredClone === "function" ? structuredClone(v) : v',
+      'return typeof k === "function" ? structuredClone(v) : v',
+      '"timeout" in o ? AbortSignal.timeout(5) : 0',
+      "return o.timeout ? AbortSignal.timeout(5) : 0",
+      // A missing built-in is undefined, not null: a strict comparison with null checks nothing.
+      "return xs.at !== null && xs.at(-1)",
+      "return xs.at === null ? null : xs.at(-1)",
+      // A function declaration is hoisted: it may run before an early exit written above it.
+      "const r = g(); if (!xs.at) return null; function g() { return xs.at(-1); } return r",
     ];
     for (const sample of samples) {
-      const code = shipped(`export const f = (xs, o, k, v, s, d, f) => {\n${sample};\n};`);
-      expect(newerApis(code).length, `${sample} → ${code}`).toBeGreaterThan(0);
+      for (const { form, found } of both(`export const f = (xs, o, k, v, s, d, f) => {\n${sample};\n};`)) {
+        expect(found.length, `${sample} → ${form}`).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -93,8 +126,7 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       "/a/d.exec(s)",
     ];
     for (const sample of samples) {
-      const code = shipped(`export const f = (xs, o, k, v, s, a, b, options) => {\n${sample};\n};`);
-      expect(newerApis(code), `${sample} → ${code}`).toEqual([]);
+      for (const { form, found } of both(`export const f = (xs, o, k, v, s, a, b, options) => {\n${sample};\n};`)) expect(found, `${sample} → ${form}`).toEqual([]);
     }
   });
 
@@ -107,10 +139,18 @@ describe("only what the supported browsers have (Chrome 90, Firefox 90, Safari 1
       'if (typeof AbortSignal.timeout !== "function") return fetch(s); return fetch(s, { signal: AbortSignal.timeout(5) })',
       'if (!("at" in Array.prototype)) return xs[xs.length - 1]; return xs.at(-1)',
       'return typeof TextDecoderStream === "function" ? xs.pipeThrough(new TextDecoderStream()) : read(xs)',
+      // The same receiver checked, also the other way round, and a check on the prototype.
+      "return xs.at ? xs.at(-1) : xs[xs.length - 1]",
+      "if (!xs.findLast) return null; return xs.findLast(Boolean)",
+      "if (!xs.findLast) return null; const y = xs.findLast(Boolean); for (const z of y) s(z)",
+      'if (typeof structuredClone === "undefined") return v; return structuredClone(v)',
+      "return Array.prototype.at && xs.at(-1)",
+      // Compared with what a missing one equals: undefined, or null loosely.
+      "return xs.at == null ? null : xs.at(-1)",
+      "return xs.at !== undefined && xs.at(-1)",
     ];
     for (const sample of samples) {
-      const code = shipped(`export const f = (xs, o, k, v, s, read) => {\n${sample};\n};`);
-      expect(newerApis(code), `${sample} → ${code}`).toEqual([]);
+      for (const { form, found } of both(`export const f = (xs, o, k, v, s, read) => {\n${sample};\n};`)) expect(found, `${sample} → ${form}`).toEqual([]);
     }
     // The check alone guards: the same call elsewhere is still found.
     expect(newerApis(shipped('export const f = (o, k) => { if (typeof structuredClone === "function") log(); return structuredClone(o); };')).length).toBe(1);
@@ -174,7 +214,7 @@ describe("eslint-plugin-compat on the same browsers (1.0.55)", () => {
   });
 
   it("an API used only after checking for it passes once listed in CHECKED; the others are still found", () => {
-    expect(CHECKED).toEqual(["BroadcastChannel", "navigator.locks"]);
+    expect(CHECKED).toEqual(["BroadcastChannel", "navigator.locks", "ClipboardItem"]);
     const code = shipped("if (typeof BroadcastChannel === 'function') new BroadcastChannel('a'); navigator.locks?.request('a', f); new TextDecoderStream()");
     expect((unsupportedApis(code) as Lacking[]).map((f) => f.name)).toEqual([expect.stringMatching(/^TextDecoderStream /)]);
   });

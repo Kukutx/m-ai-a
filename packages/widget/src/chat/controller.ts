@@ -5,7 +5,7 @@
 import type { ClientToolDef, Conversation, PageContext, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { ApiError, needsSignIn, pause, privacyAckVersion, type Client } from "../client.js";
 import { last } from "../compat.js";
-import { errorText, maskedData, uploadCode, uploadErrorText } from "../format.js";
+import { errorText, firstSentence, maskedData, uploadCode, uploadErrorText } from "../format.js";
 import type { Strings } from "../i18n/types.js";
 import { plainText } from "../markdown.js";
 import { QUESTION_MAX_CHARS, type MountContext, type PageContextInput } from "../shared.js";
@@ -114,6 +114,8 @@ export interface ChatDeps {
 const PREVIOUS_RUN_WAIT_MS = 7 * 60_000;
 /** How often an answer this page cannot follow is checked. */
 const POLL_MS = 3000;
+/** How long an answer may show no words before screen readers hear that it is being prepared. */
+export const THINKING_SAID_MS = 1500;
 /** Notices kept per conversation, and conversations kept. */
 const NOTES_PER_CONVERSATION = 20;
 const NOTES_CONVERSATIONS = 5;
@@ -233,6 +235,7 @@ export class ChatController {
       () => {
         this.following = !!this.running?.runId;
         if (this.following) this.disconnect();
+        this.storedAtHide = this.d.client.get("conversation");
         this.away();
       },
       on,
@@ -242,9 +245,17 @@ export class ChatController {
       (e) => {
         if (!(e as PageTransitionEvent).persisted) return;
         this.back();
-        const id = this.following && this.conversationId;
+        const id = this.conversationId;
+        if (this.following && id) void this.load(id);
+        // Not following: the conversation may have gone on on another page of the site meanwhile (E13). What a reload would
+        // show, when this page shows one and sends nothing: the one stored for the site now (the view stays as it is), or
+        // the start screen when its own, stored as the page was left, was deleted or left for a new one there.
+        else if (id && this.messages.length && !this.held && !this.running && !this.sendWaiting && !this.creating) {
+          const stored = this.d.client.get("conversation");
+          if (stored) void this.load(stored, () => this.d.view.inChat());
+          else if (this.storedAtHide === id) this.reset(false);
+        }
         this.following = false;
-        if (id) void this.load(id);
       },
       on,
     );
@@ -283,6 +294,9 @@ export class ChatController {
   reread() {
     if (!this.running && !this.messages.length && !this.held) this.conversationId = this.d.client.get("conversation");
   }
+
+  /** The conversation stored for the site when this page was last put away (pagehide): null with storage blocked. */
+  private storedAtHide: string | null = null;
 
   /** The conversation put out of sight by putAside(), until the visitor chooses: its id. */
   private held: string | null = null;
@@ -705,6 +719,11 @@ export class ChatController {
     const left = () => this.resets !== gen;
     view.follow();
     view.busy();
+    // Still no words after a moment: screen readers hear once that the answer is on its way (the list is not read out
+    // while it changes; the answer is, once complete). Not while a step waits for the visitor: its card says it.
+    const waitSaid = setTimeout(() => {
+      if (!left() && this.running === run && vm.status === "streaming" && !vm.content && !vm.confirm) view.announce(vm.phase === "queued" ? this.d.env.t.waitingPrevious : this.d.env.t.thinking);
+    }, THINKING_SAID_MS);
 
     try {
       await this.d.ready();
@@ -870,6 +889,7 @@ export class ChatController {
         ...(err instanceof ApiError && err.requestId ? { requestId: err.requestId } : {}),
       });
     } finally {
+      clearTimeout(waitSaid);
       run.open = false;
       end();
       if (run.cancelTimer) clearTimeout(run.cancelTimer);
@@ -1160,7 +1180,8 @@ export class ChatController {
     if (!replay) {
       if (mode) this.d.env.answers = mode;
       // No text (e.g. only a request for a person): its notice is read out on its own. An open offer's question follows.
-      const said = vm.content ? `${this.d.env.t.answerReady}. ${plainText(maskedData(this.d.env.t, vm.content))}` : "";
+      // Its first sentence only (XC-21): the whole answer stays in the conversation, to be read at the visitor's pace.
+      const said = vm.content ? `${this.d.env.t.answerReady}. ${firstSentence(plainText(maskedData(this.d.env.t, vm.content)))}` : "";
       const ask = vm.proposal?.open ? cardTexts(this.d.env, vm.proposal.texts)?.question : "";
       if (said || ask) this.d.view.announce([said, ask].filter(Boolean).join(" "));
       this.emitMessage({ conversationId: this.conversationId, messageId: vm.id, content: vm.content, citations: vm.citations });

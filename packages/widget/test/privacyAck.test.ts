@@ -426,9 +426,12 @@ describe("acknowledgement of the privacy notice", () => {
     await until(() => w.$(".ga-ack") && shown(w));
     expect([...w.root.querySelectorAll<HTMLAnchorElement>(".ga-ack a")].map((a) => a.href)).toEqual([NOTICE, "https://www.example.org/terms"]);
     expect(w.$(".ga-ack-btn")!.textContent).toBe("I have read");
-    // Its icon last, after the hidden "(opens in a new tab)": nothing of the link can wrap after the icon (Firefox).
+    // Its icon last, after the hidden "(opens in a new tab)": nothing of the link can wrap after the icon (Firefox); the
+    // last word, the hidden words and the icon are held in one span that does not wrap (XC-16).
     const terms = w.root.querySelectorAll(".ga-ack a")[1]!;
-    expect([...terms.childNodes].map((n) => (n as Element).tagName?.toLowerCase() ?? "text")).toEqual(["text", "span", "svg"]);
+    const end = terms.querySelector(".ga-link-end")!;
+    expect(terms.lastChild).toBe(end);
+    expect([...end.childNodes].map((n) => (n as Element).tagName?.toLowerCase() ?? "text")).toEqual(["text", "span", "svg"]);
     expect(terms.querySelector(".ga-sr")!.textContent).toBe(" (opens in a new tab)");
   });
 

@@ -128,11 +128,12 @@ function randomId(): string {
 /**
  * Kept for one identity (the one `who` names): dropped when another one uses this browser. "lang": the language chosen in
  * the menu; "shown": the conversations History lists in a tab that took up a kept one (see Client.listed); "asked": the
- * conversations asked about keeping at a close (see Client.keepAsk); "previous": in this tab only (see Client.previous).
+ * conversations asked about keeping at a close (see Client.keepAsk); "previous": in this tab only (see Client.previous);
+ * "helped": the id and conversation a request for a person was followed under in this tab (see Client.ownsOne).
  */
-const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous", "aside"];
+const OWN = ["conversation", "handoff", "notices", "offers", "privacyAck", "lang", "shown", "active", "hidden", "asked", "previous", "aside", "helped"];
 /** Kept in this tab only, whatever the storage setting. */
-const TAB_ONLY = ["previous"];
+const TAB_ONLY = ["previous", "helped"];
 
 const DAY = 86_400_000;
 /** Days a kept conversation stays when the config does not say (the server's KEEP_DAYS_DEFAULT), and at most. */
@@ -239,8 +240,6 @@ export class Client {
   private store = storage("local");
   /** The widget is for signed-in users only (from the config): no anonymous session is ever asked for. */
   private signedInOnly = false;
-  /** The anonymous id a request for a person was followed under in this page (ownPerConversation). */
-  private helpedId: string | null = null;
   /** Resolves when identify() comes, or after IDENTIFY_GRACE_MS (see startSession). */
   private grace: Promise<void> | null = null;
   private identified = () => {};
@@ -356,7 +355,7 @@ export class Client {
     // A conversation in use here: the one an open left is offered no more (see previous).
     if (name === "conversation" && value) this.set("previous", null);
     // A request for a person followed under this id: the id stays for the next conversation (ownPerConversation).
-    if (name === "handoff" && value) this.helpedId = this.get("anon");
+    if (name === "handoff" && value) this.set("helped", JSON.stringify({ ...this.note(value), a: this.get("anon") }));
     // A tab that took up a kept conversation lists the ones used in it too (see listed).
     const shown = name === "conversation" && value ? this.shown() : null;
     if (shown && !shown.includes(value!)) this.set("shown", JSON.stringify([...shown, value]));
@@ -536,23 +535,35 @@ export class Client {
   forget(id: string): { gone: boolean; ended: Promise<boolean> | null } {
     this.hiddenHere.add(id);
     const a = this.get("anon");
-    const ending = this.isolated && !!a && this.ownsOne();
+    const ending = this.isolated && !!a && this.ownsOne(id);
     this.unkeep(id);
     if (!ending) this.hide(id);
     if (!ending && this.hiddenIds().includes(id) && !this.keptIds().includes(id)) return { gone: true, ended: null };
     if (this.keptIds().includes(id)) this.set("kept", null, "local");
     this.newVisitor();
+    // The next id's start names no session of the one given up (see prior).
+    this.prior = undefined;
     const gone = !this.keptIds().includes(id) && this.get("anon") === null && this.get("session") === null && this.get("who") === null;
     return { gone, ended: ending ? this.endIdentity(id, a!) : null };
   }
 
   /**
-   * This tab's id reaches its one conversation only: not an id a request for a person was followed under in this tab,
-   * also one New conversation stopped following (its conversation stays reachable, and the next one shares the id),
-   * unless the id is closed to the conversation kept with it, which it alone reaches.
+   * This tab's id reaches conversation `id` only (none: a new one): not when a request for a person was followed under
+   * the id in this tab, also after a page load or New conversation, for another conversation (that one stays reachable
+   * and the next shares the id), unless the id is closed to the conversation kept with it, which it alone reaches.
    */
-  private ownsOne(): boolean {
-    return !(this.get("handoff") !== null || (!!this.helpedId && this.helpedId === this.get("anon"))) || this.holdsKept();
+  private ownsOne(id?: string): boolean {
+    const h = this.note(this.get("helped") ?? this.get("handoff"));
+    return !(h && (h.a ?? this.get("anon")) === this.get("anon") && h.c !== id) || this.holdsKept();
+  }
+
+  /** A stored request for a person (`c`: its conversation; `a`: the id it was followed under), or null. */
+  private note(v: string | null): { c?: string; a?: string | null } | null {
+    try {
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

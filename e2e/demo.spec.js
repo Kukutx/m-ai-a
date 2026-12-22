@@ -30,7 +30,7 @@ test("the demo page and its widget work under the page's own policy", async ({ p
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });
 
-test("one widget's page speaks the language its chat shows, with that language's questions; one without them gives way to one with them (1.0.55)", async ({ page, request }) => {
+test("one widget's page speaks the language its chat shows, with that language's questions (1.0.55)", async ({ page, request }) => {
   const town = await answeringAssistant(request);
   try {
     // An English widget: its own questions, not the page's.
@@ -54,6 +54,26 @@ test("one widget's page speaks the language its chat shows, with that language's
     await expect(page.getByRole("button", { name: "Assistente virtuale" })).toBeVisible();
     await expect(page.locator("#ask button")).toHaveCount(0);
   } finally {
+    await town.remove(request);
+  }
+});
+
+test("one widget's page takes the browser's language as its chat does, also when only another language has questions (1.0.55)", async ({ browser, request }) => {
+  const town = await answeringAssistant(request);
+  // An Italian browser; the fixture's checks are for its own page.
+  const context = await browser.newContext({ locale: "it-IT" });
+  try {
+    // English main texts with questions, an Italian version without: page and chat in Italian, with no questions, as
+    // the chat on a site would be; never an English page because only English has questions.
+    const widget = await town.widget(request, {}, { texts: { it: { subtitle: "Aiuto" } } });
+    const page = await context.newPage();
+    await page.goto(`/demo?widget=${widget.id}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "it");
+    await expect(page.locator("#headline")).toHaveText("Una pagina di prova con l’assistente inserito");
+    await expect(page.getByRole("button", { name: "Assistente virtuale" })).toBeVisible();
+    await expect(page.locator("#ask button")).toHaveCount(0);
+  } finally {
+    await context.close();
     await town.remove(request);
   }
 });

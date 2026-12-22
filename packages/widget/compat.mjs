@@ -178,31 +178,84 @@ const RULE = {
         (["IfStatement", "ConditionalExpression", "WhileStatement", "DoWhileStatement", "ForStatement"].includes(p.type) && p.test === n)
       );
     };
-    const nameOf = (n) => (n.type === "ChainExpression" ? nameOf(n.expression) : n.type === "Identifier" ? n.name : n.type === "MemberExpression" ? keyOf(n) : null);
-    /** Whether the condition `n` checks for `name` (`typeof X`, `"m" in O`, `O.m` as a check). */
-    const checks = (n, name) => {
-      if (!n || typeof n.type !== "string") return false;
-      if (n.type === "UnaryExpression" && n.operator === "typeof" && nameOf(n.argument) === name) return true;
-      if (n.type === "BinaryExpression" && n.operator === "in" && staticString(n.left) === name) return true;
-      if (n.type === "MemberExpression" && keyOf(n) === name && isCheck(n)) return true;
-      return (context.sourceCode.visitorKeys[n.type] ?? []).some((k) => [].concat(n[k]).some((c) => checks(c, name)));
+    const strip = (n) => (n.type === "ChainExpression" ? n.expression : n);
+    /** What a missing built-in compares equal to: `undefined` (also `void 0`), and `null` only with `==` and `!=`. */
+    const missing = (n, loose) => (loose && n.type === "Literal" && n.value === null) || (n.type === "Identifier" && n.name === "undefined") || (n.type === "UnaryExpression" && n.operator === "void");
+    /**
+     * What a check for this use looks like: `O.m` or `"m" in O` on the same receiver as the use (as the code writes it;
+     * minifying keeps one name for one value in an expression), or on a prototype, for a method; the full name (owner and
+     * member, or the global) for a static or a global. `atom.typed(n)`: what `typeof n` may check.
+     */
+    const atomFor = (node, kind, key) => {
+      const name = key.split(".").pop();
+      const text = (n) => context.sourceCode.getText(n);
+      const receiver = kind === "method" && node.type === "MemberExpression" ? text(node.object) : null;
+      const owns = (o) => {
+        if (kind === "method") return (receiver !== null && text(o) === receiver) || !!pathOf(o)?.endsWith(".prototype");
+        const path = pathOf(o);
+        return path !== null && (path ? `${path}.${name}` : name) === key;
+      };
+      const member = (n) => n.type === "MemberExpression" && keyOf(n) === name && owns(n.object);
+      const atom = (n) => member(n) || (n.type === "BinaryExpression" && n.operator === "in" && staticString(n.left) === name && owns(n.right));
+      atom.typed = (n) => member(strip(n)) || (kind === "global" && n.type === "Identifier" && pathOf(n) === key);
+      return atom;
+    };
+    /** Whether `t` being true means the checked thing is there (1), missing (-1), or neither is sure (0). */
+    const polarity = (t, atom) => {
+      t = strip(t);
+      if (atom(t)) return 1;
+      if (t.type === "UnaryExpression") return t.operator === "!" ? -polarity(t.argument, atom) : 0;
+      if (t.type === "SequenceExpression") return polarity(t.expressions[t.expressions.length - 1], atom);
+      if (t.type === "LogicalExpression") {
+        const sides = [polarity(t.left, atom), polarity(t.right, atom)];
+        // `a && b` true: both are; `a || b` false: neither is.
+        if (t.operator === "&&") return sides.includes(1) ? 1 : 0;
+        if (t.operator === "||") return sides.includes(-1) ? -1 : 0;
+        return 0;
+      }
+      if (t.type !== "BinaryExpression") return 0;
+      // esbuild writes `typeof X === "undefined"` as `typeof X > "u"`, and `!==` as `typeof X < "u"`.
+      if ((t.operator === ">" || t.operator === "<") && staticString(t.right) === "u" && t.left.type === "UnaryExpression" && t.left.operator === "typeof" && atom.typed(t.left.argument)) return t.operator === "<" ? 1 : -1;
+      if ((t.operator === ">" || t.operator === "<") && staticString(t.left) === "u" && t.right.type === "UnaryExpression" && t.right.operator === "typeof" && atom.typed(t.right.argument)) return t.operator === ">" ? 1 : -1;
+      if (!["==", "!=", "===", "!=="].includes(t.operator)) return 0;
+      const not = t.operator.startsWith("!");
+      const loose = t.operator.length === 2;
+      for (const [a, b] of [[t.left, t.right], [t.right, t.left]]) {
+        const s = staticString(b);
+        // `typeof X === "function"` (there), `typeof X === "undefined"` (missing), and their `!==`.
+        if (a.type === "UnaryExpression" && a.operator === "typeof" && s !== null && atom.typed(a.argument)) return (s !== "undefined") !== not ? 1 : -1;
+        // `O.m === undefined` (missing), `O.m != null` (there); `O.m !== null` says nothing: a missing one is undefined.
+        if (atom(strip(a)) && missing(b, loose)) return not ? 1 : -1;
+      }
+      return 0;
     };
     const exits = (s) => !!s && (s.type === "ReturnStatement" || s.type === "ThrowStatement" || (s.type === "BlockStatement" && exits(s.body[s.body.length - 1])));
-    /** Runs only where a check for `name` decided: a branch of `if`, `? :`, `&&`, `||` checking it, or after `if (…) return`. */
-    const guarded = (node, name) => {
+    /**
+     * Runs only where the thing is there: the branch of `if` or `? :` its check opens (the first for `O.m`, the second
+     * for `!O.m`), the right of `check && …` or `!check || …`, or after `if (!check) return` (or `if (check) … else return`).
+     * A function declaration is not after anything: it is hoisted, so it may be called before the exit.
+     */
+    const guarded = (node, atom) => {
       for (let c = node, a = node.parent; a; c = a, a = a.parent) {
-        if ((a.type === "IfStatement" || a.type === "ConditionalExpression") && c !== a.test && checks(a.test, name)) return true;
-        if (a.type === "LogicalExpression" && c === a.right && checks(a.left, name)) return true;
-        const body = a.type === "BlockStatement" || a.type === "Program" || a.type === "StaticBlock" ? a.body : a.type === "SwitchCase" ? a.consequent : [];
+        if ((a.type === "IfStatement" || a.type === "ConditionalExpression") && c !== a.test) {
+          const p = polarity(a.test, atom);
+          if ((c === a.consequent && p > 0) || (c === a.alternate && p < 0)) return true;
+        }
+        if (a.type === "LogicalExpression" && c === a.right) {
+          const p = polarity(a.left, atom);
+          if ((a.operator === "&&" && p > 0) || (a.operator === "||" && p < 0)) return true;
+        }
+        const body = c.type === "FunctionDeclaration" ? [] : a.type === "BlockStatement" || a.type === "Program" || a.type === "StaticBlock" ? a.body : a.type === "SwitchCase" ? a.consequent : [];
         const before = body.slice(0, Math.max(0, body.indexOf(c)));
-        if (before.some((s) => s.type === "IfStatement" && exits(s.consequent) && checks(s.test, name))) return true;
+        const leaves = (s) => s.type === "IfStatement" && ((exits(s.consequent) && polarity(s.test, atom) < 0) || (exits(s.alternate) && polarity(s.test, atom) > 0));
+        if (before.some(leaves)) return true;
       }
       return false;
     };
-    /** A use of a listed built-in, unless allowed, a check, or guarded by one. */
+    /** A use of a listed built-in, unless allowed, a check, or guarded by a check of the same thing. */
     const use = (node, kind, key, what) => {
       if (allow.some((a) => a.kind === kind && a.name === key)) return;
-      if (isCheck(node) || guarded(node, key.split(".").pop())) return;
+      if (isCheck(node) || guarded(node, atomFor(node, kind, key))) return;
       report(node, what, kind, key);
     };
     const regex = (node, pattern, flags, literal) => {
@@ -321,6 +374,8 @@ export const CHECKED = [
   "BroadcastChannel",
   // chat/controller.ts: `navigator.locks?.request(…)` and `!navigator.locks`, else the page's tools run at once.
   "navigator.locks",
+  // chat/message-view.ts: `typeof ClipboardItem !== "function"`, else the plain-text copy.
+  "ClipboardItem",
 ];
 
 /**

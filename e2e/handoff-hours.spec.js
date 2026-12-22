@@ -79,7 +79,8 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await page.keyboard.type("Vorrei sapere lo stato della mia pratica.");
     await email.focus();
     await page.keyboard.press("Enter");
-    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore risponderà al recapito indicato il prima possibile.");
+    // The thanks names where the answer goes (XC-26).
+    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore risponderà a mario.rossi@example.com il prima possibile.");
     await expect(panel.locator(".ga-contact-sent")).toBeFocused();
     await expect(form).toHaveCount(0);
     // The request it made waits, as one passed on outside hours.

@@ -86,6 +86,8 @@ export interface RunJob {
    * declined at once instead of waiting for an answer that cannot come; the stored answer's tool list marks it `declined`.
    */
   textOnly?: boolean | undefined;
+  /** The asker's keys of the limits (ask.ts): a request for a person the assistant makes counts against them too. */
+  limits?: { subject: string; address: string } | undefined;
 }
 
 export interface ExecutorOptions {
@@ -103,6 +105,11 @@ export interface ExecutorOptions {
   officialReader?: OfficialPageReader;
   /** How long the visitor has to answer a question (confirm an action, run a page tool); unset = 2 minutes. */
   inputTimeoutMs?: number;
+  /**
+   * Counts a request for a person the assistant makes without asking first against the limits of the person button's
+   * (per visitor and per address, chat.ts): false once one is reached. Unset: not limited.
+   */
+  handoffAllowed?: (asker: { widgetId: string; subject: string; address: string }) => Promise<boolean>;
 }
 
 /** A place for one run, taken before the run is stored and released when it ends. */
@@ -645,14 +652,22 @@ export class RunExecutor {
         const card = messages(spoken.language, address).handoffCard;
         await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
       };
+      /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
+      let allowed: Promise<boolean> | undefined;
+      const newRequestAllowed = () =>
+        (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
       const onHandoff = async (reason: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
         // one (none, or it ended meanwhile: cancelled, at the limit, closed) the visitor is offered a person instead.
-        const r = askFirst
-          ? await requestHandoff({ sql, models, log: this.log, bus: this.bus }, { ...asked, onlyOpen: true })
-          : await requestHandoff({ sql, models, log: this.log, bus: this.bus }, asked);
+        // Without asking first, an open request is reminded as when asking first; only a new one counts against the
+        // person button's limits, once per answer. Past them the visitor is offered a person instead, and their «Sì»
+        // meets the same limits.
+        const deps = { sql, models, log: this.log, bus: this.bus };
+        const r =
+          (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
+          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
           await propose(reason || null);
           return proposalResult(answerIn);

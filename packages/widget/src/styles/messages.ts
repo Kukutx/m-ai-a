@@ -174,6 +174,10 @@ button.ga-source{font:inherit;font-size:var(--ga-fs-sm);width:100%;text-align:st
 /* Pressed: filled icon and a background, not only another colour. */
 .ga-actions .ga-icon-btn[aria-pressed="true"]{color:var(--ga-accent-link);background:var(--ga-surface)}
 .ga-actions .ga-icon-btn[aria-pressed="true"] svg{fill:currentColor}
+/* The thanks shown for a few seconds beside the rating icons once one is pressed (XC-24). */
+.ga-thanks{padding-inline:4px;font-size:var(--ga-fs-xs);color:var(--ga-muted)}
+/* A link's last word, its hidden words and its new-tab icon: never apart (XC-16). */
+.ga-link-end{white-space:nowrap}
 .ga-actions.ga-actions-text{gap:6px 12px;margin-inline-start:0;margin-top:10px}
 .ga-actions-text .ga-copy{margin-inline-start:auto}
 .ga-rate{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:var(--ga-fs-sm);color:var(--ga-muted)}

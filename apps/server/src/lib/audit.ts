@@ -73,6 +73,8 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /me/passkeys": "auth.second-factor-added",
   "PATCH /me/passkeys/:id": "auth.passkey-renamed",
   "DELETE /me/passkeys/:id": "auth.second-factor-removed",
+  // A question to the console's help (who asked and when; the question itself is never stored, see BODY_NOT_RECORDED).
+  "POST /help/ask": "help.asked",
   // Alerts on a person's computer (1.0.55): the generated names would read «device» and «test».
   "PUT /me/alerts/device": "alerts.device-on",
   "DELETE /me/alerts/device": "alerts.device-off",
@@ -85,6 +87,8 @@ const NAMED: Record<string, string | [string, string]> = {
  */
 const BODY_NOT_RECORDED = new Set([
   "POST /assistants/preview",
+  // The console's help: staff may type a citizen's name or details into a question.
+  "POST /help/ask",
   // A person's own sign-in: passwords and codes.
   "PUT /me/password",
   "POST /me/totp",
@@ -117,9 +121,11 @@ export function subjectRef(key: Buffer, tenantId: string, subjectId: string): st
 
 /**
  * Requests not recorded here: the keep-alive of the browser's console session (every few minutes, changes nothing),
- * and confirming again, which records its own `auth.step-up` without the proof it carries.
+ * confirming again, which records its own `auth.step-up` without the proof it carries, marking the notice of what
+ * changed as seen (a flag of the console's own display), and searching the user guide (a read, sent as a POST so the
+ * question is in no address).
  */
-const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm"]);
+const NOT_AUDITED = new Set(["POST /session/keep-alive", "POST /session/confirm", "POST /me/whats-new/seen", "POST /help/search"]);
 
 export interface AuditAction {
   action: string;
@@ -390,23 +396,27 @@ const namedNow = (sql: Sql, tenantId: string, like: string) => sql`
   UNION ALL SELECT id FROM console_users WHERE tenant_id = ${tenantId} AND (name ILIKE ${like} OR email ILIKE ${like})
   UNION ALL SELECT id FROM admin_keys WHERE tenant_id = ${tenantId} AND name ILIKE ${like}`;
 
-/** The WHERE of a page of the log: the organization and every filter but the search. */
-const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery, subjectKey?: Buffer) => {
+/**
+ * The WHERE of a page of the log: the organization and every filter but the search. `targetId` matches as recorded, or
+ * as subjectRef names it under any of `subjectKeys` (the current SECRET_KEY's, then each SECRET_KEY_PREVIOUS one's), so
+ * that entries recorded before a key rotation are still found by the subject's id.
+ */
+const auditFilters = (sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[]) => {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
   return sql`
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
-      ${q.targetId ? sql`AND target_id IN (${q.targetId}, ${subjectKey ? subjectRef(subjectKey, tenantId, q.targetId) : q.targetId})` : sql``}
+      ${q.targetId ? sql`AND target_id IN ${sql([q.targetId, ...subjectKeys.map((k) => subjectRef(k, tenantId, q.targetId!))])}` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
       ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}`;
 };
 
 /** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`); `q` searches by name or ID. */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKey?: Buffer): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
-  if (q.q) return searchAudit(sql, tenantId, q, q.q, subjectKey);
-  const rows = await sql<AuditRow[]>`SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKey)} ORDER BY id DESC LIMIT ${q.limit + 1}`;
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[] = []): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+  if (q.q) return searchAudit(sql, tenantId, q, q.q, subjectKeys);
+  const rows = await sql<AuditRow[]>`SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKeys)} ORDER BY id DESC LIMIT ${q.limit + 1}`;
   const more = rows.length > q.limit;
   const items = more ? rows.slice(0, q.limit) : rows;
   return { items, nextCursor: more ? items[items.length - 1]!.id : null };
@@ -417,16 +427,16 @@ export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subje
  * or with that ID. Bounded: it reads the AUDIT_SEARCH_WINDOW newest entries the other filters leave, through the
  * (tenant_id, id) index; when they hold fewer matches than a page, `nextCursor` goes on after the last one read.
  */
-async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string, subjectKey?: Buffer): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+async function searchAudit(sql: Sql, tenantId: string, q: AuditQuery, text: string, subjectKeys: readonly Buffer[]): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const like = `%${text.replace(/[%_\\]/g, "\\$&")}%`;
   // One statement, so the matches and where the read stopped come from the same entries: a write in between
   // cannot move the cursor past entries that were never read, or back over ones already returned.
   const rows = await sql<(AuditRow & { read_n: number; read_oldest: string | null })[]>`
-    WITH recent AS MATERIALIZED (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKey)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}),
+    WITH recent AS MATERIALIZED (SELECT * FROM audit_log ${auditFilters(sql, tenantId, q, subjectKeys)} ORDER BY id DESC LIMIT ${AUDIT_SEARCH_WINDOW}),
     read AS (SELECT count(*)::int AS read_n, min(id) AS read_oldest FROM recent),
     hits AS (
       SELECT * FROM recent
-      WHERE target_id IN (${text}, ${subjectKey ? subjectRef(subjectKey, tenantId, text) : text}) OR target_id IN (${namedNow(sql, tenantId, like)})
+      WHERE target_id IN ${sql([text, ...subjectKeys.map((k) => subjectRef(k, tenantId, text))])} OR target_id IN (${namedNow(sql, tenantId, like)})
          OR changes->>'name' ILIKE ${like} OR changes->>'title' ILIKE ${like} OR changes->>'email' ILIKE ${like}
       ORDER BY id DESC LIMIT ${q.limit + 1})
     SELECT hits.*, read.read_n, read.read_oldest FROM read LEFT JOIN hits ON true ORDER BY hits.id DESC`;

@@ -167,6 +167,266 @@ describe("header icon", () => {
   });
 });
 
+describe("the menu's download and delete, the rating's thanks (1.0.55)", () => {
+  const menuItem = (w: ReturnType<typeof mount>, text: string) => {
+    if (w.$<HTMLElement>(".ga-menu")!.hidden) w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click();
+    return w.$$("[role=menuitem]").find((b) => b.textContent === text)!;
+  };
+  const liveOf = (w: ReturnType<typeof mount>) => {
+    const live = w.$(".ga-sr[aria-live=polite]")!;
+    const said: string[] = [];
+    new MutationObserver(() => said.push(live.textContent!)).observe(live, { childList: true, characterData: true, subtree: true });
+    return said;
+  };
+
+  it("download: offered once there is a conversation; a text file of it is saved here, nothing is sent; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const names: string[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      }),
+    ];
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      expect(menuItem(w, "Scarica conversazione").hidden).toBe(true);
+      w.$<HTMLButtonElement>(".ga-menu-wrap > button")!.click(); // closes the menu
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      const said = liveOf(w);
+      const requests = w.sent.length;
+      const item = menuItem(w, "Scarica conversazione");
+      expect(item.hidden).toBe(false);
+      item.click();
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^conversazione-\d{4}-\d{2}-\d{2}-\d{4}\.txt$/);
+      const text = await made[0]!.text();
+      expect(text).toContain("Conversazione con Assistente del Comune su www.comune.example.com, scaricata il ");
+      expect(text).toContain("\nOrari dell'anagrafe\n");
+      expect(text).toContain("L'anagrafe è aperta dal lunedì al venerdì");
+      expect(text).toContain("[1] Orari — https://www.comune.example.com/orari");
+      expect(text).toContain("\nRisposte automatiche.\n"); // the widget's AI notice
+      expect(w.sent.length).toBe(requests);
+      await until(() => said.includes("Conversazione scaricata."));
+      expect(w.$<HTMLElement>(".ga-menu")!.hidden).toBe(true);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("History: each conversation has its download, read whole from the server; said to screen readers", async () => {
+    const made: Blob[] = [];
+    const spies = [
+      vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (made.push(b as Blob), "blob:transcript")),
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {}),
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {}),
+    ];
+    try {
+      const old = { id: "msg_t", conversationId: "conv_2", role: "user", content: "Quando si paga la Tari?", citations: [], status: "complete", feedback: null, createdAt: OLD };
+      const w = mount(undefined, {}, (path, method) => {
+        if (path === "/v1/conversations" && method === "GET") return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+        if (path === "/v1/conversations/conv_2/messages") return json({ items: [old], nextCursor: null });
+        return undefined;
+      });
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const live = liveOf(w);
+      menuItem(w, IT.history).click();
+      await until(() => w.$(".ga-history-item"));
+      const save = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.download}"]`)!;
+      expect(save.nextElementSibling!.getAttribute("aria-label")).toBe(IT.deleteConversation);
+      save.click();
+      await until(() => made.length === 1);
+      expect(await made[0]!.text()).toContain("\nQuando si paga la Tari?\n");
+      await until(() => live.includes("Conversazione scaricata."));
+      expect(save.hasAttribute("aria-busy")).toBe(false);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("History's delete, apart from the download, asks first: Annulla keeps it, the focus back on its button; Elimina deletes it on the server", async () => {
+    let deleted = 0;
+    const w = mount(undefined, {}, (path, method) => {
+      if (path === "/v1/conversations" && method === "GET")
+        return json({ items: [{ id: "conv_2", title: "Tari", createdAt: OLD, updatedAt: OLD }, { id: "conv_3", title: "Orari", createdAt: OLD, updatedAt: OLD }], nextCursor: null });
+      if (path === "/v1/conversations/conv_2" && method === "DELETE") return (deleted++, json(undefined, 204));
+      return undefined;
+    });
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    menuItem(w, IT.history).click();
+    await until(() => w.$(".ga-history-item"));
+    const del = w.$<HTMLButtonElement>(`.ga-history-item button[aria-label="${IT.deleteConversation}"]`)!;
+    expect(del.classList.contains("ga-history-del")).toBe(true);
+    del.click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.deleteConfirm} ${IT.deleteConversation} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    no!.click();
+    await tick();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.root.activeElement).toBe(del);
+    expect(w.$$(".ga-history-item")).toHaveLength(2);
+    expect(deleted).toBe(0);
+    // The notice's close is a no too.
+    del.click();
+    w.$<HTMLButtonElement>(".ga-banner > .ga-icon-btn")!.click();
+    expect(w.root.activeElement).toBe(del);
+    expect(deleted).toBe(0);
+    del.click();
+    (w.$$(".ga-banner-text button")[0] as HTMLButtonElement).click();
+    await until(() => w.$$(".ga-history-item").length === 1);
+    expect(deleted).toBe(1);
+    expect(w.root.activeElement!.closest(".ga-history-item")!.textContent).toContain("Orari");
+  });
+
+  it("delete asks first: Annulla has the focus and keeps the conversation; the message box has the focus after it", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    menuItem(w, "Cancella conversazione").click();
+    const banner = w.$(".ga-banner")!;
+    expect(banner.querySelector(".ga-banner-text")!.textContent).toBe(`${IT.clearConfirm} ${IT.clearChat} ${IT.cancel}`);
+    const [, no] = [...banner.querySelectorAll<HTMLButtonElement>(".ga-banner-text button")];
+    expect(w.root.activeElement).toBe(no);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    no!.click();
+    expect(w.$(".ga-banner")).toBeNull();
+    expect(w.$$(".ga-msg")).toHaveLength(2);
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    expect(w.root.activeElement).toBe(w.$(".ga-input"));
+    // The notice asked about a conversation left meanwhile deletes nothing.
+    menuItem(w, "Cancella conversazione").click();
+    const old = w.$$(".ga-banner-text button")[0]!;
+    menuItem(w, "Nuova conversazione").click();
+    old.click();
+    expect(localStorage.getItem("m-ai-a:wgt_1:hidden")).toBeNull();
+  });
+
+  it("an answer that comes while the tab is in the background is in the tab's title until the visitor is back", async () => {
+    document.title = "Anagrafe";
+    let away = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => away });
+    try {
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      away = true;
+      w.$<HTMLButtonElement>(".ga-suggestion")!.click();
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      expect(document.title).toBe(`(1) ${IT.titleReply} · Anagrafe`);
+      away = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(document.title).toBe("Anagrafe");
+    } finally {
+      delete (document as unknown as Record<string, unknown>).hidden; // the prototype's again
+    }
+  });
+
+  it("a Help search from its box keeps the focus in the box; on a touch screen the view takes it, so the keyboard goes down", async () => {
+    const articles = [1, 2].map((i) => ({ id: `art_${i}`, collectionId: "col_1", title: `Articolo ${i}`, url: null, date: null, snippet: "" }));
+    const route: Route = (path) => {
+      if (path.endsWith("/config")) return json({ ...config(), features: { feedback: true, sources: true, history: true, helpCenter: true } });
+      if (path === "/v1/help/collections") return json({ items: [{ id: "col_1", name: "Anagrafe", articleCount: 2 }] });
+      if (path === "/v1/help/articles") return json({ items: articles, nextCursor: null });
+      return undefined;
+    };
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined, {}, route);
+      w.handle.showHelp();
+      await until(() => w.$(".ga-help-row"));
+      const said = liveOf(w);
+      const box = w.$<HTMLInputElement>(".ga-search-input")!;
+      box.focus();
+      box.value = "carta";
+      box.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+      await until(() => w.$(".ga-search-input") !== box && w.$$(".ga-help-row").length === 2);
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-body") : w.$(".ga-search-input"));
+      await until(() => said.includes(IT.searchCount.replace("{n}", "2")));
+      w.handle.destroy();
+    }
+  });
+
+  it("Copy puts an answer with a table on the clipboard as text with tabs and as a document's table", async () => {
+    const table = "Orari:\n\n| Ufficio | Ore |\n|---|---|\n| Anagrafe | 9-12 [1] |";
+    const written: Record<string, Blob>[] = [];
+    class Item {
+      constructor(readonly parts: Record<string, Blob>) {}
+    }
+    vi.stubGlobal("ClipboardItem", Item);
+    const clipboard = { writeText: vi.fn(async () => {}), write: vi.fn(async (items: Item[]) => void written.push(items[0]!.parts)) };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    try {
+      const w = mount(undefined, {}, (path) => {
+        if (path !== "/v1/runs/run_1/events") return undefined;
+        const message = { id: "msg_a", conversationId: "conv_1", role: "assistant", content: table, citations: [], status: "complete", feedback: null, createdAt: OLD };
+        return sse([
+          ["message.started", { messageId: "msg_a" }],
+          ["message.delta", { messageId: "msg_a", text: table }],
+          ["message.completed", { message }],
+          ["run.completed", { usage: null }],
+        ]);
+      });
+      await ask(w);
+      w.$<HTMLButtonElement>(".ga-msg-assistant .ga-copy")!.click();
+      await until(() => written.length === 1);
+      expect(await written[0]!["text/plain"]!.text()).toBe("Orari:\n\nUfficio\tOre\nAnagrafe\t9-12");
+      const doc = document.createElement("div");
+      doc.innerHTML = await written[0]!["text/html"]!.text();
+      expect([...doc.querySelectorAll("table td, table th")].map((c) => c.textContent)).toEqual(["Ufficio", "Ore", "Anagrafe", "9-12"]);
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).clipboard;
+    }
+  });
+
+  it("Enter sends from the box (its key says Send); on a touch screen the keyboard goes down, the focus on Send", async () => {
+    for (const touch of [false, true]) {
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: touch && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {} }));
+      const w = mount(undefined);
+      w.handle.open();
+      await until(() => w.$(".ga-suggestion"));
+      const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+      expect(input.getAttribute("enterkeyhint")).toBe("send");
+      input.focus();
+      input.value = "Orari dell'anagrafe";
+      input.dispatchEvent(new Event("input"));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement, `touch ${touch}`).toBe(touch ? w.$(".ga-send") : input);
+      await until(() => w.$(".ga-msg-assistant .ga-actions"));
+      // Nothing to send: the focus stays.
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+      expect(w.root.activeElement).toBe(input);
+      w.handle.destroy();
+    }
+  });
+
+  it("a rating with the icons shows its thanks beside them for 3 seconds", async () => {
+    const w = mount(undefined);
+    await ask(w);
+    const up = w.$$(".ga-actions .ga-icon-btn[aria-pressed]")[0]!;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      up.click();
+      await vi.waitFor(() => expect(w.$(".ga-actions .ga-thanks")?.textContent).toBe(IT.thanks));
+      expect(w.$(".ga-thanks")!.getAttribute("aria-hidden")).toBe("true");
+      vi.advanceTimersByTime(2900);
+      expect(w.$(".ga-thanks")).not.toBeNull();
+      vi.advanceTimersByTime(100);
+      expect(w.$(".ga-thanks")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("theme before the settings arrive", () => {
   it("opened before its settings arrive, the chat keeps the site's colours the loader set: no default theme over them (no flash of blue)", async () => {
     let release!: () => void;
@@ -1404,7 +1664,7 @@ describe("texts in more than one language (1.0.43)", () => {
     h.handle.open();
     await until(() => h.$(".ga-suggestion"));
     h.$$("[role=menuitem]")[1]!.click(); // History
-    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn")?.getAttribute("aria-label");
+    const deleteLabel = () => h.$(".ga-history-item .ga-icon-btn:last-child")?.getAttribute("aria-label");
     await until(() => deleteLabel() === STRINGS.en.deleteConversation);
     await pick(h, () => deleteLabel() === IT.deleteConversation);
     await tick();
@@ -1471,7 +1731,8 @@ describe("texts in more than one language (1.0.43)", () => {
       radios(w)[0]!.click();
       const titles = () => w.$$(".ga-history-open span").map((e) => e.textContent);
       await until(() => titles().length === 2);
-      w.$$(".ga-history-item .ga-icon-btn")[1]!.click();
+      w.$$(".ga-history-item .ga-icon-btn:last-child")[1]!.click(); // the second row's Delete, asked first
+      w.$$(".ga-banner-text button")[0]!.click();
       await until(() => titles().length === 1);
       answer();
       await tick();
@@ -4652,6 +4913,9 @@ describe("opening the chat again with a conversation on this device (1.0.50)", (
     const item = w.$$("[role=menuitem]").find((b) => b.textContent === "Cancella conversazione")!;
     expect(item.hidden).toBe(false);
     item.click();
+    // Asked first (1.0.55): the notice's «Cancella conversazione» deletes.
+    expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBe("conv_1");
+    w.$<HTMLButtonElement>(".ga-banner .ga-banner-text button")!.click();
     expect(localStorage.getItem("m-ai-a:wgt_1:conversation")).toBeNull();
     expect(w.$(".ga-msg")).toBeNull();
     await until(() => w.root.textContent!.includes("Conversazione cancellata da questo dispositivo."));

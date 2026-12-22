@@ -332,8 +332,9 @@ async function waitingWithError(page, widgetId) {
   const { panel, person } = await openChat(page, widgetId);
   const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
   if (!(await card.isVisible())) await person.click();
-  await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
-  await expect(panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" })).toBeVisible();
+  await card.getByRole("button", { name: "Sì, parlare con un operatore" }).click();
+  // The request goes to the server first: with the other files running, that can take more than the default 5 s.
+  await expect(panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" })).toBeVisible({ timeout: 15_000 });
   // The network error, as the widget draws it (app.ts, showBanner): while a request waits with no one on duty, a
   // question goes to the assistant, so no request of this test can fail into a banner by itself.
   await panel.evaluate((p) => {

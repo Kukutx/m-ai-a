@@ -185,7 +185,8 @@ describe("renderMarkdown", () => {
   it("plain text for screen readers has no Markdown", () => {
     const md = "### Orari\n\nVedi la [pagina dei servizi](https://e.it/servizi) [1], il codice `URP-12` e **gli orari** di *oggi*.\n\n| A | B |\n|---|---|\n| 1 | 2 |";
     const text = plainText(md);
-    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\n| A | B |\n\n| 1 | 2 |");
+    // A table: its cells apart by tabs, a row a line (1.0.55).
+    expect(text).toBe("Orari\n\nVedi la pagina dei servizi, il codice URP-12 e gli orari di oggi.\n\nA\tB\n1\t2");
     expect(plainText("[sito](https://e.it/x)", { urls: true })).toBe("sito (https://e.it/x)");
     expect(plainText("snake_case_name e 2 * 3 * 4")).toBe("snake_case_name e 2 * 3 * 4");
   });
@@ -472,5 +473,36 @@ describe("collapseCitations (1.0.50)", () => {
   it("takes linear time on a long answer", () => {
     const long = "Parola [1] ".repeat(20_000);
     expect(cpuMs(() => collapseCitations(long))).toBeLessThan(200);
+  });
+});
+
+describe("copy keeps tables (1.0.55)", () => {
+  it("a table's cells apart by tabs, one row a line, no line of dashes", () => {
+    const md = "Orari:\n\n| Ufficio | Giorni | Ore |\n|---|:---:|---|\n| **Anagrafe** | lun-ven | 9-12 [1] |\n| Tributi | mar | 9-12 |\n\nFine.";
+    expect(plainText(md, { urls: true })).toBe("Orari:\n\nUfficio\tGiorni\tOre\nAnagrafe\tlun-ven\t9-12\nTributi\tmar\t9-12\n\nFine.");
+  });
+
+  it("leaves a table written inside code as it is", () => {
+    expect(plainText("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```")).not.toContain("\t");
+  });
+});
+
+describe("numbers inside code or addresses are no sources (1.0.55)", () => {
+  it("are not numbered, also while the answer streams", () => {
+    expect([...citationNumbers("Usa `elenco[1]` e vedi [2].")]).toEqual([[2, 1]]);
+    expect([...citationNumbers("```\nx = a[3]\n```\nVedi [4] e [3].")]).toEqual([
+      [4, 1],
+      [3, 2],
+    ]);
+    expect([...citationNumbers("```\nx = a[3]\n")]).toEqual([]);
+    expect([...citationNumbers("[modulo](https://e.it/a[5]) e [6]; https://e.it/b[7] e [8]")]).toEqual([
+      [6, 1],
+      [8, 2],
+    ]);
+  });
+
+  it("are left as they are when markers are collapsed", () => {
+    expect(collapseCitations("Usa `x[1]` e poi [1].")).toBe("Usa `x[1]` e poi.[1]");
+    expect(collapseCitations("Vedi [la pagina](https://e.it/a[1]) [1] e altro [1].")).toBe("Vedi [la pagina](https://e.it/a[1]) e altro.[1]");
   });
 });
