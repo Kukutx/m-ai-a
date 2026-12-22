@@ -3947,6 +3947,11 @@ export const TenantSettings = z.object({
       dailyTokenBudget: z.number().int().nullable(),
       /** The installation's mascot pictures for the `mascot` design (1.0.55); absent from older servers. */
       mascot: MascotPictures.optional(),
+      /**
+       * The floor of answers that only quote passages (QUOTES_MIN_RELEVANCE), used by assistants that set none (1.0.56);
+       * absent from older servers.
+       */
+      quotesMinRelevance: z.number().min(0).max(1).optional(),
     })
     .optional(),
   /** How the admin console looks: name, logo, accent colour, support contact. */

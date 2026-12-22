@@ -104,7 +104,7 @@ export async function conversations(main) {
     emptyCell.textContent = rows.length || f.query ? tx("No conversation matches.") : tx("No conversations yet.");
     status.textContent = !days
       ? ""
-      : `${tx("{0} of {1} loaded conversations.", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
+      : `${tx("Conversations shown: {0} of {1}", fmtNumber(shown), fmtNumber(rows.length))}${cursor ? ` ${tx("Use Load more to search older ones.")}` : ""}`;
   };
   const row = (c) =>
     h(

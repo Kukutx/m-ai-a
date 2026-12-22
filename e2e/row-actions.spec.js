@@ -17,7 +17,9 @@ const actions = (page) =>
           const word = b.querySelector(".row-act-name") ?? b;
           const style = getComputedStyle(word);
           const box = b.getBoundingClientRect();
-          return { name: b.getAttribute("aria-label") ?? b.textContent, menu: b.matches(".row-more"), word: b.textContent.trim() !== "" && style.opacity !== "0", icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: [...b.querySelectorAll(".icon path")].every((path) => path.getAttribute("d")), width: box.width, height: box.height, top: box.top };
+          // A shorter word (rowAction's `short`) is a word too; the name is the whole text.
+          const short = b.querySelector(".row-act-short")?.checkVisibility() ?? false;
+          return { name: b.getAttribute("aria-label") ?? word.textContent, menu: b.matches(".row-more"), word: short || (b.textContent.trim() !== "" && style.opacity !== "0"), icon: !!b.querySelector(".icon")?.checkVisibility(), drawn: [...b.querySelectorAll(".icon path")].every((path) => path.getAttribute("d")), width: box.width, height: box.height, top: box.top };
         }),
     ), PAGE);
 
@@ -109,7 +111,8 @@ const actionRows = (page) =>
 
 const LISTS = {
   assistants: ["Edit", "History", "Delete"],
-  widgets: ["Embed", "Edit", "Pause"],
+  // Both lists begin with Edit (1.0.56).
+  widgets: ["Edit", "Embed", "Pause"],
   webhooks: ["Edit", "Send test", "Deliveries", "Delete"],
 };
 

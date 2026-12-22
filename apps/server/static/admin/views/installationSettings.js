@@ -1,8 +1,9 @@
 // ------------------------------------------------------------------ settings: the installation's language and the organization's name
 import { LANG, LANGS, setLang, tx } from "../lib/i18n.js";
 import { allowed } from "../lib/auth.js";
-import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, guardUnsaved, h, helpLine, notice } from "../lib/ui.js";
 import { field, row, saveBar } from "../lib/form.js";
+import { readout } from "../lib/readout.js";
 
 /** GET /settings/installation; null when it cannot be read (an older server has none). */
 export const readInstallation = () =>
@@ -17,6 +18,24 @@ export const readInstallation = () =>
  * Settings card, read-only when the operator of the server sets them.
  */
 export function installationCard(view, { firstRun = false } = {}) {
+  // Set by the operator of the server: the two values as text.
+  if (!view.editable && !firstRun) {
+    return h(
+      "section",
+      { class: "card set-installation", "aria-labelledby": "installation-title" },
+      h("h2", { id: "installation-title", text: tx("Language and organization") }),
+      helpLine(
+        tx("The language of this installation and your organization's name."),
+        tx("New assistants and widgets start in this language, the console's e-mails are written in it, and visitors read it when a text has no version in their language."),
+        "muted",
+      ),
+      h("p", { class: "notice small", text: tx("Set by the operator of this server.") }),
+      readout([
+        [tx("Installation language"), view.languages.find((l) => l.code === view.language)?.name ?? view.language],
+        [tx("Organization name"), view.organization],
+      ]),
+    );
+  }
   const ro = !view.editable;
   const language = h(
     "select",

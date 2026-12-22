@@ -1,12 +1,13 @@
 // A long settings form in categories, as mature consoles show them (Intercom's Messenger settings, Stripe's settings):
 // a list of categories beside one category at a time, an optional live preview, one Save for the whole form.
 import { tx } from "./i18n.js";
+import { edgeFade } from "./edgeFade.js";
 import { trackSave } from "./saving.js";
-import { h } from "./ui.js";
+import { clearOfFooter, h } from "./ui.js";
 
 let sectionIds = 0;
-/** Width of the fade at a side of the categories' row with more categories (admin.css, phones). */
-const FADE = 32;
+/** Width of the fade at a side of the categories' row with more categories (admin.css .edge-fade, phones). */
+const FADE = 40;
 
 /**
  * The categories of a form: vertical tabs (WAI-ARIA tabs pattern: one tab stop, arrow keys, Home and End) and a panel
@@ -37,7 +38,7 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       h("header", { class: "sf-head" }, h("h3", { text: item.label }), item.intro ? h("p", { class: "muted", text: item.intro }) : null),
       h("div", { class: "sf-body" }, item.content),
     );
-    const page = { key: item.key, tab, panel, mark, said, onShow: item.onShow, shown: false };
+    const page = { key: item.key, label: item.label, tab, panel, mark, said, onShow: item.onShow, shown: false };
     tab.addEventListener("click", () => select(page));
     list.append(tab);
     main.append(panel);
@@ -109,12 +110,10 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
   new MutationObserver(refreshMarks).observe(main, { attributes: true, attributeFilter: ["aria-invalid"], subtree: true });
 
   // Phones: the categories are one row that scrolls sideways. The side with more of them fades out, so the row shows that
-  // it goes on, and the chosen one is scrolled into the row (clear of the fade).
-  const edges = () => {
-    const end = list.scrollWidth - list.clientWidth;
-    list.classList.toggle("more-start", end > 1 && list.scrollLeft > 1);
-    list.classList.toggle("more-end", end > 1 && list.scrollLeft < end - 1);
-  };
+  // it goes on, and the chosen one is in the row, clear of the fade, when it is drawn and when its width changes: the
+  // console's one rule for such rows (lib/edgeFade.js, as the Inbox's views). One chosen here meanwhile (a refused value
+  // in a hidden category, say) is brought into the row by inView.
+  edgeFade(list);
   function inView(tab) {
     if (list.scrollWidth <= list.clientWidth) return;
     const row = list.getBoundingClientRect();
@@ -122,12 +121,6 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
     if (box.left < row.left + FADE) list.scrollLeft -= row.left + FADE - box.left;
     else if (box.right > row.right - FADE) list.scrollLeft += box.right - (row.right - FADE);
   }
-  list.addEventListener("scroll", edges, { passive: true });
-  new ResizeObserver(() => {
-    edges();
-    const on = pages.find((p) => !p.panel.hidden);
-    if (on) inView(on.tab);
-  }).observe(list);
 
   const first = pages.find((p) => p.key === start) ?? pages[0];
   if (first) select(first);
@@ -177,6 +170,8 @@ export function sections({ items, aside = null, asideLabel = tx("Preview"), star
       return true;
     },
     current: () => pages.find((p) => !p.panel.hidden)?.key ?? null,
+    /** A category's name, by its key. */
+    label: (key) => pages.find((p) => p.key === key)?.label ?? null,
     refreshMarks,
   };
 }
@@ -223,6 +218,7 @@ function shortHelp(panel) {
  * not saved yet, and the Save button (`save`, null for a role that may only read), always in view.
  */
 export function sectionFoot(notes, msg, save, extra = null, { create = false } = {}) {
+  if (msg) answerRoom(msg);
   // The save state (lib/saving.js): «Unsaved changes» while the form differs, «No changes» on the button otherwise.
   const unsaved = h("span", { class: "sf-unsaved save-status", role: "status", hidden: true });
   // `extra`: a field that goes with the save itself, such as the change note of a version.
@@ -244,6 +240,25 @@ export function sectionFoot(notes, msg, save, extra = null, { create = false } =
     if (bar) sizes.observe(bar);
   });
   return foot;
+}
+
+/**
+ * What Save answers, in the footer as formActions' (ui.js) is in a dialog's foot: at most about a third of the dialog,
+ * then it scrolls, with the arrow keys too (form.css .form-answer); when it grows (its details opened), a refused field
+ * it would cover moves up with it.
+ */
+function answerRoom(msg) {
+  msg.classList.add("form-answer");
+  if (typeof ResizeObserver !== "function") return;
+  let tall = 0;
+  new ResizeObserver(() => {
+    if (msg.scrollHeight > msg.clientHeight + 1) msg.tabIndex = 0;
+    else msg.removeAttribute("tabindex");
+    const grown = tall && msg.offsetHeight - tall;
+    tall = msg.offsetHeight;
+    const refused = grown > 0 && msg.closest("form")?.querySelector('[aria-invalid="true"]');
+    if (refused) clearOfFooter(refused);
+  }).observe(msg);
 }
 
 /** A group of related fields in a category: a card with an optional title and one line saying what it is for. */

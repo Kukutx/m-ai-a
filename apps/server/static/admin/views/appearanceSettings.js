@@ -6,6 +6,7 @@ import { THEME_ATTRIBUTE } from "../lib/tokens.js";
 import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, setBrand } from "../lib/ui.js";
 import { advanced, field, row, saveBar, setHint } from "../lib/form.js";
 import { refreshSignInCache } from "./brandSettings.js";
+import { picture, readout } from "../lib/readout.js";
 
 /** Each theme the product ships, by its name and what it looks like; one this console does not know has its name only. */
 const THEMES = () => ({
@@ -196,7 +197,40 @@ function signInPageForm(view) {
 export function appearanceCards(theme, page) {
   const byOperator = (x) => (!x.editable ? h("p", { class: "notice small", text: tx("Set by the operator of this server.") }) : null);
   return [
-    h("section", { class: "card set-theme", "aria-labelledby": "theme-title" }, h("h2", { id: "theme-title", text: tx("Theme") }), byOperator(theme), themeForm(theme)),
-    h("section", { class: "card set-signin", "aria-labelledby": "signin-title" }, h("h2", { id: "signin-title", text: tx("Sign-in page") }), byOperator(page), signInPageForm(page)),
+    h("section", { class: "card set-theme", "aria-labelledby": "theme-title" }, h("h2", { id: "theme-title", text: tx("Theme") }), byOperator(theme), theme.editable ? themeForm(theme) : themeReadout(theme)),
+    h("section", { class: "card set-signin", "aria-labelledby": "signin-title" }, h("h2", { id: "signin-title", text: tx("Sign-in page") }), byOperator(page), page.editable ? signInPageForm(page) : signInReadout(page)),
+  ];
+}
+
+/** The theme as text, where the operator of the server sets it. */
+function themeReadout(view) {
+  const saved = savedLine();
+  saved.show(view);
+  return [readout([[tx("Theme"), THEMES()[view.name]?.[0] ?? view.name]]), saved.p];
+}
+
+/** The sign-in page's texts and pictures as text and pictures, where the operator sets them; empty ones are the product's own. */
+function signInReadout(view) {
+  const p = view.page;
+  const named = (code) => LANGS[code] ?? languageName(code);
+  const texts = p.title || p.text || p.serviceText;
+  const saved = savedLine();
+  saved.show(view);
+  return [
+    readout([
+      [tx("Language of these texts"), texts ? named(p.language ?? installationLanguage() ?? "en") : null],
+      [tx("Title"), p.title],
+      [tx("Sentence under the title"), p.text],
+      [tx("Service line"), p.serviceText],
+      [tx("Logo of the service line"), picture(p.serviceLogo)],
+      [tx("Texts in other languages"), Object.keys(p.texts ?? {}).map(named).join(", ")],
+      [tx("Logo above the texts"), picture(p.logo, { alt: p.logoName })],
+      [tx("Name beside the logo"), p.logoName],
+      [tx("Picture beside the form"), picture(p.mascot)],
+      [tx("Background beside the form"), picture(p.background)],
+      [tx("\"Powered by\" name"), p.poweredByName],
+      [tx("\"Powered by\" logo"), picture(p.poweredByLogo, { alt: p.poweredByName })],
+    ]),
+    saved.p,
   ];
 }

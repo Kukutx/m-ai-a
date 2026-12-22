@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
-import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, periodPick, present, safely, helpLine, formActions, rowAction } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction, headRow, periodPick } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
@@ -28,17 +28,19 @@ export async function insights(main) {
   const percent = new Intl.NumberFormat(LANG, { style: "percent", maximumFractionDigits: 0 });
   const rate = (r) => (r === null || r === undefined ? "—" : percent.format(r));
   const pct = (n, d) => (d ? percent.format(n / d) : "—");
-  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; `at`: when, under it. */
+  /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers; whole on a phone (admin.css); `at`: when, under it. */
   const question = (text, at) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }), at ? h("div", { class: "small muted", text: fmtDate(at) }) : null);
   /** A button that opens a dialog after loading: pressed once, failures shown. */
-  const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
-  const list = (title, hint, rows, empty) =>
+  // A row's action: its icon on a small screen, its word on a large one (rowAction), as on every list.
+  // `props`: `short`, a part of its name to show on a large screen (rowAction).
+  const act = (glyph, label, open, props = {}) => rowAction(glyph, label, { ...props, onclick: safely(open) });
+  const list = (title, hint, rows, empty, head = null) =>
     h(
       "div",
       { class: "card" },
       h("h2", { text: title }),
       hint ? (hint instanceof Node ? hint : h("p", { class: "muted small", text: hint })) : null,
-      rows.length ? h("table", { class: "stacked" }, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
+      rows.length ? h("table", { class: "stacked" }, head, h("tbody", {}, rows)) : h("p", { class: "muted", text: empty }),
     );
   main.append(...present(
     h(
@@ -148,18 +150,20 @@ function quoteLists(ins, { list, question, act }) {
     ),
     list(
       tx("Top questions"),
-      null,
+      // What «+» does, said once under the title for those who may: no heading over the buttons, as in every list.
+      allowed("config:write") && ins.topQuestions.length ? tx("Add a question to those the chat suggests to people.") : null,
       ins.topQuestions.map((q) =>
         h(
           "tr",
           {},
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
-          // Shown to visitors only once a person adds it, masked, and rewrites it if needed.
-          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
+          // Shown to visitors only once a person adds it, masked, and rewrites it if needed; its name says it whole.
+          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)), { short: tx("Add") })) : null,
         ),
       ),
       tx("No questions yet."),
+      headRow(tx("Question"), tx("Times asked"), allowed("config:write") ? [""] : []),
     ),
   ];
 }
@@ -233,7 +237,8 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        allowed("config:write") ? act("plus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        // The icon of Quality tests, where a test set lives: «+» in this page adds a suggested question.
+        allowed("config:write") ? act("evals", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);

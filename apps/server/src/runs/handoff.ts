@@ -411,8 +411,6 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
   const availability = team ? { available: team.status.open || !!state?.taken, recorded: true, opensAt: state?.taken ? null : opensAt } : {};
   // Outside the hours, when replies start; within them while nobody is online, only that someone may come online. A
   // request to a group names it (1.0.56), with the group's hours.
-  // Once: a group already named before the text is not named in it too.
-  const inText = to.team && !from ? undefined : group?.name;
   const address = addressOf(p.assistant);
   // Once: a group already named before the text is not named in it too.
   const inText = assigned && to.team ? undefined : group?.name;

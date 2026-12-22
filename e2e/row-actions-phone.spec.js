@@ -14,7 +14,7 @@ for (const text of [16, 20]) {
   test(`a row's actions are icons of at least 44 px with their word as the name, at ${text} px text`, async ({ page }) => {
     await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text, fixed: Math.round(text * 0.8) } });
     await signIn(page, { lang: "it" });
-    for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia"], widgets: ["Incorpora", "Modifica", "Sospendi"] })) {
+    for (const [view, names] of Object.entries({ assistants: ["Modifica", "Cronologia"], widgets: ["Modifica", "Incorpora", "Sospendi"] })) {
       await go(page, view);
       const row = page.locator(`${PAGE} tbody>tr`).first();
       for (const name of names) {
