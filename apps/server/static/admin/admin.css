@@ -983,7 +983,9 @@ select.hours-time{width:calc(5ch + 48px);flex:none}
    list is wide enough; one column on a phone. The list is their container: its own width decides. */
 .hours-exceptions{container-type:inline-size}
 .hours-special{grid-template-columns:minmax(7rem,11rem) minmax(0,24rem) auto minmax(0,1fr);grid-template-areas:"date hours hours hours" "yearly note remove ."}
-.hours-special>input[type=date]{grid-area:date;width:auto;max-width:100%;justify-self:start}
+.hours-special>.hours-date{grid-area:date}
+.hours-special>.hours-date,.hours-special>.hours-note{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+.hours-date>input[type=date]{width:auto;max-width:100%;justify-self:start}
 .hours-special>.hours-yearly{grid-area:yearly}
 .hours-special>.hours-ranges{grid-area:hours}
 .hours-special>.hours-note{grid-area:note}
