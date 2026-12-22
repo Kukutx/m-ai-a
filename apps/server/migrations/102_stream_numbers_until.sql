@@ -6,6 +6,6 @@
 -- versions ignore the row.
 SET LOCAL lock_timeout = '5s';
 INSERT INTO instance_settings (key, value)
-SELECT 'stream-numbers-until', jsonb_build_object('id', coalesce(max(id), 0), 'at', now())
+SELECT 'stream-numbers-until', jsonb_build_object('id', coalesce(max(id), 0), 'at', statement_timestamp())
 FROM conversation_events
 ON CONFLICT (key) DO NOTHING;

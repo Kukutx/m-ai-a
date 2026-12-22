@@ -256,6 +256,9 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     const c = await visitor(here);
     const elsewhere = await visitor(there);
     const sibling = await visitor(here);
+    // One of another conversation first: the number just below this conversation's first is never 0 (a widget's start),
+    // also when this test runs alone.
+    await event(sibling.id);
     const first = await event(c.id);
     const theirs = await event(elsewhere.id);
     const neighbour = await event(sibling.id);
@@ -276,9 +279,10 @@ describe.skipIf(!DB)("stream ids on the streams (postgres)", () => {
     // Any other number is no position, new events only: another organization's event, one of another conversation of
     // the same organization, none, and the conversation's own written after the upgrade (no older server gave it).
     for (const n of [theirs, neighbour, first - 1, first + 1, third, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
-    // Within half an hour of the first start, a process of the earlier version may still have served the conversation
-    // (a rolling update, or a rollback and upgrade again): its numbers are taken too, again only the conversation's own.
-    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{at}', to_jsonb(now())) WHERE key = 'stream-numbers-until'`;
+    // A process of the earlier version may still serve the conversation for a while after this version first ran (a
+    // rolling update): what it numbered within half an hour of that is taken too, again only the conversation's own.
+    // Here this version first ran 10 minutes before the third and fourth events were written.
+    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{at}', to_jsonb(now() - interval '10 minutes')) WHERE key = 'stream-numbers-until'`;
     expect(await visitorFrom(String(third), 5000)).toEqual([E(fourth)]);
     for (const n of [theirs, neighbour, fourth + 1000]) expect(await visitorFrom(String(n), 1200), String(n)).toEqual([]);
     // The console's streams came with 1.0.55: no number at all.
