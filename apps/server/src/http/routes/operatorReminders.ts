@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ErrorCode, MyReminders, MyRemindersInput, ReadMark } from "@m-ai-a/protocol";
 import { can } from "../../auth/permissions.js";
 import { markRead, reminderLanguage, remindersAvailable } from "../../inbox/reminders.js";
-import { ApiError, forbidden } from "../../lib/errors.js";
+import { ApiError, forbidden, notFound } from "../../lib/errors.js";
 import { route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
 
@@ -65,7 +65,7 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. The console sends it while a conversation is open in front of the caller: `at` is the time of the newest thing it shows (a message, " +
         "the request). The caller is not reminded of the request, nor alerted, for anything up to then. A position only moves forward and is never " +
-        "later than now. `read` false for a conversation the caller cannot see. Console users only; not recorded in the audit log.",
+        "later than now. 404 for a conversation the caller cannot see. Console users only; not recorded in the audit log.",
       auth: "admin", body: ReadMark, response: { status: 200, schema: z.object({ read: z.boolean() }) },
     },
     async (c, { body }) => {
@@ -73,6 +73,7 @@ export function operatorReminderRoutes(app: Hono<AppEnv>, s: Services): void {
       if (actor.type !== "user") throw forbidden("read positions are for people signed in to the console", { reason: "console_user_only" });
       await s.limiter.hit(`reads:${actor.id}`, 300, 60);
       const read = await markRead(sql, { tenantId: actor.tenantId, userId: actor.id, widgetScope: actor.widgetScope ?? null }, body.conversationId, new Date(body.at));
+      if (!read) throw notFound("conversation");
       return c.json({ read });
     });
 }

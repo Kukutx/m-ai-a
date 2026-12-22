@@ -147,7 +147,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     const first = (await at(u.id))!.getTime();
     await t.call(u.token, "POST", "/me/reads", { conversationId: id, at: new Date(Date.now() - 3600_000).toISOString() });
     expect((await at(u.id))!.getTime()).toBe(first);
-    expect((await t.call(scoped.token, "POST", "/me/reads", { conversationId: id, at: new Date().toISOString() })).body).toEqual({ read: false });
+    expect((await t.call(scoped.token, "POST", "/me/reads", { conversationId: id, at: new Date().toISOString() })).status).toBe(404);
     expect(await at(scoped.id)).toBeNull();
     // Not a person: refused.
     expect((await t.admin("POST", "/me/reads", { conversationId: id, at: new Date().toISOString() })).status).toBe(403);
@@ -183,7 +183,7 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     const theirRequest = await waiting(10, otherSite, otherTenant, otherAssistant);
 
     // Their request is not ours to read either.
-    expect((await t.call(mine.token, "POST", "/me/reads", { conversationId: theirRequest, at: new Date().toISOString() })).body).toEqual({ read: false });
+    expect((await t.call(mine.token, "POST", "/me/reads", { conversationId: theirRequest, at: new Date().toISOString() })).status).toBe(404);
     expect(await round()).toBe(1);
     expect(t.mail.sent.map((m) => m.to)).toEqual([theirs.email]);
     expect(t.mail.sent[0]!.text).toContain("Their site");

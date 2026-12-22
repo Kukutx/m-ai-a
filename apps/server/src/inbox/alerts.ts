@@ -63,15 +63,17 @@ export async function alertRecipients(sql: Tx, conv: AlertConversation): Promise
  * Queues the alert about a conversation: a new request, or one handed back to the Inbox's waiting list, or a visitor's
  * message to the person handling it. A request's alert names its place in the list (`entry`, the conversation's
  * assignment as queued): taken, handed back again or closed before it goes, it is not sent. `except`: the person who
- * handed it back. Nothing is queued for an organization where nobody turned alerts on. Never throws: an alert that
- * cannot be queued must not fail the visitor's request.
+ * handed it back. A message's alert names when the message was written (`messageAt`): a person whose console has shown
+ * it to them by the time the alert goes is not told (their read position, inbox/reminders.ts). Nothing is queued for an
+ * organization where nobody turned alerts on. Never throws: an alert that cannot be queued must not fail the visitor's
+ * request.
  */
 export async function queueOperatorAlert(
   sql: Tx,
   conv: Pick<AlertConversation, "id" | "tenant_id">,
   kind: AlertKind,
   log: Pick<Logger, "warn">,
-  extra: { entry?: string; except?: string } = {},
+  extra: { entry?: string; except?: string; messageAt?: string } = {},
 ): Promise<void> {
   try {
     const [any] = await sql`SELECT 1 FROM operator_push_devices WHERE tenant_id = ${conv.tenant_id} LIMIT 1`;
@@ -447,7 +449,7 @@ export async function liveDevices(sql: Tx, tenantId: string, users: string[], id
  */
 export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "tenant_id" | "payload">): Promise<number> {
   const { sql } = deps;
-  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string };
+  const p = job.payload as { kind?: AlertKind; conversationId?: string; at?: string; entry?: string; except?: string; messageAt?: string };
   if ((p.kind !== "request" && p.kind !== "message") || !p.conversationId) return 0;
   if (p.at && Date.now() - Date.parse(p.at) > STALE_MS) return 0;
   const keys = await pushKeys(deps);
@@ -466,7 +468,18 @@ export async function deliverOperatorAlert(deps: AlertDeps, job: Pick<JobRow, "t
     if (p.kind === "message" && conv.mode !== "human") return null;
     return conv;
   };
-  const reachable = async (conv: Row) => liveDevices(sql, conv.tenant_id, (await alertRecipients(sql, conv)).filter((u) => u !== p.except), deps.cfg.CONSOLE_IDLE_MINUTES);
+  // A message already shown to a person (their console's read position reached it, to the millisecond, as the console
+  // reads times) is not alerted to them; a request's alert goes as it is (reading a message is not taking the request).
+  const messageAt = p.kind === "message" && typeof p.messageAt === "string" && !Number.isNaN(Date.parse(p.messageAt)) ? new Date(p.messageAt) : null;
+  const notRead = async (users: string[]) => {
+    if (!messageAt || !users.length) return users;
+    const read = await sql<{ user_id: string }[]>`
+      SELECT user_id FROM operator_reads WHERE conversation_id = ${p.conversationId!} AND user_id = ANY(${users}) AND read_at >= ${messageAt}`;
+    const seen = new Set(read.map((r) => r.user_id));
+    return users.filter((u) => !seen.has(u));
+  };
+  const reachable = async (conv: Row) =>
+    liveDevices(sql, conv.tenant_id, await notRead((await alertRecipients(sql, conv)).filter((u) => u !== p.except)), deps.cfg.CONSOLE_IDLE_MINUTES);
   const conv = await holding();
   if (!conv) return 0;
   let devices = await reachable(conv);

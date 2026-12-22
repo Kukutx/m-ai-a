@@ -36,8 +36,10 @@ export function readMarker(conversationId, alive = () => true) {
     if (t <= sent) return;
     const before = sent;
     sent = t;
-    api("POST", "/me/reads", { conversationId, at }).catch(() => {
-      // Sent again with the next drawing or when the person comes back.
+    api("POST", "/me/reads", { conversationId, at }).catch((err) => {
+      // Refused (a conversation no longer theirs to see): not sent again. Not reached: again with the next drawing or
+      // when the person comes back.
+      if (err?.status >= 400 && err.status < 500) return;
       if (sent === t) sent = before;
       if (pending === null) pending = at;
     });
@@ -67,7 +69,8 @@ export function reminderSwitch({ card = false } = {}) {
   box.hidden = true;
   const input = h("input", { type: "checkbox", role: "switch" });
   const hint = h("p", { class: "small muted" });
-  const note = h("p", { class: "small", role: "status", "aria-live": "polite" });
+  // Read out when it changes, without being one more status region of the dialog it sits in.
+  const note = h("p", { class: "small", "aria-live": "polite" });
   if (card) box.append(h("h2", { text: tx("E-mail reminder") }));
   box.append(h("label", { class: "check" }, input, tx("E-mail me about requests I have not opened")), hint, note);
   input.onchange = async () => {
