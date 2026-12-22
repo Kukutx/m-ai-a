@@ -10,6 +10,12 @@ export const holds = (x) => (Array.isArray(x) ? x.length > 0 : x !== undefined &
 /** An assistant version holds a text the chat shows. */
 export const showsAssistantTexts = (v) => SHOWN_FIELDS.some((k) => holds(v?.[k]));
 
+/**
+ * The chat shows the AI notice on this widget (server: readiness/readiness.ts showsNotice), so a version is asked for
+ * it: a channel in any case, a website widget unless `theme.aiNotice` is off (1.0.56).
+ */
+export const showsNotice = (w) => w.kind === "channel" || w.theme.aiNotice !== "off";
+
 /** A widget version holds a text (the chat shows all of them). */
 export const showsWidgetTexts = (v) => Object.values(v ?? {}).some(holds);
 

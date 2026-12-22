@@ -71,11 +71,11 @@ Anche **Restituisci all'assistente** fa tornare a rispondere l'assistente (il vi
 
 ## Uffici: a chi va la richiesta e come passarla
 
-Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitatore sceglie a quale scrivere e ogni richiesta ne mostra il nome, nell'elenco e nei dettagli. Tutti vedono tutte le richieste; ricevi gli avvisi di quelle dei tuoi uffici.
+Se la tua organizzazione ha creato degli **Uffici** (o **Gruppi**), il visitatore sceglie a quale scrivere, oppure la richiesta va da sola all'ufficio che riguarda (lo decide l'amministratore), e ogni richiesta ne mostra il nome, nell'elenco e nei dettagli. Tutti vedono tutte le richieste; ricevi gli avvisi di quelle dei tuoi uffici.
 
 - **I miei uffici**, sotto le viste, mostra le richieste dei tuoi uffici e quelle della coda generale, le richieste che hai preso in carico, di qualunque ufficio siano, e quelle di un ufficio in cui nessuno può rispondere, che avvisano tutti; **Tutti gli uffici** le mostra tutte. Se fai parte di almeno un ufficio, le richieste si aprono sui tuoi, e accanto a **Tutti gli uffici** leggi quante persone attendono in tutto; l'ultima scelta resta in questo browser. Il nome dell'ufficio è accanto al canale, su ogni richiesta che ne ha uno. Una richiesta di un altro ufficio si apre comunque dal suo indirizzo o da un avviso.
 - **Trasferisci a…** passa a un altro ufficio (o alla coda generale) una richiesta in attesa o una che hai preso in carico. Scrivi una **Nota** per chi la riceve, per esempio che cosa hai già verificato: la leggono i colleghi dell'altro ufficio, in cima alla richiesta, mai il visitatore. La richiesta resta in attesa nella coda dell'altro ufficio, senza limite di tempo (una che avevi preso in carico non è più tua); il visitatore legge che la sua richiesta è stata passata a quell'ufficio e, se in quel momento lì non c'è nessuno disponibile, quando riprende il servizio, con i contatti dell'ufficio. I membri dell'altro ufficio ricevono l'avviso.
-- **Storico dell'ufficio**, sotto i dettagli, elenca il suggerimento dell'assistente, la scelta del visitatore e ogni trasferimento, con chi l'ha fatto e la nota.
+- **Storico dell'ufficio**, sotto i dettagli, elenca il suggerimento dell'assistente, l'assegnazione automatica con l'argomento riconosciuto, la scelta del visitatore e ogni trasferimento, con chi l'ha fatto e la nota. Finché nessuno prende in carico una richiesta assegnata in automatico, il visitatore può cambiare ufficio; dopo che l'hai presa in carico o trasferita, no.
 
 ## La bozza con l'IA
 

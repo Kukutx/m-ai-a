@@ -112,9 +112,12 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
     const sso = page.locator("form", { has: page.locator('input[name="issuer"]') });
     await expect(sso.locator('input[name="issuer"]')).toHaveValue("https://login.example.com");
     for (const name of ["issuer", "clientId", "allowedDomains"]) await expect(sso.locator(`input[name="${name}"]`)).toHaveAttribute("readonly", "");
-    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(3);
+    // The secret, the accounts at first sign-in, the provider that never marks addresses as verified, and the switch.
+    await expect(sso.locator('input[name="clientSecret"], select, input[type="checkbox"]')).toHaveCount(4);
     for (const el of await sso.locator('input[name="clientSecret"], select, input[type="checkbox"]').all()) await expect(el).toBeDisabled();
-    await expect(sso.getByRole("button")).toHaveCount(0);
+    // Nothing to save or remove: the only button is the «?» that opens a setting's explanation.
+    await expect(sso.getByRole("button")).toHaveCount(1);
+    await expect(sso.getByRole("button", { name: "Read more" })).toBeEnabled();
     await expect(sso.locator(".owner-note")).toHaveText("Only an Owner can change single sign-on: a wrong setting can lock everyone out of signing in with it.");
     await expectAccessible(page);
     // An owner can change and remove it.
@@ -161,7 +164,7 @@ test("saves a visitor's question copied from Insights with personal data masked"
 test("offers to confirm or withdraw a readiness item only to those who may change the configuration", async ({ page, browser }) => {
   const auth = { authorization: `Bearer ${seed().adminKey}` };
   const a = await (await page.request.post("/v1/admin/assistants", { headers: auth, data: { name: "Readiness roles e2e", disclaimer: "Replies from the front office.", followUps: false, queryRewrite: false } })).json();
-  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e" } })).json()).widget.id;
+  const widgetId = (await (await page.request.post("/v1/admin/widgets", { headers: auth, data: { assistantId: a.id, name: "Readiness roles e2e", theme: { aiNotice: "always" } } })).json()).widget.id;
   const shown = (await (await page.request.get(`/v1/admin/widgets/${widgetId}/readiness`, { headers: auth })).json()).items.find((i) => i.id === "privacy_review");
   expect((await page.request.post(`/v1/admin/widgets/${widgetId}/readiness/confirm`, { headers: auth, data: { check: "privacy_review", note: "DPO", fingerprint: shown.fingerprint, revision: shown.revision } })).status()).toBe(200);
   const panelOf = async (p) => {

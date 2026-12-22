@@ -17,7 +17,7 @@ export interface Strings {
   /** The menu item that deletes the conversation from this device (1.0.50), and what is read out after. */
   clearChat: string;
   chatCleared: string;
-  /** Deleted from the device, but the server could not be told to end the conversation's id (1.0.55). */
+  /** Deleted from the device, but the conversation's id goes on: the server could not be told, or a person was asked for (1.0.56). */
   chatClearedHere: string;
   history: string;
   back: string;
@@ -59,8 +59,8 @@ export interface Strings {
   contactEmailInvalid: string;
   contactPhoneInvalid: string;
   /**
-   * The one line the AI notice folds into after the first complete answer (1.0.55): the widget's own words, pressing it
-   * shows the customer's full text; short enough for one line with the privacy link at 320px.
+   * The one line shown for the widget's own AI notice (`disclaimerDefault`), which a press on it shows whole (1.0.56): it
+   * says AI answers and can be wrong, short enough for one line with the privacy link on a phone, with larger text too.
    */
   disclaimerShort: string;
   retry: string;
@@ -264,7 +264,7 @@ export interface Strings {
   reconnecting: string;
   /** `{n}`: the longest text a question can have. */
   textCut: string;
-  /** Footer notice when the assistant has none of its own. */
+  /** The AI notice when the assistant has none of its own; shown as `disclaimerShort` until pressed. */
   disclaimerDefault: string;
   /** The footer notice while a person from the team answers (1.0.54), in place of the assistant's. */
   personFooter: string;
@@ -352,7 +352,7 @@ export interface Strings {
    * The card that asks, at the first close or New conversation (1.0.55, features.keepAsk), whether to keep the
    * conversation on this device: the question (`{n}` days, 2 or more; `keepAskOne` for 1), the line under it
    * (`keepAskWho`, `keepAskOwn` on choosing Yes only on one's own device, `keepAskReplaces` when another conversation is
-   * kept here, then `keepServer`), and its two buttons. One conversation is kept at a time with the question on:
+   * kept here, then `keepServer`), and its two buttons. One conversation is kept at a time:
    * `keepAskReplaces` also follows `kept` from the menu then.
    */
   keepAsk: string;

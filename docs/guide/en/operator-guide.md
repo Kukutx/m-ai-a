@@ -71,11 +71,11 @@ Write in the box, pick one of the [quick replies](#quick-replies), or press **Dr
 
 ## Groups: where a request goes and how to pass it on
 
-If your organization has set up **Groups** (or **Offices**), the visitor chooses which one to write to, and each request shows its name, in the list and in its details. Everyone sees every request; you get the alerts of your groups' requests.
+If your organization has set up **Groups** (or **Offices**), the visitor chooses which one to write to, or the request goes by itself to the group it concerns (your administrator decides), and each request shows its name, in the list and in its details. Everyone sees every request; you get the alerts of your groups' requests.
 
 - **My groups**, under the views, shows your groups' requests and those in the general queue, the requests you took over whatever their group, and those of a group where nobody can answer, which alert everybody; **All groups** shows them all. If you belong to at least one group, the Inbox opens on yours, and beside **All groups** you read how many people wait in all; your last choice is kept in this browser. A request's group is named beside its channel. A request of another group still opens from its address or an alert.
 - **Transfer to…** passes a waiting request, or one you took over, to another group (or to the general queue). Write a **Note** for the people who get it, for example what you already checked: your colleagues in the other group read it at the top of the request, the visitor never does. The request waits in the other group's queue with no time limit (one you had taken over is no longer yours); the visitor reads that their request was passed to that group and, when nobody there is available at that moment, when they are back, with the group's contacts. The other group's members get the alert.
-- **Group history**, under the details, lists the assistant's suggestion, the visitor's choice and every transfer, with who made it and the note.
+- **Group history**, under the details, lists the assistant's suggestion, the automatic assignment with the topic it was told by, the visitor's choice and every transfer, with who made it and the note. Until someone takes over a request assigned by itself, the visitor can change its group; once you took it over or transferred it, they cannot.
 
 ## The AI draft
 

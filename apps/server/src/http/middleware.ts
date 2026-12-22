@@ -7,14 +7,14 @@ import { isOriginAllowed } from "../auth/origin.js";
 import { keyActor, personActor } from "../auth/permissions.js";
 import { adminBearerFor } from "../platform/hooks.js";
 import { findAdminKey, getWidgetById, identityClosure, type Owner, type WidgetRow } from "../db/store.js";
-import { ApiError, badRequest, forbidden, signInRequired, unauthorized } from "../lib/errors.js";
+import { ApiError, badRequest, forbidden, identityEnded, signInRequired, unauthorized } from "../lib/errors.js";
 import { randomUlid } from "../lib/ids.js";
 import { metrics } from "../lib/metrics.js";
-import type { Sql } from "../db/pool.js";
+import { connectionFree, type Sql } from "../db/pool.js";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "../knowledge/safeFetch.js";
 import { cookieAdminAuth, noStoreOnResponse, sessionCookie } from "./consoleSession.js";
-import { handlerRoute, trackHandler } from "./handlerRoute.js";
+import { handlerRoute, matchedRoute, trackHandler } from "./handlerRoute.js";
 import { signIns } from "./routes/signIn.js";
 
 const isLoopback = (ip: string) => /^(127\.|::1$)/.test(ip);
@@ -260,8 +260,6 @@ export async function anonymousIdEnded(sql: Sql, owner: Owner): Promise<boolean>
   return !!(await identityClosure(sql, { tenantId: owner.tenantId, widgetId: owner.widgetId, subjectId: owner.subjectId }))?.ended;
 }
 
-export const identityEnded = (): ApiError => new ApiError(ErrorCode.Unauthorized, "this visitor id has ended: start with a new one", { reason: "identity_ended" });
-
 /**
  * Answers on the visitor API's sessions and conversations hold a visitor's conversation, or say why not: no browser or
  * cache on the way keeps any of them, errors included (registered before body limits and authentication).
@@ -270,6 +268,22 @@ export function visitorNoStore(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     if (!/\bno-store\b/i.test(c.res.headers.get("cache-control") ?? "")) noStoreOnResponse(c);
+  };
+}
+
+/** Retry-After of the busy answers given when the database had no room for a request, or stopped its statement. */
+export const DATABASE_BUSY_RETRY_SECONDS = 5;
+
+/**
+ * A request starts once the database pool has room for it. With none within DATABASE_POOL_WAIT_MS it is refused as busy
+ * here, before anything of it was done, and never later (registered before whatever reads the database).
+ */
+export function databaseRoom(s: Services): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (c.req.method === "OPTIONS" || (await connectionFree(s.sql, s.cfg.DATABASE_POOL_WAIT_MS))) return next();
+    metrics.rejected.inc({ reason: "database_wait" });
+    s.log.warn({ requestId: c.get("requestId"), route: matchedRoute(c) }, "every database connection was busy for DATABASE_POOL_WAIT_MS: the request was refused as busy");
+    throw new ApiError(ErrorCode.Busy, "the server is busy: try again in a moment", undefined, DATABASE_BUSY_RETRY_SECONDS, 503);
   };
 }
 

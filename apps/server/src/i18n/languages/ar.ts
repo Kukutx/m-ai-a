@@ -61,6 +61,7 @@ export default {
       leaveNote: "إذا تركت طلبك، فسيرد عليك الفريق هنا عندما يكون أحد متاحًا.",
     },
     teamCard: { pick: "إلى من تريد أن تكتب؟", suggested: "مقترح", unavailable: "غير متاح الآن", any: "لا أعرف" },
+    teamAuto: { by: "الجهة المسؤولة عن الطلب: {team}.", change: "تغيير الجهة", keep: "إبقاؤها كما هي" },
     contactNames: { page: "صفحة الاتصال", call: "اتصال هاتفي", mail: "إرسال بريد إلكتروني", newTab: "(يُفتح في علامة تبويب جديدة)" },
     handoffUnavailable: "لا يوجد أحد من الفريق متاح حاليًا.",
     nextAvailable: "يعود الفريق {when}.",

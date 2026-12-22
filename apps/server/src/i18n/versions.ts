@@ -5,7 +5,7 @@
  */
 import { type AssistantTextVersion, baseLanguage, type ContactNames, inLanguage, type PublicTextVersion, type WidgetTextVersion } from "@m-ai-a/protocol";
 import { answerLanguagesOf, assistantTextsOf, mainLanguageOf, widgetTextsOf, type AssistantRow, type WidgetRow } from "../db/store.js";
-import { templateById } from "../templates/assistants.js";
+import { templateById, TEMPLATES } from "../templates/assistants.js";
 import { isLanguage, LANGUAGE_FILES, type Language } from "./languages/index.js";
 import { defaultLanguage, messages } from "./messages.js";
 
@@ -161,6 +161,20 @@ for (const [lang, file] of Object.entries(LANGUAGE_FILES))
 export function shownNotice(text: string | null, lang: string): string | null {
   const stock = text ? STOCK_NOTICES.get(text.trim()) : undefined;
   return stock && !stock.has(baseLanguage(lang) ?? lang) ? null : text;
+}
+
+/** The notices the product writes, each with its short line (a template's own; "": the widget's). */
+const PRODUCT_NOTICES = new Map<string, string>([
+  ...[...STOCK_NOTICES.keys()].map((text): [string, string] => [text, ""]),
+  ...TEMPLATES.flatMap((t) => (["en", "it", "zh"] as const).map((l): [string, string] => [t.disclaimer[l], t.disclaimerShort?.[l] ?? ""])),
+]);
+
+/**
+ * The notices of the public config the product wrote (a new assistant's, a template's, the seed's), saved unchanged, with
+ * their short lines (1.0.56): the widget shows that line, the whole text on a press. Any other is the site's and stands as written.
+ */
+export function productNotices(texts: readonly (string | null | undefined)[]): Record<string, string> {
+  return Object.fromEntries(texts.flatMap((x) => (x && PRODUCT_NOTICES.has(x.trim()) ? [[x.trim(), PRODUCT_NOTICES.get(x.trim())!]] : [])));
 }
 
 /** The texts of the public config of a widget and its assistant, as saved (the public config, the readiness check). */

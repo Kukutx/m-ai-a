@@ -61,6 +61,7 @@ export default {
       leaveNote: "Se você deixar sua solicitação, a equipe vai responder aqui quando alguém estiver disponível.",
     },
     teamCard: { pick: "Para quem quer escrever?", suggested: "Sugerido", unavailable: "Indisponível agora", any: "Não sei" },
+    teamAuto: { by: "Quem trata do pedido: {team}.", change: "Mudar o destinatário", keep: "Deixar assim" },
     contactNames: { page: "Página de contato", call: "Ligar", mail: "Enviar um e-mail", newTab: "(abre em uma nova aba)" },
     handoffUnavailable: "No momento, não há ninguém da equipe disponível.",
     nextAvailable: "A equipe volta {when}.",

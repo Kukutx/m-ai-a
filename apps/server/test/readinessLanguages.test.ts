@@ -20,7 +20,7 @@ import { ASSISTANT_FIELDS, holds } from "../src/i18n/versions.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import { checkById, evaluate, fingerprint, type ReadinessContext, type ReadinessLanguages, type ReadinessVersion, type StoredConfirmation } from "../src/readiness/checks.js";
-import { assistantVersions, widgetVersions } from "../src/readiness/readiness.js";
+import { assistantVersions, showsNotice, widgetVersions } from "../src/readiness/readiness.js";
 import { createServices } from "../src/services.js";
 import { listTemplates } from "../src/templates/assistants.js";
 
@@ -247,6 +247,8 @@ describe("readiness: what a version lacks of the main texts", () => {
     const en = assistant({ texts: { en: { greeting: "Hi!" } } });
     expect(assistantVersions(en, (l) => l === "en")).toEqual({ en: { missing: ["name", "disclaimer"], onScreen: true } });
     expect(assistantVersions(en, (l) => l === "de")).toEqual({ en: { missing: ["name", "suggestions", "disclaimer"], onScreen: true } });
+    // A widget with the AI notice off shows it in no language (1.0.56): a version is not asked for it.
+    expect(assistantVersions(en, undefined, false)).toEqual({ en: { missing: ["name", "suggestions"], onScreen: true } });
   });
 
   it("a version with only texts the server picks is not said to lack the texts the chat shows: the chat does not offer it", () => {
@@ -281,6 +283,10 @@ describe("readiness: what a version lacks of the main texts", () => {
     expect(widgetVersions(w({ theme: own, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks }))).toEqual({ en: { missing: ["notice", "links", "keepAskQuestion", "keepAskYes"], onScreen: true } });
     expect(widgetVersions(w({ theme: own, features: asks, texts: { en: { subtitle: "Town", keepAskQuestion: "Keep it for {n} days?" } } }))).toEqual({ en: { missing: ["notice", "links", "keepAskYes"], onScreen: true } });
+    // The line on replacing the one kept before: also after Keep in the menu, with the question off (1.0.56).
+    const line = { ...w().theme, keepAskReplaces: "Sostituisce quella di prima." } as WidgetRow["theme"];
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keepAsk: false } }))).toEqual({ en: { missing: ["notice", "links", "keepAskReplaces"], onScreen: true } });
+    expect(widgetVersions(w({ theme: line, features: { ...asks, keep: false } }))).toEqual({ en: { missing: ["notice", "links"], onScreen: true } });
   });
 });
 
@@ -352,6 +358,19 @@ describe("console: the notes above Save follow the same rules", () => {
     expect(rules.translatesItself(selfTranslatingTexts("guardrailRefusal"), DEFAULT_REFUSAL_MESSAGE)).toBe(true);
     expect(rules.translatesItself(selfTranslatingTexts("guardrailRefusal"), "Su questo non posso aiutarti: chiedi all'URP.")).toBe(false);
   });
+
+  it("the AI notice is asked for on the same widgets: every channel, and each website widget that shows it (1.0.56)", async () => {
+    const rules = await import("../static/admin/lib/versionRules.js");
+    const shown: string[] = [];
+    for (const kind of ["website", "channel", undefined] as const)
+      for (const aiNotice of ["off", "start", "always", undefined] as const) {
+        const w = { ...(kind ? { kind } : {}), theme: { ...(aiNotice ? { aiNotice } : {}) } } as Pick<WidgetRow, "kind" | "theme">;
+        expect(rules.showsNotice(w), `${kind} ${aiNotice}`).toBe(showsNotice(w));
+        if (showsNotice(w)) shown.push(`${kind ?? "-"} ${aiNotice ?? "-"}`);
+      }
+    // A widget of before 1.0.56 has neither: a website widget with the notice always shown.
+    expect(shown).toEqual(["website start", "website always", "website -", "channel off", "channel start", "channel always", "channel -", "- start", "- always", "- -"]);
+  });
 });
 
 describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
@@ -396,7 +415,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
 
   it("reads the saved assistant and widgets, and follows each fix", async () => {
     const a = await admin("POST", "/assistants", { name: "Sportello", greeting: "Ciao!", disclaimer: "Risposte generate dall'intelligenza artificiale.", mainLanguage: "it", texts: { en: { greeting: "Hi!" }, ru: { greeting: "Привет!" } } }, 201);
-    const it = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget;
+    const it = (await admin("POST", "/widgets", { assistantId: a.id, name: "Sito", allowedOrigins: [ORIGIN], defaultLocale: "it", theme: { aiNotice: "always" } }, 201)).widget;
     const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de", texts: { en: { subtitle: "Town hall" } } }, 201)).widget;
 
     expect(await itemIn(it.id, "assistant_languages")).toMatchObject({
@@ -408,12 +427,16 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
       fix: { page: "assistants", id: a.id },
     });
     expect(await itemIn(it.id, "widget_languages")).toMatchObject({ state: "ok", params: { language: "it", languages: [] } });
-    // The German widget shows the Italian texts under a German interface.
+    // The German widget shows the Italian texts under a German interface, and, as a new one, no notice to translate (1.0.56).
     expect((await itemIn(de.id, "assistant_languages"))!.params.lines).toEqual([
       { reason: "no_version_for_widget", main: "it", widget: "de" },
-      { reason: "missing", language: "en", texts: ["name", "disclaimer"] },
+      { reason: "missing", language: "en", texts: ["name"] },
       { reason: "no_interface", language: "ru" },
     ]);
+    // A channel opens each conversation with the notice, also with `off` in its theme: its translation is asked for.
+    const channel = (await admin("POST", "/widgets", { kind: "channel", assistantId: a.id, name: "Canale", defaultLocale: "it", theme: { aiNotice: "off" } }, 201)).widget;
+    expect((await itemIn(channel.id, "assistant_languages"))!.params.lines).toEqual([{ reason: "missing", language: "en", texts: ["name", "disclaimer"] }, { reason: "no_interface", language: "ru" }]);
+    await admin("DELETE", `/widgets/${channel.id}`, undefined, 204);
     expect(await itemIn(de.id, "widget_languages")).toMatchObject({ state: "ok", params: { language: "de", languages: ["en"] }, fix: { page: "widgets", id: de.id } });
     // Advice only: computed, never confirmed by hand.
     const refused = await admin("POST", `/widgets/${it.id}/readiness/confirm`, { check: "assistant_languages", fingerprint: "x", revision: 0 }, 400);
@@ -436,7 +459,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
 
   it("judges each language's AI notice and privacy address, and keeps confirmations without them", async () => {
     const a = await admin("POST", "/assistants", { name: "Ufficio", disclaimer: "Risposte generate dall'intelligenza artificiale.", mainLanguage: "it" }, 201);
-    const w = (await admin("POST", "/widgets", { assistantId: a.id, name: "Portale", allowedOrigins: [ORIGIN], defaultLocale: "it" }, 201)).widget;
+    const w = (await admin("POST", "/widgets", { assistantId: a.id, name: "Portale", allowedOrigins: [ORIGIN], defaultLocale: "it", theme: { aiNotice: "always" } }, 201)).widget;
     await admin("PATCH", `/widgets/${w.id}`, { theme: { privacyUrl: "https://www.comune.example/privacy" } });
     const open = (await itemIn(w.id, "privacy_review"))!;
     await admin("POST", `/widgets/${w.id}/readiness/confirm`, { check: "privacy_review", fingerprint: open.fingerprint, revision: open.revision });
@@ -457,7 +480,7 @@ describe.skipIf(!DB)("readiness: texts in other languages over the API", () => {
     await admin("PATCH", `/assistants/${a.id}`, { texts: { en: { greeting: "Hi!", disclaimer: "Answers may be wrong." } } });
     expect(await itemIn(w.id, "ai_disclosure")).toMatchObject({ state: "todo", reason: "version_text", params: { versions: [{ language: "en", text: "Answers may be wrong." }] } });
     // A German widget of this Italian assistant shows its German notice as the main one (the Italian one names AI).
-    const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de" }, 201)).widget;
+    const de = (await admin("POST", "/widgets", { assistantId: a.id, name: "Seite", allowedOrigins: [ORIGIN], defaultLocale: "de", theme: { aiNotice: "always" } }, 201)).widget;
     await admin("PATCH", `/assistants/${a.id}`, { texts: { de: { greeting: "Hallo!", disclaimer: "Antworten können falsch sein." } } });
     expect(await itemIn(de.id, "ai_disclosure")).toMatchObject({ state: "todo", reason: "custom_text", params: { text: "Antworten können falsch sein." } });
     expect((await itemIn(de.id, "ai_disclosure"))!.params.versions).toBeUndefined();
