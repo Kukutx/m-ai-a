@@ -9,11 +9,12 @@
 // scheduling a deletion send what was typed with the operator's code, and the daily ceiling its value. An operator's way
 // in: every address of the console leads to the provider's pages, first through the authenticator app's set-up where
 // there is none; the card names the person and their platform role, whole. The customers' names never break inside a
-// word, and on a phone the first customer is on the first screen.
+// word, and on a phone the first customer is on the first screen. Once settled, nothing on these pages moves by itself.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { allowConsoleError, clearSignInLimits, expect, nextKeyField, seed, test as base } from "./helpers.js";
 import { preview } from "./preview.js";
+import { moving, movingWhilePressed } from "./still.js";
 
 const test = base.extend({
   // The browser's own text size, 1.25 for 125 % (as console-next-devices.spec.js).
@@ -586,6 +587,33 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "25
     });
   });
 }
+
+test.describe("the provider's pages once settled", () => {
+  test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
+
+  // A usual laptop window, then each side of the widths where these pages change their layout (sm, side-menu, wide-page).
+  test("nothing moves by itself at any width, nor while a control is pressed", async ({ page }) => {
+    test.setTimeout(180_000);
+    await asOperator(page);
+    await signIn(page, "/console/");
+    await expect(page.getByRole("heading", { level: 1, name: "Clienti" })).toBeVisible();
+    const tab = "/console/platform/customers/ten_e2e_1";
+    for (const path of ["/console/platform", "/console/platform?view=list", `${tab}/overview`, `${tab}/people`, `${tab}/usage`, `${tab}/settings`, "/console/platform/operators", "/console/platform/settings"]) {
+      await go(page, path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      for (const width of [1526, 1599, 1601, 1025, 1023, 641, 639]) {
+        await page.setViewportSize({ width, height: 780 });
+        // Data in place, and what fades in done.
+        await expect(page.locator('main [data-slot="skeleton"], main .animate-spin')).toHaveCount(0);
+        await page.waitForTimeout(300);
+        expect(await moving(page, "main"), `${path} at ${width} px`).toEqual([]);
+      }
+      await page.setViewportSize({ width: 1526, height: 780 });
+      await page.waitForTimeout(300);
+      expect(await movingWhilePressed(page, "main"), `${path}: a press moves the page`).toEqual([]);
+    }
+  });
+});
 
 test.describe("the customers on a phone, text at 125 %", () => {
   test.use({ ...SIZES.find(([s]) => s === "phone-390-125")[1], locale: "it-IT" });
