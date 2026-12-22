@@ -156,10 +156,14 @@ a certificate from your organization's own authority: run the check with
 - **Maintenance** (retention, compaction of streamed text, scheduled crawls,
   the embedding backfill, rate-limit, session and audit clean-up) runs on a
   timer in every instance, but each task runs on one instance at a time: the
-  instance that takes the task's advisory lock (`pg_try_advisory_xact_lock`)
+  instance that takes the task's advisory lock (`pg_try_advisory_lock`)
   runs it and the others skip that round. The lock is held on a connection of
-  its own, opened for the task and closed after it, so the task never waits
-  for its own pool. Weekly digests work the same way.
+  its own, opened for the task and closed after it, and the task's statements
+  run there, one after another: they never wait for the pool, and
+  `DATABASE_STATEMENT_TIMEOUT_MS` does not apply to them, so a clean-up after a
+  long pause ends however many rows it has. Weekly digests work the same way.
+  The embedding backfill and the move of stored secrets to a new salt use the
+  pool instead: small statements only.
 - **Jobs** (crawling, webhook delivery, evaluations) run on every instance with
   `RUN_WORKER=true` and are claimed with `FOR UPDATE SKIP LOCKED`. Each kind
   has its own lane, so a long crawl never delays webhooks. Within a lane the
@@ -170,13 +174,36 @@ a certificate from your organization's own authority: run the check with
   with `RUN_WORKER=false` on the web tier and `worker.separate=true` in Helm.
 - **Database**: size the pool with `DATABASE_POOL_MAX` per instance. Each
   instance also keeps one connection for live events (`LISTEN`), one for
-  announcing them while answers stream (closed after 30 idle seconds), and
-  opens one more while a maintenance task runs, so plan for
-  `DATABASE_POOL_MAX + 3` per instance; the sum over all instances must stay below the server's
+  announcing them while answers stream (closed after 30 idle seconds), one
+  for `/readyz` (closed after a minute without checks), and opens one more
+  while a maintenance task runs (a round with nothing to do takes
+  milliseconds; the hourly ones start together, each with its own), so plan for
+  `DATABASE_POOL_MAX + 4` per instance and a few more for those moments; the sum over all instances must stay below the server's
   `max_connections`. A pooler such as PgBouncer must run in **session** mode:
   transaction mode breaks `LISTEN` (streams on other instances would stop
-  receiving events) and the session lock taken while the vector index is
-  built. Each open chat stream holds no
+  receiving events) and the session locks taken while the vector index is
+  built and while a maintenance task runs. The server sends its statement
+  limit (`DATABASE_STATEMENT_TIMEOUT_MS`) as `statement_timeout` when a
+  connection opens; PgBouncer refuses a parameter it does not know (the server
+  then stops at start and says so), so list it in `ignore_startup_parameters`,
+  which leaves statements without the limit, or set the limit to `0`.
+  A statement of a request or a job that runs past the limit is stopped and
+  the request gets 503 `busy`; when all of the pool's connections are busy
+  (held by work, or behind slow queries), a request waits at most
+  `DATABASE_POOL_WAIT_MS` for the pool to answer again before it starts, then
+  gets the same answer with nothing of it done. Work already started (a
+  request past that point, a job, an alert, an e-mail) waits for its
+  connection, so a full pool delays it and never loses or repeats it.
+  A job whose statement is stopped keeps what it had already saved, and is
+  tried again as after any other failure, if its kind has attempts left: after
+  30 seconds, then after twice as long each time. After the last attempt it is
+  marked as failed, with the database's message. In a sync, a page whose
+  statement is stopped counts as a page that failed: the others go on, and the
+  next sync reads it again.
+  Migrations, vector index builds, maintenance tasks, the conversations export
+  and what takes longer the more there is (deleting a knowledge source, an
+  assistant, a channel or an organization, erasing a person) run without the
+  statement limit. Each open chat stream holds no
   connection; it waits on a shared notification channel. Each event of an
   answer is stored and announced with its content in the notification (up to
   7.5 KB). Postgres commits transactions that notify one at a time across the
@@ -519,6 +546,9 @@ them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
 1.0.45 or later does it; otherwise follow the steps for
 [a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
 Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+Going back from 1.0.56 to 1.0.55, a notification to the operators that was
+waiting for its next attempt reaches the computers already told a second time:
+1.0.55 does not read whom it told.
 
 ### The database image
 
@@ -957,8 +987,9 @@ names tenants and connections: keep its output out of logs that others can read.
 
 ## Monitoring
 
-`/healthz` (process alive) and `/readyz` (database reachable, and not
-shutting down) for probes; `/metrics` in Prometheus format. Without
+`/healthz` (process alive) and `/readyz` (the database answers within
+`READYZ_TIMEOUT_MS`, asked on a connection of its own so a busy pool does not
+hold the check back, and not shutting down) for probes; `/metrics` in Prometheus format. Without
 `METRICS_TOKEN`, `/metrics` is public (in production a warning is logged at
 start): set the token, or block the path at the proxy. Until 1.0.48 at the earliest every metric
 is also served under its name before 1.0.45 (`ea_runs_total` for `ga_runs_total`...), so dashboards and
@@ -972,6 +1003,7 @@ alerts keep working while you switch them to the `ga_` names. Useful alerts:
 | Model deployment paused after failures | `increase(ga_model_circuit_open_total[15m]) > 0` |
 | Daily token budget used up (answers in extractive mode) | `increase(ga_budget_extractive_runs_total[1h]) > 0` |
 | Questions waiting or refused for capacity (the widget gets 429 `busy`) | `ga_queued_runs > 0`, `rate(ga_rejected_total[5m])` by `reason` |
+| Requests refused because the database did not answer in time (503 `busy`): every connection busy for `DATABASE_POOL_WAIT_MS` before it started (`database_wait`), or a statement stopped at `DATABASE_STATEMENT_TIMEOUT_MS` (`database_statement`) | `rate(ga_rejected_total{reason=~"database_.*"}[5m])` by `reason` |
 | Webhooks failing | `rate(ga_webhook_deliveries_total{status="error"}[15m])` |
 | Guardrail classifier unavailable | `rate(ga_guardrail_checks_total{result="error"}[15m])` |
 | Spend | `increase(ga_model_tokens_total[1d])` by deployment |
