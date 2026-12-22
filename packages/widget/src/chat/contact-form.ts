@@ -104,7 +104,7 @@ export function contactForm(d: ContactDeps, vm: ViewMessage): HTMLElement | null
         // Not acknowledged here (a newer notice, or asked again after some days): its notice shows; the form keeps what was typed.
         if (d.chat.ackRefused(err)) return;
         if (err instanceof ApiError && err.status === 409 && (err.details as { reason?: unknown } | null)?.reason === "handoff_taken") return closed(t.contactFormTaken);
-        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : t.contactFormFailed, email);
+        fail(err instanceof ApiError && err.status === 400 ? t.contactFormInvalid : err instanceof ApiError && err.code === "rate_limited" ? t.handoffLimited : t.contactFormFailed, email);
       });
   });
   forms.set(vm, form);

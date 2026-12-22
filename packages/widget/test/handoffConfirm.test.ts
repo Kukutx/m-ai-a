@@ -815,6 +815,25 @@ describe("the server's state and clock, the focus, the lines of an answered card
       });
     }
 
+    for (const status of [429, 500]) {
+      it(`Yes refused (${status}): past the limits of requests for a person, the banner says so with the site's contact page; another failure says it failed`, async () => {
+        const { s, release } = failing(status, [question]);
+        const w = tab();
+        await until(() => w.person()?.hidden === false && s.follows.length === 1);
+        w.person()!.click();
+        await until(() => w.button(HO.yes));
+        w.button(HO.yes)!.click();
+        await until(() => s.handoffs().length === 1);
+        release();
+        await until(() => w.$(".ga-banner"));
+        const text = w.$(".ga-banner-text")!;
+        const a = text.querySelector("a");
+        expect({ text: text.firstChild?.textContent, link: a && [a.firstChild?.textContent, new URL(a.getAttribute("href")!).href] }).toEqual(
+          status === 429 ? { text: IT.handoffLimited, link: [IT.contactPage, new URL(PAGE).href] } : { text: IT.handoffFailed, link: null },
+        );
+      });
+    }
+
     it("the person button's card, a question sent while Yes is sent: no line saying the visitor asked, also after a reload", async () => {
       const { s, release } = failing(500, [question]);
       let w = tab();

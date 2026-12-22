@@ -283,7 +283,7 @@ A conversation stays on the device as the widget's storage says (above). What a 
   - In the console, each conversation comes from a visitor of its own. **Answers used** still counts a visitor once:
     the session of each new id names the one the tab held before, and the server links the two ids for this count
     only (the ids, the widget and when; shown nowhere). An id the visitor ended (**Delete conversation**, or **No** to
-    keeping) is not linked to the next one. A link goes with retention once its id owns no conversation
+    keeping) is not linked: its links go when it ends, and no id is linked to it or through it afterwards. A link goes with retention once its id owns no conversation
     (a day after it was made at the earliest), and with erasing either id.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
     Limits per address and widget hold across conversations: new anonymous sessions, requests for a person, messages

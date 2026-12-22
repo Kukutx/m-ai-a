@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatController, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
-import { STRINGS } from "../src/i18n/index.js";
+import { STRINGS, type Strings } from "../src/i18n/index.js";
 import type { ToolRegistration } from "../src/shared.js";
 
 const T = STRINGS.en;
@@ -103,6 +103,8 @@ interface Setup {
   session?: boolean;
   /** The widget's settings, in English. */
   cfg?: PublicWidgetConfig;
+  /** The widget's texts (English when absent). */
+  t?: Strings;
 }
 
 function setup(o: Setup = {}) {
@@ -185,7 +187,7 @@ function setup(o: Setup = {}) {
     options: { pageContext: false, messageContent: o.messageContent ?? true },
     tools: new Map((o.tools ?? []).map((t) => [t.name, t])),
   } as unknown as ChatDeps["ctx"];
-  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
+  const chat = new ChatController({ client: client as unknown as Client, ctx, env: { t: o.t ?? T, ...(o.cfg ? { cfg: o.cfg, lang: "en" } : {}) }, ready: async () => {}, view }, {});
   return { chat, client, view, emitted, store, tab, stream, conversation };
 }
 
@@ -574,6 +576,40 @@ describe("asking", () => {
       { name: "search_knowledge", title: "Searching the knowledge base", state: "started" },
       { name: "search_knowledge", state: "completed" },
     ]);
+  });
+
+  it("shows every built-in step in the widget's language, whatever the language of the server's title", async () => {
+    // An Italian widget: the server titles its steps in the answer's language (English before 1.0.55, and for a
+    // question written in English), so none of them is shown as the server sent it.
+    const it = STRINGS.it;
+    const steps: [string, string, string][] = [
+      ["search_knowledge", "Searching the knowledge base", it.stepSearch],
+      ["read_source_page", "Reading a page", it.stepPage],
+      ["handoff_to_human", "Contacting the team", it.stepHandoff],
+      ["open_playbook", "Reading the playbook", it.stepPlaybook],
+      ["search_official_sources", "Checking official websites", it.stepOfficial],
+      ["read_law_article", "Reading the law", it.stepLaw],
+      ["remember", "Remembering", it.memoryUpdated],
+      ["forget", "Updating memory", it.memoryUpdated],
+    ];
+    const s = setup({
+      t: it,
+      events: [
+        ...steps.flatMap(([name, title], i) => [ev("tool.started", { callId: `c${i}`, name, title }), ev("tool.completed", { callId: `c${i}`, name, isError: false })]),
+        ...ANSWER,
+      ],
+    });
+    await s.chat.send("Q");
+    expect(s.chat.messages[1]!.tools.map((x) => x.title)).toEqual(steps.map(([, , shown]) => shown));
+    expect(it.stepOfficial).toBe("Consultazione dei siti istituzionali");
+    expect(it.stepSearch).toBe("Ricerca nelle informazioni del sito");
+    // Every language has its own text for each step (a missing one would fall back to the English file's).
+    for (const [code, t] of Object.entries(STRINGS)) {
+      for (const k of ["stepSearch", "stepHandoff", "stepPlaybook", "stepPage", "stepOfficial", "stepLaw"] as const) {
+        expect(t[k], `${code}.${k}`).toMatch(/\S/);
+        if (code !== "en") expect(t[k], `${code}.${k}`).not.toBe(STRINGS.en[k]);
+      }
+    }
   });
 });
 

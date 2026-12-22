@@ -62,6 +62,8 @@ export interface Strings {
   approved: string;
   related: string;
   handoffFailed: string;
+  /** Past the limits of requests for a person (per visitor and per connection, up to an hour; 1.0.55). */
+  handoffLimited: string;
   /** `{name}` is replaced with the person's name. */
   agentJoined: string;
   backToAssistant: string;
@@ -77,6 +79,10 @@ export interface Strings {
   stepPlaybook: string;
   /** While the assistant reads a whole page of the site (read_source_page). */
   stepPage: string;
+  /** While it searches official websites (search_official_sources). */
+  stepOfficial: string;
+  /** While it reads a law's article (read_law_article). */
+  stepLaw: string;
   memoryTitle: string;
   memoryHint: string;
   memoryEmpty: string;

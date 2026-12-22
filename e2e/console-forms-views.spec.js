@@ -251,7 +251,9 @@ test.describe("the assistant editor on a phone with larger text", () => {
 
 /**
  * The options of every select of `dialog`'s categories that do not fit their select (the browser cuts them): text width
- * in the select's own font against the room left of its arrow. Folded parts are opened first.
+ * in the select's own font against the room left of its arrow. Folded parts are opened first. A select of names people
+ * gave (`data-names`: assistants, sources) is not held to a width, as a name can be any length: it shows the chosen
+ * name whole as its tip instead.
  */
 async function cutOptions(dialog) {
   const out = [];
@@ -274,6 +276,12 @@ async function cutOptions(dialog) {
           // The arrow takes about 20 px at the end of a native select.
           const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20;
           const label = (s.labels?.[0]?.querySelector(".fm-name, .fm-label")?.textContent ?? s.getAttribute("aria-label") ?? s.name).trim();
+          if (s.hasAttribute("data-names")) {
+            s.dispatchEvent(new PointerEvent("pointerenter"));
+            const chosen = s.selectedOptions[0]?.text ?? "";
+            if (s.title !== chosen) found.push(`${label}: the tip is «${s.title}», not the chosen «${chosen}»`);
+            continue;
+          }
           for (const o of s.options) {
             const w = ctx.measureText(o.text).width;
             if (w > room) found.push(`${label}: «${o.text}» ${Math.round(w)} of ${Math.round(room)} px`);
@@ -292,20 +300,32 @@ for (const size of [
   { name: "1366 px", width: 1366, height: 768 },
   { name: "a phone with larger text", width: 312, height: 675 },
 ])
-  test(`every option of the widget and assistant editors' selects shows whole, at ${size.name}`, async ({ page }) => {
+  test(`every option of the widget and assistant editors' selects shows whole, at ${size.name}`, async ({ page, request }) => {
     await page.setViewportSize({ width: size.width, height: size.height });
-    await signIn(page, { lang: "it" });
-    await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
-    let dialog = page.locator("dialog[open]");
-    await expect(dialog.locator(".sf-nav")).toBeVisible();
-    expect.soft(await cutOptions(dialog), "widget editor").toEqual([]);
-    await page.goto("/admin/#/assistants");
-    await page.reload();
-    await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
-    await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
-    dialog = page.locator("dialog[open]");
-    await expect(dialog.locator(".sf-nav")).toBeVisible();
-    expect.soft(await cutOptions(dialog), "assistant editor").toEqual([]);
+    // A source with a long name, as people give them (and other tests leave for a while in the shared organization).
+    const headers = { authorization: `Bearer ${seed().adminKey}` };
+    const long = await request.post("/v1/admin/sources", {
+      headers,
+      data: { name: `Domande più cercate del portale dei servizi e2e ${Date.now()}`, type: "suggestions", url: "https://feed.example.invalid/most-searched", access: ["public"] },
+    });
+    expect(long.status(), await long.text()).toBe(201);
+    const source = await long.json();
+    try {
+      await signIn(page, { lang: "it" });
+      await page.goto(`/admin/#/widgets?open=${seed().widgetId}`);
+      let dialog = page.locator("dialog[open]");
+      await expect(dialog.locator(".sf-nav")).toBeVisible();
+      expect.soft(await cutOptions(dialog), "widget editor").toEqual([]);
+      await page.goto("/admin/#/assistants");
+      await page.reload();
+      await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await page.locator("main tr").getByRole("button", { name: "Modifica" }).first().click();
+      dialog = page.locator("dialog[open]");
+      await expect(dialog.locator(".sf-nav")).toBeVisible();
+      expect.soft(await cutOptions(dialog), "assistant editor").toEqual([]);
+    } finally {
+      await request.delete(`/v1/admin/sources/${source.id}`, { headers });
+    }
   });
 
 // In a narrow card (768 and 1024 px) a row shows its main action and «⋯» with the rest, safe first, destructive last

@@ -607,7 +607,7 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
     const text = plain(el.text);
     // An empty heading is not a heading (a "#####" line would stay in the text).
     if (!text) return 0;
-    out.heading(`\n\n${"#".repeat(Number(h[1]))} ${text}\n\n`);
+    out.heading(`\n\n${"#".repeat(out.outline.level(Number(h[1]), el))} ${text}\n\n`);
     // The address of a link in the heading (a card's page, a file) goes on a line of its own under it.
     if (!ctx.inLink) {
       const lines = selectInside(el, "a").flatMap((a) => {
@@ -646,6 +646,7 @@ function walk(node: Node, out: Written, ctx: LinkContext): number {
   let headings = 0;
   const within = target ? { ...ctx, inLink: true } : ctx;
   for (const child of el.childNodes) headings += walk(child, out, within);
+  if (headings) out.outline.leave(el);
   if (headings === 1) out.kickerAfterHeading(start);
   if (block) out.push("\n\n");
   if (target) {
@@ -1626,12 +1627,87 @@ interface Section {
 }
 
 /**
+ * The level a heading is written at. A card's heading often has the level of the heading of the section it sits in
+ * («Allegati», then a card «Allegato» with the file's link, both h5): written at that level, the section heading had
+ * no text of its own and the card stood as a section beside it, so the words «Allegati» and the file ended up in
+ * different passages. A heading inside an element that follows a heading of its own level in the same element (the
+ * section's heading is a child of that element, the card's is deeper) is written one level below it: the card is
+ * part of that section, and so are the card's own sub-headings, one level below it. Only while the section heading has
+ * no text of its own before that element: a section with its text, and then other sections each in an element of its
+ * own (a row of columns, `<section>` blocks), are sections side by side. A heading that is a child of the same element
+ * as the earlier one is a new section, as before, and so is any heading once the element that holds the section's
+ * heading has been read to its end.
+ */
+class CardOutline {
+  /** Section headings whose element is still being read: their level (as written), the heading and its element. */
+  private open: { level: number; heading: HTMLElement; parent: Node | null }[] = [];
+  /** Cards being read: the section element's child that holds the card, and the card heading's level before it moved. */
+  private cards: { el: Node; level: number }[] = [];
+  /** Every element found to hold a card. */
+  private held = new Set<Node>();
+
+  level(original: number, heading: HTMLElement): number {
+    // A card's sub-headings move with its heading.
+    const level = this.cards.some((c) => original > c.level) ? Math.min(original + 1, 6) : original;
+    const parent = heading.parentNode;
+    const section = this.open.find((s) => s.level === level);
+    const card = section && section.parent !== parent ? cardOf(section, heading, this.held, original, level) : null;
+    // A card: inside a later element of the section heading's own element. Not below level 6 (none is written).
+    const written = card ? Math.min(level + 1, 6) : level;
+    if (card && !this.cards.some((c) => c.el === card)) this.cards.push({ el: card, level });
+    if (card) this.held.add(card);
+    // A heading ends the sections of its level and below; a card's heading heads its sub-headings.
+    this.open = this.open.filter((s) => s.level < written);
+    this.open.push({ level: written, heading, parent });
+    return written;
+  }
+
+  /** The element has been read to its end: its section headings are closed, and so is the card it holds. */
+  leave(el: HTMLElement): void {
+    if (this.open.some((s) => s.parent === el)) this.open = this.open.filter((s) => s.parent !== el);
+    if (this.cards.some((c) => c.el === el)) this.cards = this.cards.filter((c) => c.el !== el);
+  }
+}
+
+/**
+ * The child of the section heading's element that holds the heading, when the heading is that section's card: no text
+ * between the section heading and it, other than the section's cards before it, and the heading opens it (at most a
+ * label before it inside it, as `kickerAfterHeading` moves, or the cards before it). Not a card at level 5 or 6 when it
+ * holds deeper headings: there is no level below for them, and written at the card's they would close it.
+ */
+function cardOf(section: { heading: HTMLElement; parent: Node | null }, heading: HTMLElement, cards: Set<Node>, original: number, level: number): Node | null {
+  let el: Node = heading;
+  while (el.parentNode && el.parentNode !== section.parent) el = el.parentNode;
+  if (el.parentNode !== section.parent) return null;
+  const siblings = section.parent!.childNodes;
+  const from = siblings.indexOf(section.heading);
+  const to = siblings.indexOf(el);
+  if (from < 0 || to <= from) return null;
+  if (!siblings.slice(from + 1, to).every((n) => cards.has(n) || !plain(n.text))) return null;
+  if (!cards.has(el) && !opens(el, heading)) return null;
+  if (level >= 5 && el.nodeType === NodeType.ELEMENT_NODE && selectInside(el as HTMLElement, "h1,h2,h3,h4,h5,h6").some((h) => Number(h.tagName.slice(1)) > original)) return null;
+  return el;
+}
+
+/** Whether the heading opens the element that holds it: before it inside it, no text or only a label. */
+function opens(el: Node, heading: Node): boolean {
+  const before: string[] = [];
+  for (let n = heading; n !== el && n.parentNode; n = n.parentNode) {
+    const kin = n.parentNode.childNodes;
+    for (const k of kin.slice(0, kin.indexOf(n)).reverse()) before.unshift(plain(k.text));
+  }
+  const text = plain(before.join(" "));
+  return !text || kickerLabel(text) !== null;
+}
+
+/**
  * Text in pieces, as the page is read. Moving a label after a heading (`kickerAfterHeading`, for each element that holds
  * one heading) works on the text before the heading line only, so that nested elements do not join and copy the text
  * again at each level: the pieces before the line are emptied and the label is put at the line's end by `text()`.
  */
 class Written {
   readonly pieces: string[] = [];
+  readonly outline = new CardOutline();
   /** Characters dropped from the start of a piece (made when first needed: a link's text is written apart too). */
   private cut: Map<number, number> | null = null;
   /** Labels to put in a piece at an offset, the one moved last first. */
