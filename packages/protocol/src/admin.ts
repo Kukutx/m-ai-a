@@ -2870,6 +2870,11 @@ export const AdminConversation = z.object({
    * null when nobody asked for a person.
    */
   handoffAskedAt: Timestamp.nullable().optional(),
+  /**
+   * When the team was last told of the request (1.0.56): it came, the visitor asked again after ten minutes or left a
+   * contact, or it was moved to a group; null when nobody asked for a person.
+   */
+  handoffNotifiedAt: Timestamp.nullable().optional(),
   mode: z.enum(["assistant", "human"]).optional(),
   /** The person handling the conversation in `human` mode. */
   assignee: z.object({ id: Id.nullable(), name: z.string() }).nullable().optional(),

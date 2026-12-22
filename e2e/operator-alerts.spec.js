@@ -2,11 +2,11 @@
 // console in a tab in the background, the page shows «New request», or «New message in a request» for one the person
 // handles, with the channel's name and nothing the person wrote: also where push is registered, so an alert never
 // depends on the push service alone, and with the tag the worker's push uses, so the two make one notification. The
-// worker shows a push when no console tab is in front. A test says whether it reached the computer. A click goes to the
-// open tab of the person the alert is for, and leaves a reply being written to that very request alone. When the sign-in
-// ends, «Sign in again» never cuts into what is being written, closed with Esc it stays closed until the person asks for
-// something, and signing in again opens what they asked for and resumes the live updates and this computer's alerts
-// without a reload.
+// worker shows a push unless its person's own console tab is in front. A test says whether it reached the computer. A
+// click goes to the open tab of the person the alert is for, and leaves a reply being written to that very request
+// alone. When the sign-in ends, «Sign in again» never cuts into what is being written, closed with Esc it stays closed
+// until the person asks for something, and signing in again opens what they asked for and resumes the live updates and
+// this computer's alerts without a reload.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -415,6 +415,99 @@ test("the browser's worker shows a push with no console tab open, controls no pa
   await expect.poll(shown, { timeout: 10_000 }).toEqual([{ title: "Nuova richiesta", body: "Sito di prova", tag: "m-ai-a-cnv_e2ealerts1", view: "waiting", conversationId: "cnv_e2ealerts1" }]);
   expect(await page.evaluate(async () => (await caches.keys()).length)).toBe(0);
   expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+});
+
+/** Lets the test deliver pushes to the console's worker, as the push service would: `push(data)`. */
+async function pushes(page, context, baseURL) {
+  const cdp = await context.newCDPSession(page);
+  const registrations = [];
+  cdp.on("ServiceWorker.workerRegistrationUpdated", (e) => registrations.push(...e.registrations));
+  await cdp.send("ServiceWorker.enable");
+  const registration = () => registrations.find((r) => r.scopeURL.endsWith(SCOPE) && !r.isDeleted)?.registrationId ?? null;
+  return async (data) => {
+    await expect.poll(registration).not.toBeNull();
+    await cdp.send("ServiceWorker.deliverPushMessage", {
+      origin: new URL(baseURL).origin,
+      registrationId: registration(),
+      data: JSON.stringify({ v: 1, kind: "request", title: "New request", body: "Test site", view: "waiting", ...data }),
+    });
+  };
+}
+/** What is on screen from the worker, with whether it sounded. */
+const onScreen = (page) =>
+  page.evaluate(async (scope) => {
+    const reg = await navigator.serviceWorker.getRegistration(scope);
+    return (await reg.getNotifications()).map((n) => ({ tag: n.tag, silent: n.silent === true, renotify: n.renotify, event: n.data?.event, who: n.data?.who }));
+  }, SCOPE);
+/** The request as the server's push names it, and the person as it does (operatorAlerts.test.ts). */
+async function named(request, id, userId) {
+  const get = async (path) => (await request.get(`/v1/admin${path}`, { headers: { authorization: `Bearer ${seed().adminKey}` } })).json();
+  const { assignment, team, handoffNotifiedAt } = await get(`/conversations/${id}`);
+  return { conversationId: id, event: `request:${id}:${team?.id ?? ""}:${assignment}:${handoffNotifiedAt}`, who: `${(await get("/me")).tenantId}:${userId}` };
+}
+
+test("a push of the alert the console's tab shows makes no second sound, however late it comes; closed by the person, or another alert, it sounds", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const anna = await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  const v = await visitor(page);
+  await page.evaluate(() => window.__background(true));
+  expect(await asksForPerson(page, v)).toBe(200);
+  // The tab in the background shows it, naming the request and the person as the server's push does.
+  const { conversationId, event, who } = await named(request, v.id, anna);
+  const tag = `m-ai-a-${v.id}`;
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toEqual([{ tag, silent: false, renotify: true, event, who }]);
+
+  // The push of the same request, tried again a minute and a half later, with no console page open.
+  await page.goto("/healthz");
+  const worker = context.serviceWorkers().find((w) => w.url().endsWith("/admin/alerts/sw.js"));
+  await worker.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 90_000;
+  });
+  await push({ conversationId, event, who });
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toEqual([{ tag, silent: true, renotify: false, event, who }]);
+  // Asked again, it is another alert. Closed by the person, the same one is told again rather than lost.
+  await push({ conversationId, event: `${event}+`, who });
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toEqual([{ tag, silent: false, renotify: true, event: `${event}+`, who }]);
+  await page.evaluate(async (scope) => {
+    for (const n of await (await navigator.serviceWorker.getRegistration(scope)).getNotifications()) n.close();
+  }, SCOPE);
+  await push({ conversationId, event, who });
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toEqual([{ tag, silent: false, renotify: true, event, who }]);
+});
+
+test("a push sounds while someone else's console tab is in front, though that one said the request to its own person; while the person's own is in front, the tab alone says it", async ({ page, context, request, baseURL }) => {
+  await context.grantPermissions(["notifications"], { origin: baseURL });
+  allowConsoleError(page, /favicon/);
+  const push = await pushes(page, context, baseURL);
+  await prepare(page);
+  const anna = await signInAs(page, "agent");
+  await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
+  await page.goto("/healthz");
+  const other = await context.newPage();
+  await signInAs(other, "agent");
+  const v = await visitor(other);
+  await expect(other.locator('.nav [data-view="inbox"]')).toBeVisible();
+  expect(await asksForPerson(other, v)).toBe(200);
+  await expect.poll(() => other.evaluate((id) => Object.entries(localStorage).some(([k, x]) => k.startsWith("m-ai-a-admin-alerted:") && x.includes(id)), v.id), { timeout: 15_000 }).toBe(true);
+  const first = await named(request, v.id, anna);
+  await push(first);
+  const tag = `m-ai-a-${v.id}`;
+  await expect.poll(() => onScreen(page), { timeout: 10_000 }).toEqual([{ tag, silent: false, renotify: true, event: first.event, who: first.who }]);
+  await other.close();
+  await clearNotifications(page);
+
+  await page.goto("/admin/#/overview");
+  await expect(title(page)).toBeVisible();
+  const second = await visitor(page);
+  expect(await asksForPerson(page, second)).toBe(200);
+  await push(await named(request, second.id, anna));
+  await page.waitForTimeout(1500);
+  expect(await notifications(page)).toEqual([]);
 });
 
 test("a click on a notification goes to the tab of the person it is for, not to the one in front where someone else is", async ({ page, context, baseURL }) => {
