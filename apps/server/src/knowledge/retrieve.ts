@@ -623,7 +623,6 @@ export async function retrieve(
 
   const [keyword, { hits: vector, offTopic }, described] = await Promise.all([keywordP, vectorP, describedP]);
 
-  const termSet = new Set(wordsOnly(terms));
   const formsFound = vector.length || offTopic || !folds ? null : await (foldsP ?? keywordSearch(forms));
   const scores = new Map<string, { c: Candidate; score: number }>();
   const add = (list: Candidate[], filter: (c: Candidate) => boolean) =>
@@ -633,12 +632,19 @@ export async function retrieve(
       scores.set(c.id, { c, score: (prev?.score ?? 0) + 1 / (RRF_K + rank + 1) });
     });
   add(vector, () => true);
-  const own = formsFound ? withWordForms(keyword, wordsOnly(terms), formsFound, wordsOnly(forms)) : keyword;
-  const ownFilter = (c: Candidate) =>
-    // Word forms' hits are filtered already. With a similarity threshold, keyword hits must cover the question too, so an
-    // off-topic question finds nothing; without vectors, weak keyword matches (e.g. a single common word) are dropped.
-    !!formsFound || (vector.length > 0 && !minSimilarity) || coversTerms(c, termSet);
-  add(own, ownFilter);
+  // With a similarity threshold, keyword hits must cover the question too, so an off-topic question finds nothing; without
+  // vectors, weak keyword matches (e.g. a single common word) are dropped. A passage covers what the question is about…
+  const about = (list: Candidate[], of: SearchTerm[]) => {
+    const words = new Set(wordsOnly(of));
+    return list.filter((c) => coversTerms(c, words));
+  };
+  const [byWords, byForms] = [about(keyword, terms), formsFound && about(formsFound, forms)];
+  const covering = (words: string[], formWords: string[]) => withWordForms(byWords, words, byForms ?? [], formWords);
+  let own = vector.length && !minSimilarity ? keyword : covering(tokens, queryTokens(p.query, foldLanguage(p.query)));
+  // …and all its words, unless no passage does: a long question in everyday words. Only when nothing was compared by
+  // meaning, which tells an off-topic question better than words do.
+  if (!own.length && !vector.length && !offTopic) own = covering(wordsOnly(terms), wordsOnly(forms));
+  add(own, () => true);
   // The glossary's hits that cover the question through it: given after the question's own passages (below).
   const glossary = await glossaryP;
   const extra = glossary ? glossaryHits(glossary.found, glossary.terms, glossary.credit) : [];
