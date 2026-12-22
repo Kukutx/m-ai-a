@@ -73,6 +73,10 @@ const NAMED: Record<string, string | [string, string]> = {
   "POST /me/passkeys": "auth.second-factor-added",
   "PATCH /me/passkeys/:id": "auth.passkey-renamed",
   "DELETE /me/passkeys/:id": "auth.second-factor-removed",
+  // Alerts on a person's computer (1.0.55): the generated names would read «device» and «test».
+  "PUT /me/alerts/device": "alerts.device-on",
+  "DELETE /me/alerts/device": "alerts.device-off",
+  "POST /me/alerts/test": "alerts.test-sent",
 };
 
 /**
@@ -90,6 +94,8 @@ const BODY_NOT_RECORDED = new Set([
   "POST /me/passkeys/options",
   "POST /me/passkeys",
   "DELETE /me/passkeys/:id",
+  // A browser's push address lets anyone send to it (1.0.55).
+  "PUT /me/alerts/device",
 ]);
 
 /** Sensitive reads that are audited like changes. */
@@ -364,15 +370,19 @@ export interface AuditQuery {
   to?: string | undefined;
 }
 
-/** Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). */
-export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKey?: Buffer): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
+/**
+ * Newest first. `action` matches exactly or by prefix (`widgets.` or `widgets`). `targetId` matches as recorded, or as
+ * subjectRef names it under any of `subjectKeys` (the current SECRET_KEY's, then each SECRET_KEY_PREVIOUS one's), so
+ * that entries recorded before a key rotation are still found by the subject's id.
+ */
+export async function listAudit(sql: Sql, tenantId: string, q: AuditQuery, subjectKeys: readonly Buffer[] = []): Promise<{ items: AuditRow[]; nextCursor: string | null }> {
   const action = q.action ? (q.action.endsWith(".") ? q.action : q.action.includes(".") ? q.action : `${q.action}.`) : null;
   const rows = await sql<AuditRow[]>`
     SELECT * FROM audit_log
     WHERE tenant_id = ${tenantId}
       ${q.cursor ? sql`AND id < ${q.cursor}` : sql``}
       ${action ? (action.endsWith(".") ? sql`AND action LIKE ${`${action.replace(/[%_\\]/g, "\\$&")}%`}` : sql`AND action = ${action}`) : sql``}
-      ${q.targetId ? sql`AND target_id IN (${q.targetId}, ${subjectKey ? subjectRef(subjectKey, tenantId, q.targetId) : q.targetId})` : sql``}
+      ${q.targetId ? sql`AND target_id IN ${sql([q.targetId, ...subjectKeys.map((k) => subjectRef(k, tenantId, q.targetId!))])}` : sql``}
       ${q.actorId ? sql`AND actor_id = ${q.actorId}` : sql``}
       ${q.from ? sql`AND at >= ${q.from}::timestamptz` : sql``}
       ${q.to ? sql`AND at < ${q.to}::timestamptz` : sql``}

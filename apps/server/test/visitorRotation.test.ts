@@ -171,6 +171,29 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     await json(ask(address()), 200);
   });
 
+  it("the assistant's own requests for a person, not asked first, count against the same limits as the person button", async () => {
+    const own = (await admin("POST", "/assistants", { name: "At once", followUps: false, queryRewrite: false, handoff: { enabled: true, message: "Una persona ti scriverà qui.", url: null, label: null, confirm: false } }, 201)).id as string;
+    const site = (await admin("POST", "/widgets", { assistantId: own, name: "At once", allowedOrigins: [ORIGIN] }, 201)).widget.id as string;
+    const ip = address();
+    /** A new id at `from` asks only for a person (handled at once, no model): the events its run sent. */
+    const ask = async (from = ip) => {
+      const v = await visitor(from, { widget: site });
+      const c = await conversation(v.token, from);
+      const run = (await json(req("POST", `/v1/conversations/${c}/runs`, { token: v.token, ip: from, body: { content: "Voglio parlare con una persona" } }), 202)).run.id as string;
+      const text = await (await req("GET", `/v1/runs/${run}/events`, { token: v.token, ip: from })).text();
+      return text.split("\n").filter((l) => l.startsWith("event: ")).map((l) => l.slice(7).trim());
+    };
+    expect(await ask()).toContain("handoff.requested");
+    expect(await ask()).toContain("handoff.requested");
+    // Past the limit of the address: offered a person instead, whose «Sì» meets the same limit.
+    const third = await ask();
+    expect(third).not.toContain("handoff.requested");
+    expect(third).toContain("handoff.proposed");
+    const v = await visitor(ip, { widget: site });
+    expect((await json(req("POST", `/v1/conversations/${await conversation(v.token, ip)}/handoff`, { token: v.token, ip, body: {} }), 429)).error.code).toBe("rate_limited");
+    expect(await ask(address())).toContain("handoff.requested");
+  });
+
   it("messages to a person per widget and address: a new id does not start them afresh", async () => {
     const ip = address();
     const write = async () => {
@@ -234,6 +257,17 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     const five = await visitor(address(), { previousSession: `${one.token.slice(0, -4)}${one.token.endsWith("AAAA") ? "BBBB" : "AAAA"}` });
     await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: one.anonymousId, previousSession: one.token } }), 201);
     for (const v of [four, five, one]) expect(await rootOf(v.subjectId), v.subjectId).toBeNull();
+    // Nor an id the visitor ended (Delete, or No to keeping it): what they gave up is not carried on.
+    const declined = await visitor(address());
+    const declinedIn = await conversation(declined.token, address());
+    const end = await app.request("/v1/sessions/end", {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "text/plain;charset=UTF-8", "x-forwarded-for": address() },
+      body: JSON.stringify({ widgetId, anonymousId: declined.anonymousId, conversationId: declinedIn }),
+    });
+    expect(end.status).toBe(204);
+    const after = await visitor(address(), { previousSession: declined.token });
+    expect(await rootOf(after.subjectId)).toBeNull();
     // A link holds once made: a later session of the id naming another before it changes nothing.
     await json(req("POST", "/v1/sessions", { ip: address(), body: { widgetId, anonymousId: two.anonymousId, previousSession: four.token } }), 201);
     expect(await rootOf(two.subjectId)).toBe(one.subjectId);
@@ -287,5 +321,20 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     expect(found.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
     // The same id in another organisation has another name.
     expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
+
+    // After a rotation of SECRET_KEY, still found by the id while the former key is in SECRET_KEY_PREVIOUS.
+    const rotated = async (previous: string) => {
+      const cfg = loadConfig({ SECRET_KEY: `${SECRET}-rotated`, SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
+      const s2 = createServices(cfg, { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) });
+      try {
+        const r = await createApp(s2).request(`/v1/admin/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, { headers: { authorization: `Bearer ${adminKey}` } });
+        expect(r.status).toBe(200);
+        return ((await r.json()) as { items: { action: string }[] }).items.map((e) => e.action).sort();
+      } finally {
+        await s2.executor.shutdown(1000);
+      }
+    };
+    expect(await rotated(SECRET)).toEqual(["memories.erase", "subjects.erase"]);
+    expect(await rotated("")).toEqual([]);
   });
 });

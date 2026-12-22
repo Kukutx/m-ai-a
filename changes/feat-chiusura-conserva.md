@@ -27,7 +27,8 @@
 ### Correzioni
 
 - **Le conversazioni dei visitatori non restano nella cache del browser**, compresi i file allegati (prima restavano un'ora).
-- **Il registro delle attività non riporta più l'identificativo del visitatore o dell'utente i cui dati sono stati cancellati**, ma un codice che lo sostituisce; cercando l'identificativo la voce si trova ancora.
+- **Il registro delle attività non riporta più l'identificativo del visitatore o dell'utente i cui dati sono stati cancellati**, ma un codice che lo sostituisce; cercando l'identificativo la voce si trova ancora, anche dopo la sostituzione della chiave segreta finché la precedente resta configurata.
+- **Le richieste di parlare con una persona fatte dall'assistente senza chiedere conferma rientrano negli stessi limiti del pulsante** (per visitatore e per indirizzo); oltre il limite l'assistente propone una persona invece di passare la conversazione.
 
 - **«Continua la conversazione precedente» resta dopo un ricaricamento e nelle altre pagine del sito, nella stessa scheda.** Dalla 1.0.54 la riga sotto il saluto spariva ricaricando la pagina o passando a un'altra pagina del sito, anche se il visitatore non aveva chiesto nulla. Ora resta finché il visitatore non fa una domanda, apre una conversazione o ne inizia una nuova.
 - **«Continua la conversazione precedente» porta solo dove può.** La riga viene ricontrollata quando la si preme e sparisce subito se la conversazione viene cancellata dal dispositivo in un'altra scheda o dalla cronologia, o se un'altra persona usa il widget nel browser. Se una conversazione non è più disponibile sul server, la chat lo dice invece di aprirsi vuota.

@@ -185,6 +185,7 @@ to write (for example when it is full), the widget keeps what it needs in memory
 | `who` | The widget's storage | Whose items these are: `a` (anonymous) or `u` (signed in) followed by a short tag computed from the subject id (not the id itself), `r…` after a refused sign-in, `x` after a sign-out, so the next person on a shared browser never sees the previous one's conversation | Until the visitor clears the site's data; replaced when someone else uses the widget in this browser |
 | `conversation` | The widget's storage | The id of the open conversation | Until the visitor starts a new chat or deletes it, or someone else uses the widget in this browser |
 | `handoff` | The widget's storage | An open request for a person: the conversation id, the last event seen, the number of unread replies and when it was last active, so the next pages keep following the replies (the unread badge) | Removed when the request is over; forgotten 24 hours after its last activity |
+| `helped` | `sessionStorage` | The conversation a person was asked in from this tab and the anonymous id it was asked under (1.0.55), so that with `features.keepAsk` **Delete conversation** or **No** on another conversation of that id does not end the one the team answers | Removed with the anonymous id (**Delete conversation** or **No** on that conversation, someone else using the widget); gone when the tab closes |
 | `notices` | The widget's storage | The notices the chat showed in the last 5 conversations (at most 20 each) that are not stored with the messages, such as the confirmation of a request for a person: the notice's text and the message it follows | Kept for the last 5 conversations; removed when someone else uses the widget in this browser |
 | `privacyAck` | The widget's storage | Only when the widget asks for the acknowledgement of the privacy notice: the version acknowledged and when (`<version>,<time>`) | Until the visitor clears the site's data; asked for again after the days set and when the notice changes; removed when someone else uses the widget in this browser |
 | `active` | The widget's storage | When the visitor was last in the chat (1.0.50): when they opened or closed it, or the page was hidden with it open, so a conversation left alone too long starts new ([below](#opening-the-chat-again)). Unchanged while the question whether to continue is on screen | Replaced at each opening and closing; removed when someone else uses the widget in this browser |
@@ -281,7 +282,8 @@ A conversation stays on the device as the widget's storage says (above). What a 
     Earlier ones stay on the server until they expire.
   - In the console, each conversation comes from a visitor of its own. **Answers used** still counts a visitor once:
     the session of each new id names the one the tab held before, and the server links the two ids for this count
-    only (the ids, the widget and when; shown nowhere). A link goes with retention once its id owns no conversation
+    only (the ids, the widget and when; shown nowhere). An id the visitor ended (**Delete conversation**, or **No** to
+    keeping) is not linked to the next one. A link goes with retention once its id owns no conversation
     (a day after it was made at the earliest), and with erasing either id.
   - The limits per visitor (questions, requests for a person, 10 an hour, and uploads a day) count per conversation.
     Limits per address and widget hold across conversations: new anonymous sessions, requests for a person, messages
@@ -311,6 +313,7 @@ Data leaves the server only to the services you configure.
 | Your HTTP actions and MCP servers | The arguments the model fills in for a tool call | When the assistant calls that tool |
 | Your webhooks | Event payloads; `message.completed` and `handoff.requested` include the question, answer or transcript; `handoff.requested` also the e-mail, phone and message a visitor left with the leave-a-contact form (off by default) | On each event you subscribed to |
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
+| The browser's push service of each computer where an operator turned notifications on (Google for Chrome, Microsoft for Edge, Mozilla for Firefox, Apple for Safari; `WEB_PUSH`) | An encrypted notification (RFC 8291) it cannot read, with its time, size, the server's public key and a tag per request and computer that names neither; the words inside are only «New request» or «New message in a request» and the channel's name, never what anyone wrote | When a request or a message comes for that person; `WEB_PUSH=false` sends nothing |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |
 | Messaging providers of the channels you switch on (Telegram, Meta for WhatsApp, a partner gateway set as a channel's provider address) | Every message both ways, the person's number or chat id and display name | While a channel is on ([channels](channels.md#privacy-and-data)) |
@@ -367,7 +370,8 @@ conversation link or the time of the conversation to find it. Copies already
 sent to webhooks, tools or your help desk are not reachable from here: erase
 them there too. Every export and erasure is recorded in the audit log. Since 1.0.55 an erasure's entry names the
 visitor or user by a keyed hash of their id (with `SECRET_KEY`, per organization), not by the id itself:
-`?targetId=` with the id finds it, entries written before included. Traces and error log lines name a request's route
+`?targetId=` with the id finds it, entries written before included, and after a rotation of `SECRET_KEY` while the
+former key is in `SECRET_KEY_PREVIOUS` ([operations](operations.md#rotating-secret_key)). Traces and error log lines name a request's route
 (`/v1/conversations/:id`), not its path, which holds visitor and conversation ids.
 
 ## Checklist before going live

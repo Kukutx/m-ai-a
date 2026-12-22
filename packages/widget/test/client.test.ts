@@ -735,6 +735,36 @@ describe("client connection", () => {
     expect(seen).toHaveLength(1);
     expect(positions).toEqual(["8"]);
   });
+
+  it("goes on from the opaque position a server of 1.0.55 sends, and never sends one that could break a header", async () => {
+    const position = "Zt3q_Vb8-k1xQnE2pLr7sYw4HcJm0aUf9oGd6iTe5NbRvXhK";
+    const next = "Qw9e-Rt8y_Ui7oP6aS5dF4gH3jK2lZ1xC0vB9nM8qW7eR6tY";
+    const event = { id: "0sBq2nXbVf3kLm9tRw1yZA", conversationId: "conv_1", ts: "2026-01-01T00:00:00Z", type: "conversation.updated", data: { conversation: {} } };
+    for (const [from, expected] of [
+      [position, position],
+      ["12 34", null],
+      ["x\r\nfoo: bar", null],
+      ["a".repeat(65), null],
+    ] as const) {
+      const sent: (string | null)[] = [];
+      const abort = new AbortController();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (new URL(url).pathname === "/v1/sessions") return new Response(JSON.stringify(session), { status: 200 });
+          sent.push(new Headers(init?.headers).get("last-event-id"));
+          return { ok: true, status: 200, headers: new Headers(), body: body(`id: ${next}\ndata: ${JSON.stringify(event)}\n\n`) } as unknown as Response;
+        }),
+      );
+      const c = new Client("https://a.example", "wgt_1", "it");
+      const positions: string[] = [];
+      const seen: { id: unknown }[] = [];
+      await c.followConversation("conv_1", (e) => (seen.push(e), abort.abort()), abort.signal, from, (p) => positions.push(p));
+      expect(sent[0], from).toBe(expected);
+      expect(seen.map((e) => e.id)).toEqual([event.id]);
+      expect(positions).toEqual([next]);
+    }
+  });
 });
 
 describe("client connection, stalled", () => {

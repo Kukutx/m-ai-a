@@ -309,11 +309,13 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       if (closure?.ended) throw conflictBecause("this visitor id has ended: start with a new one", "identity_ended");
       // Its sessions end with its days too.
       if (closure) maxExp = Math.min(maxExp ?? Number.MAX_SAFE_INTEGER, Math.floor(closure.until.getTime() / 1000));
-      // The id the tab held before, by its session: one visitor counted once (visitor_links). Anything else is ignored.
+      // The id the tab held before, by its session: one visitor counted once (visitor_links). Anything else is ignored,
+      // and so is an id the visitor ended (Delete, or No to keeping): what they gave up is not carried on.
       if (subjectKind === "anonymous" && body.previousSession) {
         const before = await s.sessions.verify(body.previousSession).catch(() => null);
         if (before?.subjectKind === "anonymous" && before.tenantId === widget.tenant_id && before.widgetId === widget.id) {
-          await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
+          const prev = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: before.subjectId };
+          if (!(await identityClosure(s.sql, prev))?.ended) await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
         }
       }
 
