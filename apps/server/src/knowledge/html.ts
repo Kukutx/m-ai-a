@@ -211,10 +211,18 @@ function readPage(root: HTMLElement, html: string, baseUrl: string): ExtractedPa
   const stated = totals ? statedCounts(root) : [];
   const lang = root.querySelector("html")?.getAttribute("lang") ?? undefined;
   const main = contentRoot(root, html);
+  // Every table of the content, those in hidden tab or accordion panels too (they go with DROP below).
+  const allTables = totals ? main.querySelectorAll("table").filter((t) => !t.closest("template, script, noscript")) : [];
   removeAll(selectInside(main, DROP));
   dropPageIndexes(main, baseUrl);
-  // One list split into several tables (A-L and M-Z, one a year): a total for each would read as the list's.
-  if (totals && main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null).length > 1) totals = false;
+  // One list split into several tables (A-L and M-Z, one a year, one a tab): any other table of the content with the
+  // same columns, or none named and as many, or that lists things itself (a header and links in most rows), whatever
+  // its own rows, columns, panel or place (around this one or inside it), may be another part; a total for one part
+  // would read as the list's.
+  if (totals) {
+    const listed = main.querySelectorAll("table").filter((t) => tableTotal(t, lang, stated) !== null);
+    if (listed.length > 1 || listed.some((t) => allTables.some((o) => sameList(t, o) || (o !== t && listLike(o))))) totals = false;
+  }
   const out = new Written();
   walk(main, out, { ...ctx, lang, totals, stated });
   // A run of spaces is matched from its start only: tried from each of its spaces, a long run took quadratic time.
@@ -714,17 +722,32 @@ const PAGER_ARROWS = /^[\s«»‹›<>←→|]+|[\s«»‹›<>←→|]+$/gu;
 const PAGE_NUMBER = /^(?:(?<word>pagina|pag\.?|page|p\.|seite|página|pagină|stran|faqja|сторінка|第)\s*)?\d{1,4}(?:\s*页)?$/iu;
 /** A control that shows more of the list, or all of it elsewhere ("Carica altri", "Load more", "Vedi tutti"). */
 const MORE_WORDS =
-  /^(?:(?:carica|mostra|visualizza|vedi)\s+(?:altr[ieoa]|ancora|di più|tutt[ieoa])|altri risultati|(?:load|show|see|view)\s+(?:more|all)|more results|(?:mehr|weitere|alle)\s+(?:laden|anzeigen|ergebnisse)|(?:voir|afficher|charger)\s+(?:plus|tout)|plus de résultats|(?:cargar|ver|mostrar)\s+(?:más|tod[oa]s)|(?:carregar|ver|mostrar)\s+(?:mais|tod[oa]s)|(?:încarcă|afișează|arată)\s+(?:mai mult|tot)|(?:naloži|prikaži)\s+(?:več|vse)|(?:ngarko|shfaq|shiko)\s+(?:më shumë|të gjitha)|(?:показати|завантажити)\s+(?:більше|ще|всі)|加载更多|显示更多|查看更多|查看全部|もっと見る|さらに表示|すべて表示|(?:عرض|تحميل)\s+(?:المزيد|الكل))/iu;
+  /^(?:(?:carica|mostra|visualizza|vedi)\s+(?:altr[ieoa]|ancora|di più|più|tutt[ieoa])|altri risultati|(?:load|show|see|view)\s+(?:more|all)|more results|(?:mehr|weitere|alle)\s+(?:laden|anzeigen|ergebnisse)|(?:voir|afficher|charger)\s+(?:plus|tout)|plus de résultats|(?:cargar|ver|mostrar)\s+(?:más|tod[oa]s)|(?:carregar|ver|mostrar)\s+(?:mais|tod[oa]s)|(?:încarcă|afișează|arată)\s+(?:mai mult|tot)|(?:naloži|prikaži)\s+(?:več|vse)|(?:ngarko|shfaq|shiko)\s+(?:më shumë|të gjitha)|(?:показати|завантажити)\s+(?:більше|ще|всі)|加载更多|显示更多|查看更多|查看全部|もっと見る|さらに表示|すべて表示|(?:عرض|تحميل)\s+(?:المزيد|الكل))/iu;
 /** "Pagina 1 di 5", "Page 1 of 5", "Risultati 1-10 di 57", "Showing 1 to 10 of 57", "10 per pagina": a list shown a page at a time. */
 const PAGE_OF =
   /(?<![\p{L}\p{N}])(?:(?:pagina|page|seite|página|pagină|stran|faqja|сторінка)\s+\d+\s*(?:di|of|von|de|sur|din|od|nga|з|\/)\s*\d+|\d+\s*(?:[-–—]|to)\s*\d+\s+(?:di|su|of|von|de|sur|din|od|nga|з)\s+\d+|(?:elementi|risultati|voci|righe|items|results|entries|rows|einträge|ergebnisse|éléments|résultats|elementos|resultados|itens|elemente|rezultate|rezultati)\s+(?:per|pro|par|por|pe)\s+(?:pagina|page|seite|página|pagină))(?![\p{L}\p{N}])/iu;
 
 /**
- * A count of items the page states, in group 1 or 2: "11 di 57" (57), "Showing 11 of 57", "Visualizzati 11 servizi su
- * 57", "57 servizi trovati", "57 risultati", "Risultati: 57".
+ * A count of items the page states, in one of its groups: "11 di 57" (57), "Showing 11 of 57", "Visualizzati 11 servizi
+ * su 57", "57 servizi trovati", "57 risultati", "57 elementi", "Risultati: 57", "Trovati 57 servizi", "Sono presenti 57
+ * servizi", "Totale: 57". A heading's "Servizi (57)" is read apart (statedCounts).
  */
-const STATED_COUNT =
-  /(?<![\p{L}\p{N}.,/])\d{1,6}\s+(?:\p{L}+\s+)?(?:di|su|of|von|aus|de|sur|din|od|nga|з|із)\s+(\d{1,6})(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:\p{L}+\s+)?(?:risultat[io]|trovat[ieoa]|results?|found|treffer|ergebnisse|gefunden|résultats?|trouvé[es]{0,2}|resultados?|encontrad[oa]s|rezultate|găsite|zadetk[oi]v|najden\p{L}*|результат\p{L}*|знайден\p{L}*)(?![\p{L}])|(?<![\p{L}])(?:risultati|results|trovati|treffer|ergebnisse|résultats|resultados|rezultate|zadetki)\s*:\s*(\d{1,6})(?![\p{N}])/giu;
+const STATED_COUNT = new RegExp(
+  [
+    String.raw`(?<![\p{L}\p{N}.,/])\d{1,6}\s+(?:\p{L}+\s+)?(?:di|su|of|von|aus|de|sur|din|od|nga|з|із)\s+(\d{1,6})(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:\p{L}+\s+)?(?:risultat[io]|trovat[ieoa]|results?|found|treffer|ergebnisse|gefunden|résultats?|trouvé[es]{0,2}|resultados?|encontrad[oa]s|rezultate|găsite|zadetk[oi]v|najden\p{L}*|результат\p{L}*|знайден\p{L}*|elementi|voci|items|entries|einträge|éléments|elementos|itens|elemente|postavk\p{L}*|zëra|позиці\p{L}*|елемент\p{L}*)(?![\p{L}])`,
+    String.raw`(?<![\p{L}])(?:risultati|results|trovati|treffer|ergebnisse|résultats|resultados|rezultate|zadetki)\s*:\s*(\d{1,6})(?![\p{N}])`,
+    // "Trovati 57 servizi", "Sono presenti 57 servizi", "Showing 57": the number read, not taken, so "Mostrati 11 di 57" reads on.
+    String.raw`(?<![\p{L}])(?:trovat[ieoa]|presenti|visualizzat[ieoa]|mostrat[ieoa]|found|showing|displaying|gefunden|angezeigt|trouvé[es]{0,2}|affiché[es]{0,2}|encontrad[oa]s|mostrando|exibindo|găsite|afișate|najdenih|prikazan\p{L}*|знайдено|показано)\s+(?=(\d{1,6})(?![\p{N}]|[.,]\d))`,
+    // "Totale: 57", "Totale servizi: 57", "Numero di servizi: 57", "合计：57" (not an amount: "Totale: 16,00 €").
+    String.raw`(?<![\p{L}])(?:(?:totale|totali|total|gesamt|insgesamt|totaal|ukupno|skupaj|gjithsej|всього|усього|合计|总计|合計|総計)(?:\s+\p{L}+)?|(?:numero|número|nombre|number|anzahl|numărul|število|numri|кількість)\s+(?:\p{L}+\s+)?\p{L}+)\s*[:：]?\s*(\d{1,6})(?![\p{N}]|[.,]\d|\s*(?:€|\$|£|%|eur(?:o|os)?(?![\p{L}])))`,
+    // "Ci sono 57 servizi", "There are 57", "Es gibt 57", "Il y a 57", "Hay 57", "Se encontraron 57", "Elenco dei 57 servizi".
+    String.raw`(?<![\p{L}])(?:sono|there\s+are|es\s+gibt|il\s+y\s+a|hay|se\s+encontraron|existem|h[áa]|exist[ăa]|(?:elenco|lista|list)\s+(?:de[il]|degli|delle|of|of\s+the|de|des|der|die))\s+(\d{1,6})(?![\p{N}]|[.,]\d)`,
+    // "共57项", "57 services".
+    String.raw`共\s*(\d{1,6})\s*[项條条个個件]|(?<![\p{L}\p{N}.,/])(\d{1,6})\s+(?:servizi|services|servicios|serviços|dienstleistungen|dienste|servicii|storitev|shërbime|послуг)(?![\p{L}])`,
+  ].join("|"),
+  "giu",
+);
 
 /** The text a page shows, each text of it apart (minified pages join "Stato civile" and "Pagina 1 di 5" with no space). */
 function visibleText(root: HTMLElement): string {
@@ -738,16 +761,50 @@ function visibleText(root: HTMLElement): string {
   return plain(out.join(" "));
 }
 
+/** INLINE_WORDS_MAX characters at most of an element's words, its inline parts included; null when it holds more. */
+const INLINE_WORDS_MAX = 200;
+function inlineWords(el: HTMLElement): string | null {
+  let out = "";
+  let nodes = 0;
+  const visit = (n: Node, depth: number): boolean => {
+    if (++nodes > 50 || out.length > INLINE_WORDS_MAX) return false;
+    if (n.nodeType === NodeType.TEXT_NODE) out += n.text;
+    else if (n.nodeType === NodeType.ELEMENT_NODE && depth < 3 && /^(span|small|strong|b|em|i|a|sup|abbr|mark)$/i.test((n as HTMLElement).tagName ?? "")) {
+      for (const c of n.childNodes) if (!visit(c, depth + 1)) return false;
+    } else out += " ";
+    return true;
+  };
+  for (const c of el.childNodes) if (!visit(c, 0)) return null;
+  return plain(out);
+}
+
 /** The counts of items the page states (STATED_COUNT): a table with another number of rows is a part of the list. */
 export function statedCounts(root: HTMLElement): number[] {
   const counts: number[] = [];
   for (const m of visibleText(root).matchAll(STATED_COUNT)) {
-    const whole = m[0].match(/\d+/gu)!.map(Number);
     // "11 di 57": the first may not exceed the second ("2015 de 1" is a date).
-    if (m[1] !== undefined && whole[0]! > whole[1]!) continue;
-    counts.push(Number(m[1] ?? m[2] ?? m[3]));
+    if (m[1] !== undefined && Number(/\d+/u.exec(m[0])![0]) > Number(m[1])) continue;
+    counts.push(Number(m.slice(1).find((g) => g !== undefined)));
+  }
+  // A heading or a tab that ends with its count: "Servizi (57)", "Servizi <span class="badge">57</span>", "Archiviati
+  // (46)". Its own words and those of its inline parts only, a few: a heading left open holds the rest of the page.
+  for (const h of root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=tab]")) {
+    const words = inlineWords(h);
+    const m = words === null ? null : /\((\d{1,6})\)$/u.exec(words);
+    // A badge: the last part, an inline element of a number only ("Bandi 2026" as text is no count).
+    const last = h.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE || n.text.trim()).at(-1);
+    const badge = last && last.nodeType === NodeType.ELEMENT_NODE && /^(span|small|strong|b|em|sup|mark)$/i.test((last as HTMLElement).tagName) ? /^\(?(\d{1,6})\)?$/u.exec(inlineWords(last as HTMLElement) ?? "") : null;
+    if (m) counts.push(Number(m[1]));
+    else if (badge) counts.push(Number(badge[1]));
   }
   return counts;
+}
+
+/** Whether an element is in a row of a table's body (a row's own link), not in its head or foot. */
+function inBodyRow(el: HTMLElement): boolean {
+  const row = el.closest("tr");
+  const part = (row?.parentNode as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
+  return !!row && part !== "thead" && part !== "tfoot";
 }
 
 /** Whether an element is in a carousel (by its or an outer element's class, or a label that says slide). */
@@ -762,7 +819,7 @@ function inCarousel(el: HTMLElement): boolean {
  * A listing's own unfiltered address: no query (a filter, a search, a sort or a later page), no later page in its path,
  * and nothing on the page that turns or extends its pages: a link or element named next or previous, a pager by its
  * class, id or label (a blog's page navigation, a portlet's pager, "Navigazione pagine"), a same-site link to this path with a page
- * number in its path or a number in its query, a link to "/<path>/2" outside a table, a run of page numbers or a current
+ * number in its path or a number in its query, a link to "/<path>/2" or a bare page number outside a table's body rows, a current
  * page's number, a link to the page after or before, the first or the last ("Successiva", "Indietro", "»"), a page-jump
  * list, a "load more" or "see all" control, or a "Pagina 1 di 5" line. Only there is a table's
  * row count how many there are; a table on a filtered page or on one page of several is a part of the list. In doubt,
@@ -779,13 +836,15 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
   // The page's text: the parser keeps none of its scripts' and styles' (TEXT_ELEMENTS).
   if (PAGE_OF.test(visibleText(root))) return false;
   const path = page.pathname.replace(/\/+$/, "");
-  /** Bare page numbers, by the element around them: two in one are a pager's run. */
+  /** Page numbers to click, by the element around them: two in one are a pager's run. */
   const numbers = new Map<HTMLElement | null, number>();
   for (const el of root.querySelectorAll("*")) {
     const tag = el.tagName.toLowerCase();
     const attr = (name: string) => el.getAttribute(name) ?? "";
     if (/\b(next|prev)\b/i.test(attr("rel"))) return false;
-    const control = (tag === "a" && el.hasAttribute("href")) || tag === "button" || (tag === "input" && /^(button|submit)$/i.test(attr("type")));
+    // What can be clicked: a link (with an address or not), a button, an element acting as one.
+    const clickable = tag === "button" || (tag === "input" && /^(button|submit)$/i.test(attr("type"))) || /^button$/i.test(attr("role")) || el.hasAttribute("onclick");
+    const control = tag === "a" || clickable || /^tab$/i.test(attr("role"));
     const named = `${attr("class")} ${attr("id")}`.split(/\s+/).some((c) => PAGER_CLASS.test(c) && !CAROUSEL.test(c)) || PAGER_LABEL.test(attr("aria-label"));
     if (named && !inCarousel(el)) return false;
     // A page-jump list: its options are page numbers, or it is named so.
@@ -798,6 +857,8 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
     const text = plain(tag === "input" ? attr("value") : el.text);
     const label = plain(attr("aria-label") || attr("title"));
     if (control && (MORE_WORDS.test(text) || MORE_WORDS.test(label))) return false;
+    // A button "Altri servizi" shows more of the list (a link of that name leads to other pages).
+    if (clickable && /^altri\s+\p{L}+$/iu.test(text)) return false;
     if (tag === "a" && control) {
       const href = attr("href");
       const target = resolve(href, baseUrl);
@@ -808,8 +869,8 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
           // This list with a number in the query (its page, a portlet's "_cur") or a later page in the path.
           if (to === path && [...u.searchParams].some(([k, v]) => /^\d+$/.test(v) || (PAGE_PARAM.test(k) && v !== ""))) return false;
           if (to.startsWith(`${path}/`) && PAGE_SUFFIX.test(to.slice(path.length))) return false;
-          // "/servizi/2" outside a table (in one, a row's own page).
-          if (to.startsWith(`${path}/`) && /^\/\d{1,3}$/.test(to.slice(path.length)) && !el.closest("table")) return false;
+          // "/servizi/2", but not a row's own page in a table's body.
+          if (to.startsWith(`${path}/`) && /^\/\d{1,3}$/.test(to.slice(path.length)) && !inBodyRow(el)) return false;
         } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
       } else if (!/^\s*(#|javascript:)/i.test(href)) continue;
     }
@@ -820,6 +881,10 @@ export function unfilteredListing(root: HTMLElement, baseUrl: string): boolean {
     if (!number || el.closest("sup") || inCarousel(el)) continue;
     // "Pagina 2", or the number of the page shown, is a pager by itself.
     if (number.groups?.word || current) return false;
+    // So is a bare page number to click ("2"), wherever it leads: not a row's own link in a table's body. A year to click
+    // ("2024": a tab, an archive, a filter) shows a part of the list.
+    if (control && /^(?:\d{1,3}|(?:19|20)\d\d)$/u.test(text) && !inBodyRow(el)) return false;
+    // Two page numbers in one element are a pager's run, in a table's row too (a layout table).
     const around = el.closest("tr, ul, ol, nav, p, div, section, footer, header, aside, form");
     const seen = (numbers.get(around) ?? 0) + 1;
     if (seen >= 2) return false;
@@ -848,6 +913,43 @@ export const TOTAL_WORDS: Record<string, { total: string; rows: string; by: stri
 /** A first cell that makes a row a total or subtotal, not an item ("Totale", "Gesamt", "合计"…). */
 const TOTAL_ROW =
   /^(?:sub)?(?:tot(?:ale|ali|al|als|\.)?|gesamt|insgesamt|summe|zwischensumme|somma|totaal|ukupno|skupaj|gjithsej|totalul|всього|усього|разом|合计|总计|小计|合計|総計|小計|المجموع|الإجمالي|الاجمالي)(?![\p{L}])/iu;
+/** A table's column names as its header row gives them ("nome|categoria"; "" without one) and its most cells in a row. */
+function tableHead(table: HTMLElement): { names: string; width: number } {
+  const rows = table.querySelectorAll("tr").filter((tr) => tr.closest("table") === table);
+  const cellsOf = (tr: HTMLElement) => tr.childNodes.filter((n): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE && /^(td|th)$/i.test((n as HTMLElement).tagName));
+  const head =
+    rows.find((tr) => (tr.parentNode as HTMLElement | null)?.tagName?.toLowerCase() === "thead") ??
+    rows.find((tr) => {
+      const c = cellsOf(tr).filter((x) => plain(x.text));
+      return c.length > 0 && c.every((x) => x.tagName.toLowerCase() === "th");
+    });
+  return { names: head ? cellsOf(head).map((c) => plain(c.text).toLowerCase()).join("|") : "", width: Math.max(0, ...rows.map((r) => cellsOf(r).length)) };
+}
+
+/** Whether `inner` is inside `outer`. */
+function nestedIn(inner: HTMLElement, outer: HTMLElement): boolean {
+  for (let e = inner.parentNode as HTMLElement | null; e; e = e.parentNode as HTMLElement | null) if (e === outer) return true;
+  return false;
+}
+
+/** A table that lists things: a header row and a link to a page in most of its other rows, however many. */
+function listLike(table: HTMLElement): boolean {
+  if (!tableHead(table).names.replace(/\|/g, "")) return false;
+  const rows = table.querySelectorAll("tr").filter((tr) => tr.closest("table") === table && tr.querySelector("td"));
+  const linked = rows.filter((tr) => tr.querySelectorAll("a[href]").some((a) => a.closest("table") === table && !/^\s*(#|mailto:|tel:|javascript:)/i.test(a.getAttribute("href")!)));
+  return linked.length > 0 && linked.length * 2 >= rows.length;
+}
+
+/** Whether `other` is another part of the list `table` is: the same column names, or none named and as many columns. */
+function sameList(table: HTMLElement, other: HTMLElement): boolean {
+  if (other === table) return false;
+  // A table inside the other is its own.
+  if (nestedIn(other, table) || nestedIn(table, other)) return false;
+  const a = tableHead(table);
+  const b = tableHead(other);
+  return b.width > 0 && (a.names === b.names || (!b.names && b.width === a.width));
+}
+
 /** A cell that says there is no value ("-", "—", "n.d.", "/"). */
 const PLACEHOLDER = /^(?:[-–—/.]+|n\.?\s?[dac]\.?|n\/[dac]|nd|na|tbd)$/iu;
 
@@ -928,7 +1030,7 @@ export function tableTotal(table: HTMLElement, lang: string | undefined, stated:
     const counts = new Map<string, number>();
     for (const v of column) counts.set(v, (counts.get(v) ?? 0) + 1);
     // A grouping column: few values, and some repeat (names and links are each their own).
-    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length || Math.max(...counts.values()) < 2) continue;
+    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length) continue;
     const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} (${n})`);
     parts.push(`${w.by ? `${w.by} ${names[col]!.toLowerCase()}` : names[col]}: ${list.join(", ")}.`);
   }
