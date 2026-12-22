@@ -38,7 +38,7 @@ export default {
   searchOne: "1 个结果",
   contactEmailInvalid: "请检查电子邮件地址。",
   contactPhoneInvalid: "请检查电话号码。",
-  disclaimerShort: "AI 生成的回答，请核实",
+  disclaimerShort: "AI 回答可能有误",
   retry: "重试",
   thinking: "思考中…",
   searching: "正在查找相关内容…",
@@ -67,6 +67,7 @@ export default {
   valueYes: "是",
   valueNo: "否",
   declined: "已拒绝",
+  unsure: "结果未确认",
   approved: "已允许",
   related: "相关问题",
   handoffFailed: "无法联系工作人员，请重试。",
@@ -190,6 +191,7 @@ export default {
   handoffMeanwhile: "在此期间，您可以继续向 AI 助手提问，工作人员的回复会显示在这里。",
   handoffWaitingFor: "正在等待工作人员（已等待 {n} 分钟）",
   requestLeft: "已把请求留给工作人员",
+  requestLeftTo: "已把请求留给：{team}",
   writeNeed: "在这里写下您的需求…",
   cancelRequest: "取消请求",
   handoffCancelled: "您已取消人工服务请求。",
@@ -231,6 +233,8 @@ export default {
   keepAskNo: "否",
   keepAskOwn: "只在你自己的设备上选择“是”，不要在公共电脑上选择。",
   keepAskReplaces: "它会替换此前保留在这里的对话。",
+  keepAskLeft: "无论选择哪一项，请求都不会取消。",
+  keepAskTab: "如果不保留此对话，只有在此标签页打开期间才能看到回复。",
   conversationGone: "此对话已不可用。",
 } satisfies Strings;
 

@@ -36,7 +36,7 @@ import { ModelRegistry } from "../src/models/registry.js";
 import { buildSystemPrompt, buildUserTurn } from "../src/runs/prompt.js";
 import { handoffEventData, handoffResult } from "../src/runs/tools.js";
 import { createServices } from "../src/services.js";
-import { PUBLIC_CASES, promptCases, withAccentBefore, withNoticeBefore } from "./fixtures/p047Cases.js";
+import { PUBLIC_CASES, promptCases, withAccentBefore, withNoticeBefore, withPlaceBefore } from "./fixtures/p047Cases.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const SITE = "https://www.example.org";
@@ -169,6 +169,15 @@ describe("server texts and forms of address", () => {
         expect(text.trim(), `${l} ${key}`).not.toBe("");
         expect(placeholders(text), `${l} ${key}`).toEqual(placeholders(en));
         if (l !== "en") expect(text, `${l} ${key}`).not.toBe(en);
+      }
+    }
+    // A request to a group (1.0.56): its name in place of the team, after a colon, as no article fits every name.
+    for (const l of LANGUAGES) {
+      const { sent, back, soon } = LANGUAGE_FILES[l].messages.handoffTo;
+      expect([sent, back, soon].map(placeholders), l).toEqual([["team"], ["team", "when"], ["team"]]);
+      for (const text of [sent, back, soon]) {
+        expect(text, l).toMatch(/[:：]\s*\{team\}[.。]/);
+        if (l !== "en") expect(Object.values(LANGUAGE_FILES.en.messages.handoffTo), l).not.toContain(text);
       }
     }
     // A request moved where nobody can answer now (1.0.56): the group's name, and when someone is back, only where said.
@@ -357,7 +366,7 @@ describe.skipIf(!DB)("storage and the admin API (postgres)", () => {
       const a = await admin("POST", "/assistants", c.assistant, 201);
       const w = await widget(a.id, c.widget);
       expect(w.answerLanguages).toEqual({ mode: "visitor", list: [], sourceNote: false });
-      expect(without1047(withAccentBefore(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET")))), name).toBe(BEFORE.publicConfig[name]);
+      expect(without1047(withPlaceBefore(withAccentBefore(withNoticeBefore((await configText(w.id)).replaceAll(w.id, "WIDGET"))))), name).toBe(BEFORE.publicConfig[name]);
     }
   });
 

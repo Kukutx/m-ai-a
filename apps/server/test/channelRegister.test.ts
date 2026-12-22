@@ -22,6 +22,13 @@ import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
 
 const DB = process.env.TEST_DATABASE_URL;
+
+/** Waits until `done()`; ten seconds without it is a failure that says what was missing. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 10_000; !done(); await new Promise((r) => setTimeout(r, 20))) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+  }
+}
 const ENV = { SECRET_KEY: "test-secret-key-0123456789abcdefghijkl", DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false", PUBLIC_BASE_URL: "https://assistant.example.com" };
 
 class EchoModel implements ChatModel {
@@ -152,8 +159,16 @@ describe.skipIf(!DB)("channels: what Telegram holds against what is saved", () =
     await admin("POST", `/widgets/${id}/channel/register`, undefined, 200);
     await admin("POST", `/widgets/${id}/resume`, undefined, 200);
     const item = async () => (await admin("GET", `/widgets/${id}/readiness`, undefined, 200)).items.find((i: { id: string }) => i.id === "channel");
-    // A call of the bot's, with the secret Telegram holds for it.
-    const call = (bot: string) => req("POST", `/v1/channels/${id}/webhook`, { raw: update(4242), headers: { "x-telegram-bot-api-secret-token": t.hooks.get(bot)!.secret } });
+    const sent = () => t.calls.filter((p) => p.endsWith("/sendMessage")).length;
+    // A call of the bot's, with the secret Telegram holds for it. One that passes is over once its answer reached
+    // Telegram: the call is answered at once and the answer goes out later, so a token the test revokes before that
+    // makes the send fail, and its error replaces the one the test then looks for.
+    const call = async (bot: string) => {
+      const before = sent();
+      const res = await req("POST", `/v1/channels/${id}/webhook`, { raw: update(4242), headers: { "x-telegram-bot-api-secret-token": t.hooks.get(bot)!.secret } });
+      if (res.status === 200) await until(() => sent() > before, "the answer to the bot's call");
+      return res;
+    };
     return { id, save, item, call };
   }
 

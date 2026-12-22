@@ -3,73 +3,76 @@
  * continue it (theme.resumeConversation "ask") protects nothing, since anyone at this browser sees it in that tab.
  *
  * One BroadcastChannel per widget (same origin only, named with the widget id). A question carries the conversation id
- * and a random request id; an answer must name both. Nothing else is sent. No BroadcastChannel, an error, or no answer
- * within PROBE_MS: false, so the question is asked.
+ * and a random request id; an answer must name both. A tab that asks for a person says so with the conversation id (1.0.56),
+ * as the server's word may come later to the others, and also when the request failed. Nothing else is sent. No BroadcastChannel, an error, or no answer within
+ * PROBE_MS: false, so the question is asked.
  */
 
 /** How long a probe waits for an answer: short, the panel stays out of sight meanwhile. */
 export const PROBE_MS = 150;
 
+/** What the tabs say to each other: a question (`q`) and its answer (`a`), each with the request id (`r`); a person asked for (`p`), or not after all (`f`). */
+interface Line {
+  q?: string;
+  a?: string;
+  r?: string;
+  p?: string | null;
+  f?: boolean;
+}
+
 export interface TabProbe {
   /** True when another tab answers within the wait that it has `id` open on screen. */
   shownElsewhere(id: string): Promise<boolean>;
+  /** Tells the other tabs that a person is asked for in conversation `id` here, or that the request `failed`. */
+  asks(id: string | null, failed?: boolean): void;
   close(): void;
 }
 
 /**
  * `name`: the channel, one per widget. `showing`: the conversation this tab has open on screen now (its panel open, the
- * conversation shown, not one held behind the question), else null.
+ * conversation shown, not one held behind the question), else null. `asked`: another tab asks for a person in a conversation, or `failed` to.
  */
-export function tabProbe(name: string, showing: () => string | null, ms = PROBE_MS): TabProbe {
+export function tabProbe(name: string, showing: () => string | null, asked?: (id: unknown, failed?: boolean) => void): TabProbe {
   let ch: BroadcastChannel | null = null;
   try {
     ch = typeof BroadcastChannel === "function" ? new BroadcastChannel(name) : null;
   } catch {
-    ch = null;
+    // blocked: as without it
   }
   const waiting = new Map<string, () => void>();
-  const post = (m: { q?: string; a?: string; r: string }) => {
+  /** Whether it was sent; closed meanwhile: no answer, so the other tab asks. */
+  const post = (m: Line) => {
     try {
-      ch?.postMessage(m);
+      ch!.postMessage(m);
+      return true;
     } catch {
-      // closed meanwhile: no answer, so the other tab asks
+      return false;
     }
   };
   ch?.addEventListener("message", (e: MessageEvent) => {
-    const d = e.data as { q?: unknown; a?: unknown; r?: unknown } | null;
-    if (!d || typeof d.r !== "string") return;
-    if (typeof d.q === "string") {
-      if (d.q === showing()) post({ a: d.q, r: d.r });
-    } else if (typeof d.a === "string") waiting.get(`${d.r}\n${d.a}`)?.();
+    const d = (e.data ?? {}) as Line;
+    if (d.p) asked?.(d.p, d.f);
+    if (d.q && d.q === showing()) post({ a: d.q, r: d.r });
+    waiting.get(`${d.r}\n${d.a}`)?.();
   });
   return {
+    asks: (p, f) => post({ p, f }),
     shownElsewhere(id) {
-      const c = ch;
-      if (!c) return Promise.resolve(false);
       return new Promise<boolean>((done) => {
-        const r = Math.random().toString(36).slice(2);
+        const r = Math.random().toString(36);
         const key = `${r}\n${id}`;
         const end = (shown: boolean) => {
           clearTimeout(timer);
           waiting.delete(key);
           done(shown);
         };
-        const timer = setTimeout(() => end(false), ms);
+        const timer = setTimeout(() => end(false), PROBE_MS);
         waiting.set(key, () => end(true));
-        try {
-          c.postMessage({ q: id, r });
-        } catch {
-          end(false);
-        }
+        if (!post({ q: id, r })) end(false);
       });
     },
     close() {
-      try {
-        ch?.close();
-      } catch {
-        // already closed
-      }
-      ch = null;
+      ch?.close();
     },
   };
 }

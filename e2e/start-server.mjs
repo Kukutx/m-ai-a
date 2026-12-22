@@ -28,11 +28,14 @@ const port = process.env.E2E_PORT ?? "8788";
 const suffix = process.env.E2E_STATE ? `-${process.env.E2E_STATE}` : "";
 // PUBLIC_BASE_URL makes the seeded widget accept this origin, so the demo page can embed it.
 // API sources read a test API that the tests start on this machine (a private address).
-const env = { ...process.env, NODE_ENV: "production", DATABASE_URL: url.href, PORT: port, PUBLIC_BASE_URL: `http://localhost:${port}`, LOG_LEVEL: "warn", INGEST_ALLOW_PRIVATE_NETWORKS: "true" };
+const env = { ...process.env, NODE_ENV: "production", DATABASE_URL: url.href, PORT: port, PUBLIC_BASE_URL: `http://localhost:${port}`, LOG_LEVEL: "warn", INGEST_ALLOW_PRIVATE_NETWORKS: "true", WEB_PUSH_HOSTS: "push.invalid" };
 // A fixed key for a throwaway database; never used outside these tests.
 env.SECRET_KEY = "e2e-only-secret-key-not-for-real-use-0123456789";
-// E-mail goes to a sink on a free port; tests read e2e/.mail.jsonl (set-password links, notices).
-const sink = await startMailSink(join(root, "e2e", `.mail${suffix}.jsonl`));
+// E-mail goes to a sink; tests read e2e/.mail.jsonl (set-password links, notices). Its port is E2E_MAIL_PORT (the
+// second server's E2E_PREVIEW_MAIL_PORT), which a runner sharing the machine sets inside its own block of ports (m2
+// sets every process.env.*_PORT the tests read); unset, any free port.
+const mailPort = Number((suffix ? process.env.E2E_PREVIEW_MAIL_PORT : process.env.E2E_MAIL_PORT) ?? 0);
+const sink = await startMailSink(join(root, "e2e", `.mail${suffix}.jsonl`), mailPort);
 env.SMTP_URL = `smtp://127.0.0.1:${sink.port}`;
 env.MAIL_FROM = "Console <console@example.com>";
 // No question to the product's public releases from a test server (1.0.55): the specs give the answer they need.

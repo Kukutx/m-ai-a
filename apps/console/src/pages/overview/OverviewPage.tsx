@@ -483,7 +483,9 @@ function NotReady(props: { widgets: WidgetReadiness[]; open: boolean; onOpenChan
               : t("What each widget still needs before visitors use it. Confirm here what a person decides; the rest is fixed on its page.")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex max-h-[70vh] flex-col gap-6 overflow-y-auto">
+        {/* The window itself scrolls, so the lists run to its edge under the header that stays in view (no box that
+            scrolls inside it, cut short of the window's foot). */}
+        <div className="flex flex-col gap-6">
           {widgets.map((w) => {
             const now = live?.find((x) => x.widgetId === w.widgetId) ?? w;
             return (

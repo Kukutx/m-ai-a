@@ -7,7 +7,7 @@ import { createECDH, createPublicKey, createDecipheriv, hkdfSync, randomBytes, v
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, endSession, redeemLoginCode } from "../src/auth/console.js";
 import { createCookieSession, findCookieSession } from "../src/auth/cookieSession.js";
@@ -19,14 +19,16 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { streamAccess } from "../src/http/streamAccess.js";
 import { rotateSecrets, type RotationReport } from "../src/ops/rotateSecrets.js";
-import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, forgetPushKeys, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, rotateAlertSecrets, samePair, type AlertDeps } from "../src/inbox/alerts.js";
+import { alertPayload, alertRecipients, alertTopic, deliverOperatorAlert, liveDevices, pushEndpointAllowed, pushKeys, pushSubject, pushToDevices, queueOperatorAlert, rotateAlertSecrets, samePair, sealSubscription, type AlertDeps, type BrowserSubscription } from "../src/inbox/alerts.js";
 import { generateVAPIDKeys } from "web-push";
+import { JobWorker, type JobRow } from "../src/knowledge/jobs.js";
 import { decrypt, deriveKey, encrypt, isCurrent, keyring, sha256 } from "../src/lib/crypto.js";
 import { createLogger } from "../src/lib/log.js";
 import { streamIds } from "../src/lib/streamIds.js";
 import { ModelRegistry } from "../src/models/registry.js";
 import type { ChatChunk, ChatModel, ChatRequest } from "../src/models/types.js";
 import { createServices } from "../src/services.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://shop.example";
@@ -164,6 +166,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
   /** What the push service of the test received, and the status it answers next. */
   const received: { path: string; headers: IncomingHttpHeaders; body: Buffer }[] = [];
   let answer = 201;
+  /** The seconds it asks to be left alone with that answer (Retry-After). */
+  let retryAfter: number | null = null;
   /** The ids the streams send for an event, and a position (lib/streamIds.ts). */
   const ids = streamIds(SECRET_KEY);
   const tok = (n: number) => ids.event(tenantId, n);
@@ -217,7 +221,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
       r.on("data", (c: Buffer) => chunks.push(c));
       r.on("end", () => {
         received.push({ path: r.url ?? "", headers: r.headers, body: Buffer.concat(chunks) });
-        res.writeHead(answer).end();
+        if (r.url?.startsWith("/elsewhere/")) return res.writeHead(307, { location: "/followed" }).end();
+        res.writeHead(answer, retryAfter === null ? {} : { "retry-after": String(retryAfter) }).end();
       });
     });
     await new Promise<void>((ok) => pushService.listen(0, "127.0.0.1", ok));
@@ -235,7 +240,6 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await s.bus.listen();
     app = createApp(s);
     deps = { sql, log, cfg, key: s.secretsKey };
-    forgetPushKeys();
     // As the server does at start-up (main.ts): the pair is made there, never by a read.
     await pushKeys(deps, { make: true });
     tenantId = await createTenant(sql, "Alerts");
@@ -250,7 +254,10 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
 
   // Each test registers its own computers.
   beforeEach(async () => {
-    if (sql) await sql`DELETE FROM operator_push_devices`;
+    if (!sql) return;
+    await sql`DELETE FROM operator_push_devices`;
+    // One visitor's address asks for a person in every test.
+    await sql`DELETE FROM rate_limits`;
   });
 
   afterAll(async () => {
@@ -297,11 +304,36 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     // Once more from one of them: the same registration, not a new one.
     await register(anna.token, b.subscription);
     expect((await rows()).map((r) => r.id)).toEqual([first!.id]);
+    // The browser made a new subscription between two of those tabs: each registers another address for the one sign-in.
+    const several = Array.from({ length: 6 }, (_, i) => browser(`${pushUrl}/send/several23-${i}`).subscription);
+    expect((await Promise.all(several.map((sub) => put(anna.token, sub)))).map((r) => r.status)).toEqual(Array(6).fill(200));
+    expect(await sql`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`).toHaveLength(1);
     // People signed in to one browser (a tab each) turn alerts on at once: no error, one of them has the computer.
     const shared = browser(`${pushUrl}/send/shared23`).subscription;
     const people = [anna, bruno, await person("carla23@shop.example", "agent"), await person("dario23@shop.example", "agent")];
     expect((await Promise.all(people.map((x) => put(x.token, shared)))).map((r) => r.status)).toEqual([200, 200, 200, 200]);
     expect(await rows(shared)).toHaveLength(1);
+  });
+
+  it("answers that the sign-in ended when it did while its computer was registering, not with an error of the server", async () => {
+    const anna = await person("anna54@shop.example", "agent");
+    // Another tab signs out, and commits only once this tab's registration waits for the sign-in's row.
+    let commit!: () => void;
+    const held = new Promise<void>((ok) => (commit = ok));
+    let locked!: () => void;
+    const ready = new Promise<void>((ok) => (locked = ok));
+    const out = sql.begin(async (tx) => {
+      await tx`DELETE FROM console_sessions WHERE user_id = ${anna.id}`;
+      locked();
+      await held;
+    });
+    await ready;
+    const putting = req("PUT", "/v1/admin/me/alerts/device", { token: anna.token, body: { subscription: browser(`${pushUrl}/send/anna24`).subscription } });
+    await expect.poll(async () => (await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).length, { timeout: 5000 }).toBeGreaterThan(0);
+    commit();
+    await out;
+    expect((await putting).status).toBe(401);
+    expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).toHaveLength(0);
   });
 
   it("registers a computer for a person who answers, with this sign-in only, and keeps its address encrypted", async () => {
@@ -353,6 +385,63 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect((await res.json()).error.details.reason).toBe("push_service");
   });
 
+  it("refuses keys no push can be encrypted with, and one registered before costs nobody else the alert", async () => {
+    const anna = await person("anna31@shop.example", "agent");
+    const good = browser(`${pushUrl}/send/anna31`).subscription;
+    const point = Buffer.from(good.keys.p256dh, "base64url");
+    point[40]! ^= 1;
+    const offCurve = point.toString("base64url");
+    const put = (keys: BrowserSubscription["keys"]) => json(req("PUT", "/v1/admin/me/alerts/device", { token: anna.token, body: { subscription: { ...good, keys } } }), 400);
+    expect((await put({ ...good.keys, p256dh: offCurve })).error.details.reason).toBe("push_keys");
+    expect((await put({ ...good.keys, p256dh: "A".repeat(87) })).error.details.reason).toBe("push_keys");
+    expect((await put({ ...good.keys, auth: randomBytes(17).toString("base64url") })).error.details.reason).toBe("push_keys");
+    expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id}`).toHaveLength(0);
+
+    // Eight of one person, registered by a server that took them, all before a colleague's, at the same push service.
+    const keys = (await pushKeys(deps))!;
+    const bruno = await person("bruno31@shop.example", "agent");
+    for (let i = 0; i < 8; i++) {
+      const { token } = (await redeemLoginCode(sql, await createLoginCode(sql, bruno.id), 1, { ip: null, userAgent: null }))!;
+      const bad = { endpoint: `${pushUrl}/send/bruno31-${i}`, keys: { p256dh: offCurve, auth: good.keys.auth } };
+      await sql`INSERT INTO operator_push_devices (id, tenant_id, user_id, session_hash, endpoint_hash, subscription, language)
+        VALUES (${`opd_0000000000bad${i}`}, ${tenantId}, ${bruno.id}, ${sha256(token)}, ${sha256(bad.endpoint)}, ${sealSubscription(deps.key, bad, keys)}, 'it')`;
+    }
+    await register(anna.token, good);
+    received.length = 0;
+    const r = await request();
+    expect(await runAlerts()).toBe(1);
+    expect(received.map((x) => x.path)).toEqual(["/send/anna31"]);
+    // Nothing can ever reach them: forgotten.
+    expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${bruno.id}`).toHaveLength(0);
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("neither addresses that fail at once nor others that answer nothing make a push service count as silent for a colleague", async () => {
+    const keys = (await pushKeys(deps))!;
+    const at = (host: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `opd_${host}_${i}`, subscription: sealSubscription(deps.key, browser(`https://${host}/${i}`).subscription, keys), language: "it" }));
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      const { hostname, pathname } = new URL(sub.endpoint);
+      to.push(hostname);
+      // The first eight fail at once; an address of the same browser's service that does not exist answers nothing.
+      return hostname.startsWith("none") ? 0 : hostname.startsWith("mixed") && Number(pathname.slice(1)) < 8 ? -1 : 201;
+    };
+    const devices = [...at("none.notify.windows.com", 8), ...at("mixed.push.example", 9), ...at("par02.notify.windows.com", 1)];
+    expect(await pushToDevices({ ...deps, send, services: new Map() }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(2);
+    expect(to.filter((h) => h === "par02.notify.windows.com")).toHaveLength(1);
+    // For real: eight addresses at the good service that lead elsewhere, which is not followed.
+    const local = Array.from({ length: 9 }, (_, i) => ({ id: `opd_led_${i}`, subscription: sealSubscription(deps.key, browser(`${pushUrl}/${i < 8 ? "elsewhere" : "send"}/${i}`).subscription, keys), language: "it" }));
+    received.length = 0;
+    expect(await pushToDevices({ ...deps, services: new Map() }, keys, local, (l) => alertPayload("test", l, ""))).toBe(1);
+    expect(received.map((x) => x.path).sort()).toEqual([...Array.from({ length: 8 }, (_, i) => `/elsewhere/${i}`), "/send/8"]);
+    // Nor is one sent to without end while it answers nothing: with so many waiting for it, the next wait for their turn.
+    const full = new Map([["mixed.push.example", { usedAt: 0, slowUntil: 0, waiting: 64, resting: new Map<string, number>(), failed: new Map<string, number>() }]]);
+    to.length = 0;
+    expect(await pushToDevices({ ...deps, send, services: full, alertTimeMs: 300 }, keys, at("mixed.push.example", 9), (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(to).toEqual([]);
+  });
+
   it("pushes a new request to the computers of those who may answer it, encrypted, signed and without the visitor's words", async () => {
     const anna = await person("anna4@shop.example", "agent");
     const bruno = await person("bruno4@shop.example", "agent", [otherWidget]);
@@ -380,7 +469,11 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(alertTopic(a.subscription, r.id)).toBe(topic);
     expect(alertTopic(b.subscription, r.id)).not.toBe(topic);
     const payload = a.open(push.body);
-    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting" });
+    // What it is about and whose it is, as the console's tabs name them from the same request and sign-in.
+    const { assignment, handoffNotifiedAt } = await admin("GET", `/conversations/${r.id}`);
+    const me = await json(req("GET", "/v1/admin/me", { token: anna.token }), 200);
+    const event = `request:${r.id}::${assignment}:${new Date(handoffNotifiedAt).toISOString()}`;
+    expect(payload).toEqual({ v: 1, kind: "request", title: "Nuova richiesta", body: "Shop", conversationId: r.id, view: "waiting", event, who: `${me.tenantId}:${me.id}` });
     expect(JSON.stringify(payload)).not.toContain("RSSMRA80A01H501U");
 
     // Taken before the alert went: nobody is told.
@@ -396,7 +489,8 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     const message = a.open(received[0]!.body) as { kind: string; title: string; body: string; view: string };
     expect(received[0]!.headers.topic).toBe(alertTopic(a.subscription, taken.id));
     expect(received[0]!.headers.topic).not.toBe(topic);
-    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine" });
+    const [said] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${taken.id} AND role = 'user' ORDER BY created_at DESC LIMIT 1`;
+    expect(message).toMatchObject({ kind: "message", title: "Nuovo messaggio in una richiesta", body: "Shop", view: "mine", event: `message:${said!.id}` });
     expect(JSON.stringify(message)).not.toContain("IBAN");
     // Several messages in a row: one alert per request for a while.
     await json(req("POST", `/v1/conversations/${taken.id}/messages`, { token: taken.token, body: { content: "Pronto?" } }), 201);
@@ -471,6 +565,460 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("a push service that does not answer holds back neither the other services' computers nor the next alert", async () => {
+    const keys = (await pushKeys(deps))!;
+    const at = (service: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `opd_${service}_${i}`, subscription: sealSubscription(deps.key, browser(`http://${service}.example:81/${i}`).subscription, keys), language: "it" }));
+    const [mixed, many] = [[...at("slow", 40), ...at("good", 20)], at("slow", 400)];
+    const to: string[] = [];
+    // «Slow», listed first and with more computers than a batch, answers nothing, and gives up only once the other
+    // service's computers have all been sent to: were they waiting for it, it would give up on them after 8 seconds.
+    let reached!: () => void;
+    const others = new Promise<void>((ok) => (reached = ok));
+    const waited: boolean[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      const host = new URL(sub.endpoint).hostname.split(".")[0]!;
+      to.push(host);
+      if (host !== "slow") {
+        if (to.filter((h) => h === "good").length === 20) reached();
+        return 201;
+      }
+      waited.push(await Promise.race([others.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 8000))]));
+      return 0;
+    };
+    expect(await pushToDevices({ ...deps, send }, keys, mixed, (l) => alertPayload("test", l, ""))).toBe(20);
+    expect(waited).not.toContain(true);
+    // Of the service that does not answer, one batch, and not the 32 after it (5 s each batch in earnest).
+    expect(to.filter((h) => h === "slow")).toHaveLength(8);
+    expect(logged.join("")).toMatch(/"computers":32.*did not answer in time/);
+
+    // One that answers now and then, a second each time: nothing starts once the alert's time (3 s here) is over, so
+    // three batches at most of the 50, and each send is given only the time that is left.
+    const started = Date.now();
+    const given: { ms: number; after: number }[] = [];
+    const crawling: NonNullable<AlertDeps["send"]> = async (_sub, _payload, _keys, timeoutMs) => {
+      const n = given.push({ ms: timeoutMs, after: Date.now() - started });
+      await new Promise((r) => setTimeout(r, 1000));
+      return n % 8 === 1 ? 503 : 0;
+    };
+    expect(await pushToDevices({ ...deps, send: crawling, alertTimeMs: 3000 }, keys, many, (l) => alertPayload("test", l, ""))).toBe(0);
+    expect(given.length).toBeGreaterThan(8);
+    expect(given.length).toBeLessThanOrEqual(24);
+    for (const { ms, after } of given) expect(ms).toBeLessThanOrEqual(Math.max(1, 3500 - after));
+  });
+
+  /** The jobs of the alerts queued so far, in order, each claimed as the queue's worker claims it. */
+  const claimAll = async () =>
+    (
+      await sql<{ id: string; tenant_id: string; payload: Record<string, unknown>; attempts: number }[]>`
+        UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE type = 'operator_alert' AND status = 'queued' RETURNING id, tenant_id, payload, attempts`
+    ).sort((a, b) => a.id.localeCompare(b.id));
+  const until = async (what: () => boolean | Promise<boolean>, ms = 10_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 25))) if (await what()) return true;
+    return false;
+  };
+
+  it("a push service that hangs delays the next alerts to the others by a second at most, and still gets each of them", async () => {
+    const [anna, bruno] = [await person("anna32@shop.example", "agent"), await person("bruno32@shop.example", "agent")];
+    await register(anna.token, browser("http://hangs.example:81/anna32").subscription);
+    await register(bruno.token, browser("http://good.example:81/bruno32").subscription);
+    const requests = [];
+    for (let i = 0; i < 5; i++) requests.push(await request());
+    const jobs = await claimAll();
+    expect(jobs).toHaveLength(5);
+    const started = Date.now();
+    const told: number[] = [];
+    const hung: (() => void)[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      if (new URL(sub.endpoint).hostname === "good.example") return told.push(Date.now() - started), 201;
+      return new Promise((ok) => hung.push(() => ok(0)));
+    };
+    const services = new Map();
+    // One job at a time, as the worker runs them.
+    for (const job of jobs) await deliverOperatorAlert({ ...deps, send, services }, job);
+    expect(told).toHaveLength(5);
+    expect(Math.max(...told)).toBeLessThan(2000);
+    expect(await until(() => hung.length === 5)).toBe(true);
+    // What each job let go on is noted in its row: another attempt would pass over both computers.
+    const noted = await sql<{ told: string[] }[]>`SELECT payload->'told' AS told FROM jobs WHERE id = ANY(${jobs.map((j) => j.id)})`;
+    expect(noted.map((x) => x.told.length)).toEqual([2, 2, 2, 2, 2]);
+    hung.forEach((end) => end());
+    // Five alerts at once in one outage are one failure of hers.
+    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${anna.id} AND failures > 0`).length === 1)).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 200));
+    expect(await sql`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).toEqual([{ failures: 1 }]);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("a slow push service tells all its computers, also after the alert's job has ended", async () => {
+    for (let i = 0; i < 12; i++) await register((await person(`p${i}x33@shop.example`, "agent")).token, browser(`http://slow.example:81/${i}`).subscription);
+    const r = await request();
+    const [job] = await claimAll();
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      await new Promise((ok) => setTimeout(ok, 1400));
+      return 201;
+    };
+    const started = Date.now();
+    await deliverOperatorAlert({ ...deps, send, services: new Map() }, job!);
+    expect(Date.now() - started).toBeLessThan(1400);
+    // The four it has not come to are noted too, before the job ends: from there on nobody else sends to them.
+    const [noted] = await sql<{ told: string[] }[]>`UPDATE jobs SET status = 'succeeded' WHERE id = ${job!.id} RETURNING payload->'told' AS told`;
+    expect(new Set(noted!.told).size).toBe(12);
+    expect(to).toHaveLength(8);
+    expect(await until(() => to.length === 12)).toBe(true);
+    expect(new Set(to).size).toBe(12);
+    expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 12)).toBe(true);
+    // Where another attempt has the job by then, the rest is that one's.
+    const next = await request();
+    const [taken] = await claimAll();
+    to.length = 0;
+    const running = deliverOperatorAlert({ ...deps, send, services: new Map() }, taken!);
+    expect(await until(() => to.length === 8)).toBe(true);
+    await sql`UPDATE jobs SET attempts = attempts + 1 WHERE id = ${taken!.id}`;
+    await running;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    expect(to).toHaveLength(8);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const { id } of [r, next]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("leaves a computer alone while its push service asks for it, then sends it what it did not take; that never counts as a failure", async () => {
+    const [anna, bruno] = [await person("anna34@shop.example", "agent"), await person("bruno34@shop.example", "agent")];
+    await register(anna.token, browser(`${pushUrl}/send/anna34`).subscription);
+    const requests = [await request(), await request()];
+    const jobs = await claimAll();
+    const services = new Map();
+    received.length = 0;
+    answer = 429;
+    retryAfter = 2;
+    const at = Date.now();
+    try {
+      await deliverOperatorAlert({ ...deps, services }, jobs[0]!);
+      expect(received).toHaveLength(1);
+      answer = 201;
+      // The next alert waits for it too, and tells a colleague at the same service meanwhile.
+      await register(bruno.token, browser(`${pushUrl}/send/bruno34`).subscription);
+      await deliverOperatorAlert({ ...deps, services }, jobs[1]!);
+      expect(await until(() => received.length === 2)).toBe(true);
+      expect(received[1]!.path).toBe("/send/bruno34");
+      expect(Date.now() - at).toBeLessThan(1900);
+      expect(await until(() => received.length > 2)).toBe(true);
+      expect(Date.now() - at).toBeGreaterThanOrEqual(1900);
+      expect(await until(() => received.length === 4)).toBe(true);
+      expect(new Set(received.filter((x) => x.path === "/send/anna34").map((x) => x.headers.topic)).size).toBe(2);
+      // Refused so again and again, without saying for how long: the computer stays, with no failure counted.
+      answer = 429;
+      retryAfter = null;
+      const keys = (await pushKeys(deps))!;
+      const devices = await liveDevices(sql, tenantId, [anna.id], 60);
+      expect(await until(async () => (await sql`SELECT 1 FROM operator_push_devices WHERE last_sent_at IS NOT NULL`).length === 2)).toBe(true);
+      for (let i = 0; i < 11; i++) expect(await pushToDevices({ ...deps, services: new Map() }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(0);
+      expect(await sql`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).toEqual([{ failures: 0 }]);
+    } finally {
+      answer = 201;
+      retryAfter = null;
+    }
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const r of requests) await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  /** The alert jobs there are now, as the queue holds them. */
+  const alertJobs = () =>
+    sql<JobRow & { status: string; wait: number }[]>`SELECT id, tenant_id, type, payload, attempts, status, extract(epoch FROM run_after - now())::float AS wait FROM jobs WHERE type = 'operator_alert' ORDER BY created_at, id`;
+  const close = async (...ids: string[]) => {
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    for (const id of ids) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  };
+  const worker = (over: Partial<AlertDeps>, log = s.log) => new JobWorker(sql, log, { operator_alert: (job) => deliverOperatorAlert({ ...deps, log, ...over }, job).then(() => {}) });
+
+  it.each([
+    [503, null, 30],
+    [429, null, 30],
+    [503, 90, 90],
+    [429, 3, 3],
+    [0, null, null],
+    [-1, null, null],
+    [500, null, null],
+  ])("a computer whose push service answers %i (Retry-After: %s) is sent to once more only when that was a clear refusal, for now", async (status, retryAfter, again) => {
+    const [anna, bruno] = [await person(`anna51${status}${retryAfter}@shop.example`, "agent"), await person(`bruno51${status}${retryAfter}@shop.example`, "agent")];
+    await register(anna.token, browser("http://refuses.example:81/anna51").subscription);
+    await register(bruno.token, browser("http://takes.example:81/bruno51").subscription);
+    const [annas] = await liveDevices(sql, tenantId, [anna.id], 60);
+    const r = await request();
+    const to: string[] = [];
+    let now: number = status;
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      const { hostname } = new URL(sub.endpoint);
+      to.push(hostname.split(".")[0]!);
+      return hostname === "takes.example" ? 201 : { status: now, retryAfterMs: retryAfter ? retryAfter * 1000 : undefined };
+    };
+    const services = new Map();
+    // A short time for each alert, so that one that says when to come back is not waited for within it.
+    const w = worker({ send, services, alertTimeMs: 1500 });
+    expect(await w.tick()).toBe(true);
+    await until(async () => (await alertJobs()).length > 1, again ? 5000 : 300);
+    expect(to.sort()).toEqual(["refuses", "takes"]);
+    const jobs = await alertJobs();
+    if (again === null) {
+      expect(jobs.map((j) => j.status)).toEqual(["succeeded"]);
+      return close(r.id);
+    }
+    expect(jobs.map((j) => j.status).sort()).toEqual(["queued", "succeeded"]);
+    const next = jobs.find((j) => j.status === "queued")!;
+    // Not before the push service said, nor before half a minute.
+    expect(next.wait).toBeGreaterThan(Math.max(30, again) - 5);
+    expect(next.wait).toBeLessThanOrEqual(Math.max(30, again) + 1);
+    expect(next.payload).toMatchObject({ kind: "request", conversationId: r.id, only: [annas!.id] });
+    expect(next.payload).not.toHaveProperty("told");
+    // Refused again: that was the last time, and one failure is counted for both (none where it says when to come back).
+    to.length = 0;
+    services.clear();
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${next.id}`;
+    expect(await w.tick()).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect(to).toEqual(["refuses"]);
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded", "succeeded"]);
+    expect(await sql`SELECT failures FROM operator_push_devices WHERE id = ${annas!.id}`).toEqual([{ failures: status === 503 && !retryAfter ? 1 : 0 }]);
+    // Taken this time: told once, and only that computer.
+    await sql`UPDATE jobs SET run_after = now(), payload = payload - 'told' WHERE id = ${next.id}`;
+    await putJobBack(sql, next.id, "queued");
+    to.length = 0;
+    services.clear();
+    now = 201;
+    expect(await w.tick()).toBe(true);
+    expect(to).toEqual(["refuses"]);
+    // Over its five minutes by then, it is not tried again at all.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await queueOperatorAlert(sql, { id: r.id, tenant_id: tenantId }, "request", s.log);
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 280_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    services.clear();
+    now = status;
+    expect(await w.tick()).toBe(true);
+    await new Promise((ok) => setTimeout(ok, 100));
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
+    await close(r.id);
+  });
+
+  it("an alert tried again passes over the computers a newer one of the same request told meanwhile", async () => {
+    const anna = await person("anna52@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna52`).subscription);
+    const r = await request();
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/assign`, { token: anna.token, body: {} }), 200);
+    const say = async (content: string) => json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content } }), 201);
+    let fail = true;
+    const w = new JobWorker(sql, s.log, {
+      operator_alert: async (job) => {
+        if (fail) throw new Error("deadlock detected");
+        await deliverOperatorAlert(deps, job);
+      },
+    });
+    received.length = 0;
+    await say("Buongiorno");
+    await w.tick();
+    fail = false;
+    // The newer one goes while the older waits for its next attempt.
+    const first = (await alertJobs())[0]!;
+    await say("Ci siete?");
+    await w.tick();
+    expect(received).toHaveLength(1);
+    await sql`UPDATE jobs SET run_after = now() WHERE id = ${first.id}`;
+    // As 30 s later, in another process: no quiet time of its own to stop it.
+    vi.setSystemTime(Date.now() + 30_000);
+    try {
+      expect(await w.tick()).toBe(true);
+      expect(received).toHaveLength(1);
+      // One the newer did not tell (it was in its quiet time, say) is told by the older.
+      await sql`UPDATE jobs SET payload = payload - 'told' WHERE type = 'operator_alert'`;
+      await putJobBack(sql, first.id, "queued");
+      expect(await w.tick()).toBe(true);
+      expect(received).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    await close(r.id);
+  });
+
+  it("an alert too old to help is given up with one line in the log, only when somebody should still have had it", async () => {
+    const anna = await person("anna53@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna53`).subscription);
+    const [r, taken] = [await request(), await request()];
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 301_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${taken.id}/assign`, { token: anna.token, body: {} }), 200);
+    const jobs = await alertJobs();
+    received.length = 0;
+    logged.length = 0;
+    const w = worker({});
+    while (await w.tick());
+    expect(received).toEqual([]);
+    const said = logged.map((l) => JSON.parse(l)).filter((l) => l.msg === "an operator alert was given up");
+    expect(said).toMatchObject([{ job: jobs.find((j) => j.payload.conversationId === r.id)!.id, type: "operator_alert", computers: 1, reason: "older than 5 minutes" }]);
+
+    // One whose server stopped once it had noted whom it was about to tell: they are passed over, and the log says so.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    const next = await request();
+    const [annas] = await liveDevices(sql, tenantId, [anna.id], 60);
+    await sql`UPDATE jobs SET attempts = 1, payload = jsonb_set(payload, '{told}', ${sql.json([annas!.id])}) WHERE type = 'operator_alert'`;
+    logged.length = 0;
+    await w.tick();
+    expect(received).toEqual([]);
+    expect(logged.map((l) => JSON.parse(l))).toMatchObject([{ computers: 1, msg: expect.stringMatching(/not sent again to some computers: an earlier attempt/) }]);
+    await close(r.id, taken.id, next.id);
+  });
+
+  it("two servers, one that cannot read the key pair: every alert goes, once, and none uses up its attempts", async () => {
+    const anna = await person("anna64@shop.example", "agent");
+    await register(anna.token, browser(`${pushUrl}/send/anna64`).subscription);
+    const requests = [];
+    for (let i = 0; i < 12; i++) requests.push(await request());
+    received.length = 0;
+    logged.length = 0;
+    const [blind, sees] = [worker({ key: randomBytes(32) }), worker({})];
+    // The one that cannot goes first, and again whenever it takes any.
+    expect(await blind.tick()).toBe(true);
+    expect((await alertJobs()).every((j) => j.status === "queued")).toBe(true);
+    blind.start();
+    sees.start();
+    try {
+      expect(await until(async () => (await alertJobs()).every((j) => j.status === "succeeded"))).toBe(true);
+    } finally {
+      await Promise.all([blind.stop(), sees.stop()]);
+    }
+    expect(received).toHaveLength(12);
+    expect(new Set(received.map((x) => x.headers.topic)).size).toBe(12);
+    expect(logged.filter((l) => l.includes("SECRET_KEY_PREVIOUS"))).toHaveLength(1);
+    // Alone, it keeps an alert for another until it is too old, then says it was given up.
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    const last = await request();
+    for (let i = 0; i < 5; i++) await worker({ key: randomBytes(32) }).tick();
+    expect((await alertJobs()).map((j) => [j.status, j.attempts, j.payload.putBack])).toEqual([["queued", 5, 5]]);
+    await sql`UPDATE jobs SET payload = jsonb_set(payload, '{at}', to_jsonb(${new Date(Date.now() - 301_000).toISOString()}::text)) WHERE type = 'operator_alert'`;
+    logged.length = 0;
+    await worker({ key: randomBytes(32) }).tick();
+    expect((await alertJobs()).map((j) => j.status)).toEqual(["succeeded"]);
+    expect(logged.map((l) => JSON.parse(l).msg)).toEqual(["an operator alert was given up"]);
+    await close(last.id, ...requests.map((r) => r.id));
+  });
+
+  it("counts one failure of a computer a minute at most, and none for a push service that says when to come back", async () => {
+    const anna = await person("anna36@shop.example", "agent");
+    await register(anna.token, browser("http://down.example:81/anna36").subscription);
+    const keys = (await pushKeys(deps))!;
+    const services: NonNullable<AlertDeps["services"]> = new Map();
+    let says: Awaited<ReturnType<NonNullable<AlertDeps["send"]>>> = 503;
+    const send: NonNullable<AlertDeps["send"]> = async () => says;
+    const alert = async () => {
+      const devices = await liveDevices(sql, tenantId, [anna.id], 60);
+      expect(await pushToDevices({ ...deps, send, services }, keys, devices, (l) => alertPayload("test", l, ""))).toBe(0);
+    };
+    const failures = async () => (await sql<{ failures: number }[]>`SELECT failures FROM operator_push_devices WHERE user_id = ${anna.id}`).map((d) => d.failures);
+    says = { status: 503, retryAfterMs: 1 };
+    for (let i = 0; i < 12; i++) await alert();
+    expect(await failures()).toEqual([0]);
+    says = 503;
+    for (let i = 0; i < 12; i++) await alert();
+    expect(await failures()).toEqual([1]);
+    // Down for longer: one more each minute, and forgotten at the tenth.
+    const aMinuteLater = () => {
+      const { failed } = services.get("down.example:81")!;
+      for (const [id, at] of failed) failed.set(id, at - 60_001);
+    };
+    for (let n = 2; n < 10; n++) {
+      aMinuteLater();
+      await alert();
+      await alert();
+      expect(await failures()).toEqual([n]);
+    }
+    aMinuteLater();
+    await alert();
+    expect(await failures()).toEqual([]);
+  });
+
+  it("sends to a computer whose rest ends while the others of its batch answer", async () => {
+    const [anna, bruno] = [await person("anna35@shop.example", "agent"), await person("bruno35@shop.example", "agent")];
+    await register(anna.token, browser("http://rests.example:81/anna35").subscription);
+    await register(bruno.token, browser("http://rests.example:81/bruno35").subscription);
+    const r = await request();
+    const [job] = await claimAll();
+    const [device] = await sql<{ id: string }[]>`SELECT id FROM operator_push_devices WHERE user_id = ${anna.id}`;
+    const resting = new Map([[device!.id, Date.now() + 10_000]]);
+    const services = new Map([["rests.example:81", { usedAt: 0, slowUntil: 0, waiting: 0, resting, failed: new Map() }]]);
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => {
+      to.push(new URL(sub.endpoint).pathname);
+      // Anna's rest is over once the batch began and before Bruno's answer.
+      resting.set(device!.id, Date.now() - 1);
+      return 201;
+    };
+    expect(await deliverOperatorAlert({ ...deps, send, services }, job!)).toBe(2);
+    expect(to).toEqual(["/bruno35", "/anna35"]);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
+  it("a job that runs again after the database failed tells the computers left, and none twice", async () => {
+    const people = [];
+    for (let i = 0; i < 10; i++) {
+      const p = await person(`p${i}x27@shop.example`, "agent");
+      const { subscription } = browser(`${pushUrl}/send/p${i}x27`);
+      await register(p.token, subscription);
+      people.push({ ...p, subscription });
+    }
+    const r = await request();
+    type Job = { id: string; tenant_id: string; payload: Record<string, unknown>; attempts: number };
+    /** The job as a worker claims it. */
+    const claim = async () => {
+      const [job] = await sql<Job[]>`UPDATE jobs SET status = 'running', attempts = attempts + 1 WHERE type = 'operator_alert' AND payload->>'conversationId' = ${r.id} RETURNING id, tenant_id, payload, attempts`;
+      return job!;
+    };
+    const to: string[] = [];
+    const send: NonNullable<AlertDeps["send"]> = async (sub) => (to.push(new URL(sub.endpoint).pathname), 201);
+    /** A database that refuses, from the n-th on, the statements that have `text` in them. */
+    const refusing = (text: string, from: number) => {
+      let n = 0;
+      return new Proxy(sql, {
+        apply(target, self, args: unknown[]) {
+          const t = Array.isArray(args[0]) ? (args[0] as string[]).join("?") : "";
+          if (t.includes(text) && ++n >= from) return Promise.reject(new Error("connection refused"));
+          return Reflect.apply(target as never, self, args) as unknown;
+        },
+      });
+    };
+    // Refused at the very start: nobody was told, and the job says it failed.
+    const first = await claim();
+    await expect(deliverOperatorAlert({ ...deps, sql: refusing("FROM conversations", 1), send }, first)).rejects.toThrow("connection refused");
+    expect(to).toEqual([]);
+    // Refused between the two batches of computers: eight were told.
+    const second = await claim();
+    await expect(deliverOperatorAlert({ ...deps, sql: refusing("SET payload", 2), send }, second)).rejects.toThrow("connection refused");
+    expect(to).toHaveLength(8);
+    const eight = await sql<{ id: string }[]>`
+      SELECT d.id FROM operator_push_devices d WHERE d.user_id = ANY(${people.filter((_, i) => to.includes(`/send/p${i}x27`)).map((p) => p.id)}) ORDER BY d.id`;
+    // One of those told signs out and in again meanwhile: the same computer, registered anew under another id.
+    const again = people[Number(/p(\d)x27/.exec(to[0]!)![1])]!;
+    await endSession(sql, again.token);
+    const back = await redeemLoginCode(sql, await createLoginCode(sql, again.id), 1, { ip: null, userAgent: null });
+    await register(back!.token, again.subscription);
+    // The next attempt tells the two left, also when the database does not take the note of how each send went; the one
+    // after it nobody.
+    const third = await claim();
+    // Noted: the ids of the eight, and nothing else of them.
+    expect((third.payload.told as string[]).slice().sort()).toEqual(eight.map((d) => d.id));
+    expect(Object.keys(third.payload).sort()).toEqual(["at", "conversationId", "entry", "kind", "told"]);
+    expect(await deliverOperatorAlert({ ...deps, sql: refusing("last_sent_at", 1), send }, third)).toBe(2);
+    expect(to.slice().sort()).toEqual(people.map((_, i) => `/send/p${i}x27`).sort());
+    expect(await deliverOperatorAlert({ ...deps, send }, await claim())).toBe(0);
+    expect(to).toHaveLength(10);
+    // An attempt left behind that wakes up when a later one has the job sends nothing.
+    expect(await deliverOperatorAlert({ ...deps, send }, first)).toBe(0);
+    expect(to).toHaveLength(10);
+    await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  });
+
   it("forgets a computer the push service no longer knows, and one whose sign-in ended", async () => {
     const anna = await person("anna5@shop.example", "agent");
     const carla = await person("carla5@shop.example", "agent");
@@ -513,65 +1061,222 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ device: true, lastSentAt: sentAt, failures: 1 });
   });
 
-  it("reads the key pair without writing, and replaces one it cannot read only when a computer registers, saying so", async () => {
-    const anna = await person("anna12@shop.example", "agent");
-    const bruno = await person("bruno12@shop.example", "agent");
-    await register(anna.token, browser(`${pushUrl}/send/anna12`).subscription);
-    await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription);
-    const kept = async () => (await sql<{ value: { publicKey: string; privateKey: string } }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`)[0]!.value;
-    const before = await kept();
-    // Kept under another SECRET_KEY (a backup restored elsewhere).
-    await sql`UPDATE instance_settings SET value = jsonb_set(value, '{privateKey}', '"unreadable"') WHERE key = 'web-push'`;
-    forgetPushKeys();
-    logged.length = 0;
-    // A read changes nothing: no alerts while it cannot be read, the computers and the pair stay.
-    expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ push: false, publicKey: null, device: true });
-    expect((await sql`SELECT 1 FROM operator_push_devices WHERE user_id IN ${sql([anna.id, bruno.id])}`).length).toBe(2);
-    expect((await kept()).privateKey).toBe("unreadable");
-    expect(logged.join("")).not.toMatch(/key pair/);
-    // A computer registering replaces it: those registered with the old pair are forgotten, and the log says so.
-    await register(anna.token, browser(`${pushUrl}/send/anna12b`).subscription);
-    const after = await kept();
-    expect(after.publicKey).not.toBe(before.publicKey);
-    expect((await sql`SELECT user_id FROM operator_push_devices WHERE user_id IN ${sql([anna.id, bruno.id])}`).map((r) => r.user_id)).toEqual([anna.id]);
-    expect(logged.join("")).toMatch(/could not be read with this SECRET_KEY/);
-    expect(logged.join("")).not.toContain(after.privateKey);
-  });
-
-  it("encrypts the computers' addresses and the kept pair again with a new SECRET_KEY, leaving what no key reads", async () => {
-    const anna = await person("anna14@shop.example", "agent");
-    const bruno = await person("bruno14@shop.example", "agent");
-    await register(anna.token, browser(`${pushUrl}/send/anna14`).subscription);
-    await register(bruno.token, browser(`${pushUrl}/send/bruno14`).subscription);
-    // Bruno's address was written under a key nobody has any more.
-    const lost = encrypt(deriveKey("a-key-nobody-has-any-more-0123456789abcdef", "alerts-test"), "{}");
-    await sql`UPDATE operator_push_devices SET subscription = ${lost} WHERE user_id = ${bruno.id}`;
-    const read = async () => ({
-      anna: (await sql<{ subscription: string }[]>`SELECT subscription FROM operator_push_devices WHERE user_id = ${anna.id}`)[0]!.subscription,
-      bruno: (await sql<{ subscription: string }[]>`SELECT subscription FROM operator_push_devices WHERE user_id = ${bruno.id}`)[0]!.subscription,
-      pair: (await sql<{ value: { privateKey: string } }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`)[0]!.value.privateKey,
+  describe("a new SECRET_KEY", () => {
+    type Kept = { publicKey: string; privateKey: string; earlier?: { publicKey: string; privateKey: string }[] };
+    const kept = async () => (await sql<{ value: Kept }[]>`SELECT value FROM instance_settings WHERE key = 'web-push'`)[0]!.value;
+    const stored = async (user: string) => (await sql<{ subscription: string }[]>`SELECT subscription FROM operator_push_devices WHERE user_id = ${user}`)[0]?.subscription;
+    /** The key of a server whose SECRET_KEY is the next one, without and with the former in SECRET_KEY_PREVIOUS. */
+    const next = deriveKey("the-new-secret-key-of-this-test-0123456789ab", "alerts-test");
+    const both = () => keyring(next, [s.secretsKey]);
+    /** A server with this key, as its start-up prepares the pair. */
+    const server = async (key: Buffer): Promise<AlertDeps> => {
+      const d = { ...deps, key };
+      await pushKeys(d, { make: true });
+      return d;
+    };
+    /** An alert for everyone who may answer, sent by the server `d`; the computers it reached. */
+    const alertBy = async (d: AlertDeps) => {
+      const keys = await pushKeys(d);
+      received.length = 0;
+      const all = await sql<{ id: string; subscription: string; language: string }[]>`SELECT id, subscription, language FROM operator_push_devices ORDER BY id`;
+      if (keys) await pushToDevices(d, keys, all, (l) => alertPayload("request", l, "Shop", "cnv_x"));
+      return received.map((x) => x.path.split("/").at(-1)!).sort();
+    };
+    /** The public key an alert was signed with, as the push service reads it (it takes only the one of the subscription). */
+    const signedWith = () => received.map((x) => /k=(.+)$/.exec(String(x.headers.authorization))![1]);
+    let first: Kept;
+    beforeEach(async () => {
+      first = first ?? (await kept());
+      await sql`UPDATE instance_settings SET value = ${sql.json(first as never)} WHERE key = 'web-push'`;
+      logged.length = 0;
     });
-    const before = await read();
-    const next = keyring(deriveKey("the-new-secret-key-of-this-test-0123456789ab", "alerts-test"), [s.secretsKey]);
-    const counts = [
-      { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1, remade: true },
-      { table: "instance_settings", total: 1, rotated: 1, unreadable: 0, remade: true },
-    ];
-    // The rotation every caller runs (the command, an upgrade) does it with the other secrets: a dry run counts, writes nothing.
-    const alertsOf = (report: RotationReport[]) => report.filter((r) => r.remade);
-    expect(alertsOf(await rotateSecrets(sql, next, { dryRun: true }))).toMatchObject(counts);
-    expect(await read()).toEqual(before);
-    expect(alertsOf(await rotateSecrets(sql, next))).toMatchObject(counts);
-    const after = await read();
-    expect(isCurrent(next, after.anna) && isCurrent(next, after.pair)).toBe(true);
-    expect(decrypt(next, after.anna)).toBe(decrypt(s.secretsKey, before.anna));
-    expect(decrypt(next, after.pair)).toBe(decrypt(s.secretsKey, before.pair));
-    expect(after.bruno).toBe(lost);
-    // Once is enough.
-    expect(await rotateAlertSecrets(sql, next)).toMatchObject([{ rotated: 0 }, { rotated: 0 }]);
-    // Back to the tests' own key.
-    await rotateAlertSecrets(sql, keyring(s.secretsKey, [next]));
-    expect(decrypt(s.secretsKey, (await read()).pair)).toBe(decrypt(s.secretsKey, before.pair));
+    afterAll(async () => {
+      if (first) await sql`UPDATE instance_settings SET value = ${sql.json(first as never)} WHERE key = 'web-push'`;
+    });
+
+    it("reads the key pair without writing; one it cannot read is set aside when a computer registers, saying so, and no computer is forgotten", async () => {
+      const anna = await person("anna42@shop.example", "agent");
+      const bruno = await person("bruno42@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna12`).subscription);
+      await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription);
+      const before = await kept();
+      // Kept under another SECRET_KEY (a backup restored elsewhere).
+      await sql`UPDATE instance_settings SET value = jsonb_set(value, '{privateKey}', '"unreadable"') WHERE key = 'web-push'`;
+      // A read changes nothing: no alerts while it cannot be read, the computers and the pair stay.
+      expect(await json(req("GET", "/v1/admin/me/alerts", { token: anna.token }), 200)).toMatchObject({ push: false, publicKey: null, device: true });
+      expect((await kept()).privateKey).toBe("unreadable");
+      expect(logged.join("")).not.toMatch(/key pair/);
+      // A computer registering brings another pair: the one that cannot be read is kept, and the log says so.
+      expect(await register(anna.token, browser(`${pushUrl}/send/anna12b`).subscription)).toMatchObject({ device: true });
+      const after = await kept();
+      expect(after.publicKey).not.toBe(before.publicKey);
+      expect(after.earlier).toEqual([{ publicKey: before.publicKey, privateKey: "unreadable" }]);
+      expect(logged.join("")).toMatch(/could not be read with this SECRET_KEY/);
+      expect(logged.join("")).not.toContain(after.privateKey);
+      // Bruno's computer stays; its console is told to register it with the pair in use.
+      expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id = ${bruno.id}`).toHaveLength(1);
+      expect(await json(req("GET", "/v1/admin/me/alerts", { token: bruno.token }), 200)).toMatchObject({ push: true, publicKey: after.publicKey, device: false });
+      expect(await json(req("POST", "/v1/admin/me/alerts/test", { token: bruno.token }), 200)).toEqual({ sent: false, reason: "no_device" });
+      expect(await register(bruno.token, browser(`${pushUrl}/send/bruno12`).subscription)).toMatchObject({ device: true });
+    });
+
+    it("two servers starting together with a pair they cannot read end on the same new one", async () => {
+      await sql`UPDATE instance_settings SET value = jsonb_set(value, '{privateKey}', '"unreadable"') WHERE key = 'web-push'`;
+      // Another transaction holds the pair until both have found it unreadable and wait for it.
+      let release!: () => void;
+      let holds!: () => void;
+      const held = new Promise<void>((ok) => (holds = ok));
+      const other = sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM instance_settings WHERE key = 'web-push' FOR UPDATE`;
+        holds();
+        await new Promise<void>((ok) => (release = ok));
+      });
+      await held;
+      const both = Promise.all([pushKeys(deps, { make: true }), pushKeys(deps, { make: true })]);
+      try {
+        expect(await until(async () => Number((await sql`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]!.count) >= 2)).toBe(true);
+      } finally {
+        release();
+        await other;
+      }
+      const [a, b] = await both;
+      const now = await kept();
+      expect([a!.publicKey, b!.publicKey]).toEqual([now.publicKey, now.publicKey]);
+      expect(now.earlier).toEqual([{ publicKey: first.publicKey, privateKey: "unreadable" }]);
+    });
+
+    it("a server that cannot read the pair in use fails the alert's job and says what to set, instead of ending as if it had sent it", async () => {
+      const anna = await person("anna43@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna43`).subscription);
+      const r = await request();
+      const [job] = await claimAll();
+      const blind = { ...deps, key: next };
+      received.length = 0;
+      await expect(deliverOperatorAlert(blind, job!)).rejects.toThrow(/SECRET_KEY/);
+      expect(logged.join("").match(/operator alerts not sent: this server's SECRET_KEY.*SECRET_KEY_PREVIOUS/g)).toHaveLength(1);
+      expect(logged.join("")).not.toContain((await kept()).privateKey);
+      expect(received).toEqual([]);
+      // Nothing to fail for: alerts switched off, two halves that do not match, no pair made yet.
+      logged.length = 0;
+      expect(await deliverOperatorAlert({ ...blind, cfg: { ...deps.cfg, WEB_PUSH: false } }, job!)).toBe(0);
+      const other = createECDH("prime256v1");
+      other.generateKeys();
+      const halves = { WEB_PUSH_PUBLIC_KEY: (await kept()).publicKey, WEB_PUSH_PRIVATE_KEY: other.getPrivateKey("base64url") };
+      expect(await deliverOperatorAlert({ ...blind, cfg: { ...deps.cfg, ...halves } }, job!)).toBe(0);
+      await sql`UPDATE instance_settings SET key = 'web-push-aside' WHERE key = 'web-push'`;
+      expect(await deliverOperatorAlert(blind, job!)).toBe(0);
+      await sql`UPDATE instance_settings SET key = 'web-push' WHERE key = 'web-push-aside'`;
+      expect(logged.join("")).not.toMatch(/this server's SECRET_KEY/);
+      // A server that can read it still sends it; once the request has ended, one that cannot closes the job quietly.
+      expect(await deliverOperatorAlert(deps, job!)).toBe(1);
+      await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+      expect(await deliverOperatorAlert(blind, job!)).toBe(0);
+      await sql`DELETE FROM jobs WHERE type = 'operator_alert'`;
+    });
+
+    it("encrypts the computers' addresses and the kept pairs again, leaving what no key reads", async () => {
+      const anna = await person("anna44@shop.example", "agent");
+      const bruno = await person("bruno44@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna14`).subscription);
+      await register(bruno.token, browser(`${pushUrl}/send/bruno14`).subscription);
+      // Bruno's address was written under a key nobody has any more.
+      const lost = encrypt(deriveKey("a-key-nobody-has-any-more-0123456789abcdef", "alerts-test"), "{}");
+      await sql`UPDATE operator_push_devices SET subscription = ${lost} WHERE user_id = ${bruno.id}`;
+      const read = async () => ({ anna: await stored(anna.id), bruno: await stored(bruno.id), pair: (await kept()).privateKey });
+      const before = await read();
+      const counts = [
+        { table: "operator_push_devices", total: 2, rotated: 1, unreadable: 1, remade: true },
+        { table: "instance_settings", total: 1, rotated: 1, unreadable: 0, remade: true },
+      ];
+      // The rotation every caller runs (the command, an upgrade) does it with the other secrets: a dry run counts, writes nothing.
+      const alertsOf = (report: RotationReport[]) => report.filter((r) => r.remade);
+      expect(alertsOf(await rotateSecrets(sql, both(), { dryRun: true }))).toMatchObject(counts);
+      expect(await read()).toEqual(before);
+      expect(alertsOf(await rotateSecrets(sql, both()))).toMatchObject(counts);
+      const after = await read();
+      expect(isCurrent(both(), after.anna!) && isCurrent(both(), after.pair)).toBe(true);
+      expect(decrypt(both(), after.anna!)).toBe(decrypt(s.secretsKey, before.anna!));
+      expect(decrypt(both(), after.pair)).toBe(decrypt(s.secretsKey, before.pair));
+      expect(after.bruno).toBe(lost);
+      // Once is enough.
+      expect(await rotateAlertSecrets(sql, both())).toMatchObject([{ rotated: 0 }, { rotated: 0 }]);
+      // The former key gone: the alerts still reach Anna's computer, signed with the pair it was registered with.
+      expect(await alertBy(await server(next))).toEqual(["anna14"]);
+      expect(signedWith()).toEqual([first.publicKey]);
+    });
+
+    it("a rotation that fails half way changes nothing of the alerts, and they go on reaching the computers", async () => {
+      const anna = await person("anna45@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna15`).subscription);
+      const before = [await stored(anna.id), await kept()];
+      // The database refuses the addresses, after the pair was written.
+      await sql.unsafe(`
+        CREATE FUNCTION refuse_rotation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
+        CREATE TRIGGER refuse_rotation BEFORE UPDATE OF subscription ON operator_push_devices FOR EACH ROW EXECUTE FUNCTION refuse_rotation();`);
+      try {
+        await expect(rotateSecrets(sql, both())).rejects.toThrow(/refused by the test/);
+      } finally {
+        await sql.unsafe("DROP TRIGGER refuse_rotation ON operator_push_devices; DROP FUNCTION refuse_rotation();");
+      }
+      expect([await stored(anna.id), await kept()]).toEqual(before);
+      // With both keys, as during a rotation, and back on the former one alone.
+      expect(await alertBy(await server(both()))).toEqual(["anna15"]);
+      expect(await alertBy(await server(s.secretsKey))).toEqual(["anna15"]);
+    });
+
+    it("a server started without the former key forgets no computer: with it added, all are reached again", async () => {
+      const anna = await person("anna46@shop.example", "agent");
+      const bruno = await person("bruno46@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna16`).subscription);
+      await register(bruno.token, browser(`${pushUrl}/send/bruno16`).subscription);
+      // The new key alone (SECRET_KEY_PREVIOUS forgotten): it reaches nobody, and says why.
+      const alone = await server(next);
+      const second = (await kept()).publicKey;
+      expect(second).not.toBe(first.publicKey);
+      expect(await alertBy(alone)).toEqual([]);
+      expect(logged.join("")).toMatch(/"computers":2.*SECRET_KEY_PREVIOUS/);
+      // Bruno opens the console meanwhile: his computer is registered again, with the pair in use then.
+      const again = browser(`${pushUrl}/send/bruno16b`).subscription;
+      await sql`UPDATE operator_push_devices SET subscription = ${sealSubscription(next, again, (await pushKeys(alone))!)} WHERE user_id = ${bruno.id}`;
+      expect(await alertBy(alone)).toEqual(["bruno16b"]);
+      // The former key added: both, each signed with the pair of its own registration.
+      const repaired = await server(both());
+      expect(await alertBy(repaired)).toEqual(["anna16", "bruno16b"]);
+      expect(new Set(signedWith())).toEqual(new Set([first.publicKey, second]));
+      // The rotation run, then the former key gone: still both.
+      await rotateSecrets(sql, both());
+      expect(await alertBy(await server(next))).toEqual(["anna16", "bruno16b"]);
+      expect(await sql`SELECT 1 FROM operator_push_devices WHERE user_id IN ${sql([anna.id, bruno.id])}`).toHaveLength(2);
+    });
+
+    it("a server still on the former key, started after the rotation or given up on, loses nothing of the new key's", async () => {
+      const anna = await person("anna47@shop.example", "agent");
+      await register(anna.token, browser(`${pushUrl}/send/anna17`).subscription);
+      await rotateSecrets(sql, both());
+      // It cannot read the pair nor the computer: another pair for itself, the one set aside kept.
+      const former = await server(s.secretsKey);
+      expect(await alertBy(former)).toEqual([]);
+      expect((await kept()).earlier?.map((p) => p.publicKey)).toEqual([first.publicKey]);
+      // The new server goes on reaching the computer meanwhile, and after starting again on the new key alone.
+      expect(await alertBy({ ...deps, key: both() })).toEqual(["anna17"]);
+      const renewed = await server(next);
+      expect((await kept()).publicKey).toBe(first.publicKey);
+      expect(await alertBy(renewed)).toEqual(["anna17"]);
+      // The two started in turn use their own pairs again: no more pairs are made.
+      for (const key of [s.secretsKey, next, s.secretsKey, next]) await server(key);
+      expect((await kept()).earlier).toHaveLength(1);
+    });
+
+    it("reaches a computer registered before 1.0.56, which does not say with which pair, with the first pair there was", async () => {
+      const anna = await person("anna48@shop.example", "agent");
+      const b = browser(`${pushUrl}/send/anna18`);
+      await register(anna.token, b.subscription);
+      await sql`UPDATE operator_push_devices SET subscription = ${encrypt(s.secretsKey, JSON.stringify(b.subscription))} WHERE user_id = ${anna.id}`;
+      expect(await alertBy(deps)).toEqual(["anna18"]);
+      await server(next);
+      expect(await alertBy(await server(both()))).toEqual(["anna18"]);
+      expect(signedWith()).toEqual([first.publicKey]);
+    });
   });
 
   it("sends to a private address only where the server's outgoing calls may reach one", async () => {
@@ -705,6 +1410,77 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     for (const id of [r.id, there.id]) await json(req("POST", `/v1/admin/conversations/${id}/release`, { token: adminKey, body: { resolve: true } }), 200);
   });
 
+  it("sends each event once on each stream, also one that shows just as the stream goes past it", async () => {
+    const anna = await person("anna26@shop.example", "agent");
+    // A stream that waited long enough for an event not visible yet goes past it, and reads then: once more the events it
+    // went past, and the newer ones. The one it waited for is committed just before one of the two reads.
+    let commit: (() => Promise<void>) | null = null;
+    let at: "the events gone past" | "the newer events" = "the events gone past";
+    const before = <T>(read: typeof at, run: () => T): T => {
+      if (at !== read || !commit) return run();
+      const c = commit;
+      commit = null;
+      return c().then(run) as T;
+    };
+    const watched = new Proxy(sql, {
+      apply(target, self, args: unknown[]) {
+        const text = Array.isArray(args[0]) ? (args[0] as string[]).join("?") : "";
+        const run = () => Reflect.apply(target as never, self, args) as unknown;
+        if (!text.includes("FROM conversation_events")) return run();
+        return text.includes("id = ANY(") ? before("the events gone past", run) : text.includes("LIMIT 200") ? before("the newer events", run) : run();
+      },
+    });
+    const bus = new Proxy(s.bus, {
+      get(target, name) {
+        const v = Reflect.get(target, name) as unknown;
+        if (typeof v !== "function") return v;
+        const f = (v as (...a: unknown[]) => unknown).bind(target);
+        return name === "conversationSince" ? (...a: unknown[]) => before("the newer events", () => f(...a)) : f;
+      },
+    });
+    const watchedApp = createApp({ ...s, sql: watched, bus } as Services);
+    const r = await request();
+    for (at of ["the events gone past", "the newer events"] as const)
+      for (const path of ["/v1/admin/conversations/events", `/v1/admin/conversations/${r.id}/events`]) {
+        const res = await watchedApp.request(path, { headers: { authorization: `Bearer ${anna.token}` } });
+        expect(res.status).toBe(200);
+        let first = 0;
+        let go!: () => void;
+        let done!: Promise<unknown>;
+        await new Promise<void>((written, failed) => {
+          done = sql.begin(async (tx) => {
+            first = Number((await tx<{ id: string }[]>`INSERT INTO conversation_events (conversation_id, type, data) VALUES (${r.id}, 'conversation.updated', '{}') RETURNING id`)[0]!.id);
+            const until = new Promise<void>((ok) => (go = ok));
+            written();
+            await until;
+          });
+          done.catch(failed);
+        });
+        commit = async () => (go(), void (await done));
+        const second = await s.bus.appendConversation(r.id, "conversation.updated", {} as never);
+        const both = [tok(first), tok(second)];
+        // Once both came, one more event: a second copy of either would come before it.
+        let last = "";
+        const got = await readEvents<{ id: string }>(
+          res,
+          (e) => {
+            const came = e.map((x) => x.data?.id ?? "");
+            if (!last && both.every((id) => came.includes(id))) {
+              last = "asked for";
+              void s.bus.appendConversation(r.id, "conversation.updated", {} as never).then((n) => (last = tok(n)));
+            }
+            return last !== "" && came.includes(last);
+          },
+          12000,
+        );
+        expect(commit, `${path}: the event was committed just before the read of ${at}`).toBeNull();
+        const came = got.map((x) => x.data?.id ?? "");
+        expect(came).toContain(last);
+        expect(came.filter((id) => both.includes(id)).sort(), `${path}, committed just before the read of ${at}`).toEqual([...both].sort());
+      }
+    await json(req("POST", `/v1/admin/conversations/${r.id}/release`, { token: adminKey, body: { resolve: true } }), 200);
+  }, 60_000);
+
   it("tells an open inbox at once what changed, only for the conversations its person may see", async () => {
     const anna = await person("anna7@shop.example", "agent");
     const bruno = await person("bruno7@shop.example", "agent", [otherWidget]);
@@ -721,9 +1497,12 @@ describe.skipIf(!DB)("operator alerts (postgres)", () => {
     await json(req("POST", `/v1/conversations/${r.id}/messages`, { token: r.token, body: { content: "Grazie" } }), 201);
     const read = (res: Response, until: (e: { event: string; data: { kind?: string } | null }[]) => boolean, ms = 6000) => readEvents(res, until, ms);
     const ea = await read(sa, (e) => e.some((x) => x.data?.kind === "message"));
-    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string });
+    const changes = ea.filter((x) => x.event === "changed").map((x) => x.data as { conversationId: string; widgetId: string; kind: string; messageId?: string });
     expect(changes.every((c) => c.conversationId === r.id && c.widgetId === widgetId)).toBe(true);
-    expect(changes.at(-1)!.kind).toBe("message");
+    // The message by its id, as the alert by push names it; the other changes name none.
+    const [thanks] = await sql<{ id: string }[]>`SELECT id FROM messages WHERE conversation_id = ${r.id} AND content = 'Grazie'`;
+    expect(changes.at(-1)).toMatchObject({ kind: "message", messageId: thanks!.id });
+    expect(changes.slice(0, -1).filter((c) => "messageId" in c)).toEqual([]);
     expect(JSON.stringify(ea)).not.toContain("Grazie");
     // Bruno works on another site: told of a request there, never of the one on Anna's site; the stranger, in another
     // organization, of nothing.

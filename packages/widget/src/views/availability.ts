@@ -26,6 +26,7 @@ function fill(row: HTMLElement, env: Env, requested: boolean) {
   const [title, state] = row.querySelectorAll<HTMLElement>(".ga-team-text > *");
   title!.textContent = team.open || recorded === undefined ? env.cfg?.handoff?.label || env.t.talkToHuman : recorded ? env.t.teamLeave : env.t.teamContacts;
   state!.textContent = team.text;
+  state!.lang = team.lang!;
 }
 
 /**

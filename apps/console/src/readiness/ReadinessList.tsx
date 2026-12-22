@@ -11,19 +11,21 @@ import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Badge, BadgeDot } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
-import { Field, FieldDescription, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Info } from "lucide-react";
+import { intoView } from "../inView";
 import { useInstallation } from "../languages/installation";
 import { PageLink } from "../links";
 import { api, ApiError } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { ErrorNotice } from "../shell/ErrorNotice";
+import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
+import { confirmText, confirmTitle } from "./confirmText";
 import { checkTitle, describeItem, FIX_PAGES } from "./readinessText";
 
 /** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
@@ -167,13 +169,18 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
             {t("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", dateTime(lang, c.at))}
           </p>
         ) : null}
-        {failed ? <ErrorNotice error={failed} /> : null}
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice error={failed} />
+          </div>
+        ) : null}
         {moved ? (
-          <p className="text-sm text-attention" role="status">
+          <p ref={intoView} className="text-sm text-attention" role="status">
             {t("This item changed meanwhile: it is shown as it is now.")}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2 empty:hidden">
+        {/* On a phone the actions stack at one width (they stacked at their words' widths); beside each other above. */}
+        <div className="flex flex-col gap-2 empty:hidden sm:flex-row sm:flex-wrap">
           {item.state === "todo" && page ? (
             <Button variant="outline" size="sm" asChild>
               <PageLink pageId={page} open={item.fix.id}>
@@ -204,9 +211,6 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
     </li>
   );
 }
-
-/** What changed is read before confirming again: on a phone it opens below the fold, with Confirm still in reach. */
-const showChange = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
 /** Asks for an optional note, then confirms the item as shown. */
 function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: ReadinessItem; onClose: () => void }) {
@@ -267,18 +271,25 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
     <Dialog open onOpenChange={(open) => open || close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("Confirm: {0}", checkTitle(t, item.id))}</DialogTitle>
-          <DialogDescription dir="auto">{describeItem({ t, plural, lang }, installation, shown)}</DialogDescription>
+          <DialogTitle>{confirmTitle(t, item.id)}</DialogTitle>
+          <DialogDescription dir="auto">{confirmText({ t, plural, lang }, installation, shown)}</DialogDescription>
         </DialogHeader>
-        <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
-          <Field>
-            <FieldLabel htmlFor={`${id}-note`}>{t("Note (optional)")}</FieldLabel>
-            <Textarea id={`${id}-note`} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} aria-describedby={`${id}-hint`} autoFocus />
-            <FieldDescription id={`${id}-hint`}>{t("Who decided, and on which document. Your name and today's date are recorded.")}</FieldDescription>
-          </Field>
+        <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className={FORM_STACK}>
+          {/* One line on what to write. No autoFocus: confirming is the task, the note is optional (the dialog opens on
+              it with a mouse, on its title on a touch screen: lib/open-focus.ts). */}
+          <FormField id={`${id}-note`} label={t("Note (optional)")} hint={t("Who decided, and on which document.")}>
+            {(p) => <Textarea {...p} rows={2} maxLength={500} dir="auto" value={note} onChange={(e) => setNote(e.target.value)} />}
+          </FormField>
+          {/* What confirming does, in sight above the buttons and read with «Confirm»: never behind a «?». Its icon and the
+              text's own colour set it apart from the note's hint above, with no box to make a phone scroll (GOV.UK
+              warning text). */}
+          <p id={`${id}-recorded`} role="note" className="flex items-start gap-2 text-sm">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+            {t("Your name and today's date are recorded with the confirmation and shown in the list.")}
+          </p>
           <div aria-live="polite" className="empty:hidden">
             {changed ? (
-              <Alert key={shown.fingerprint} ref={showChange}>
+              <Alert key={shown.fingerprint} ref={intoView}>
                 <Info />
                 <AlertDescription>
                   <p>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</p>
@@ -290,14 +301,18 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
                 </AlertDescription>
               </Alert>
             ) : null}
-            {failed ? <ErrorNotice error={failed} /> : null}
+            {failed ? (
+              <div ref={intoView}>
+                <ErrorNotice error={failed} />
+              </div>
+            ) : null}
           </div>
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={close} disabled={busy}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" form={`${id}-form`} disabled={busy}>
+          <Button type="submit" form={`${id}-form`} disabled={busy} aria-describedby={`${id}-recorded`}>
             {busy ? <Spinner /> : null}
             {t("Confirm")}
           </Button>

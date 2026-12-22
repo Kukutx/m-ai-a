@@ -53,8 +53,12 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
   let s: Services;
   let app: ReturnType<typeof createApp>;
   let adminKey: string;
-  /** Audit rows from here on are this file's pauses and resumes. */
-  let since: Date;
+  /**
+   * Audit rows from here on are the running test's. The database's time as text: a Date keeps milliseconds only, and the
+   * row the test before wrote in the same millisecond would count too. Compared as `at >= ${since}::text::timestamptz`:
+   * without `::text` the driver would send it through a Date again.
+   */
+  let since: string;
   let widgetId: string;
   let token: string;
   /** Asked before the pause, still with the assistant. */
@@ -216,7 +220,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
   });
 
   it("pauses: hides the chat, refuses questions, records who and when, audited", async () => {
-    [{ since }] = await sql<{ since: Date }[]>`SELECT now() AS since`;
+    [{ since }] = await sql<{ since: string }[]>`SELECT now()::text AS since`;
     const before = model.requests.length;
     const { updatedAt } = await admin("GET", `/widgets/${widgetId}`);
     // Cached as not paused: the pause clears this process's cache.
@@ -239,7 +243,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
     await json(req("POST", "/v1/sessions", { body: { widgetId, anonymousId: "pause-test-abcdefghijklmnop" } }), 201);
 
     const [row] = await sql<{ actor_type: string; actor_name: string; target_id: string; changes: unknown }[]>`
-      SELECT actor_type, actor_name, target_id, changes FROM audit_log WHERE action = 'widgets.pause' AND at >= ${since}`;
+      SELECT actor_type, actor_name, target_id, changes FROM audit_log WHERE action = 'widgets.pause' AND at >= ${since}::text::timestamptz`;
     expect(row).toEqual({ actor_type: "user", actor_name: "admin@pause.example", target_id: widgetId, changes: { mode: "hide" } });
   });
 
@@ -349,7 +353,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
 
     const rows = await sql<{ action: string; actor_name: string; changes: unknown }[]>`
       SELECT action, actor_name, changes FROM audit_log
-      WHERE action IN ('widgets.pause', 'widgets.resume') AND target_id = ${widgetId} AND at >= ${since} ORDER BY at, id`;
+      WHERE action IN ('widgets.pause', 'widgets.resume') AND target_id = ${widgetId} AND at >= ${since}::text::timestamptz ORDER BY at, id`;
     expect(rows).toEqual([
       { action: "widgets.pause", actor_name: "admin@pause.example", changes: { mode: "hide" } },
       { action: "widgets.pause", actor_name: "ops-key", changes: { mode: "notice" } },
@@ -365,7 +369,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
   });
 
   it("with whilePaused, changes what visitors see only while it is still paused", async () => {
-    [{ since }] = await sql<{ since: Date }[]>`SELECT now() AS since`;
+    [{ since }] = await sql<{ since: string }[]>`SELECT now()::text AS since`;
     // Resumed meanwhile (the test before): a form opened while it was paused must not pause it again.
     const refused = await admin("POST", `/widgets/${widgetId}/pause`, { mode: "notice", whilePaused: true }, 409);
     expect(refused.error.details).toMatchObject({ reason: "not_paused" });
@@ -379,7 +383,7 @@ describe.skipIf(!DB)("widget pause (postgres)", () => {
     await admin("POST", `/widgets/${widgetId}/resume`);
     // The refused one is not in the audit log.
     const rows = await sql<{ action: string; changes: unknown }[]>`
-      SELECT action, changes FROM audit_log WHERE target_id = ${widgetId} AND at >= ${since} ORDER BY at, id`;
+      SELECT action, changes FROM audit_log WHERE target_id = ${widgetId} AND at >= ${since}::text::timestamptz ORDER BY at, id`;
     expect(rows).toEqual([
       { action: "widgets.pause", changes: { mode: "hide" } },
       { action: "widgets.pause", changes: { mode: "notice", whilePaused: true } },

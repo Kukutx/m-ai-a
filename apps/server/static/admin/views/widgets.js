@@ -4,7 +4,7 @@ import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
 import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
-import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
+import { advanced, check as tick, field, narrow, note, row, setHint, unit } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
@@ -614,7 +614,7 @@ function privacyAckEditor(initial) {
         enabled,
         tx("Ask visitors to confirm they have read the privacy notice"),
         tx("Before their first question, visitors confirm they have read the privacy notice (not a consent)."),
-        tx("Also before a file or a request for a person. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes. Each conversation records whether it started with the confirmation; the moment a visitor gives it in their browser is not stored on the server. The AI notice stays visible under the input box. Needs the privacy notice address."),
+        tx("Also before a file or a request for a person. Asked once per visitor and widget, and again when the notice address or the text that visitor reads changes. Each conversation records whether it started with the confirmation; the moment a visitor gives it in their browser is not stored on the server. It does not replace the AI notice. Needs the privacy notice address."),
       ),
       details,
     ),
@@ -1040,6 +1040,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
       words ? h("span", { class: "wl-words", text: words }) : null,
     );
     stage.style.cssText = `--wl-accent:${used};--wl-text:${text};--wl-size:${f.launcherSize.value || (pictured ? 64 : 56)}px`;
+    const told = f.aiNotice.value;
     const parts = [
       h(
         "div",
@@ -1047,12 +1048,18 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         header
           ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg, typing: typing(f.headerIconUrl) })
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
-        // The name on up to two lines, as the chat's own header shows it.
-        h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
+        // The name on up to two lines, as the chat's own header shows it, after the AI tag where the notice is not shown.
+        h("span", { class: "wl-name", style: `white-space:normal;display:-webkit-box;-webkit-line-clamp:${told === "off" ? 3 : 2};-webkit-box-orient:vertical;overflow-wrap:anywhere` }, told === "off" ? h("span", { class: "wl-tag", text: tx("AI") }) : null, name),
       ),
       // The start of the conversation: the greeting and the introduction as messages, or the welcome page. A picture at
       // an address the preview cannot show, or one of this server that fails to load, is a frame.
-      h("div", { class: `wl-chat${mode === "dark" ? " dark" : ""}` }, ...(hero ? heroStart() : [bubbleStart()])),
+      // The AI notice is one short line, under the greeting or under the input box (theme.aiNotice).
+      h(
+        "div",
+        { class: `wl-chat${mode === "dark" ? " dark" : ""}` },
+        ...(hero ? heroStart() : [bubbleStart()]),
+        h("div", { class: "wl-ask" }, h("span", { class: "wl-box" }), told === "always" ? toldLine() : null),
+      ),
       button,
     ];
     stage.replaceChildren(...parts.filter(Boolean));
@@ -1064,13 +1071,16 @@ function widgetLook(f, t, assistantsList, mascot = null) {
           ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), size: 28, radius: "50%", bg: chatBg, typing: typing(f.messageIconUrl) })
           : h("span", { class: "wl-answer-icon" }, picture(16, { bg: chatBg }));
     }
+    function toldLine() {
+      return h("span", { class: "wl-told" }, h("i"));
+    }
     function bubbleStart() {
       const avatar = answerIcon();
       return h(
         "div",
         { class: "wl-answer" },
         avatar,
-        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null),
+        h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i")), intro ? h("span", { class: "wl-bubble" }, h("i"), h("i")) : null, told === "start" ? toldLine() : null),
       );
     }
     // The welcome page, then the first answer, where the picture beside the answers shows.
@@ -1084,6 +1094,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
             : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
+          told === "start" ? toldLine() : null,
         ),
         h("div", { class: "wl-answer" }, answerIcon(), h("span", { class: "wl-bubbles" }, h("span", { class: "wl-bubble" }, h("i"), h("i")))),
       ];
@@ -1113,7 +1124,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     startBefore = f.welcomeStyle.value;
     setStart("hero");
   });
-  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar]) el.addEventListener("change", update);
+  for (const el of [f.icon, f.preset, f.mode, f.launcherShape, f.launcherStyle, f.launcherSize, f.launcherLabelMode, f.position, f.assistantId, f.welcomeStyle, f.messageAvatar, f.aiNotice]) el.addEventListener("change", update);
   for (const el of [f.accent, f.iconUrl, f.launcherLabel, f.headerIconUrl, f.messageIconUrl, f.welcomeImageUrl, f.intro]) el.addEventListener("input", update);
   update();
   loadLook().then((m) => {
@@ -1178,7 +1189,7 @@ function keepAskTexts(f) {
       { class: "fm-more-body" },
       field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
       field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
-      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo, tx("With a request left for the team, No deletes nothing: the conversation stays in the open tab."))),
       field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
       h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
     ),
@@ -1411,6 +1422,15 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
+    // Where the AI notice shows (1.0.56): a new widget starts as the API makes it (not shown), one saved before it has it under the box.
+    aiNotice: choice(
+      [
+        ["start", tx("At the start of the conversation")],
+        ["always", tx("Always, under the input box")],
+        ["off", tx("Not shown")],
+      ],
+      t.aiNotice ?? (w ? "always" : "off"),
+    ),
     // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
     humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
     links: linksEditor(t.links ?? []),
@@ -1538,7 +1558,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       f.keepAsk,
       tx("Ask when the chat is closed"),
       tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
-      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is waited for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
     ),
     askTwice,
     askTexts,
@@ -1558,7 +1578,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
-  const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
+  const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked in the chat as \"Privacy notice\"."));
   const syncPrivacyNotice = () => {
     const needed = f.privacyAck.toggle.checked;
     privacyNotice.fmParts.name.textContent = f.privacyUrl.dataset.label = needed ? tx("Privacy notice") : tx("Privacy notice (optional)");
@@ -1566,6 +1586,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   };
   f.privacyAck.toggle.addEventListener("change", syncPrivacyNotice);
   syncPrivacyNotice();
+  // Not shown: what visitors see all the same, in place of where the notice's text is.
+  const aiNotice = field(tx("AI notice"), f.aiNotice);
+  const syncAiNotice = () =>
+    setHint(aiNotice, f.aiNotice.value === "off" ? tx("Visitors see the “AI” tag beside the assistant's name, at the top of the chat.") : tx("The text is in the assistant, under “{0}”.", tx("Disclaimer")));
+  f.aiNotice.addEventListener("change", syncAiNotice);
+  syncAiNotice();
   // The languages answers are written in (1.0.47): the widget's main language first, read as the server reads it (its
   // language field's, else the installation's); none is guessed when the installation's is unknown.
   const answerLanguages = answerLanguagesField(w?.answerLanguages ?? null, () => mainLanguage(f.locale.value, installationLanguage()));
@@ -1595,11 +1621,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
+    narrow(aiNotice),
     field(
       tx("Line while a person answers (optional)"),
       f.humanNotice,
       tx("Under the input box while someone from the team handles the conversation. Empty: the built-in line."),
-      tx("For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back."),
+      tx("For example which documents to send, or which office answers. The privacy notice link follows it. It goes away when the assistant answers again."),
     ),
     f.privacyAck.el,
     f.links.el,
@@ -1698,6 +1725,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             notice: textOrNull(f.notice),
             noticeUrl: textOrNull(f.noticeUrl),
             privacyUrl: textOrNull(f.privacyUrl),
+            aiNotice: f.aiNotice.value,
             humanNotice: textOrNull(f.humanNotice),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
