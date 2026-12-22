@@ -4,7 +4,7 @@
   Channels.** An action's tool name says its format under the field (letters, digits, _ and -, starting with a
   letter), not only once it is typed wrong. Vendor details says in sight, above its fields, that every field may stay
   empty. Adding and editing a knowledge source open at the same size whatever the type, where adding opened narrower
-  than editing an API source. The examples of Test search and Test sets start «es.» in Italian, as all the others.
+  than editing an API source. The examples of Test search and Test sets start «ad es.» in Italian, as all the others.
   Operator hours says once what the hours are (the first group's name) and, above it, what they apply to; each time
   range keeps its two times and its remove button (a ×, named for the range) on one line on a phone with larger text;
   «Rimuovi il giorno» is named for the day it removes, starting with its own words. A channel's dialog shows

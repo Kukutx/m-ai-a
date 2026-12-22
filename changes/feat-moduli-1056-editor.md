@@ -34,7 +34,7 @@
   («New conversation») or stays («New conversation, always»); the assistant's time zone is picked from a list; a
   knowledge source's access reads «Everyone» or «Anyone signed in», not «public»; the change note is «Note for the
   history (optional)», on one line beside Save from a tablet up, and is not offered on a new assistant. Italian: the icon's default «Predefinita», the
-  masking tick «Oscura i dati personali», examples starting «es.».
+  masking tick «Oscura i dati personali», examples starting «ad es.», as everywhere in the console.
 
 - **The readiness check opened from a widget's «Embed code» fixes in place.** An item of that widget («Allowed
   websites», «Privacy notice») opens its category and field in the same editor: the check closes and nothing typed is

@@ -209,7 +209,6 @@ main{min-width:0;position:relative;padding:var(--main-pad-top) var(--main-pad-x)
 .grid>.stat{min-width:min-content}
 /* Nor inside a word of its lines of detail, which are sentences (an id has none of these tiles). */
 .grid>.kpi{overflow-wrap:break-word}
-.kpi .fact{display:inline-block}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--border);vertical-align:top}
 /* Long words and pasted strings wrap inside their cell instead of widening the table; short values (dates, counts, codes, buttons) keep whole words. */
@@ -1136,6 +1135,10 @@ dialog.sf-dialog>.dlg-body{padding:0;overflow:hidden;display:flex;flex-direction
    (1024 and 768 px), and moves up with a larger browser text size. */
 .row-narrow{display:none}
 @container (max-width:50rem){.row-wide{display:none}.row-narrow{display:inline-flex}}
+/* Knowledge's sources in a narrow card on a tablet or a small laptop (phones have their own cards): the last update under
+   the status instead of a column of its own, so the list does not scroll sideways. */
+.ks-when{display:none}
+@media (min-width:761px){@container (max-width:50rem){table.ks-list>*>tr>:nth-child(5){display:none}table.ks-list .ks-when{display:block}}}
 td.row .btn.row-more{padding:4px 6px}
 /* The icon is a little taller than a line of text: it does not make its button taller than the ones beside it. */
 td.row .btn.row-more>.icon{margin-block:-1px}

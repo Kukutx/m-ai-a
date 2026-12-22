@@ -628,10 +628,40 @@ test("Operator hours: every choice's radio the same size and on one axis, phone 
   }
 });
 
+test("Knowledge, Upload files: the files' results in the dialog's body under the field; its foot says how many were read", async ({ page, request }) => {
+  const made = await (await request.post("/v1/admin/sources", { headers: auth(), data: { name: `Righe upload ${stamp()}`, type: "manual" } })).json();
+  try {
+    // Twelve files, one refused: the server's answer stubbed, nothing is stored.
+    const results = Array.from({ length: 12 }, (_, i) => (i === 3 ? { name: `file-${i}.pdf`, error: "unreadable" } : { name: `file-${i}.txt`, changed: true, title: `File ${i}` }));
+    await page.route(`**/v1/admin/sources/${made.id}/files`, (route) => (route.request().method() === "POST" ? route.fulfill({ json: { results } }) : route.fallback()));
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signIn(page);
+    await openPage(page, "knowledge");
+    await shownPage(page).locator("tr", { hasText: made.name }).getByRole("button", { name: "Upload files", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator('input[type="file"]').setInputFiles(results.map((r) => ({ name: r.name, mimeType: "text/plain", buffer: Buffer.from("x") })));
+    await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    const foot = dialog.locator(".form-actions");
+    await expect(foot.getByRole("alert")).toHaveText("11 of 12 files read: the list above says why the other one was not.");
+    await expect(foot.locator("table")).toHaveCount(0);
+    await expect(dialog.locator(".dlg-body table tbody tr")).toHaveCount(12);
+    // Under the field, above the foot.
+    const [field, table, footTop] = await dialog.evaluate((d) => [
+      d.querySelector('input[type="file"]').getBoundingClientRect().bottom,
+      d.querySelector(".dlg-body table").getBoundingClientRect().top,
+      d.querySelector(".form-actions").getBoundingClientRect().top,
+    ]);
+    expect(table).toBeGreaterThan(field);
+    expect(table).toBeLessThan(footTop);
+  } finally {
+    await request.delete(`/v1/admin/sources/${made.id}`, { headers: auth() });
+  }
+});
+
 test.describe("on a tablet, upright and sideways", () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
-  test("Knowledge: the main action, Edit and «⋯» with Upload and Sync; no list scrolls sideways", async ({ page, request }) => {
+  test("Knowledge: the main action, Edit and «⋯» with Upload and Sync, the last update under the status; no list scrolls sideways", async ({ page, request }) => {
     const made = [
       `/actions/${(await (await request.post("/v1/admin/actions", { headers: auth(), data: { name: `tablet_${stamp()}`, title: "Look up a request", description: "Finds a request by its number.", url: "https://api.example.com/requests" } })).json()).id}`,
       `/mcp-servers/${(await (await request.post("/v1/admin/mcp-servers", { headers: auth(), data: { name: `tab${stamp().slice(-6)}`, title: "Tablet desk", url: "http://127.0.0.1:9/mcp" } })).json()).id}`,
@@ -657,6 +687,12 @@ test.describe("on a tablet, upright and sideways", () => {
         await source.getByRole("button", { name: /^More actions for / }).click();
         await expect(page.getByRole("menuitem").last()).toHaveText("Delete");
         await page.keyboard.press("Escape");
+        // The last update under the status, not a column of its own; the date on one line.
+        await expect(shownPage(page).locator("table.ks-list thead th").nth(4)).toBeHidden();
+        const updated = shownPage(page).locator("tbody tr:has(.ks-when) td:nth-child(3) .ks-when").first();
+        await expect(updated).toBeVisible();
+        await expect(updated).toHaveText(/^Last update: /);
+        expect(await updated.locator("span").evaluate((el) => el.getClientRects().length), `${width} px`).toBe(1);
         for (const view of ["knowledge", "actions", "channels", "mcp", "playbooks"]) {
           await go(view);
           const wide = await shownPage(page).evaluate((el) =>

@@ -134,28 +134,28 @@ const pauseSince = (p, afterBadge) => {
 /** What each check looks at. A check this console does not know yet shows its id. */
 const TITLES = () => ({
   allowed_websites: tx("Allowed websites"),
-  channel: tx("Channel connected and on"),
-  model: tx("An AI model answers"),
+  channel: tx("Channel connection"),
+  model: tx("AI model"),
   privacy_notice: tx("Privacy notice"),
-  ai_disclosure: tx("Notice that answers come from AI"),
-  sources: tx("Knowledge synced"),
+  ai_disclosure: tx("Notice about AI"),
+  sources: tx("Knowledge sync"),
   retention: tx("Retention period for conversations"),
   safeguards: tx("Safeguards of the template"),
-  handoff: tx("Someone receives requests for a person"),
-  paused: tx("The chat is not paused"),
+  handoff: tx("Who receives requests for a person"),
+  paused: tx("Chat status"),
   model_expiry: tx("End dates of the AI models"),
-  output_marking: tx("Answers marked as AI-generated"),
-  official_sources: tx("Official websites can be searched"),
-  quality_tests: tx("Quality tests passed"),
+  output_marking: tx("Marking of AI-generated answers"),
+  official_sources: tx("Search of official websites"),
+  quality_tests: tx("Quality tests"),
   assistant_languages: tx("The assistant's texts in other languages"),
   widget_languages: tx("The widget's texts in other languages"),
   answer_languages: tx("Languages the widget answers in"),
-  suggestions_answered: tx("Suggested questions the sources answer"),
+  suggestions_answered: tx("Answers to the suggested questions"),
   suggestions_feed: tx("Feed of suggested questions"),
   suggestions_quotes: tx("Suggested questions while answers are only quotes"),
   privacy_review: tx("Review by the data protection officer"),
   minors_safeguards: tx("Visitors who may be minors"),
-  security_contact: tx("Security contact published"),
+  security_contact: tx("Security contact"),
 });
 
 /**
@@ -304,7 +304,7 @@ function describe(item) {
     case "channel:not_registered": return tx("{0} does not have this server's address for the channel as it is saved now, so messages may not arrive. Under Channels, check the connection, then switch the channel off and on again.", channelName(p.provider));
     case "channel:ok": return tx("Connected to {0} and on.", channelName(p.provider));
     // The alias is named in AI models, not here: office staff read this.
-    case "model:quotes_only": return tx("No AI model answers this assistant's questions: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
+    case "model:quotes_only": return tx("No AI model answers: visitors receive only quotes from the knowledge. Connect a model, or confirm that quotes only is intended.");
     case "model:ok": return tx("A language model writes the answers.");
     // The category's own name in the widget editor, which the item's link opens (WIDGET_SECTIONS).
     case "privacy_notice:missing": return tx("The chat links no privacy notice. Enter its address in the widget, under “{0}”.", tx("Texts for visitors"));
