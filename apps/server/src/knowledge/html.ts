@@ -928,7 +928,7 @@ export function tableTotal(table: HTMLElement, lang: string | undefined, stated:
     const counts = new Map<string, number>();
     for (const v of column) counts.set(v, (counts.get(v) ?? 0) + 1);
     // A grouping column: few values, and some repeat (names and links are each their own).
-    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length || Math.max(...counts.values()) < 2) continue;
+    if (counts.size === 0 || counts.size > GROUP_MAX || counts.size >= data.length) continue;
     const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => `${v} (${n})`);
     parts.push(`${w.by ? `${w.by} ${names[col]!.toLowerCase()}` : names[col]}: ${list.join(", ")}.`);
   }
