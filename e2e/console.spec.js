@@ -31,6 +31,8 @@ for (const lang of ["en", "it", "zh"]) {
 
 for (const colorScheme of ["light", "dark"]) {
   test(`every page meets WCAG 2.1 AA (axe, ${colorScheme} theme)`, async ({ page }) => {
+    // It opens every page of the menu and runs axe on each: 34-36 s on the test machine with nothing else running.
+    test.slow();
     await page.emulateMedia({ colorScheme });
     await page.goto("/admin/");
     await expectAccessible(page);
