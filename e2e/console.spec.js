@@ -162,6 +162,8 @@ const adminApi = (page, method, path, body) =>
   );
 
 test("writes an assistant's texts in another language, under a language bar, and keeps them", async ({ page }) => {
+  // Long by nature (two languages written, saved and read back, the editor opened twice): 30 s is short on a busy machine.
+  test.setTimeout(60_000);
   const it = { greeting: "Ciao! Chiedimi pure del prodotto.", message: "Ho inoltrato la tua richiesta a un operatore: ti risponderemo presto." };
   await signIn(page);
   await openPage(page, "assistants");
