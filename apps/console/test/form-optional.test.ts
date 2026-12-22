@@ -67,6 +67,9 @@ function fields(): Field[] {
   const found: Field[] = [];
   for (const f of files(SRC)) {
     const s = readFileSync(f, "utf8");
+    // Only the pattern's own pieces (shell/form.tsx, shell/formFields.tsx and the files that import them): a page still
+    // on the fields before the pattern (pages/knowledge/fields.tsx) is not held to its rules until it moves.
+    if (!/[\\/]shell[\\/]form(Fields)?\.tsx$/.test(f) && !/from "[^"]*\/form(Fields)?"/.test(s)) continue;
     for (const m of s.matchAll(/<(TextField|AreaField|FormField)\b/g)) {
       const tag = openingTag(s, m.index);
       const line = s.slice(0, m.index).split("\n").length;
