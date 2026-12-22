@@ -484,7 +484,8 @@ test("Insights on a phone: a long question whole, not cut after three lines", as
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.evaluate(() => (location.hash = "#/insights"));
-  const q = shownPage(page).locator(".clamp", { hasText: "registry office" }).first();
+  const row = await openRow(shownPage(page).locator("tr", { hasText: "registry office" }).first());
+  const q = row.locator(".row-head-name");
   await expect(q).toBeVisible();
   expect(await q.evaluate((d) => d.scrollHeight - d.clientHeight)).toBeLessThanOrEqual(1);
   // More than three lines of it in view.
