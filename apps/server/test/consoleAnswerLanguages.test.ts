@@ -169,9 +169,20 @@ describe("answer languages: what was saved is kept", () => {
 
 describe("answer languages: the main language as the server reads it", () => {
   it("the console's rule gives what the protocol's gives", () => {
-    for (const locale of ["it", "pt-BR", "PT_br", "EN", " de ", "zh-Hant-TW", "", "x", "english", "1t", null, undefined]) {
+    for (const locale of ["it", "pt-BR", "PT_br", "EN", " de ", "zh-Hant-TW", "", "x", "english", "auto", "1t", null, undefined]) {
       expect(field.baseLanguage(locale), String(locale)).toBe(serverBaseLanguage(locale));
     }
+  });
+
+  it("the language field's language, else the installation's, as the server falls back", () => {
+    expect(field.mainLanguage("de", "it")).toBe("de");
+    expect(field.mainLanguage("pt_BR", "it")).toBe("pt");
+    // "Browser language", and stored values that are no language tag: the installation's.
+    for (const locale of ["", null, "auto", "english"]) expect(field.mainLanguage(locale, "it"), String(locale)).toBe("it");
+    expect(field.mainLanguage("auto", "en-GB")).toBe("en");
+    // Only when the installation's language did not load is there none.
+    expect(field.mainLanguage("auto", null)).toBe(null);
+    expect(field.mainLanguage("fr", null)).toBe("fr");
   });
 });
 
@@ -187,7 +198,7 @@ describe("answer languages: the widget editor's wiring", () => {
   });
 
   it("the main language is the language field's, or the installation's, by the server's rule, with no guess", () => {
-    expect(widgets).toMatch(/answerLanguagesField\(w\?\.answerLanguages \?\? null, \(\) => baseLanguage\(f\.locale\.value \|\| installationLanguage\(\)\)\)/);
+    expect(widgets).toMatch(/answerLanguagesField\(w\?\.answerLanguages \?\? null, \(\) => mainLanguage\(f\.locale\.value, installationLanguage\(\)\)\)/);
   });
 
   it("a change of the language field redraws the control", () => {
