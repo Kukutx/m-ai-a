@@ -76,7 +76,10 @@ export const test = base.extend({
     }
     const errors = [];
     page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
-    page.on("console", (msg) => msg.type() === "error" && errors.push(`console: ${msg.text()} ${msg.location().url}`));
+    // The console preview's picture frames (/admin/preview-picture) run no script: Chrome says so when the init scripts
+    // below are tried in them, which is no error of the page.
+    const framed = (msg) => /^Blocked script execution in '[^']*\/admin\/preview-picture\?/.test(msg.text());
+    page.on("console", (msg) => msg.type() === "error" && !framed(msg) && errors.push(`console: ${msg.text()} ${msg.location().url}`));
     await use(page);
     const expected = expectedErrors.get(page) ?? [];
     expect(errors.filter((e) => !expected.some((re) => re.test(e))), "script errors in the console").toEqual([]);
@@ -109,6 +112,8 @@ export async function adminKeyForm(page) {
 /** Opens the console in English and signs in with the admin key the seed printed. */
 export async function signIn(page, { lang = "en" } = {}) {
   await page.addInitScript((l) => {
+    // Not in a sandboxed frame (the preview's picture frames), which has no storage.
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
   }, lang);
   await page.goto("/admin/");
@@ -138,6 +143,7 @@ export async function signInAs(page, role, { lang = "en" } = {}) {
     await sql.end();
   }
   await page.addInitScript(([l, t]) => {
+    if (window.origin === "null") return;
     if (!localStorage.getItem("m-ai-a-admin-lang")) localStorage.setItem("m-ai-a-admin-lang", l);
     sessionStorage.setItem("m-ai-a-admin-key", t);
   }, [lang, token]);

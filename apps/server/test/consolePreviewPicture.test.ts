@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 
-type Frame = { size?: number; fill?: boolean; radius?: string; bg?: string; height?: string };
+type Frame = { size?: number; width?: string; height?: string; radius?: string; bg?: string };
 let lib: {
   PICTURE_MAX: number;
   otherSiteImage: (raw: string, origin?: string) => string | null;
@@ -54,10 +54,10 @@ describe("the pictures the preview frames", () => {
     expect(frame.style.width).toBe("28px");
     expect(frame.style.height).toBe("28px");
     expect(frame.style.borderRadius).toBe("50%");
-    // As large as its slot, or as wide as it at a height of its own (the welcome page's picture).
-    const filled = lib.pictureFrame("https://images.example.test/m.svg", "Icon", { fill: true });
-    expect([filled.style.width, filled.style.height]).toEqual(["100%", "100%"]);
-    const welcome = lib.pictureFrame("https://images.example.test/m.svg", "Picture", { fill: true, height: "48px" });
+    // A square of a length (the button's size), or as wide as its slot at a height of its own (the welcome page's picture).
+    const button = lib.pictureFrame("https://images.example.test/m.svg", "Icon", { width: "64px" });
+    expect([button.style.width, button.style.height]).toEqual(["64px", "64px"]);
+    const welcome = lib.pictureFrame("https://images.example.test/m.svg", "Picture", { width: "100%", height: "48px" });
     expect([welcome.style.width, welcome.style.height]).toEqual(["100%", "48px"]);
     // A colour that is not one is left out (the server would refuse it), and the caption is capped as the server caps it.
     const odd = lib.pictureFrame("https://images.example.test/m.svg", "x".repeat(300), { size: 30, bg: "var(--wl-accent)" });

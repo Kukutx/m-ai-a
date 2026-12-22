@@ -788,7 +788,7 @@ const shownImage = (raw) => !!(ownImage(raw) || otherSiteImage(raw));
 const addressImage = (raw, cls, failed, frame) => {
   const other = otherSiteImage(raw);
   // The welcome page's picture (a height of its own) is as wide as the page, the picture centred in it.
-  if (other) return h("span", { class: `${cls} pic`, style: frame.height ? "justify-self:stretch" : null }, pictureFrame(other, frame.caption, { fill: true, ...frame }));
+  if (other) return h("span", { class: `${cls} pic`, style: frame.width === "100%" ? "justify-self:stretch" : null }, pictureFrame(other, frame.caption, frame));
   const src = ownImage(raw);
   if (!src) return glyph(cls);
   const span = h("span", { class: `${cls} pic` });
@@ -1005,7 +1005,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
     const words = f.launcherLabelMode.value !== "hover" && (style === "pill" || style === "avatar-capsule") ? label || tx("Virtual assistant") : "";
     const iconSize = style === "avatar" || style === "avatar-capsule" ? (image ? 56 : 30) : words ? 22 : 30;
     // On the button: the picture fills a round one (avatar, avatar-capsule's disc), else sits at its size on the colour.
-    const round = { fill: true, radius: "50%", bg: used };
+    const round = { width: "var(--wl-size,56px)", radius: "50%", bg: used };
     const button = h(
       "div",
       // Beside the picture, the text is on the page's side: on its right in the bottom left corner.
@@ -1019,7 +1019,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         "div",
         { class: `wl-head${mode === "dark" ? " dark" : ""}${solid ? " solid" : ""}` },
         header
-          ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), radius: "var(--radius-small)", bg: headBg })
+          ? addressImage(headerUrl, "wl-avatar img own", framed, { caption: tx("Header image"), size: 34, radius: "var(--radius-small)", bg: headBg })
           : h("span", { class: `wl-avatar${image ? " img" : ""}` }, picture(image ? 28 : 18, { bg: headBg })),
         // The name on up to two lines, as the chat's own header shows it.
         h("span", { class: "wl-name", text: name, style: "white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere" }),
@@ -1035,7 +1035,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
       return f.messageAvatar.value === "hide"
         ? null
         : answers
-          ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), radius: "50%", bg: chatBg })
+          ? addressImage(answersUrl, "wl-answer-icon", framed, { caption: tx("Image beside the answers"), size: 28, radius: "50%", bg: chatBg })
           : h("span", { class: "wl-answer-icon" }, picture(16, { bg: chatBg }));
     }
     function bubbleStart() {
@@ -1053,7 +1053,7 @@ function widgetLook(f, t, assistantsList, mascot = null) {
         h(
           "div",
           { class: "wl-hero" },
-          greeting ? addressImage(welcomeUrl, "wl-welcome", framed, { caption: tx("Picture in the welcome message"), height: "48px", bg: chatBg }) : null,
+          greeting ? addressImage(welcomeUrl, "wl-welcome", framed, { caption: tx("Picture in the welcome message"), width: "100%", height: "48px", bg: chatBg }) : null,
           h("span", { class: "wl-lines wl-title" }, h("i")),
           intro ? h("span", { class: "wl-lines" }, h("i"), h("i")) : null,
         ),

@@ -24,9 +24,10 @@ export function otherSiteImage(raw, origin = location.origin) {
 /**
  * The frame of a picture on another site, the size of its slot. `caption`: what the picture is (the frame's title, and
  * the text under the picture frame shown if the picture does not load); `bg`: the slot's colour, behind the picture;
- * `fill`: as large as its slot, else `size` px; `radius`: its corners.
+ * `size` px square, or `width` and `height` as CSS lengths (a frame has no size of its own to fill a slot with);
+ * `radius`: its corners.
  */
-export function pictureFrame(src, caption, { size = 0, fill = false, radius = "0", bg = "", height = "" } = {}) {
+export function pictureFrame(src, caption, { size = 0, width = "", height = "", radius = "0", bg = "" } = {}) {
   const q = new URLSearchParams({ src, caption: String(caption).slice(0, 200) });
   if (/^#[0-9a-f]{3,8}$/i.test(bg)) q.set("bg", bg);
   const frame = document.createElement("iframe");
@@ -35,8 +36,8 @@ export function pictureFrame(src, caption, { size = 0, fill = false, radius = "0
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.setAttribute("loading", "lazy");
   frame.title = caption;
-  const w = fill ? "100%" : `${size}px`;
-  const h = height || (fill ? "100%" : `${size}px`);
+  const w = width || `${size}px`;
+  const h = height || w;
   // color-scheme as the document's: a dark console would otherwise paint an opaque page behind it.
   frame.style.cssText = `display:block;flex:none;border:0;padding:0;width:${w};height:${h};border-radius:${radius};overflow:hidden;color-scheme:normal;background:transparent`;
   return frame;
