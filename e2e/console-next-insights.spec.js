@@ -45,6 +45,9 @@ async function filled(page, { rated = 3 } = {}) {
       response: res,
       json: {
         ...body,
+        satisfaction: 13 / 16,
+        feedbackUp: 13,
+        feedbackDown: 3,
         quotesWithheld: undefined,
         knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 4 - i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
         topQuestions: list(8, (i) => ({ question: ask(i), count: 24 - 3 * i })),
@@ -210,6 +213,19 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     expect(tiles.length).toBe(6);
     expect(tiles.filter((x) => x.over > -8), "words or icons on a tile's edge").toEqual([]);
     expect([...new Set(tiles.map((x) => x.size))], JSON.stringify(tiles)).toHaveLength(1);
+    const lines = await page.locator("main .tile-grid").evaluate((grid, text) => {
+      const walk = document.createTreeWalker(grid, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const at = n.data.indexOf(text);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + text.length);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      }
+      return 0;
+    }, "non utili: 3");
+    expect(lines, "«non utili: 3» on one line").toBe(1);
 
     // How far a row's count is from the middle of what it stands beside.
     const off = (title, by) => card(page, title).getByRole("listitem").evaluateAll((all, by) => all.map((row) => {

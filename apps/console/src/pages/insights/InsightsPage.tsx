@@ -169,7 +169,16 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
               </span>
             ) : null}
           </div>
-          {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
+          {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
+          {detail ? (
+            <p className="text-sm text-muted-foreground">
+              {detail.split(" · ").map((part, i, all) => (
+                <React.Fragment key={i}>
+                  <span className="inline-block">{i < all.length - 1 ? `${part} ·` : part}</span>{" "}
+                </React.Fragment>
+              ))}
+            </p>
+          ) : null}
           {help ? (
             <p id={id} hidden={!open} className="text-sm text-muted-foreground">
               {help}
@@ -202,7 +211,12 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
       <Figure title={t("Questions")} value={f.num(ins.questions)} />
       <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
       <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
-      <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
+      <Figure
+        title={t("Satisfaction")}
+        value={pct(ins.satisfaction)}
+        ring={ins.satisfaction}
+        detail={ins.feedbackUp + ins.feedbackDown ? t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown)) : undefined}
+      />
     </TileGrid>
   );
 }
