@@ -1303,7 +1303,6 @@ export async function revokeIdentity(sql: Tx, owner: Owner, id: string): Promise
  * changed.
  */
 export async function moveIdentity(sql: Tx, owner: Owner, id: string, next: string): Promise<"other_conversations" | "request_waiting" | null> {
-  if (next === owner.subjectId) return "other_conversations";
   return inTransaction(sql, async (tx) => {
     const to = { ...owner, subjectId: next };
     for (const o of [owner, to].sort((a, b) => (a.subjectId < b.subjectId ? -1 : 1))) await lockOwner(tx, o);

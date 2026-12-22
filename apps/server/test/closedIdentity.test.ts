@@ -14,12 +14,13 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { closeIdentity, createTenant, insertAdminKey, moveIdentity, revokeIdentity } from "../src/db/store.js";
+import { closeIdentity, createTenant, getAssistant, insertAdminKey, moveIdentity, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import { routeRegistry } from "../src/http/define.js";
 import type { Services } from "../src/http/env.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
+import { requestHandoff } from "../src/runs/handoff.js";
 import { createServices } from "../src/services.js";
 import { SSE_IDENTITY_CHECK_MS } from "../src/http/routes/chat.js";
 import { purgeExpired } from "../src/lib/retention.js";
@@ -630,6 +631,23 @@ describe.skipIf(!DB)("an anonymous visitor id closed to one conversation (postgr
         await ending;
         expect(await reason(asking, 401), how).toBe("identity_ended");
         expect((await sql<{ handoff_at: Date | null }[]>`SELECT handoff_at FROM conversations WHERE id = ${id}`)[0]!.handoff_at).toBeNull();
+      }
+    });
+
+    it("an answer still being written asks for no person once the id ended; gone on under a new id, it does", async () => {
+      for (const how of ["No or Delete", "Stop keeping"] as const) {
+        const { v, id, ways } = await twoTabs();
+        const { tenantId, subjectId } = await ownerOf(v.anonymousId);
+        await json(ways[how](), 204);
+        const [conv] = await sql<{ assistant_id: string }[]>`SELECT assistant_id FROM conversations WHERE id = ${id}`;
+        const assistant = (await getAssistant(sql, tenantId, conv!.assistant_id))!;
+        // As the run does (runs/executor.ts), with the id it started under.
+        const asked = await requestHandoff(
+          { sql, models: s.models, log: createLogger("silent") },
+          { tenantId, conversationId: id, assistant, reason: null, trigger: "assistant", subject: { id: subjectId, kind: "anonymous", name: null }, locales: ["it"] },
+        );
+        const [row] = await sql<{ handoff_at: Date | null }[]>`SELECT handoff_at FROM conversations WHERE id = ${id}`;
+        expect([asked !== null, row!.handoff_at !== null], how).toEqual(how === "Stop keeping" ? [true, true] : [false, false]);
       }
     });
 

@@ -678,6 +678,19 @@ describe("the question at the first close whether to keep the conversation (keep
     add.mockRestore();
   });
 
+  it("the page left with the chat open and nothing chosen: the server is asked nothing, no question, nothing kept on the device", async () => {
+    const sent = server(ASK);
+    const w = mount();
+    await ask(w);
+    const before = sent.length;
+    window.dispatchEvent(new Event("pagehide"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent.slice(before)).toEqual([]);
+    expect(card(w)).toBeNull();
+    expect(opened(w)).toBe(true);
+    expect(kept()).toEqual([]);
+  });
+
   for (const choice of ["yes", "no", "escape"] as const)
     it(`keyboard: ${choice} on the card closes the chat with the focus back on the launcher`, async () => {
       server(ASK);

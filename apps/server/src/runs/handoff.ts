@@ -26,7 +26,10 @@ export interface HandoffParams {
   /** Who asked: the visitor (button) or the assistant (tool call). */
   trigger: "visitor" | "assistant";
   subject: { id: string; kind: "anonymous" | "user"; name: string | null; email?: string | null };
-  /** The visitor who asks, by their session (1.0.56): refused, and nothing recorded, once their id has ended, as no reply would reach it. */
+  /**
+   * The visitor who asks, by their session (1.0.56); absent: the conversation's own. Once that id has ended nothing is
+   * recorded, as no reply would reach it: refused for a session, else null as with `onlyOpen` (an answer still written).
+   */
   asker?: Owner | undefined;
   context?: PageContext | null | undefined;
   /** The visitor's language when the caller knows it (a run); else read from the visitor's messages and these locales. */
@@ -180,7 +183,10 @@ export async function requestHandoff(deps: HandoffDeps, p: HandoffParams): Promi
       FROM conversations WHERE tenant_id = ${p.tenantId} AND id = ${p.conversationId} FOR UPDATE`;
     if (!conv) return null;
     // Read on the locked row: an id ending now locks it too (store.ts personAsked), so one of the two sees the other.
-    if (p.asker && (await identityClosure(tx, p.asker))?.ended) throw identityEnded();
+    if ((await identityClosure(tx, p.asker ?? { tenantId: p.tenantId, widgetId: conv.widget_id, subjectId: conv.subject_id }))?.ended) {
+      if (p.asker) throw identityEnded();
+      return "none" as const;
+    }
     if (conv.taken) return { at: conv.handoff_at, expires: null, notify: null, waiting: null, taken: true };
     d.group = await requestTeam(tx, p, conv);
     d.team = await teamNow(tx, p.tenantId, now, d.group, conv.widget_id);
