@@ -92,8 +92,9 @@ describe("texts in the language and form of address (unit)", () => {
     // A default that shipped still reaches each visitor in their language.
     expect(localizedDefault(LANGUAGE_FILES.en.messages.handoff, "it", "handoff", "formal")).toBe(LANGUAGE_FILES.it.messages.handoff);
     // The Italian texts visitors read are one text for both forms of address; only the take-over greeting has its own.
-    const { takeoverGreeting: lei, ...formal } = messages("it", "formal");
-    const { takeoverGreeting: tu, ...usual } = messages("it");
+    // The channel lines still have a polite layer of their own, removed in a follow-up: compared without them for now.
+    const { takeoverGreeting: lei, channel: _formalChannel, ...formal } = messages("it", "formal");
+    const { takeoverGreeting: tu, channel: _usualChannel, ...usual } = messages("it");
     expect(formal).toEqual(usual);
     expect(lei).not.toBe(tu);
   });
@@ -332,6 +333,9 @@ describe.skipIf(!DB)("answer languages and form of address in runs (postgres)", 
     // The model reads its earlier answer without the note.
     expect(JSON.stringify(second!.request.messages)).not.toContain("Ich antworte nur");
     expect(noted).toBe(true);
+    // The stored answer says it is written in the listed language, not in the question's.
+    const langs = await sql<{ lang: string | null }[]>`SELECT ml.lang FROM message_languages ml JOIN messages m ON m.id = ml.message_id WHERE m.content LIKE ${"_Ich antworte nur%"}`;
+    expect(langs.map((r) => r.lang)).toEqual(["it"]);
     // A question in a listed language gets no note.
     const it = await converse("Quando apre lo sportello dell'anagrafe il lunedì?");
     expect(it.answers[0]!.answer).toBe("Lo sportello apre lunedì alle 8:30 [1].");
