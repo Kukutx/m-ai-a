@@ -8,6 +8,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
+import { foldRows } from "./lib/foldRows.js";
 import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
@@ -369,6 +370,7 @@ document.addEventListener("click", (e) => {
 registerShell({ route, render });
 // A server upgraded while this tab is open: a line offers to reload (never by itself, and asking about unsaved changes).
 watchVersion();
+foldRows();
 // Leaving a page (the menu, Back) with unsaved changes asks first; staying puts the address back.
 let leaving = null;
 window.addEventListener("hashchange", async (e) => {

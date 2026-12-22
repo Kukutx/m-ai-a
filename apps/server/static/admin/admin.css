@@ -1224,17 +1224,40 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 /* Leaving with unsaved changes: Leave without saving on the left, Keep editing and Save on the right (VS Code, Google Docs). */
 .leave-choice{flex-wrap:wrap;gap:8px}
 .leave-gap{flex:1 1 0}
-/* A row's details on a phone (1.0.55, ui.js rowDetails): its name, status and actions show; what it marks data-detail
-   shows once «Details» opens it, on its own line under the name whatever its length. Wider screens show every column and no button. */
-.row-details{display:none}
-@media (max-width:760px){
-  table.stacked .row-details{display:flex;width:max-content;align-items:center;gap:6px;margin:6px 0 0}
-  table.stacked .row-details::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
-  table.stacked tr.open .row-details::after{transform:translateY(1px) rotate(-135deg)}
-  table.stacked>tbody>tr:not(.open) [data-detail]{display:none}
+/* A list's row on a phone (1.0.56, lib/foldRows.js): its head says the name, then the state and one value in a line under
+   it, and the whole head opens the rest in place. The head never moves: what opens is under it. */
+@media screen and (max-width:760px){
+  table.stacked>tbody>tr:is(.row-fold,.row-plain){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-2);padding:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td{grid-column:1/-1;min-width:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name{order:-1;padding:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain):has(>.row-beside:not(:empty))>td.row-name{grid-column:1}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row.row-beside:last-child{order:-1;grid-area:1/2;align-self:start;padding:6px 0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row:not(.row-beside):has(>.row-act:only-child){grid-area:auto/1/auto/-1}
+  table.stacked>tbody>tr>td.row-beside>*{margin:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name[data-label]:not([data-label=""])::before{content:none}
+  table.stacked>tbody>tr .row-said,
+  table.stacked>tbody>tr.row-fold:not(.open)>td:not(.row-name,.row-beside),
+  table.stacked>tbody>tr.row-fold:not(.open)>td.row-name>:not(.row-head){display:none}
+  table.stacked>tbody>tr:is(.open,.row-plain:has(>td:not(.row-name,.row-beside,.row-said,:empty))){padding-bottom:var(--space-3)}
+  .row-head{position:relative;display:grid;align-content:center;row-gap:2px;width:100%;min-height:44px;margin:0;padding:var(--space-2) 0;border:0;border-radius:var(--radius-small);background:none;color:inherit;font:inherit;font-size:var(--text-sm);text-align:start;touch-action:manipulation}
+  /* Pressed or focused, the head is drawn a little wider than its text, into the card's edge. */
+  button.row-head{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px 30px;cursor:pointer}
+  button.row-head:active{background:var(--hover)}
+  button.row-head:focus-visible{outline-offset:-2px}
+  button.row-head::after{content:"";position:absolute;inset-inline-end:12px;top:calc(var(--space-2) + .75em - 5px);width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+  tr.open>td>button.row-head::after{transform:translateY(4px) rotate(-135deg)}
+  .row-head-name{min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+  .row-head-name>:not(.badge){display:inline;font-size:inherit;font-weight:inherit}
+  tr.row-fold:not(.open) .row-head-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+  .row-head-line{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;color:var(--muted);font-size:var(--text-xs)}
+  .row-head-facts{display:flex;min-width:0;max-width:100%;white-space:pre}
+  .row-head-facts>*{flex:none}
+  .row-head-facts>.row-head-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .row-head-trouble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:var(--text-xs)}
+  .row-head-trouble.warn{color:var(--warn)}
+  .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
 }
-@media (max-width:760px) and (pointer:coarse){table.stacked .row-details{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.row-details::after{transition:none}}
+@media (prefers-reduced-motion:reduce){button.row-head::after{transition:none}}
 /* Alerts on this computer (1.0.55), in My account and the Inbox: what they do, then the buttons. */
 .alerts-panel>p{margin:0 0 var(--space-2)}
 .alerts-panel>.row{margin-bottom:var(--space-2)}

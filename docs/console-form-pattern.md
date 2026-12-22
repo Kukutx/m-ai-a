@@ -54,9 +54,10 @@ stays formal and plain.
    to screen readers. A long page form keeps its bar at the bottom of the window (`saveBar`); a dialog keeps its
    actions at the bottom of the dialog (`formActions`, sticky). Leaving a changed form asks in the page, with «Leave
    without saving», «Keep editing» and «Save» focused; «Save» only where the form's button saves (a reply or an
-   invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a card per row, a
-   `data-label` on each cell after the first), with what is not needed at a glance marked `data-detail` behind
-   `rowDetails()`, and its buttons at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
+   invitation being written gets the first two, as «Save» would send it). On a phone a table is `table.stacked` (a
+   `data-label` on each cell after the first): each row shows its name, its state and one value, and a tap on it opens
+   the other values and the row's actions under it. `lib/foldRows.js` does it for every list, with nothing to mark in
+   the view; a new column whose value is worth a glance goes into its `columnKinds()`. Buttons are at least 44 px. *GOV.UK's notification banners and «Check your answers»; Google
    Docs' «All changes saved»; Material's snackbars and bottom app bars; GitHub's mobile lists.*
 
 ## Helpers (`lib/form.js`)
@@ -75,7 +76,7 @@ stays formal and plain.
 | `follow(input, auto?)` | A value the form fills in: `.set(value)` changes it while the person has not typed in the field; clearing the field gives it back to the form (rule 2). |
 | `saveBar(form, button, { msg, sticky, label, create, extra, savedAt })` | A page form's actions: its message line, the save state («No changes», «Unsaved changes», «Saved at …») and the button, in a bar that stays at the bottom of the window (rule 9). `saved()` after a save that worked. |
 
-Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line and the time), `formActions(primary)` and `rowDetails(name)` in `lib/ui.js` (a dialog's Cancel and main button with the save state; a phone row's «Details»).
+Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/saving.js` (the «Saved.» line and the time), `formActions(primary)` in `lib/ui.js` (a dialog's Cancel and main button with the save state).
 
 A group of fields under one name (a price in and out) is a `fieldset.fm-group` with a `legend`, holding a `row()`.
 A row holds at most two fields: with three, a narrower screen would leave an empty cell on the second line. A field

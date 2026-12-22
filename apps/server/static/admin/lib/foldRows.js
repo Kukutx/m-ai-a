@@ -1,0 +1,328 @@
+// Lists on a phone (1.0.56). A table marked "stacked" shows each row as its name, the state of it and the one value people
+// look for there (when, how many); a tap anywhere on that head opens the rest under it, the other values with their labels
+// and the row's actions, as the lists of GitHub and Stripe do on a phone. One mechanism for every such table, at the
+// widths where admin.css makes it a list; no view asks for it, and wider screens never see it.
+import { tx } from "./i18n.js";
+import { fmtDate, h } from "./ui.js";
+
+/** The width of admin.css's stacked tables; a page being printed stays as drawn. */
+const PHONE = "screen and (max-width:760px)";
+/** Comparisons side by side (.cmp) are read whole, and Conversations has a compact row of its own (.cv-list). */
+const LISTS = "table.stacked:not(.cmp,.cv-list)";
+
+/** What a column says, by its name: the row's name when it is not the first, its state, and the values worth a glance. */
+const columnKinds = () => ({
+  name: [tx("Action"), tx("Suggested question")],
+  state: [tx("Status"), tx("State"), tx("Result"), tx("Last run"), tx("Problems"), tx("Channel")],
+  // Said without their column's name: who, where, of what.
+  word: [tx("Role"), tx("Channel"), tx("What")],
+  // Said with it («Score: 92 %»); the first that has a value.
+  figure: [tx("Rank"), tx("Score"), tx("Used today"), tx("Questions"), tx("Answers")],
+  // Said alone when they hold a figure («never» says nothing without its column's name).
+  time: [tx("When"), tx("Updated"), tx("Last update"), tx("Last used"), tx("Last seen"), tx("Last message"), tx("Saved"), tx("Created"), tx("Until"), tx("Asked"), tx("Took"), tx("Steps")],
+  // Marks that need their column's name, whatever they say.
+  named: [tx("Problems"), tx("Allowed websites")],
+  // Switched off, said in words of its own.
+  off: [tx("disabled"), tx("Hidden by the team")],
+});
+
+const BLOCKS = new Set(["DIV", "P", "UL", "OL", "DETAILS", "TABLE", "FORM", "SECTION", "LABEL"]);
+/** Each folded row: its cell with the name, the head drawn in it, and the nodes the head took from the cell. */
+const folded = new WeakMap();
+const isElement = (node) => node.nodeType === 1;
+const isText = (node) => node.nodeType === 3;
+const squeeze = (text) => text.replace(/[ \n\t]+/g, " ").trim();
+
+/** An element's text as a person reads it, without what opens or acts inside it (technical details, buttons). */
+function textOf(el) {
+  if (!el.querySelector("details,button,select,.row-head")) return squeeze(el.textContent);
+  const copy = el.cloneNode(true);
+  for (const x of copy.querySelectorAll("details,button,select,.row-head")) x.remove();
+  return squeeze(copy.textContent);
+}
+const empty = (el) => /^—?$/.test(squeeze(el.textContent)) && !el.querySelector("button,input,select,textarea,a,img,svg");
+const controls = (cell) => cell.querySelectorAll("button:not([role=menuitem]),a[href],select,input");
+
+/** A date of ui.js's fmtDate in fewer characters: the time today, the day otherwise. */
+export function shortDate(text) {
+  const parts = /^(.+?),?\s+(\d{1,2}:\d{2}.*)$/.exec(text);
+  if (!parts) return text;
+  return fmtDate(new Date()).startsWith(parts[1]) ? parts[2] : parts[1];
+}
+
+/**
+ * The nodes of a cell that say the row's name, in a row under one parent: its strong text or its link (with the whole line
+ * when that line says more), else what comes before the first block or badge, else the first of them.
+ */
+function nameNodes(cell) {
+  const strong = cell.querySelector(":scope > a[href]") ?? cell.querySelector("strong");
+  if (strong) {
+    const line = strong.parentElement;
+    const more = line !== cell && [...line.childNodes].some((n) => isText(n) && n.data.trim());
+    return more ? [...line.childNodes] : [strong];
+  }
+  const run = [];
+  for (const node of cell.childNodes) {
+    if (isElement(node) && (BLOCKS.has(node.tagName) || node.matches(".badge"))) {
+      if (!run.some((n) => n.textContent.trim())) return [node];
+      break;
+    }
+    run.push(node);
+  }
+  return run;
+}
+
+/** Whether a cell holds the row's actions: marked `row`, or buttons under no column's name. */
+const acts = (cell, label) => controls(cell).length > 0 && (cell.matches(".row") || !label);
+
+/** What the head says of a row beside its name, and the parts that then say nothing more (those without a value too). */
+function glance(row, cells, nameCell, name, kinds) {
+  const others = cells.filter((c) => c.cell !== nameCell && !c.actions);
+  const said = new Set(others.map((c) => c.cell).filter(empty));
+  const badges = (c) => [...c.cell.querySelectorAll(".badge")].filter((b) => !b.closest(".row-head") && !name.includes(b));
+  const toned = (list, tone) => list.find((b) => b.matches(`.${tone}:not(.as-is)`));
+  const states = others.filter((c) => kinds.state.includes(c.label));
+  const all = cells.flatMap(badges);
+  // What is wrong comes first, then what is switched off, then what waits for someone; else the state as its column says.
+  const urgent = toned(all, "bad") ?? all.find((b) => kinds.off.includes(b.textContent)) ?? toned(states.flatMap(badges), "warn");
+  const state =
+    urgent ??
+    states.flatMap(badges)[0] ??
+    states.find((c) => [tx("Status"), tx("State")].includes(c.label) && !empty(c.cell))?.cell ??
+    others.find((c) => !c.label && c.cell.children.length === 1 && c.cell.firstElementChild.matches(".badge"))?.cell.firstElementChild ??
+    badges(cells.find((c) => c.cell === nameCell)).find((b) => b.parentElement !== nameCell && b.matches(".ok:not(.as-is)"));
+  // A caution of another column («outside the EU», «asks first») beside a state that says nothing is wrong.
+  const caution = urgent ? null : toned(all, "warn");
+  const line = [];
+  for (const mark of [state, caution].filter(Boolean)) {
+    const from = cells.find((c) => c.cell.contains(mark));
+    const alone = squeeze(from.cell.textContent) === squeeze(mark.textContent) && !controls(from.cell).length;
+    if (alone && (states.includes(from) || !from.label) && from.cell !== nameCell) said.add(from.cell);
+    if (kinds.named.includes(from.label)) line.push(h("span", { text: `${from.label}:` }));
+    line.push(mark === from.cell ? h("span", { dir: "auto", text: textOf(mark) }) : copyOf(mark));
+  }
+  // The marks beside the name («you», «in use»), next to the state.
+  for (const mark of nameCell.children) {
+    if (!mark.matches(".badge") || name.includes(mark)) continue;
+    said.add(mark);
+    if (mark !== state && mark !== caution) line.push(copyOf(mark));
+  }
+  const facts = [];
+  const add = (c, text, cls) => {
+    facts.push(h("span", { class: cls, dir: "auto", text }));
+    if (c.cell.matches(".bad")) facts.at(-1).classList.add("bad");
+  };
+  const word = others.find((c) => kinds.word.includes(c.label) && !empty(c.cell));
+  if (word) add(word, wordOf(word.cell), "row-head-word");
+  const labelled = (names) => names.map((label) => others.find((c) => c.label === label && !said.has(c.cell) && /\d/.test(textOf(c.cell)))).find(Boolean);
+  const figure = labelled(kinds.figure);
+  const time = figure ? null : labelled(kinds.time);
+  if (figure) {
+    add(figure, `${figure.label}: ${textOf(figure.cell)}`, "row-head-fact");
+    said.add(figure.cell);
+  } else if (time) {
+    // A date under its column's name stays among the row's values, with its hour; one without a label shows here whole.
+    add(time, time.cell.dataset.label ? shortDate(textOf(time.cell)) : textOf(time.cell), "row-head-fact");
+    if (!time.cell.dataset.label) said.add(time.cell);
+  }
+  // Short figures of a list without headings («3×», a day): they need no label, so they show here.
+  for (const c of others) {
+    if (c.label || said.has(c.cell) || c.cell.children.length || !/^(?=.*\d).{1,32}$/.test(textOf(c.cell))) continue;
+    add(c, textOf(c.cell), "row-head-fact");
+    said.add(c.cell);
+  }
+  if (facts.length) line.push(h("span", { class: "row-head-facts" }, facts.flatMap((f, i) => (i ? [h("span", { text: " · " }), f] : [f]))));
+  // What the row says is wrong, or waits, in words, unless its badge says so.
+  const tell = (selector) => [...row.querySelectorAll(selector)].find((el) => !el.closest(".row-head,details") && !el.matches("td,.badge") && textOf(el));
+  const trouble = state?.matches(".badge.bad") ? null : (tell(".bad,.notice.error") ?? tell(".warn,.notice"));
+  return {
+    said,
+    line: line.length ? h("span", { class: "row-head-line" }, line.flatMap((x, i) => (i ? [" ", x] : [x]))) : null,
+    trouble: trouble ? h("span", { class: `row-head-trouble ${trouble.matches(".bad,.error") ? "bad" : "warn"}`, dir: "auto", text: textOf(trouble) }) : null,
+  };
+}
+
+/** A person's role as chosen in its menu, else the first line of a value (a name over its address). */
+function wordOf(cell) {
+  const select = cell.querySelector("select");
+  if (select) return squeeze([...select.options].find((o) => o.selected)?.textContent ?? "");
+  const first = [...cell.childNodes].find((n) => n.textContent.trim());
+  return first && isElement(first) ? textOf(first) : textOf(cell);
+}
+
+/** A mark of the row, drawn again in its head. */
+function copyOf(badge) {
+  const copy = badge.cloneNode(true);
+  for (const x of [copy, ...copy.querySelectorAll("[id]")]) x.removeAttribute("id");
+  copy.removeAttribute("style");
+  copy.classList.remove("row-said");
+  return copy;
+}
+
+/** The rows a person opened, by page or dialog and by what the row is: a list drawn again shows them open again. */
+const opened = new WeakMap();
+let openedHere = { route: null, rows: new Set() };
+function openRows(row) {
+  const dialog = row.closest("dialog");
+  if (dialog) {
+    if (!opened.has(dialog)) opened.set(dialog, new Set());
+    return opened.get(dialog);
+  }
+  const route = row.closest("[data-route]")?.dataset.route ?? "";
+  if (openedHere.route !== route) openedHere = { route, rows: new Set() };
+  return openedHere.rows;
+}
+function rowKeys(table, rows) {
+  const list = `${[...table.querySelectorAll("thead th")].map((th) => th.textContent).join("|")} ${table.closest(".card,dialog,details")?.querySelector("h2")?.textContent.replace(/\d+/g, "") ?? ""}`;
+  const seen = new Map();
+  return rows.map(({ row, name }) => {
+    const what = row.dataset.user ?? row.dataset.widget ?? row.dataset.gap ?? row.dataset.rated ?? name;
+    const n = seen.get(what) ?? 0;
+    seen.set(what, n + 1);
+    return [list, what, n].join("\n");
+  });
+}
+
+/** Opens or closes a row: its head stays where it is, what it opens fades in under it. */
+function toggle(row, head, key) {
+  const open = row.classList.toggle("open");
+  head.setAttribute("aria-expanded", String(open));
+  openRows(row)[open ? "add" : "delete"](key);
+  if (!open || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const shown = [...row.cells].flatMap((cell) => (cell.contains(head) ? [...cell.children].filter((x) => x !== head) : [cell]));
+  for (const part of shown) if (!part.matches(".row-beside")) part.animate?.({ opacity: [0, 1] }, { duration: 150, easing: "ease-out" });
+}
+
+/** Gives a row back as its view drew it. */
+function unfold(row) {
+  const was = folded.get(row);
+  if (!was) return;
+  folded.delete(row);
+  // Not where the view drew the cell again meanwhile: what the head held went with it.
+  if (was.marker.parentNode) was.marker.replaceWith(...was.nodes);
+  was.head.remove();
+  was.own?.remove();
+  row.classList.remove("row-fold", "row-plain", "open");
+  if (was.named) delete row.dataset.row;
+  for (const el of row.querySelectorAll(".row-name,.row-beside,.row-said")) el.classList.remove("row-name", "row-beside", "row-said");
+}
+
+/** Reads a row before anything of its table changes: its cells with their columns' names, and the name's cell. */
+function readRow(row, heads, kinds) {
+  const cells = [...row.cells].map((cell, i) => ({ cell, label: cell.dataset.label ?? heads[i] ?? "" }));
+  // «Nothing here yet», across the whole table, is no row of the list.
+  if (!cells.length || cells[0].cell.hasAttribute("colspan")) return null;
+  for (const c of cells.slice(1)) c.actions = acts(c.cell, c.label);
+  const nameCell = (cells.find((c) => !c.actions && kinds.name.includes(c.label)) ?? cells[0]).cell;
+  const was = folded.get(row);
+  // The nodes the head holds, unless the view drew the cell again.
+  const kept = was?.head.parentElement === nameCell ? was : null;
+  if (was && !kept) unfold(row);
+  const nodes = kept?.nodes ?? nameNodes(nameCell);
+  const link = nodes.length === 1 && isElement(nodes[0]) && nodes[0].matches("a[href]") ? nodes[0] : null;
+  return { row, cells, nameCell, nodes, link, kept, name: squeeze(nodes.map((n) => n.textContent).join("")) };
+}
+
+function drawRow({ row, cells, nameCell, nodes, link, kept, name }, kinds, beside, key) {
+  const { said, line, trouble } = glance(row, cells, nameCell, nodes, kinds);
+  for (const el of row.querySelectorAll(".row-said")) if (!said.has(el)) el.classList.remove("row-said");
+  for (const el of said) el.classList.add("row-said");
+  // What the head does not say: none, or one value more, and the row is not folded.
+  const aside = beside ? cells.filter((c) => c.actions) : [];
+  const rest = cells.filter((c) => c.cell !== nameCell && !said.has(c.cell) && !empty(c.cell) && !aside.includes(c));
+  const under = [...nameCell.children].filter((x) => !x.matches(".row-head,.row-head-link") && !nodes.includes(x) && !said.has(x) && !empty(x));
+  const more = rest.length + under.length + (link ? 1 : 0);
+  const folds = more > 1 || (more === 1 && !!(line || rest[0]?.actions || link));
+  let head = kept?.head;
+  if (!head || head.matches("button") !== folds) {
+    const was = head;
+    head = folds
+      ? h("button", { class: "row-head", type: "button", "aria-expanded": "false", "data-focus-key": "row" }, h("span", { class: "row-head-name" }))
+      : h("div", { class: "row-head" }, h("span", { class: "row-head-name" }));
+    const slot = head.firstChild;
+    const marker = kept?.marker ?? document.createComment("");
+    if (link) slot.append(h("span", { dir: "auto" }));
+    else {
+      if (!kept) nodes[0]?.before(marker);
+      slot.append(...nodes);
+    }
+    if (was) was.replaceWith(head);
+    else nameCell.prepend(head);
+    folded.set(row, { head, marker, nodes, own: kept?.own ?? null, named: kept ? kept.named : row.dataset.row === undefined });
+    if (folds) head.addEventListener("click", () => toggle(row, head, folded.get(row).key));
+  }
+  const state = folded.get(row);
+  state.key = key;
+  if (state.named) row.dataset.row = name;
+  if (link) {
+    // A name that is a link: the head says it, the link is the first thing the row opens, by its address.
+    head.firstChild.firstChild.textContent = name;
+    link.classList.add("row-said");
+    if (state.own?.href !== link.href) {
+      const own = h("a", { class: "row-head-link", href: link.getAttribute("href"), target: link.target || null, rel: link.rel || null, text: link.getAttribute("href").replace(/^https?:\/\//, "") });
+      if (state.own) state.own.replaceWith(own);
+      else head.after(own);
+      state.own = own;
+    }
+  }
+  const parts = [head.firstChild, line, trouble].filter(Boolean);
+  const drawn = [...head.children];
+  if (drawn.length !== parts.length || parts.some((p, i) => p !== drawn[i] && !p.isEqualNode(drawn[i]))) {
+    head.replaceChildren(...parts.flatMap((p, i) => (i ? [" ", p] : [p])));
+  }
+  nameCell.classList.add("row-name");
+  for (const c of cells) c.cell.classList.toggle("row-beside", aside.includes(c));
+  row.classList.toggle("row-fold", folds);
+  row.classList.toggle("row-plain", !folds);
+  const open = folds && openRows(row).has(key);
+  row.classList.toggle("open", open);
+  if (folds) head.setAttribute("aria-expanded", String(open));
+}
+
+function foldTable(table, kinds) {
+  // The column of the row's buttons is named for screen readers only (headRow).
+  const heads = [...table.querySelectorAll(":scope > thead th")].map((th) => (th.querySelector("span") ? "" : squeeze(th.textContent)));
+  const rows = [...table.querySelectorAll(":scope > tbody > tr")].map((row) => readRow(row, heads, kinds)).filter(Boolean);
+  // One icon (or «⋯») as the only action of every row stays beside the name: a tap less, the same all down the list.
+  const actions = rows.map((r) => r.cells.filter((c) => c.actions).flatMap((c) => [...controls(c.cell)]));
+  const beside = actions.some((a) => a.length) && actions.every((a) => !a.length || (a.length === 1 && a[0].matches("td.row > :is(.row-act,.row-more)")));
+  const keys = rowKeys(table, rows);
+  rows.forEach((r, i) => drawRow(r, kinds, beside, keys[i]));
+}
+
+/** Starts it for the whole console, also for the lists drawn later. */
+export function foldRows() {
+  const phone = matchMedia(PHONE);
+  const kinds = columnKinds();
+  const fold = (tables) => {
+    for (const table of tables) foldTable(table, kinds);
+    watch.takeRecords();
+  };
+  const changed = (records, tables = new Set()) => {
+    for (const { target, addedNodes } of records) {
+      const table = (isElement(target) ? target : target.parentElement)?.closest(LISTS);
+      if (table) tables.add(table);
+      for (const node of addedNodes) if (isElement(node)) for (const t of node.matches(LISTS) ? [node] : node.querySelectorAll(LISTS)) tables.add(t);
+    }
+    fold(tables);
+  };
+  const watch = new MutationObserver((records) => changed(records));
+  // A role chosen in its row changes no node.
+  const chosen = (e) => {
+    const table = e.target.closest?.(LISTS);
+    if (table) changed(watch.takeRecords(), new Set([table]));
+  };
+  const apply = () => {
+    if (phone.matches) {
+      watch.observe(document.body, { childList: true, characterData: true, subtree: true });
+      document.addEventListener("change", chosen);
+      fold(document.querySelectorAll(LISTS));
+    } else {
+      watch.disconnect();
+      document.removeEventListener("change", chosen);
+      for (const row of document.querySelectorAll("tr:is(.row-fold,.row-plain)")) unfold(row);
+    }
+  };
+  phone.addEventListener("change", apply);
+  apply();
+}

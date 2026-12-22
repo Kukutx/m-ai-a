@@ -1,0 +1,13 @@
+### Changed
+
+- **On a phone, a row of a list is its name, its state and one value.** In every list of the classic console a row shows who or what it is, what is wrong or how it stands, and the one value people look for there (when, how many); a tap anywhere on it opens the other values, with their names, and what can be done with it. A row whose only action is one icon keeps it beside the name, a row with nothing more to say is not folded, and the rows a person opened stay open when the list refreshes. By keyboard and for screen readers the row's name is the button that opens it. The «Details» button of Team and Knowledge is gone. Tablets and computers show the tables as before.
+- **The new console's lists do the same on a phone, and stay tables on a tablet.** Between a phone and a small laptop they were tall cards, one label under the other; now they are tables with the columns that fit, the others on one line under the row's name. The row's menu («⋯») stands at the end of its row in every list, without a heading in sight.
+- **Conversations on a very wide screen: the room left over goes between all its columns,** so a title and its values read as one line, instead of a wide gap after the title.
+
+## Per i clienti
+
+### Modifiche
+
+- **Sul telefono gli elenchi della console sono brevi.** Ogni riga mostra il nome, lo stato e il valore più utile (quando, quanti); con un tocco sulla riga si aprono gli altri valori e le azioni, con un altro tocco si richiude. Il pulsante «Dettagli» di Team e Conoscenze non serve più. Le righe aperte restano aperte quando l'elenco si aggiorna.
+- **Nuova console: su un tablet gli elenchi restano tabelle,** con le colonne che ci stanno e gli altri valori sotto il nome, invece di schede alte.
+- **Conversazioni su uno schermo molto largo:** lo spazio in più è diviso fra le colonne, così titolo e valori si leggono su una riga.

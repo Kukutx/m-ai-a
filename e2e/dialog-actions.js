@@ -41,11 +41,18 @@ export async function goTo(page, view) {
   await openPage(page, view);
 }
 
+/** On a phone a list's row shows its head only: opens it, for its values and its actions (a wider screen shows them all). */
+export async function openRow(row) {
+  const head = row.locator("button.row-head");
+  if ((await head.count()) && (await head.getAttribute("aria-expanded")) === "false") await head.click();
+  return row;
+}
+
 /** Opens `d` and returns the dialog; `sources` from rowSources. */
 async function openDialog(page, d, sources) {
   await goTo(page, d.view);
   if (d.row) {
-    const row = shown(page).locator("tr", { hasText: sources[d.row].name }).first();
+    const row = await openRow(shown(page).locator("tr", { hasText: sources[d.row].name }).first());
     const button = row.getByRole("button", { name: d.open, exact: true });
     if (await button.isVisible()) await button.click();
     else {
