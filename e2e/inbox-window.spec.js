@@ -336,7 +336,8 @@ test("on a phone «Mostra tutto» keeps its room while it is not needed: the hea
       const after = await moved(page);
       if (Object.keys(after).length) loops[width] = after;
       const first = await look();
-      for (const w of [width + 1, width]) {
+      // Three steps: a head that changes at each look would be as it was after two.
+      for (const w of [width + 1, width + 2, width]) {
         await page.setViewportSize({ width: w, height: 844 });
         await page.waitForTimeout(60);
       }
