@@ -131,6 +131,48 @@ async function answer(sources: SourcePassage[], query: string, quotesFloor: numb
 const quote = async (sources: SourcePassage[], query: string, quotesFloor: number, language = "it", quotesMinSimilarity = 0) =>
   (await answer(sources, query, quotesFloor, language, quotesMinSimilarity)).text;
 
+describe("an office whose title does not say the word asked", () => {
+  /** The question, the office's title, its text with the word and the hours, and the same text without the hours. */
+  const OFFICES: Record<string, [question: string, title: string, text: string, without: string]> = {
+    it: ["orari dell'anagrafe", "Servizi Demografici", "L'anagrafe rilascia i certificati. Orario: lunedì dalle 8:30 alle 12:30.", "L'anagrafe rilascia i certificati."],
+    en: ["registry opening hours", "Demographic Services", "The registry issues certificates. Opening hours: Monday from 8:30 to 12:30.", "The registry issues certificates."],
+    de: ["Öffnungszeiten Meldeamt", "Bürgerservice", "Das Meldeamt stellt Bescheinigungen aus. Öffnungszeiten: Montag von 8:30 bis 12:30.", "Das Meldeamt stellt Bescheinigungen aus."],
+    es: ["horarios del padrón", "Atención ciudadana", "El padrón expide certificados. Horario: lunes de 8:30 a 12:30.", "El padrón expide certificados."],
+    fr: ["horaires de l'état civil", "Services à la population", "L'état civil délivre les actes. Horaires : lundi de 8h30 à 12h30.", "L'état civil délivre les actes."],
+  };
+  const other = passage("Biblioteca", null, "Prestito di libri.");
+  for (const [lang, [query, title, text, without]] of Object.entries(OFFICES)) {
+    it(`${lang}: is quoted for «${query}» when the search puts it first and it holds both`, () => {
+      const office = passage(title, null, text);
+      expect(quotablePassages([office, other], { query, floor: 0.25 })).toEqual([office]);
+      // Further down, or without what is asked, its words may be there by chance.
+      expect(quotablePassages([other, office], { query, floor: 0.25 })).toEqual([]);
+      expect(quotablePassages([passage(title, null, without)], { query, floor: 0.25 })).toEqual([]);
+    });
+  }
+
+  it("gives its place to a copy of it whose title does say the word", () => {
+    const [query, title, text] = OFFICES.it!;
+    const copy = passage("Anagrafe", null, text, { documentId: "copy" });
+    expect(quotablePassages([passage(title, null, text, { copies: [copy] })], { query, floor: 0.25 }).map((p) => p.title)).toEqual(["Anagrafe"]);
+  });
+
+  it("is refused by a floor above what words in the text are worth", () => {
+    const [query, title, text] = OFFICES.it!;
+    const office = passage(title, null, text);
+    expect([0.5, 0.51, 1].map((floor) => quotablePassages([office], { query, floor }).length)).toEqual([1, 0, 0]);
+  });
+
+  it("is not quoted for a word that only starts the same, nor for a question that asks nothing of a subject", () => {
+    const office = passage("Servizi Demografici", null, OFFICES.it![2]);
+    expect(quotablePassages([passage("Avvisi", null, "Orario della cerimonia per gli anagrafici.")], { query: "orari anagraf", floor: 0.25 })).toEqual([]);
+    expect(quotablePassages([office], { query: "anagrafe certificati", floor: 0.25 })).toEqual([]);
+    expect(quotablePassages([office], { query: "orari", floor: 0.25 })).toEqual([]);
+    // Renewing, applying, documents, costs: a page that names the service among others is not about it.
+    expect(quotablePassages([passage("Home", null, "Rinnovo della carta d'identità, certificati, tributi.")], { query: "rinnovo carta d'identità", floor: 0.25 })).toEqual([]);
+  });
+});
+
 describe("quotes-only relevance", () => {
   const sad = { title: PORTAL[0]!.title, heading: `${PORTAL[0]!.title} › Cosa serve`, content: "Domanda sottoscritta dal diretto interessato con copia della Carta d'Identità e della Tessera Sanitaria." };
 

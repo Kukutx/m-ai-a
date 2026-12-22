@@ -11,6 +11,7 @@
  * passages.
  */
 import type { SourcePassage } from "../models/types.js";
+import { holdsOfficeDetails } from "./keywordRank.js";
 import { questionPart } from "./answerText.js";
 import { foldLanguage, queryParts, searchTokens, stem, stripAccents, termMatches, wordsText } from "./tokenize.js";
 
@@ -244,6 +245,12 @@ export interface QuoteRules {
  * another language than the knowledge shares none. A passage that does not fit gives its place (and
  * number) to the first of its copies on other pages that does: the same text under a title about
  * the question. The same text of the same page is quoted once.
+ *
+ * The first passage may be quoted without a word of the question in its title too, when the question asks an office's
+ * hours, place or contacts and its text holds all of it (holdsOfficeDetails): "registry hours" and the page
+ * "Demographic services", with the registry and its hours. Only the first, the one the search puts before all others:
+ * further down, both words are often there by chance. All its words are in its text, which counts half: a floor above
+ * that asks for more, and refuses it. A copy of it under a title about the question goes before it.
  */
 export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): SourcePassage[] {
   if (rules.floor <= 0) return passages;
@@ -260,7 +267,9 @@ export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): 
   // passage only the glossary found is quoted only when its title or heading holds the glossary's term: else it may be
   // about something else that its words share with the question ("quanto costa" a certificate).
   const own = (p: SourcePassage) => !p.glossary && judged(p, false);
-  const bridged = !passages.some((p) => own(p) || !!p.copies?.some(own));
+  const first = passages[0];
+  const answersFirst = !!first && rules.floor <= IN_TEXT && holdsOfficeDetails(rules.query, `${first.title} ${first.heading ?? ""} ${first.content}`);
+  const bridged = !answersFirst && !passages.some((p) => own(p) || !!p.copies?.some(own));
   const fitsAs = (p: SourcePassage, part: SourcePassage["matched"]) =>
     bridged ? (!p.glossary || equivalentInHead(p)) && judgedAs(p, part, true) : !p.glossary && judgedAs(p, part, false);
   const fits = (p: SourcePassage) => fitsAs(p, p.matched) || (!!p.alsoMatched && fitsAs(p, p.alsoMatched));
@@ -268,7 +277,7 @@ export function quotablePassages(passages: SourcePassage[], rules: QuoteRules): 
   const quoted = new Set<string>();
   const out: SourcePassage[] = [];
   for (const p of passages) {
-    const pick = fits(p) ? p : p.copies?.find((c) => !quoted.has(key(c)) && fits(c));
+    const pick = fits(p) ? p : (p.copies?.find((c) => !quoted.has(key(c)) && fits(c)) ?? (answersFirst && p === first ? p : undefined));
     if (!pick || quoted.has(key(pick))) continue;
     quoted.add(key(pick));
     // A copy is quoted under the number of the passage it stands in for (its own may be stale: later searches renumber).
