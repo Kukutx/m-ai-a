@@ -1,0 +1,32 @@
+### Fixed
+
+- **Actions: «Ask the visitor before each call» stands right under Method and URL.** It follows the method until it is
+  touched; under the headers it changed out of sight, so a new action seen ticked could be saved without asking once GET
+  was chosen.
+- **Channels: a row's «Switch on» with fields still to fill in opens the channel's window at the first of them**, marked
+  with «Required to switch the channel on.», as the window's own button does. Before, WhatsApp answered «not possible»
+  without naming a field and Telegram showed a code name under an error's title. Nothing is saved or switched on.
+- **Channels: «Switch on» in the window is the main action only when it can work.** It counts every field the provider
+  always needs, also one emptied after saving (a saved secret's empty box keeps it), and follows the choice of how calls
+  are checked: with the header check the app secret is not needed. Pressed, it still checks by itself.
+- **Playbooks: who may only read cannot type in a playbook** and is not asked about leaving without saving, as in
+  Actions, MCP servers and Channels.
+- **Small looks:** an MCP server's protocol version is never broken inside its date on a tablet; «disabled» on its own
+  line in Playbooks starts where the title does; a name in a question about a channel or an assistant's model stands
+  between «» in Italian and “” in Chinese; in Quick setup, «Create» with no choice says so on a line above the cards
+  instead of moving every card one place (the same in every list of choices).
+
+## Per i clienti
+
+### Correzioni
+
+- **Azioni:** «Chiedi conferma al visitatore prima di ogni chiamata» è subito sotto Metodo e URL, dove si vede quando
+  cambia.
+- **Canali:** «Accendi» nella riga di un canale a cui mancano dati apre la finestra del canale sul primo campo da
+  compilare, già segnalato; nulla viene salvato né acceso. Nella finestra «Accendi» diventa il pulsante principale solo
+  quando il canale può funzionare, anche secondo il modo scelto per verificare le chiamate.
+- **Procedure:** chi ha solo accesso in lettura non può scrivere nei campi e non riceve la domanda sull'uscita senza
+  salvare.
+- **Piccoli ritocchi:** la versione del protocollo di un server MCP resta intera; «disattivato» su una riga propria
+  parte dal margine del titolo; nella configurazione rapida il messaggio «Scegli una delle opzioni.» compare sopra le
+  schede senza spostarle.
