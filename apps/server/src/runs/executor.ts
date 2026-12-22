@@ -49,7 +49,8 @@ import {
   argumentLabels,
   type RunTool,
 } from "./tools.js";
-import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
+import { bindingOf, closeQuestion, digestOf, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
+import { NOT_REPEATED, unknownOutcome, type ToolOutcome } from "./outcome.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
 import {
@@ -234,6 +235,30 @@ export function answerTextLanguage(
 ): string | null {
   if (mode === "quotes") return cited ? null : language;
   return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
+}
+
+/** One tool call of an answer, as saved on its message (`tool_calls`). `outcome` for calls that act elsewhere (an action, an MCP tool, a page tool). */
+interface ToolLogEntry {
+  name: string;
+  isError: boolean;
+  declined?: true;
+  outcome?: ToolOutcome;
+}
+
+/** A call as the server tells repeats apart: the tool and its exact arguments. */
+const callKey = (call: ToolCall): string => `${call.name}\n${digestOf(call.input)}`;
+
+/** For the model, in place of an answer cut short after it acted elsewhere: what it did, and what may have been done. */
+export function interruptedNote(calls: ToolLogEntry[]): string {
+  const names = (o: ToolOutcome) => [...new Set(calls.filter((c) => c.outcome === o).map((c) => c.name))].join(", ");
+  const done = names("done");
+  const unknown = names("unknown");
+  return (
+    "[This answer was cut short before it was finished." +
+    (done ? ` Already done: ${done}.` : "") +
+    (unknown ? ` Outcome unknown, so not to be repeated by itself: ${unknown}.` : "") +
+    "]"
+  );
 }
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
@@ -584,9 +609,20 @@ export class RunExecutor {
     /** The run's tokens are in the usage ledger: written onto the run (its triggers count them), or counted after its deletion. */
     let usageCounted = false;
     let firstTokenMs: number | null = null;
-    const toolLog: { name: string; isError: boolean; declined?: true }[] = [];
+    const toolLog: ToolLogEntry[] = [];
     /** The tool-call ids given in this run (runCallId). */
     const callIds = new Set<string>();
+    /** Calls (tool and arguments) whose outcome is unknown: not sent again in this run. */
+    const unknownCalls = new Set<string>();
+    /**
+     * The answer's journal: its tool calls, written to its message as each call that acts elsewhere starts (as unknown)
+     * and ends, so an answer cut short (failed, stopped, its server lost) still says what was done or may have been.
+     */
+    const journal = async (starting?: string) => {
+      if (!assistantMsg) return;
+      const entries: ToolLogEntry[] = starting ? [...toolLog, { name: starting, isError: true, outcome: "unknown" }] : toolLog;
+      await sql`UPDATE messages SET tool_calls = ${sql.json(entries)} WHERE id = ${assistantMsg.id}`;
+    };
     const a = job.assistant;
     // The tenant's console-connected models first, then the server's; only the extractive mode when asked.
     const tenantModels = this.models.forTenant(job.tenantId);
@@ -632,11 +668,16 @@ export class RunExecutor {
       const law = lawSourcesOf(a);
       const lawOn = law.enabled && models.hasLanguageModel(a.model_alias);
       // Citations only for law texts: a follow-up reads again the articles the previous answer cited.
-      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"] }[]>`
+      const historyRows = await sql<{ role: "user" | "assistant"; content: string; author_name: string | null; attachments: { mediaType: string; name: string | null }[]; citations: EarlierTurn["citations"]; status: string; tool_calls: ToolLogEntry[] | null }[]>`
         SELECT role, CASE WHEN author_name IS NOT NULL THEN '[' || author_name || ', a person on the support team, wrote:] ' || content ELSE content END AS content,
-          author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations
+          author_name, attachments, ${lawOn ? sql`CASE WHEN role = 'assistant' THEN citations END` : sql`NULL::jsonb`} AS citations,
+          status, tool_calls
         FROM messages
-        WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id} AND status = 'complete'
+        WHERE conversation_id = ${job.conversationId} AND id <> ${job.userMessage.id}
+          AND (status = 'complete'
+            -- An answer cut short after it acted elsewhere: what it did (or may have done) is kept for the model.
+            OR (role = 'assistant' AND status IN ('failed', 'cancelled')
+              AND (tool_calls @> '[{"outcome": "done"}]'::jsonb OR tool_calls @> '[{"outcome": "unknown"}]'::jsonb)))
         ORDER BY created_at DESC, id DESC LIMIT 40`;
       // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as for the handoff button.
       const latest = [job.userMessage.content, ...historyRows.filter((r) => r.role === "user").slice(0, 2).map((r) => r.content)];
@@ -647,7 +688,10 @@ export class RunExecutor {
         historyRows.reverse().map((r) => ({
           role: r.role,
           // Earlier answers lose their citation markers (the numbers belonged to their own search) and the server's lines.
-          content: (r.role === "assistant" && !r.author_name ? withoutCitationMarks(withoutServerLines(r.content)) : r.content) + attachedNote(r.attachments ?? []),
+          content:
+            r.status !== "complete"
+              ? interruptedNote(r.tool_calls ?? [])
+              : (r.role === "assistant" && !r.author_name ? withoutCitationMarks(withoutServerLines(r.content)) : r.content) + attachedNote(r.attachments ?? []),
           author_name: r.author_name,
         })),
       );
@@ -1195,8 +1239,10 @@ export class RunExecutor {
         transcript.push({ role: "assistant", content: stepText, toolCalls: calls, ...(raw ? { raw } : {}) });
         const results: ToolResult[] = [];
         for (const call of calls) {
-          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds);
-          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}) });
+          const r = await this.runTool(job, tools, call, signal, send, placeholders, callIds, { unknownCalls, journal });
+          toolLog.push({ name: call.name, isError: r.isError, ...(r.declined ? { declined: true as const } : {}), ...(r.outcome ? { outcome: r.outcome } : {}) });
+          if (r.outcome) await journal();
+          if (r.outcome === "unknown") unknownCalls.add(callKey(call));
           results.push({ callId: call.id, name: call.name, content: r.content, isError: r.isError });
         }
         transcript.push({ role: "tool", results });
@@ -1490,7 +1536,9 @@ export class RunExecutor {
     placeholders: boolean,
     /** The tool-call ids given so far in this run. */
     callIds: Set<string>,
-  ): Promise<{ content: string; isError: boolean; declined?: boolean }> {
+    /** Calls whose outcome is unknown so far, and the answer's journal (written as a call that acts elsewhere starts). */
+    effects: { unknownCalls: Set<string>; journal: (starting?: string) => Promise<void> },
+  ): Promise<{ content: string; isError: boolean; declined?: boolean; outcome?: ToolOutcome }> {
     const tool = tools.get(call.name);
     if (!tool) return { content: `Unknown tool "${call.name}".`, isError: true };
     const invalid = validateArguments(tool.def.parameters, call.input);
@@ -1500,6 +1548,12 @@ export class RunExecutor {
     if (refusal) {
       metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: "error" });
       return refusal;
+    }
+    /** It acts elsewhere: an action, an MCP tool, a page tool. Its outcome is journaled, and an unknown one is not sent again. */
+    const acts = tool.kind === "action" || tool.kind === "mcp" || tool.kind === "client";
+    if (acts && effects.unknownCalls.has(callKey(call))) {
+      metrics.tools.inc({ tool: tool.kind === "client" ? call.name : tool.kind, status: "error" });
+      return { content: NOT_REPEATED, isError: true, outcome: "not_done" };
     }
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
     const callId = runCallId(call.id, callIds);
@@ -1517,6 +1571,7 @@ export class RunExecutor {
           "Tell the user that this step can be completed on the website, and ask how else you can help.",
         isError: true,
         declined: true,
+        outcome: "not_done",
       };
     }
     if (tool.kind === "client" || tool.confirm) {
@@ -1527,7 +1582,7 @@ export class RunExecutor {
         await send("tool.started", { callId, name: call.name, title: tool.title });
         await send("tool.completed", { callId, name: call.name, isError: true });
         metrics.tools.inc({ tool: metricTool, status: "error" });
-        return { content: CHANGED_MEANWHILE, isError: true };
+        return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
       // Recorded before it is asked: the answer applies to this call only (this tool, these arguments, this version).
       const binding = bindingOf(call.name, call.input, toolVersion(tool));
@@ -1536,10 +1591,12 @@ export class RunExecutor {
         await send("tool.started", { callId, name: call.name, title: tool.title });
         await send("tool.completed", { callId, name: call.name, isError: true });
         metrics.tools.inc({ tool: metricTool, status: "error" });
-        return { content: "This step could not be put to the user, so it was not done.", isError: true };
+        return { content: "This step could not be put to the user, so it was not done.", isError: true, outcome: "not_done" };
       }
       // A confirmation names the arguments as the tool's schema titles them, for the visitor's card.
       const labels = kind === "confirmation" ? argumentLabels(tool.def, call.input) : undefined;
+      // A page tool runs as soon as the page has the question: journaled first, as unknown until the page answers.
+      if (kind === "client") await effects.journal(call.name);
       await send("tool.input_required", {
         callId,
         name: call.name,
@@ -1552,20 +1609,19 @@ export class RunExecutor {
       const answer = await this.waitForInput(job.runId, callId, binding, signal);
       if (!answer) {
         await send("tool.completed", { callId, name: call.name, isError: true });
-        return {
-          content: kind === "client" ? "The page did not respond (the visitor may have left)." : "The user did not confirm the action in time; it was not performed.",
-          isError: true,
-        };
+        // The page had the request: it may have acted without answering.
+        if (kind === "client") return { content: unknownOutcome("the page did not respond; the visitor may have left"), isError: true, outcome: "unknown" };
+        return { content: "The user did not confirm the action in time; it was not performed.", isError: true, outcome: "not_done" };
       }
       if (kind === "client") {
         const isError = answer.isError === true;
         await send("tool.completed", { callId, name: call.name, isError });
         // The page runs in the visitor's browser: what it returns (a form they filled in, say) is masked like their messages.
-        return { content: forModel(job.assistant, stringifyOutput(answer.output)) || (isError ? "error" : "(no content)"), isError };
+        return { content: forModel(job.assistant, stringifyOutput(answer.output)) || (isError ? "error" : "(no content)"), isError, outcome: isError ? "not_done" : "done" };
       }
       if (answer.approved !== true) {
         await send("tool.completed", { callId, name: call.name, isError: false });
-        return { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false };
+        return { content: "The user declined this action. It was not performed. Ask how else you can help.", isError: false, outcome: "not_done" };
       }
       // Approved after a pause: the action is not performed.
       await this.endIfPaused(job);
@@ -1573,12 +1629,14 @@ export class RunExecutor {
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
         await send("tool.completed", { callId, name: call.name, isError: true });
         metrics.tools.inc({ tool: metricTool, status: "error" });
-        return { content: CHANGED_MEANWHILE, isError: true };
+        return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
     } else {
       await send("tool.started", { callId, name: call.name, title: tool.title });
     }
-    let out: { content: string; isError: boolean };
+    // Journaled before it is sent: an answer cut short during the call keeps it, as unknown.
+    if (acts) await effects.journal(call.name);
+    let out: { content: string; isError: boolean; unknown?: true };
     try {
       out = await withSpan(
         `execute_tool ${call.name}`,
@@ -1595,6 +1653,7 @@ export class RunExecutor {
     }
     metrics.tools.inc({ tool: tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name, status: out.isError ? "error" : "ok" });
     await send("tool.completed", { callId, name: call.name, isError: out.isError });
-    return out;
+    if (!acts) return { content: out.content, isError: out.isError };
+    return { content: out.content, isError: out.isError, outcome: out.unknown ? "unknown" : out.isError ? "not_done" : "done" };
   }
 }

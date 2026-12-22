@@ -132,11 +132,15 @@ export function isMetadataAddress(address: string): boolean {
 /** Whether an address may not be called: always for metadata services, otherwise unless private networks are allowed. */
 const refused = (address: string, allowPrivate: boolean) => isMetadataAddress(address) || (!allowPrivate && isPrivateAddress(address));
 
-/** The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called. */
+/**
+ * The guard refused a call. `always`: whatever the setting (a cloud metadata service, a bad URL), not only while private networks may not be called.
+ * `afterResponse`: refused once the other side had answered (an answer too large), so the request itself reached it.
+ */
 export class FetchBlockedError extends Error {
   constructor(
     message: string,
     readonly always = false,
+    readonly afterResponse = false,
   ) {
     super(message);
   }
@@ -278,14 +282,14 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions): Promise
     const declared = Number(res.headers.get("content-length") ?? 0);
     if (declared > maxBytes) {
       await res.body?.cancel();
-      throw new FetchBlockedError(`response too large (${declared} bytes)`);
+      throw new FetchBlockedError(`response too large (${declared} bytes)`, false, true);
     }
     let received = 0;
     const chunks: Uint8Array[] = [];
     if (res.body) {
       for await (const chunk of res.body) {
         received += chunk.byteLength;
-        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`);
+        if (received > maxBytes) throw new FetchBlockedError(`response exceeds ${maxBytes} bytes`, false, true);
         chunks.push(chunk);
         // Leaving the loop cancels the stream (servers may keep an SSE stream open).
         if (opts.stopWhen && opts.stopWhen(Buffer.concat(chunks).toString("utf8"))) break;

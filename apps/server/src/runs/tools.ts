@@ -6,12 +6,15 @@ import { piiPlaceholderIn } from "../lib/pii.js";
 import type { ToolDef } from "../models/types.js";
 import { answerInPhrase, type AnswerIn } from "./answerIn.js";
 import { digestOf } from "./inputs.js";
+import { unknownOutcome } from "./outcome.js";
 import { SOURCE_PAGE_TOOL } from "./pageTools.js";
 
 /** Result content handed back to the model. */
 export interface ToolOutput {
   content: string;
   isError: boolean;
+  /** Sent, but no clear answer came back: it may have been done (runs/outcome.ts). */
+  unknown?: true;
 }
 
 export interface RunTool {
@@ -312,6 +315,7 @@ export function actionTool(a: ActionRow, o: Parameters<typeof callAction>[2], cu
       : {}),
     run: async (input) => {
       const r = await callAction(a, input, o);
+      if (r.unknown) return { content: unknownOutcome(r.output), isError: true, unknown: true };
       return { content: r.output || (r.isError ? "error" : "(no content)"), isError: r.isError };
     },
   };

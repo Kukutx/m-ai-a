@@ -1348,7 +1348,7 @@ describe.skipIf(!DB)("channels (postgres, simulator)", () => {
   it("never offers an action for signed-in users, declines one needing a confirmation, and never passes the number on", async () => {
     const signedIn = await admin("POST", "/actions", { name: "my_documents", title: "My documents", description: "List the user's documents", url: `${actionBase}/docs`, requireUser: true }, 201);
     const confirm = await admin("POST", "/actions", { name: "book_slot", title: "Book", description: "Book a slot", url: `${actionBase}/book`, confirm: true }, 201);
-    const open = await admin("POST", "/actions", { name: "office_status", title: "Status", description: "Office status", url: `${actionBase}/status` }, 201);
+    const open = await admin("POST", "/actions", { name: "office_status", title: "Status", description: "Office status", url: `${actionBase}/status`, confirm: false }, 201);
     const hook = await admin("POST", "/webhooks", { url: `${actionBase}/hook`, events: ["conversation.created", "message.completed", "handoff.requested", "message.received"] }, 201);
     expect(hook.webhook.id).toBeTruthy();
     const a = await admin("POST", "/assistants", { name: "Actions", actionIds: [signedIn.id, confirm.id, open.id], followUps: false, queryRewrite: false }, 201);

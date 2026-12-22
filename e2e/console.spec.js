@@ -2440,3 +2440,23 @@ test("an action's timeout left empty is asked for in the form, not refused in mi
   await timeout.fill("");
   expect(await timeout.evaluate((el) => el.validity.valueMissing)).toBe(true);
 });
+
+test("a new action that writes asks the visitor first: the box follows the method until it is touched", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "actions");
+  await page.getByRole("button", { name: "New action" }).click();
+  const dialog = page.getByRole("dialog", { name: "New action" });
+  const asks = dialog.getByLabel("Ask the visitor before each call");
+  const method = dialog.locator("select[name=method]");
+  await expect(method).toHaveValue("POST");
+  await expect(asks).toBeChecked();
+  await method.selectOption("GET");
+  await expect(asks).not.toBeChecked();
+  await method.selectOption("DELETE");
+  await expect(asks).toBeChecked();
+  // Turned off by hand (a POST that only reads): the method no longer changes it.
+  await asks.uncheck();
+  await method.selectOption("GET");
+  await method.selectOption("PUT");
+  await expect(asks).not.toBeChecked();
+});

@@ -6,7 +6,7 @@ import { refuseOlderRevision } from "../lib/errors.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
 import type { RunTool } from "../runs/tools.js";
-import { cachedTools, McpClient, McpRpcError, modelToolName } from "./client.js";
+import { cachedTools, McpClient, McpOutcomeUnknown, McpRpcError, modelToolName } from "./client.js";
 import { httpProblem, outboundProblem, type OutboundCode, type OutboundProblem } from "../lib/outbound.js";
 import { toolResultText } from "./protocol.js";
 import { maskSecrets } from "../lib/secrets.js";
@@ -14,6 +14,7 @@ import { shownAddress } from "../lib/addresses.js";
 import { isUnreadable, openSecret, SECRET_UNREADABLE, secretMoves, secretOriginChanged, UnreadableSecretError } from "../lib/storedSecrets.js";
 import { approvedInUse, toolsShown, type StoredApproval } from "./approval.js";
 import { digestOf } from "../runs/inputs.js";
+import { unknownOutcome } from "../runs/outcome.js";
 
 type Tx = Sql | import("postgres").TransactionSql<{}>;
 
@@ -203,6 +204,8 @@ export type McpProblem = Omit<OutboundProblem, "code"> & { code: OutboundCode | 
  * answered stays out of it (it may echo credentials): callers log it.
  */
 export function mcpProblem(err: unknown, allowPrivate: boolean): McpProblem {
+  // An outcome a run reads as unknown: the problem is its cause (a server error, a time-out).
+  if (err instanceof McpOutcomeUnknown && err.cause) return mcpProblem(err.cause, allowPrivate);
   if (err instanceof UnreadableSecretError) return { code: SECRET_UNREADABLE, message: err.message };
   if (err instanceof McpRpcError) {
     if (err.httpStatus && (err.httpStatus < 200 || err.httpStatus >= 300)) return httpProblem(err.httpStatus);
@@ -259,7 +262,14 @@ export function mcpRunTools(
         source: `mcp/${row.id}@${row.revision ?? 0}`,
         ...(assistantId ? { stillCurrent: () => mcpToolStillCurrent(d.sql, row, t, assistantId) } : {}),
         run: async (input, signal) => {
-          const r = await clientFor(d, row).callTool(t.name, input, signal);
+          let r: Awaited<ReturnType<McpClient["callTool"]>>;
+          try {
+            r = await clientFor(d, row).callTool(t.name, input, signal);
+          } catch (err) {
+            // Stopped by the run: it ends here (the call stays unknown in the answer's journal).
+            if (err instanceof McpOutcomeUnknown && !signal.aborted) return { content: unknownOutcome(err.message), isError: true, unknown: true };
+            throw err;
+          }
           return { content: toolResultText(r) || (r.isError ? "error" : "(no content)"), isError: Boolean(r.isError) };
         },
       });

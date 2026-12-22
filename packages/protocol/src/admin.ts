@@ -3206,7 +3206,11 @@ export const ActionInput = z.object({
   method: ActionFields.method.default("POST"),
   url: ActionFields.url,
   headers: ActionFields.headers.default({}),
-  confirm: ActionFields.confirm.default(false),
+  /**
+   * Ask the visitor before each call. Left out, it follows the method (1.0.55): an action that writes (POST, PUT, PATCH,
+   * DELETE) asks, a GET does not. An administrator may still turn it off, such as for a POST that only reads.
+   */
+  confirm: ActionFields.confirm.optional(),
   requireUser: ActionFields.requireUser.default(false),
   timeoutMs: ActionFields.timeoutMs.default(10_000),
   enabled: ActionFields.enabled.default(true),
