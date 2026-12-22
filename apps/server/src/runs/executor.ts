@@ -24,7 +24,7 @@ import { listMemories, memorySession, touchMemories } from "../memory/memories.j
 import { isImage, loadFileTexts, loadImages } from "../attachments/attachments.js";
 import { listPlaybooks, openPlaybook, PLAYBOOK_TOOL, playbookToolDef } from "../playbooks/playbooks.js";
 import { requestHandoff, teamNow } from "./handoff.js";
-import { logTeamEvent, offeredTeams, proposeTeam, teamSettings, teamsNow, type TeamRow } from "../inbox/teams.js";
+import { logTeamEvent, offeredTeams, teamSettings, teamsNow, type TeamRow } from "../inbox/teams.js";
 import { cardAmong, cardFor } from "../inbox/autoTeam.js";
 import { fitTeam } from "../inbox/teamFit.js";
 import { availabilityText } from "./hours.js";
@@ -702,8 +702,8 @@ export class RunExecutor {
       const namedBy = (modelTeam?: string) => (modelTeam ? groups.find((g) => g.name.trim().toLowerCase() === modelTeam.trim().toLowerCase()) : undefined);
       /** What the visitor wrote before this question, newest first. */
       const wroteBefore = visitor.history.filter((m) => m.role === "user").map((m) => m.content).reverse();
-      /** With the automatic choice (1.0.56): the group the visitor's words clearly show, else the model's, else none. */
-      const fitFor = (modelTeam?: string) => (auto && groups.length ? fitTeam(groups, { now: [visitor.question], before: wroteBefore }, namedBy(modelTeam)?.id) : undefined);
+      /** The group the visitor's words clearly show, unless the model names another one; with none, the likelier ones first. */
+      const fitFor = (modelTeam?: string) => (groups.length ? fitTeam(groups, { now: [visitor.question], before: wroteBefore }, namedBy(modelTeam)?.id) : undefined);
       /** The offer of a person this answer makes, with the request's reason (one per answer). */
       const offer: { proposal: { reason: string | null } | null } = { proposal: null };
       const propose = async (reason: string | null, modelTeam?: string): Promise<void> => {
@@ -712,30 +712,28 @@ export class RunExecutor {
         // Stored before the client hears of it: "yes" works from the card's first moment, also if the run fails later.
         // With the group the card says the request goes to by itself (1.0.56), when one clearly fits.
         const fit = fitFor(modelTeam);
-        await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason, teamId: fit?.team ?? null });
+        await recordProposal(sql, { tenantId: job.tenantId, conversationId: job.conversationId, messageId: assistantMsg.id, reason, teamId: auto ? (fit?.team ?? null) : null });
         // The card's texts in the visitor's language (a language the server has texts for); while nobody of the team can
         // answer (1.0.54), that line and what the card offers instead, with the office's contacts' names in that language
         // (the contact link's own text there, else "Contact page" in it: never the main text in another language).
         const card = messages(spoken.language, address, sector).handoffCard;
         const [w] = team && away ? await sql<{ default_locale: string | null }[]>`SELECT default_locale FROM widgets WHERE id = ${job.widgetId}` : [];
-        // The group the visitor's words point to (1.0.55): the model's choice when it names one, else a clear match of
-        // their words with the groups' names and sentences; none when unsure. Logged, so right proposals can be counted.
-        const named = namedBy(modelTeam);
-        const proposedId = fit ? (fit.team ?? fit.suggested) : groups.length ? (named?.id ?? proposeTeam(groups, [visitor.question, reason ?? "", ...wroteBefore.slice(0, 3)])) : null;
-        const proposed = proposedId ? groups.find((g) => g.id === proposedId) : undefined;
-        if (proposed) {
+        const shown = groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true }));
+        // The group the visitor's words clearly point to (1.0.55), marked on the card or, by itself (1.0.56), named in it;
+        // none when unsure. Logged, so right proposals can be counted.
+        const proposed = fit?.team ? shown.find((g) => g.id === fit.team) : undefined;
+        if (fit && proposed) {
           await logTeamEvent(sql, {
             tenantId: job.tenantId,
             conversationId: job.conversationId,
             kind: "proposed",
             team: { id: proposed.id, name: proposed.name },
             messageId: assistantMsg.id,
-            actor: { id: null, name: fit?.by ?? (named?.id === proposed.id ? "assistant" : "words") },
-            note: fit?.topic ?? null,
+            actor: { id: null, name: fit.by ?? "words" },
+            note: fit.topic,
           });
         }
-        const shown = groups.map((g) => ({ id: g.id, name: g.name, open: groupsNow?.get(g.id)?.open ?? true }));
-        const sentTo = fit?.team ? shown.find((g) => g.id === fit.team) : undefined;
+        const sentTo = auto ? proposed : undefined;
         const words = { language: spoken.language, address, sector };
         await send("handoff.proposed", {
           messageId: assistantMsg.id,
@@ -754,7 +752,7 @@ export class RunExecutor {
                 contacts: contactNamesIn(a, w?.default_locale, spoken.language),
               }
             : {}),
-          ...(sentTo ? cardFor(words, card.line, sentTo) : groups.length ? cardAmong(words, shown, proposed?.id, fit?.likely) : {}),
+          ...(sentTo ? cardFor(words, card.line, sentTo) : groups.length ? cardAmong(words, shown, fit) : {}),
         });
       };
       /** Whether this answer may make a new request for a person (the person button's limits), decided once. */

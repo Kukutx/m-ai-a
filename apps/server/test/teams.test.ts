@@ -4,7 +4,7 @@
  * hours and contacts, a request moved to another group (waiting, or taken by a person) with its note, and the walls
  * between organizations; an assistant limited to some groups, the line of a request moved to a closed one and requests that
  * find their group by themselves (1.0.56). Without groups everything is as before. Needs TEST_DATABASE_URL (the schema is
- * dropped and recreated) for all but the proposal; skipped otherwise.
+ * dropped and recreated) for all but the first ones; skipped otherwise.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AssistantInput } from "@m-ai-a/protocol";
@@ -18,7 +18,7 @@ import { createTenant, getAssistant, handoffOf, insertAdminKey } from "../src/db
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { alertRecipients } from "../src/inbox/alerts.js";
-import { hoursForTeam, mayOffer, offeredTeams, proposeTeam } from "../src/inbox/teams.js";
+import { hoursForTeam, mayOffer, offeredTeams } from "../src/inbox/teams.js";
 import { whenText } from "../src/i18n/phrases.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
@@ -50,21 +50,7 @@ describe("the groups an assistant may offer (no database, 1.0.56)", () => {
   });
 });
 
-describe("the group a visitor's words point to (no database)", () => {
-  const teams = [
-    { id: "team_a", name: "Anagrafe", description: "Certificati, residenza, carta d'identità" },
-    { id: "team_t", name: "Ufficio Tributi", description: "TARI, IMU e altre tasse locali" },
-    { id: "team_s", name: "Servizi sociali", description: "Contributi e aiuti alle famiglie" },
-  ];
-
-  it("proposes the group named, or the one whose sentence fits, accents and word forms aside", () => {
-    expect(proposeTeam(teams, ["Vorrei parlare con qualcuno dei tributi"])).toBe("team_t");
-    expect(proposeTeam(teams, ["Devo pagare la tari, chi mi aiuta?"])).toBe("team_t");
-    expect(proposeTeam(teams, ["Mi serve un certificato di residenza"])).toBe("team_a");
-    expect(proposeTeam(teams, ["Ho perso la CARTA D'IDENTITA"])).toBe("team_a");
-    expect(proposeTeam(teams, ["", "Vorrei un contributo per la mia famiglia"])).toBe("team_s");
-  });
-
+describe("a group's hours (no database)", () => {
   it("a group's own week keeps the organization's special days, except a day it sets itself", () => {
     const week = { mon: [{ from: "09:00", to: "12:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     const general = { timeZone: "Europe/Rome", weekly: week, exceptions: [{ date: "2026-12-25", yearly: true, ranges: [], note: null }, { date: "2026-08-14", yearly: false, ranges: [], note: null }], outsideHours: "message" as const, message: "Torniamo presto" };
@@ -73,13 +59,6 @@ describe("the group a visitor's words point to (no database)", () => {
     expect(h.exceptions.map((e) => [e.date, e.ranges.length])).toEqual([["2026-08-14", 1], ["2026-12-25", 0]]);
     expect([h.outsideHours, h.message]).toEqual(["message", "Torniamo presto"]);
     expect(hoursForTeam({ hours: null }, general as never)).toBe(general);
-  });
-
-  it("proposes nothing when no group clearly fits: no subject, a tie, or no groups", () => {
-    expect(proposeTeam(teams, ["Vorrei parlare con una persona dell'ufficio"])).toBeNull();
-    expect(proposeTeam(teams, ["Un certificato e la TARI"])).toBeNull();
-    expect(proposeTeam(teams, [])).toBeNull();
-    expect(proposeTeam([], ["tributi"])).toBeNull();
   });
 });
 
@@ -272,7 +251,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
   });
 
   it("the card proposes the group that fits and lists the others; the choice reaches the group, logged with the proposal", async () => {
-    const tributi = await team("Tributi", { description: "TARI, IMU e tasse locali", memberIds: [people.tributi.id] });
+    const tributi = await team("Tributi", { description: "Tasse locali", topics: ["TARI", "IMU"], memberIds: [people.tributi.id] });
     const anagrafe = await team("Anagrafe", { description: "Certificati e residenza", memberIds: [people.anagrafe.id] });
     try {
       const cfg = await config("main");
@@ -290,6 +269,12 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       const card = r.of("handoff.proposed")!.data;
       expect(card).toMatchObject({ proposedTeamId: tributi.id, teams: [{ id: tributi.id, name: "Tributi", open: true }, { id: anagrafe.id, name: "Anagrafe", open: true }] });
       expect(card.teamTexts).toMatchObject({ pick: "A chi scrivere?" });
+      // One word of a sentence is a hint: that group is listed first, and nothing is marked or logged as proposed.
+      const hint = await conversation(token);
+      const unsure = (await ask(token, hint, "Vorrei parlare con qualcuno per un certificato")).of("handoff.proposed")!.data;
+      expect(unsure.teams.map((t: { name: string }) => t.name)).toEqual(["Anagrafe", "Tributi"]);
+      expect(unsure).not.toHaveProperty("proposedTeamId");
+      expect(await admin("GET", `/conversations/${hint}/teams`, undefined, 200)).toEqual([]);
       // Nothing reaches anyone before the visitor chooses.
       expect((await admin("GET", `/conversations/${conv}`, undefined, 200)).handoff).toBeFalsy();
       // The visitor picks the other group.
@@ -986,19 +971,21 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
       expect(await requestsOf(tributi.id)).toEqual({ sent: 1, stayed: 1 });
     });
 
-    it("no group that fits, or two that fit alike: the card with the groups, as before; the likelier one is only marked", async () => {
-      for (const [text, marked, listed] of [
-        ["Vorrei parlare con una persona", undefined, ["Tributi", "Anagrafe"]],
-        ["Vorrei parlare con qualcuno per la TARI e la carta d'identità", undefined, ["Tributi", "Anagrafe"]],
-        // The likelier one is at the top.
-        ["Vorrei parlare con qualcuno per un certificato", anagrafe.id, ["Anagrafe", "Tributi"]],
+    it("no group that fits, or two that fit alike: the card with the groups, none marked; the likelier one is only listed first", async () => {
+      await team("Servizi sociali", { description: "Aiuto a famiglie e anziani" });
+      for (const [text, listed] of [
+        ["Vorrei parlare con una persona", ["Tributi", "Anagrafe", "Servizi sociali"]],
+        ["Vorrei parlare con qualcuno per la TARI e la carta d'identità", ["Tributi", "Anagrafe", "Servizi sociali"]],
+        ["Vorrei parlare con qualcuno per un certificato", ["Anagrafe", "Tributi", "Servizi sociali"]],
+        ["C'è posto in una residenza per anziani? Vorrei parlare con qualcuno", ["Anagrafe", "Servizi sociali", "Tributi"]],
+        ["Posso pagare a rate? Vorrei parlare con qualcuno", ["Tributi", "Anagrafe", "Servizi sociali"]],
       ] as const) {
         const token = await session("main");
         const conv = await conversation(token);
         const card = (await ask(token, conv, text)).of("handoff.proposed")!.data;
         expect(card.teams.map((t: { name: string }) => t.name), text).toEqual(listed);
         expect(card, text).not.toHaveProperty("team");
-        expect(card.proposedTeamId, text).toBe(marked);
+        expect(card, text).not.toHaveProperty("proposedTeamId");
         // Yes to the card without a choice: the general queue, never a guess.
         const result = await handoff(token, conv, { proposalId: card.messageId });
         expect(result, text).not.toHaveProperty("team");

@@ -17,6 +17,9 @@
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
 - **Nothing moves sideways** when a page becomes longer than the window: the scroll bar keeps its room. The mark of a
   changed section no longer makes its tab taller.
+- **Settings**: every card saves from the same bar, at the end of the card, with «No changes» until something changes and
+  the time of the last save (type of organization, language and organization, nightly updates, support access had a button
+  of their own on the other side). MCP servers: the folded part is a card like the others.
 - **What unfolds** has one mark everywhere, the chevron of «Advanced settings»; tick boxes and radio buttons stand on the
   line of their text; a page's introduction does not wrap sooner on a wider window.
 

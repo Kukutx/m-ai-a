@@ -26,7 +26,7 @@ export function teamWords(label = me?.teams?.label) {
         transfer: tx("Transfer to…"),
         intro: tx("Each request for a person goes to one office and reaches its people. Without offices everything works as it does now."),
         choice: tx("Who chooses the office"),
-        visitor: tx("The assistant shows the list of offices, with the likelier one marked."),
+        visitor: tx("The assistant shows the list of offices and marks one only when it clearly fits."),
         auto: tx("The request goes to the office it clearly concerns. When it is not clear, the person who writes chooses."),
       }
     : {
@@ -41,7 +41,7 @@ export function teamWords(label = me?.teams?.label) {
         transfer: tx("Transfer to…"),
         intro: tx("Each request for a person goes to one group and reaches its people. Without groups everything works as it does now."),
         choice: tx("Who chooses the group"),
-        visitor: tx("The assistant shows the list of groups, with the likelier one marked."),
+        visitor: tx("The assistant shows the list of groups and marks one only when it clearly fits."),
         auto: tx("The request goes to the group it clearly concerns. When it is not clear, the person who writes chooses."),
       };
 }
@@ -83,6 +83,50 @@ function topicList(t) {
 
 /** How many of the requests first sent to a group stayed there, in the period shown. */
 const stayedText = (t) => (t.requests.sent ? tx("Stayed here: {0} of {1}", fmtNumber(t.requests.stayed), fmtNumber(t.requests.sent)) : tx("No requests"));
+
+/**
+ * The requests that stayed in the group they first went to: `counts`, one cell per group in the list's order, and `period`,
+ * the days they are counted over (the numbers change in place).
+ */
+function requestCounts(list) {
+  const counts = list.teams.map((t) => h("td", { class: "small", "data-label": tx("Requests"), text: stayedText(t) }));
+  const days = periodPick(list.days, (n, e) =>
+    safely(async () => {
+      const now = new Map((await api("GET", `/teams?days=${n}`)).teams.map((t) => [t.id, t]));
+      list.teams.forEach((t, i) => now.has(t.id) && (counts[i].textContent = stayedText(now.get(t.id))));
+      days.show(n);
+      announce(tx("{0} days", n));
+    })(e),
+  );
+  const help = helpToggle(tx("Of the requests that first went there, how many stayed: neither the person who wrote nor an operator moved them."));
+  const period = h("div", { class: "tm-period" }, h("span", { class: "muted small", text: tx("Requests of the last") }), days.el, help.button, help.text);
+  return { counts, period };
+}
+
+/** Who chooses a request's group: the person who writes, or its topics. Saved at once. */
+function choiceBox(list, W, write) {
+  const choose = (value, text, hint, more) => {
+    const input = h("input", { type: "radio", name: "choice", value, checked: list.choice === value, disabled: !write });
+    input.addEventListener("change", safely(async () => {
+      try {
+        list.choice = (await api("PUT", "/team-settings", { choice: value })).choice;
+        toast(tx("Saved."));
+      } finally {
+        // Not saved: the choice in force stays marked.
+        for (const r of box.querySelectorAll("input")) r.checked = r.value === list.choice;
+      }
+    }));
+    return check(input, text, hint, more);
+  };
+  const box = h(
+    "fieldset",
+    { class: "tm-choice" },
+    h("legend", {}, h("h2", { text: W.choice })),
+    choose("visitor", tx("The person who writes"), W.visitor),
+    choose("auto", tx("Automatic, by topic"), W.auto, tx("The person reads who got the request and can change it with one tap until someone answers. The topics count first, then the name and what it handles.")),
+  );
+  return box;
+}
 
 /** The group's dialog: name, what it handles, its topics, members, hours, contacts. */
 function teamForm(t, list, onSaved) {
@@ -202,38 +246,7 @@ export async function teams(main) {
     route();
   };
   const names = new Map((list.people ?? []).map((p) => [p.id, p.name]));
-  // The requests that stayed in the group they first went to, over the period chosen: the numbers change in place.
-  const counts = list.teams.map((t) => h("td", { class: "small", "data-label": tx("Requests"), text: stayedText(t) }));
-  const period = periodPick(list.days, (days, e) =>
-    safely(async () => {
-      const now = new Map((await api("GET", `/teams?days=${days}`)).teams.map((t) => [t.id, t]));
-      list.teams.forEach((t, i) => now.has(t.id) && (counts[i].textContent = stayedText(now.get(t.id))));
-      period.show(days);
-      announce(tx("{0} days", days));
-    })(e),
-  );
-  const stayed = helpToggle(tx("Of the requests that first went there, how many stayed: neither the person who wrote nor an operator moved them."));
-  // Who chooses a request's group: the person who writes, or its topics.
-  const choose = (value, text, hint, more) => {
-    const input = h("input", { type: "radio", name: "choice", value, checked: list.choice === value, disabled: !write });
-    input.addEventListener("change", safely(async () => {
-      try {
-        Object.assign(list, { choice: (await api("PUT", "/team-settings", { choice: value })).choice });
-        toast(tx("Saved."));
-      } finally {
-        // Not saved: the choice in force stays marked.
-        for (const r of choice.querySelectorAll("input")) r.checked = r.value === list.choice;
-      }
-    }));
-    return check(input, text, hint, more);
-  };
-  const choice = h(
-    "fieldset",
-    { class: "tm-choice" },
-    h("legend", {}, h("h2", { text: W.choice })),
-    choose("visitor", tx("The person who writes"), W.visitor),
-    choose("auto", tx("Automatic, by topic"), W.auto, tx("The person reads who got the request and can change it with one tap until someone answers. The topics count first, then the name and what it handles.")),
-  );
+  const requests = requestCounts(list);
   const remove = async (t) => {
     const offices = list.label === "offices";
     const question = offices ? ask(tx("Delete the office «{0}»? Its requests go back to the general queue."), t.name) : ask(tx("Delete the group «{0}»? Its requests go back to the general queue."), t.name);
@@ -251,7 +264,7 @@ export async function teams(main) {
       h("td", { "data-label": tx("Status") }, statusLine(t)),
       h("td", { "data-label": tx("People"), dir: "auto", text: t.memberIds.length ? t.memberIds.map((id) => names.get(id) ?? "—").join(", ") : tx("Everyone who may reply") }),
       h("td", { "data-label": tx("Opening hours") }, t.hours ? tx("Its own hours") : tx("General hours"), t.contacts ? h("div", { class: "small muted", text: tx("Own contacts") }) : null),
-      counts[i],
+      requests.counts[i],
       write
         ? h(
             "td",
@@ -283,13 +296,13 @@ export async function teams(main) {
         // The word the whole console uses for them: one choice, beside the button instead of in a card of its own.
         h("label", { class: "tm-word", title: tx("Offices suits a public office; groups any other team.") }, h("span", { text: tx("Name in the console") }), label),
       ),
-      h("div", { class: "card" }, choice),
+      ...(list.teams.length ? [h("div", { class: "card" }, choiceBox(list, W, write))] : []),
       h(
         "div",
         { class: "card" },
         list.teams.length
           ? [
-              h("div", { class: "tm-period" }, h("span", { class: "muted small", text: tx("Requests of the last") }), period.el, stayed.button, stayed.text),
+              requests.period,
               h("table", { class: "stacked" }, headRow(W.one, tx("Status"), tx("People"), tx("Opening hours"), tx("Requests"), ...(write ? [""] : [])), h("tbody", {}, list.teams.map(item))),
             ]
           : h("p", { class: "muted", style: "margin:0", text: tx("None yet: every request is in the general queue.") }),

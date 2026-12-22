@@ -376,11 +376,33 @@ With [groups of people who answer requests](api.md) set up, every assistant offe
 | A list of group ids (up to 50) | Only these, in the organization's order; a group added later is not offered until it is listed. |
 | `[]` | None: the card has no groups, and requests go to the general queue. |
 
-The limit holds wherever a group is offered or accepted: the public settings (`handoff.teams`), the card, the group the visitor's words or the model suggest, the numbered choices of a messaging channel, and a `teamId` sent by hand to `POST /v1/conversations/{id}/handoff` or `…/handoff/contact` (409 `team_not_offered`, nothing recorded). An id that is no group of the organization is a 400 with `path: "handoff.teamIds"`, `reason: "unknown_team"` and `missing`. An update without the field keeps it. Groups are offered only while the assistant asks first (`confirm`).
+The limit holds wherever a group is offered or accepted: the public settings (`handoff.teams`), the card, the group the visitor's words or the model suggest, the numbered choices of a messaging channel, and a `teamId` sent by hand to `POST /v1/conversations/{id}/handoff` or `…/handoff/contact` (409 `team_not_offered`, nothing recorded). An id that is no group of the organization is a 400 with `path: "handoff.teamIds"`, `reason: "unknown_team"` and `missing`. An update without the field keeps it. Groups are offered only while the assistant asks first (`confirm`), or when requests find their group by themselves (below).
 
 - **An open request whose group is no longer offered** stays in that group's queue, with that group's hours, contacts and alerts, also when the visitor asks again or leaves a contact. A person can transfer a request to any group of the organization, offered or not.
 - **A chosen group that is deleted** leaves the list, saved as a new version of the assistant; its open requests go to the general queue. Restoring an older version leaves out the groups deleted since.
 - **An assistant whose chosen groups are all gone** has an empty list: it offers no group and its requests go to the general queue. It never goes back to every group by itself, which would show the ones the limit kept out.
+
+### Requests that find their group by themselves
+
+Who chooses a request's group is a setting of the organization (1.0.56, `choice` of `PUT /v1/admin/team-settings`, on the groups page of the console):
+
+| `choice` | |
+|---|---|
+| `visitor` (default, and every organization before 1.0.56) | The card lists the groups and the visitor taps one. |
+| `auto` | The request goes to the group it clearly concerns. The visitor reads which one, and changes it with one tap while nobody has taken the request. When no group clearly fits, or two do, the card with the groups asks. |
+
+**What fits clearly.** The server compares words, with no model call: accents, letter case and singular or plural do not matter, and a word never matches by how it starts. In this order: a `topic` of the group, all its words close together in one sentence of the visitor's; the group's name; at least two words of its `description` that no other group has. The message that asks for the person decides alone when it names a subject; else the visitor's last 4 messages must all point to the same group. Any word that points to a second group, a sentence that says what the request is not about, and another group named by the model make it a question. The words that ask for a person («operator», «human») are no subject. On the card that asks nothing is marked: the groups some word points to come first, the others in the organization's order. With `visitor` the same rule decides whether a group is marked as suggested (`proposedTeamId`).
+
+**What a client does.** `handoff.auto: true` in the public settings says that the setting is on.
+
+- A run's card (`handoff.proposed`) has `team` when one group fits, and `line` names it; «yes» goes there, also when the topics or the setting changed since.
+- The person button, in a conversation with messages, sends `POST /v1/conversations/{id}/handoff` with `ask: true`. When the assistant asks first, the answer is 409 with `reason: "handoff_ask"` and `details.card`, the card to show (the same fields as `handoff.proposed`): it names the group, or lists them. Nothing is recorded; «yes» sends the request again without `ask`, with the `teamId` chosen if there was a list. Before the visitor has written there is nothing to go by, and the card lists the groups at once.
+- The result, and the run's `handoff.requested`, have `team` (also named at the start of `message`) and `change`: the card with the other groups, and `label`, the words of the button that opens it. The choice is the same route with `teamId` (null: the general queue). Once a person has taken the request or moved it, a choice changes nothing, and the answer says where the request is.
+- A client that knows none of this, such as an older widget, shows the list in `handoff.teams` as before, and the visitor's choice holds.
+
+**What stays as it is.** The assistant's limit (`teamIds`) holds first: a group outside it is never assigned and never accepted. An assistant that does not ask first (`confirm` off) sends a request that clearly fits straight to its group, and any other to the general queue. A group nobody of which can answer now is treated as one the visitor chose: outside its hours in `contact` mode nothing is recorded, and the visitor reads who the request is for, when that group is back and its contacts, with the button to choose another one. Every request is in the Inbox for everyone, as before. The messaging channels do the same: the card or the message names the group, and «change» sends the other groups as numbered choices.
+
+**What is kept.** `GET /v1/admin/conversations/{id}/teams` has the proposal, the assignment with the topic that showed it, the visitor's change and every later transfer; `GET /v1/admin/teams` counts, for each group, the requests that first went to it and how many of them stayed.
 
 ### While nobody from the team can answer
 

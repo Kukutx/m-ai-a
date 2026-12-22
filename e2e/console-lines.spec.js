@@ -182,3 +182,52 @@ test("an address without a page shows the first page as its own address does: ma
     await expect(page.locator("section.page:not(.pending)").getByRole("button", { name: "90 days", pressed: true })).toBeVisible();
   }
 });
+
+test("no page shows code: a function, an object or a missing value written as text", async ({ page, request }) => {
+  const undo = await fill(request);
+  try {
+    // A question without an answer and a rated one, whatever the other specs left: their rows have actions of their own.
+    await page.route(/\/v1\/admin\/insights\?/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const at = new Date().toISOString();
+      const question = { question: "Where is the office?", count: 2, lastAt: at };
+      await route.fulfill({ response, json: { ...json, knowledgeGaps: [question, ...(json.knowledgeGaps ?? [])], topQuestions: [question, ...(json.topQuestions ?? [])] } });
+    });
+    await signIn(page);
+    const found = [];
+    for (const view of ["overview", "insights", "hours", "actions", "playbooks", "mcp", "channels", "evals", "settings", ...VIEWS]) {
+      await openPage(page, view);
+      const text = await page.locator("section.page:not(.pending)").evaluate((el) =>
+        [...el.querySelectorAll("*")]
+          .filter((x) => !x.matches("pre,code,textarea,pre *,code *") && x.checkVisibility())
+          .flatMap((x) => [...x.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent.trim()).concat(x.getAttribute("aria-label") ?? "", x.title ?? ""))
+          .filter((t) => /=>|\[object |\bundefined\b|\bnull(null)*\b|\bNaN\b/.test(t)),
+      );
+      found.push(...text.map((t) => `${view}: ${t}`));
+    }
+    await openPage(page, "insights");
+    await expect(page.locator("section.page:not(.pending)").getByRole("button", { name: /Add to a test set/ }).first()).toBeAttached();
+    expect(found).toEqual([]);
+  } finally {
+    await undo();
+  }
+});
+
+test("every form of Settings saves from the same place: at the end of its card, and reads «No changes» until something changes", async ({ page }) => {
+  await signIn(page);
+  await openPage(page, "settings");
+  const forms = await page.locator("section.page:not(.pending) .card form:visible").evaluateAll((all) =>
+    all
+      .filter((form) => form.querySelector("button[type=submit]") && !form.matches(":has([name=subjectId])"))
+      .map((form) => {
+        const card = form.closest(".card").getBoundingClientRect();
+        const button = form.querySelector("button[type=submit]");
+        const box = button.getBoundingClientRect();
+        return { title: form.closest(".card").querySelector("h2")?.textContent, text: button.textContent, bar: !!button.closest(".save-bar"), end: Math.round(card.right - box.right) };
+      }),
+  );
+  expect(forms.length).toBeGreaterThan(3);
+  expect(forms.filter((f) => !f.bar || f.text !== "No changes")).toEqual([]);
+  expect(Math.max(...forms.map((f) => f.end)) - Math.min(...forms.map((f) => f.end))).toBeLessThanOrEqual(2);
+});

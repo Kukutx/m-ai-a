@@ -130,7 +130,7 @@ export async function mcpServers(main) {
     // The other way round, rarely needed: this server's knowledge in other AI tools. Below, folded.
     h(
       "details",
-      { class: "fold box" },
+      { class: "card fold" },
       h("summary", {}, h("h2", { text: tx("Use this knowledge from other AI tools") })),
       helpLine(tx("Create a key for AI tools in Settings, then add this to your tool:"), tx("Streamable HTTP, protocol versions 2025-03-26 to 2026-07-28. Tools: search_knowledge, ask, get_document, list_sources. The key reads only the knowledge of its access groups."), "muted"),
       h("pre", { text: JSON.stringify({ mcpServers: { [brandSlug()]: { type: "http", url: endpoint, headers: { Authorization: "Bearer ga_mcp_…" } } } }, null, 2) }),

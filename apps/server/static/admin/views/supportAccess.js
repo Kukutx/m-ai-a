@@ -1,6 +1,7 @@
 // ------------------------------------------------------------------ settings: what the provider can see and when
 import { plural, tx } from "../lib/i18n.js";
-import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
+import { api, ask, busySubmit, confirmAction, errorNotice, field, fmtDate, formActions, guardUnsaved, h, headRow, helpLine, modal, notice, platformRoleName, present } from "../lib/ui.js";
+import { saveBar } from "../lib/form.js";
 import { me } from "../lib/auth.js";
 
 /** What each scope lets the provider's operator do, as the approval names it. */
@@ -180,6 +181,8 @@ function policyForm(v, reload) {
           try {
             if (mode.value === "off" && v.active.length + v.pending.length && !(await confirmAction(tx("Turn support access off? Requests waiting and access in progress end now."), tx("Turn off")))) return;
             await api("PATCH", "/support", { mode: mode.value, ...(mode.value === "standing_configuration" ? { standingMonths: Number(months.value) } : {}) });
+            saved();
+            bar.saved();
             await reload();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
@@ -194,9 +197,10 @@ function policyForm(v, reload) {
     ),
     monthsField,
     until,
-    msg,
-    decide ? h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })) : null,
   );
+  const bar = decide ? saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }) : null;
+  if (bar) form.append(bar.el);
+  const saved = guardUnsaved(form);
   return form;
 }
 

@@ -31,6 +31,16 @@ describe("the set of requests", () => {
     expect(results.filter((r) => r.got && r.got === r.want).length).toBeGreaterThanOrEqual(right);
   });
 
+  it.each([
+    ["C'è posto in una residenza per anziani? Vorrei parlare con qualcuno", OFFICES, "sociali"],
+    ["Posso pagare a rate? Vorrei parlare con qualcuno", UTILITY, "bollette"],
+  ])("asked, nothing marked: %s", (text, groups, right) => {
+    const request = [...ITALIAN, ...UTILITY_REQUESTS].find((r) => r.said.at(-1) === text)!;
+    expect(request.team).toBe(right);
+    // The card marks `team` alone (cardAmong): without one, nothing.
+    expect(outcome(groups, request)).toMatchObject({ team: null, by: null, topic: null });
+  });
+
   it("where one fits and the visitor is asked all the same, the card lists it first or second", () => {
     const asked = ([[OFFICES, ITALIAN], [UTILITY, UTILITY_REQUESTS], [DEPARTMENTS, ENGLISH], [SCHOOL, SCHOOL_REQUESTS]] as const).flatMap(([groups, requests]) =>
       requests.filter((r) => r.team && !outcome(groups, r).team).map((r) => outcome(groups, r).likely.indexOf(r.team!)));
@@ -57,16 +67,16 @@ describe("what makes a group fit", () => {
     expect(fit(teams, "Passami i tributi")).toMatchObject({ team: "t", by: "name" });
     expect(fit(teams, "Tasse comunali: vorrei una persona")).toMatchObject({ team: "t", by: "words" });
     // One word of a sentence alone is a hint, not a fit.
-    expect(fit(teams, "Vorrei un operatore per i certificati")).toMatchObject({ team: null, suggested: "a" });
+    expect(fit(teams, "Vorrei un operatore per i certificati")).toMatchObject({ team: null, likely: ["a"] });
   });
 
   it("two groups that fit equally, or a word of another one beside a topic, is a question", () => {
-    expect(fit(teams, "Per la carta d'identità e per la TARI")).toMatchObject({ team: null, suggested: null, likely: ["a", "t"] });
+    expect(fit(teams, "Per la carta d'identità e per la TARI")).toMatchObject({ team: null, likely: ["a", "t"] });
     // A word of a longer topic is a hint: that group is listed first, not marked.
-    expect(fit([...teams, g("c", ["separazione e divorzio"])], "Vorrei il divorzio, un operatore")).toMatchObject({ team: null, suggested: null, likely: ["c"] });
+    expect(fit([...teams, g("c", ["separazione e divorzio"])], "Vorrei il divorzio, un operatore")).toMatchObject({ team: null, likely: ["c"] });
     expect(fit(teams, "La TARI con il cambio di residenza")).toMatchObject({ team: null });
     // The same topic on two groups shows neither.
-    expect(fit([g("x", ["rimborsi"]), g("y", ["rimborsi"])], "Vorrei un rimborso")).toMatchObject({ team: null, suggested: null });
+    expect(fit([g("x", ["rimborsi"]), g("y", ["rimborsi"])], "Vorrei un rimborso")).toMatchObject({ team: null, likely: ["x", "y"] });
     // The longer topic holds the shorter one of another group.
     expect(fit([g("x", ["residenza"]), g("y", ["residenza per anziani"])], "Una residenza per anziani")).toMatchObject({ team: "y" });
   });
@@ -74,10 +84,10 @@ describe("what makes a group fit", () => {
   it("the latest message decides when it names a subject; what was said before counts when it all points to one group", () => {
     expect(fit(teams, "Quanto costa la TARI?", "Un operatore per la carta d'identità")).toMatchObject({ team: "a" });
     expect(fit(teams, "Quanto costa la TARI?", "Vorrei parlare con una persona")).toMatchObject({ team: "t" });
-    // Two subjects before, none now: a question, with the latest one marked.
-    expect(fit(teams, "Quanto costa la TARI?", "E la carta d'identità?", "Vorrei parlare con una persona")).toMatchObject({ team: null, suggested: "a" });
+    // Two subjects before, none now: a question, with the latest one first.
+    expect(fit(teams, "Quanto costa la TARI?", "E la carta d'identità?", "Vorrei parlare con una persona")).toMatchObject({ team: null, likely: ["a", "t"] });
     // The words that ask for a person are no subject.
-    expect(fit([g("hr", [], "", "Human resources"), g("b", ["billing"])], "I want to talk to a human")).toMatchObject({ team: null, suggested: null });
+    expect(fit([g("hr", [], "", "Human resources"), g("b", ["billing"])], "I want to talk to a human")).toMatchObject({ team: null, likely: [] });
   });
 
   it("what the request is not about shows no group", () => {
@@ -86,11 +96,13 @@ describe("what makes a group fit", () => {
     expect(fit(teams, "Non ho ricevuto la carta d'identità, un operatore")).toMatchObject({ team: "a" });
   });
 
-  it("the assistant's own choice counts only where no word points to another group, and only for a group it was given", () => {
-    const said = { now: ["Vorrei una persona"], before: ["Mia nonna non riesce a camminare"] };
-    expect(fitTeam(teams, said, "a")).toMatchObject({ team: "a", by: "assistant" });
-    expect(fitTeam(teams, said, "elsewhere")).toMatchObject({ team: null, suggested: null });
-    expect(fitTeam(teams, { now: ["Vorrei una persona"], before: ["Quanto costa la TARI?"] }, "a")).toMatchObject({ team: null, suggested: "a" });
+  it("the assistant's own choice never decides alone: another one than the words show is a question, with it first", () => {
+    const vague = { now: ["Vorrei una persona"], before: ["Mia nonna non riesce a camminare"] };
+    expect(fitTeam(teams, vague, "a")).toMatchObject({ team: null, likely: ["a"] });
+    expect(fitTeam(teams, vague, "elsewhere")).toMatchObject({ team: null, likely: [] });
+    const clear = { now: ["Vorrei una persona per la TARI"], before: [] };
+    expect(fitTeam(teams, clear, "t")).toMatchObject({ team: "t", by: "topic", likely: [] });
+    expect(fitTeam(teams, clear, "a")).toMatchObject({ team: null, likely: ["a", "t"] });
   });
 });
 

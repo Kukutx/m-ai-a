@@ -1280,7 +1280,7 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 
 /* Groups of people who answer (views/teams.js), besides inbox.css .rp- and .tm-. Who chooses a request's group: the two
    answers side by side where they fit. */
-.tm-choice{all:unset;display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:4px 24px}
+.tm-choice{all:unset;display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(22rem,40%)),1fr));gap:4px 24px}
 .tm-choice>legend{grid-column:1/-1;padding:0}
 .tm-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
 .tm-period .help-text{flex-basis:100%}
