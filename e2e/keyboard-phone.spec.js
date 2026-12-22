@@ -287,6 +287,8 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
         await expect(block).toBeHidden();
         const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
         if (!(await card.isVisible())) await person.click();
+        // The card takes the focus a frame after it is drawn: an Enter before that would go to it, not to the button.
+        await expect(card).toBeFocused();
         await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
         const cancel = panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" });
         await expect(cancel).toBeVisible();
@@ -311,6 +313,68 @@ test.describe("a landscape phone with its keyboard open, at 200 % text, with eve
           expect(r.h, `cancel at ${visible}px`).toBeGreaterThanOrEqual(Math.min(r.full, 24));
           if (visible === 240) expect(await panel.locator(".ga-banner-slot").evaluate((el) => el.getBoundingClientRect().height), "the error at 240px").toBeGreaterThanOrEqual(24);
         }
+      } finally {
+        await w.remove();
+      }
+    });
+  }
+});
+
+test.describe("a landscape phone with its keyboard open, at 200 % text (1.0.56)", () => {
+  for (const preset of ["default", "institutional"]) {
+    test(`${preset}: the person card shows its question at 200 px; the line of a request left is read and its cancel button pressed at 170 px`, async ({ page, request }) => {
+      test.setTimeout(120_000);
+      const w = await handoffWidget(request, {}, { theme: { preset, subtitle: "Assistente virtuale" } });
+      try {
+        await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 13 } });
+        await page.addInitScript(fakeViewport);
+        await page.addInitScript(reachable);
+        await page.setViewportSize({ width: 844, height: 390 });
+        const { panel, person } = await openChat(page, w.widget.id);
+        const keyboard = async (visible) => {
+          await page.evaluate(([v]) => window.__keyboard(v, 0), [visible]);
+          await expect.poll(() => panel.evaluate((p) => Math.round(p.getBoundingClientRect().height))).toBe(visible);
+        };
+        /** In view from its top to its bottom, not a part of it, and what a tap at its middle hits. */
+        const whole = async (el, at) => {
+          await expect.poll(async () => {
+            const r = await el.evaluate((x) => window.__reach(x));
+            return r.ok && r.h >= r.full - 1 ? "whole" : JSON.stringify(r);
+          }, at).toBe("whole");
+        };
+        await keyboard(200);
+        await person.click();
+        const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
+        await expect(card).toBeFocused();
+        await whole(card.locator(".ga-propose-q"), "the card's question at 200px");
+
+        await card.getByRole("button", { name: "Sì, parlare con un operatore" }).press("Enter");
+        const cancel = panel.locator(".ga-wait").getByRole("button", { name: "Annulla la richiesta" });
+        await expect(cancel).toBeVisible();
+        for (const visible of [240, 200, 170]) {
+          await keyboard(visible);
+          await whole(panel.locator(".ga-title h2"), `the name at ${visible}px`);
+          await whole(panel.locator(".ga-wait-text"), `the waiting line at ${visible}px`);
+          await whole(cancel, `the cancel button at ${visible}px`);
+          for (const sel of [".ga-input", ".ga-send"]) await whole(panel.locator(sel), `${sel} at ${visible}px`);
+          // Scrolled back, with more below: the button to the newest content is there while it has room, never under the
+          // header (behind Close, which stays what a tap hits).
+          const below = await panel.locator(".ga-body").evaluate((b) => {
+            b.style.scrollBehavior = "auto";
+            b.scrollTop = 0;
+            return b.scrollHeight - b.clientHeight;
+          });
+          expect(below).toBeGreaterThan(80);
+          await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+          const toLatest = panel.locator(".ga-to-latest");
+          if (visible === 240) await expect(toLatest).toBeVisible();
+          const under = await toLatest.evaluate((b) => !b.hidden && b.closest(".ga-panel").querySelector(".ga-header").getBoundingClientRect().bottom - b.getBoundingClientRect().top);
+          expect(under === false || under <= 0, `the button to the newest content at ${visible}px: ${under}px under the header`).toBe(true);
+          await whole(panel.locator(".ga-header").getByRole("button", { name: "Chiudi la chat" }), `Close at ${visible}px`);
+        }
+        await cancel.click();
+        await expect(panel.locator(".ga-wait")).toBeHidden();
+        await expect(panel.getByRole("log").getByText("Richiesta annullata.")).toBeVisible();
       } finally {
         await w.remove();
       }

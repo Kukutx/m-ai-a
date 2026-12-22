@@ -568,6 +568,63 @@ test("the sign-in ending while a reply is being written does not cut into it: «
   await expect(again).toBeVisible();
 });
 
+test("a sign-in that ends while a form is filled in is said at the first pause, though nothing on the page asks the server again", async ({ page }) => {
+  test.setTimeout(120_000);
+  allowConsoleError(page, /status of 401/);
+  await prepare(page);
+  const id = await signInAs(page, "admin");
+  await page.goto("/admin/#/settings");
+  const budget = page.locator('section.page:not(.pending) input[name="dailyTokenBudget"]');
+  await budget.fill("");
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  let refused = 0;
+  page.on("response", (r) => r.status() === 401 && refused++);
+  let text = "";
+  const types = async (more) => {
+    text += more;
+    await budget.pressSequentially(more, { delay: 130 });
+  };
+  await types("12");
+  // The waiting list is looked at every minute or so, and when the tab is looked at: refused while they type.
+  await Promise.all([
+    types("3456"),
+    withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`).then(() => page.evaluate(() => window.dispatchEvent(new Event("focus")))),
+  ]);
+  for (let i = 0; !refused && i < 40; i++) await types("7");
+  expect(refused).toBeGreaterThan(0);
+  await types("89012345");
+  await expect(again).toHaveCount(0);
+  await expect(budget).toHaveValue(text);
+  await expect(again).toBeVisible({ timeout: 10_000 });
+  await expect(budget).toHaveValue(text);
+  // Closed, it stays closed.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
+  await page.waitForTimeout(4000);
+  await expect(again).toHaveCount(0);
+});
+
+test("an export asked for once the sign-in has ended asks to sign in again", async ({ page }) => {
+  allowConsoleError(page, /status of 401/);
+  await prepare(page);
+  const id = await signInAs(page, "admin");
+  await page.goto("/admin/#/conversations");
+  const formats = page.getByRole("group", { name: "Export the last 30 days:" });
+  await expect(formats).toBeVisible();
+  await withTestDatabase((sql) => sql`DELETE FROM console_sessions WHERE user_id = ${id}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const again = page.getByRole("dialog", { name: "Sign in again" });
+  for (const format of ["CSV", "NDJSON"]) {
+    await expect(again).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog.sign-in-again")).toHaveCount(0);
+    await formats.getByRole("button", { name: format, exact: true }).click();
+  }
+  await expect(again).toBeVisible();
+  // Said once: no «Something went wrong» beside it.
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
 test("a click on a notification leaves a reply to that very request alone; with the sign-in ended, it opens its request once signed in again", async ({ page, context, request, baseURL }) => {
   test.setTimeout(150_000);
   allowConsoleError(page, /status of 401/);
