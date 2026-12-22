@@ -722,8 +722,10 @@ test.describe("Insights in the new console", () => {
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
       const gap = card(page, "Knowledge gaps").getByRole("listitem").filter({ hasText: question });
       await expect(gap).toContainText("3×");
-      // Each row's button says which question it adds.
-      const toSuite = gap.getByRole("button", { name: `Add to a test set: ${question}`, exact: true });
+      // Each row's menu says which question it is about.
+      const more = gap.getByRole("button", { name: `More actions for ${question}`, exact: true });
+      const toSuite = page.getByRole("menu").getByRole("menuitem", { name: "Add to a test set" });
+      await more.click();
       await toSuite.click();
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
@@ -736,12 +738,12 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
       await suiteDialog.getByRole("button", { name: "Add" }).click();
       await expect(suiteDialog).toBeHidden();
-      // The row says it is added, on the same button, which keeps the focus and adds nothing more.
-      const addedToSuite = gap.getByRole("button", { name: `Added to a test set: ${question}`, exact: true });
-      await expect(addedToSuite).toBeFocused();
-      await expect(addedToSuite).toHaveAttribute("aria-disabled", "true");
-      // Playwright waits for an aria-disabled button to be enabled: the click is forced to show it does nothing.
-      await addedToSuite.click({ force: true });
+      // The row says it is added; the focus is back on its menu, where it can be added no more.
+      await expect(gap.getByText("Added to a test set")).toBeVisible();
+      await expect(more).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(toSuite).toHaveAttribute("aria-disabled", "true");
+      await page.keyboard.press("Escape");
       await expect(suiteDialog).toHaveCount(0);
       const { items: cases } = await (await request.get(`/v1/admin/evals/${suite.id}/cases`, { headers: admin() })).json();
       expect(cases.map((x) => ({ question: x.question, mustInclude: x.mustInclude }))).toEqual([{ question, mustInclude: ["Sunday", "opening hours"] }]);
@@ -809,7 +811,7 @@ test.describe("Insights in the new console", () => {
       await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
 
       const stops = await keyboardWalk(page);
-      for (const name of ["Period", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Period", "Write the answer: ", "More actions for ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
@@ -1130,7 +1132,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
     await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
     const gaps = card(page, "Knowledge gaps");
-    await gaps.getByRole("button", { name: /^Add to a test set/ }).click();
+    await gaps.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("menuitem", { name: "Add to a test set" }).click();
     await (await refused("Add to a test set", "Add")).getByRole("button", { name: "Cancel" }).click();
     await gaps.getByRole("button", { name: /^Write the answer/ }).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");

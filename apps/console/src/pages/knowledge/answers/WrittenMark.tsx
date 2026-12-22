@@ -6,11 +6,10 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AnswerWritten, KnowledgeSource, VerifiedAnswer } from "@m-ai-a/protocol";
-import { Button } from "@m-ai-a/ui/components/button";
-import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check } from "lucide-react";
+import { Check, Eye } from "lucide-react";
 import { api } from "../../../session/api";
 import { useQueryKey, useSession } from "../../../session/session";
 import { errorWords } from "../../../shell/ErrorNotice";
@@ -28,7 +27,7 @@ export function WrittenMark({ children, className }: { children: React.ReactNode
 
 /**
  * «See the answer»: the answers of its source, opened on that one. Deleted meanwhile, or in that window, it says so in
- * place of the link. `question`: names the link among others alike. `className`: its text, as the mark beside it.
+ * its place. `question`: names it among others alike. `className`: that text, as the mark beside it.
  */
 export function SeeAnswer({ written, question, className = "text-sm" }: { written: AnswerWritten; question: string; className?: string }) {
   const { t, lang } = useI18n();
@@ -55,10 +54,7 @@ export function SeeAnswer({ written, question, className = "text-sm" }: { writte
           {t("This answer was deleted meanwhile.")}
         </span>
       ) : (
-        <Button ref={link} type="button" variant="link" size="inline" wrap className={cn("max-w-full", className)} aria-busy={find.isPending} aria-label={actionName(t("See the answer"), question)} onClick={() => find.isPending || find.mutate()}>
-          {find.isPending ? <Spinner aria-hidden="true" /> : null}
-          {t("See the answer")}
-        </Button>
+        <RowAction ref={link} icon={Eye} name={t("See the answer")} aria-label={actionName(t("See the answer"), question)} busy={find.isPending} onClick={() => find.isPending || find.mutate()} />
       )}
       {find.isError ? (
         <span role="alert" className="text-sm text-destructive">

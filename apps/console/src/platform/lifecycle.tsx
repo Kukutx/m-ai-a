@@ -17,6 +17,7 @@ import { Field, FieldDescription } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { RowAction } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
@@ -409,7 +410,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
   const [open, setOpen] = React.useState(false);
   const ceiling = c.dailyTokenCeiling;
   return (
-    <span className="flex flex-col items-start gap-2">
+    <span className="flex items-start gap-1">
       {ceiling ? (
         <span className="flex flex-col gap-1">
           <span>{t("{0} tokens a day", formats(lang).num(ceiling))}</span>
@@ -419,10 +420,7 @@ export function CeilingValue({ customer: c, used }: { customer: Customer; used: 
         <span>{t("None: each site's own daily budget applies")}</span>
       )}
       {can("platform:limits.write") ? (
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          <Pencil aria-hidden="true" />
-          {t("Change")}
-        </Button>
+        <RowAction icon={Pencil} name={t("Change")} className="-my-2" onClick={() => setOpen(true)} />
       ) : null}
       {open ? <CeilingDialog customer={c} onClose={() => setOpen(false)} /> : null}
     </span>
@@ -541,7 +539,7 @@ export function Recoveries({ customer: c }: { customer: Customer }) {
                       {t("Approve")}
                     </Button>
                   ) : null}
-                  <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
+                  <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(r)}>
                     {t("Cancel the recovery")}
                   </Button>
                 </div>

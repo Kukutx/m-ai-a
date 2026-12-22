@@ -81,7 +81,7 @@ export function AnswerDetails({ trace: tr, onClose }: { trace: RunTrace; onClose
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent size="reader" className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t("Answer details")}</DialogTitle>
           <DialogDescription>{dateTime(lang, tr.createdAt)}</DialogDescription>

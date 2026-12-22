@@ -23,10 +23,11 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
+import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertTriangle, Download, Plus, Search, Upload } from "lucide-react";
+import { AlertTriangle, Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
 import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
@@ -34,7 +35,6 @@ import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
-import { DELETE_WORD } from "../../../shell/IconTip";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
@@ -284,9 +284,10 @@ function AnswerList({
           {shown.map((a) => {
             const [main = "", ...more] = a.question.split("\n");
             return (
-              <li key={a.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
+              // On a phone the actions stand beside the question alone, and the answer has the whole width under them.
+              <li key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3 py-3">
+                <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:gap-1">
+                  <div className="flex flex-wrap items-center gap-2 self-center sm:self-auto">
                     {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
                     <span className="line-clamp-2 min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
                       {main}
@@ -294,26 +295,22 @@ function AnswerList({
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}
                   </div>
                   {more.length ? (
-                    <span className="text-sm wrap-anywhere text-muted-foreground" dir="auto">
+                    <span className="col-span-full text-sm wrap-anywhere text-muted-foreground" dir="auto">
                       {t("Also asked as: {0}", more.join(" · "))}
                     </span>
                   ) : null}
-                  <span className="line-clamp-2 text-sm wrap-anywhere" dir="auto">
+                  <span className="col-span-full line-clamp-2 text-sm wrap-anywhere" dir="auto">
                     {a.answer}
                   </span>
-                  <span className="text-sm text-muted-foreground">
+                  <span className="col-span-full text-sm text-muted-foreground">
                     {a.updatedBy ? t("Updated {0} by {1}", dateTime(lang, a.updatedAt), a.updatedBy) : t("Updated {0}", dateTime(lang, a.updatedAt))}
                   </span>
                 </div>
                 {write ? (
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button variant="outline" size="sm" data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)}>
-                      {t("Edit")}
-                    </Button>
-                    <Button variant="outline" size="sm" aria-label={t("Delete the answer to {0}", main)} className={DELETE_WORD} onClick={() => setDeleting(a)}>
-                      {t("Delete")}
-                    </Button>
-                  </div>
+                  <RowActions className="col-start-2 row-start-1">
+                    <RowAction icon={Pencil} name={t("Edit")} data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)} />
+                    <RowAction icon={Trash2} name={t("Delete")} danger aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)} />
+                  </RowActions>
                 ) : null}
               </li>
             );

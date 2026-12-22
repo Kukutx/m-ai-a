@@ -18,20 +18,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai
 import { ProgressRing } from "@m-ai-a/ui/components/chart";
 import { FieldHelp } from "@m-ai-a/ui/components/field";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
+import { RowAction, RowActions, RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, ChevronRight, FlaskConical, type LucideIcon, MessageSquarePlus } from "lucide-react";
+import { ChevronRight, FlaskConical, MessageSquarePlus, Pencil } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
-import { IconTip, TOUCH_ICON, useNarrow } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sites";
-import { actionName, dateTime, isOne, maskedText } from "../../words";
+import { actionName, dateTime, isOne, maskedText, shortQuestion } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
 import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
@@ -305,7 +305,7 @@ function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?:
   const { lang } = useI18n();
   return (
     <div className={cn("flex min-w-0 flex-col gap-0.5", className)}>
-      <p dir="auto" className="line-clamp-3 wrap-anywhere" title={text.slice(0, 1000)}>
+      <p dir="auto" className="line-clamp-3 w-full wrap-anywhere" title={text.slice(0, 1000)}>
         {text}
       </p>
       {at ? <p className="text-sm text-muted-foreground">{dateTime(lang, at)}</p> : null}
@@ -313,8 +313,8 @@ function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?:
   );
 }
 
-/** What can be done with a question, under it until the list is wide enough to leave the question most of the row. */
-const UNDER = "basis-full @3xl/list:basis-auto";
+/** A question with actions has the line to itself where the list is narrow, and its date, its count and its actions share the next one; wider, all on one line. */
+const ASKED = "contents @lg/list:flex @lg/list:flex-1 @lg/list:basis-40";
 
 /**
  * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
@@ -333,13 +333,13 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
       <div id={id} hidden={!open} className="w-full">
         <ul className="flex flex-col divide-y">
           {gaps.map((q, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
-              <Asked text={maskedText(t, q.question)} />
+            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+              <Asked text={maskedText(t, q.question)} className={ASKED} />
               <Times count={q.count} f={f} />
-              <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${UNDER}`}>
-                <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+              <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+              <RowActions className="ms-auto empty:hidden">
                 <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} />
-              </div>
+              </RowActions>
             </li>
           ))}
         </ul>
@@ -354,44 +354,6 @@ type Open =
   /** A verified answer for a gap (the question only) or a rated answer (with the reply as a starting point). */
   | { kind: "verify"; row: string; question: string; answer: string; origin: VerifiedAnswerInput["origin"]; assistantId?: string | null; askedIn?: readonly string[] }
   | null;
-
-/**
- * A row's action on a visitor's question: the button, named with its question; once done (the question added, its
- * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: an action beside
- * something else of its row (the main one, the bar and the count): on a narrow screen (a phone) only the icon, with its
- * words on hover and focus.
- */
-function AddButton({ label, done, question, onClick, className, icon: Icon }: { label: string; done: string | null; question: string; onClick: () => void; className?: string; icon?: LucideIcon }) {
-  const narrow = useNarrow();
-  if (Icon && narrow) {
-    const words = done ?? label;
-    return (
-      <IconTip name={words}>
-        <Button
-          type="button"
-          variant={done ? "ghost" : "outline"}
-          size="icon-sm"
-          aria-label={actionName(words, question)}
-          aria-disabled={done ? "true" : undefined}
-          onClick={done ? undefined : onClick}
-          className={cn("size-7", TOUCH_ICON, className)}
-        >
-          {done ? <Check aria-hidden="true" /> : <Icon aria-hidden="true" />}
-        </Button>
-      </IconTip>
-    );
-  }
-  return done ? (
-    <Button type="button" variant="ghost" size="sm" wrap aria-disabled="true" aria-label={actionName(done, question)} className={cn("max-w-full", className)}>
-      <Check aria-hidden="true" />
-      {done}
-    </Button>
-  ) : (
-    <Button type="button" variant="outline" size="sm" wrap aria-label={actionName(label, question)} onClick={onClick} className={cn("max-w-full", className)}>
-      {label}
-    </Button>
-  );
-}
 
 /**
  * The lists under the figures: those that quote what visitors wrote (or why they are not shown), with what can be done
@@ -414,7 +376,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const answered = ins.knowledgeGaps.filter((q) => q.answer);
   const unlisted = Math.max(0, (ins.knowledgeGapsOpen ?? 0) - gaps.length);
   const still = unlisted ? t("Gaps still open, asked less often: {0}.", f.num(unlisted)) : null;
-  const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
+  const row = "flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0";
   const said = (row: string) => done.get(row)?.words ?? null;
   const mark = (row: string, words: string, written?: AnswerWritten) => setDone((was) => new Map(was).set(row, { words, ...(written ? { written } : {}) }));
   const see = (written: AnswerWritten | undefined, question: string) => (written ? <SeeAnswer written={written} question={question} /> : null);
@@ -441,34 +403,36 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           {gaps.map((q, i) => {
             // A copy of a visitor's words: shown masked as on screen, and masked again by the server when saved.
             const text = maskedText(t, q.question);
+            const [written, tested] = [said(`gap:${text}`), said(`suite:${text}`)];
+            const write = () => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] });
+            const test = () => setOpen({ kind: "suite", question: text });
             return (
               <li key={i} className={row}>
-                <Asked text={text} at={q.lastAskedAt} />
+                <Asked text={text} at={q.lastAskedAt} className={ASKED} />
                 <Times count={q.count} f={f} />
-                {/* One group, so the actions wrap together and a saved one does not move the question; an icon on a second
-                    line is as clear of the first, for a finger, as beside it. */}
                 {corrects || config ? (
-                  <div className={`flex flex-wrap items-center gap-x-2 gap-y-3 ${UNDER}`}>
+                  <RowActions className="ms-auto">
                     {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
                     {corrects ? (
-                      <AddButton
-                        label={t("Write the answer")}
-                        done={said(`gap:${text}`)}
-                        question={text}
-                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] })}
-                      />
+                      <RowAction icon={Pencil} name={t("Write the answer")} done={written} aria-label={actionName(written ?? t("Write the answer"), text)} onClick={write} />
                     ) : null}
                     {see(done.get(`gap:${text}`)?.written, text)}
-                    {config ? (
-                      <AddButton
-                        label={t("Add to a test set")}
-                        done={said(`suite:${text}`)}
-                        question={text}
-                        icon={corrects ? FlaskConical : undefined}
-                        onClick={() => setOpen({ kind: "suite", question: text })}
-                      />
+                    {config && !corrects ? (
+                      <RowAction icon={FlaskConical} name={t("Add to a test set")} done={tested} aria-label={actionName(tested ?? t("Add to a test set"), text)} onClick={test} />
                     ) : null}
-                  </div>
+                    {config && corrects ? (
+                      <>
+                        {tested ? <WrittenMark className="text-xs">{tested}</WrittenMark> : null}
+                        <RowMenu
+                          label={t("More actions for {0}", shortQuestion(text))}
+                          actions={[
+                            { id: "write", icon: Pencil, name: t("Write the answer"), disabled: Boolean(written), onSelect: write },
+                            { id: "test", icon: FlaskConical, name: t("Add to a test set"), disabled: Boolean(tested), onSelect: test },
+                          ]}
+                        />
+                      </>
+                    ) : null}
+                  </RowActions>
                 ) : null}
               </li>
             );
@@ -478,43 +442,45 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
           {ins.downvoted.map((d) => {
             const asked = d.question ? maskedText(t, d.question) : null;
             return (
-              <li key={d.messageId} className="flex flex-col items-start gap-1 py-3 first:pt-0 last:pb-0">
-                <p dir="auto" className="line-clamp-2 font-medium wrap-anywhere" title={asked?.slice(0, 1000)}>
-                  {asked ?? t("(question not found)")}
-                </p>
-                <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
-                  {maskedText(t, d.answer)}
-                </p>
-                {d.comment ? (
-                  <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
-                    “{d.comment}”
+              <li key={d.messageId} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+                <div className="flex min-w-0 flex-1 basis-56 flex-col items-start gap-1">
+                  <p dir="auto" className="line-clamp-2 font-medium wrap-anywhere" title={asked?.slice(0, 1000)}>
+                    {asked ?? t("(question not found)")}
                   </p>
-                ) : null}
-                <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
-                {/* Corrected since: said to everyone. Else the reply without its citation marks as the starting point,
-                    as in the classic console. */}
-                {d.corrected || (asked && corrects) ? (
-                  <div className="mt-1 flex max-w-full flex-wrap items-center gap-2">
-                    {d.corrected ? (
-                      <WrittenMark>{t("Corrected on {0}", dateTime(lang, d.corrected.at))}</WrittenMark>
-                    ) : asked ? (
-                      <AddButton
-                        label={t("Correct this answer")}
-                        done={said(`rated:${d.messageId}`)}
-                        question={asked}
-                        onClick={() =>
-                          setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
-                        }
-                      />
-                    ) : null}
-                    {see(d.corrected ?? done.get(`rated:${d.messageId}`)?.written, asked ?? "")}
+                  <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
+                    {maskedText(t, d.answer)}
+                  </p>
+                  {d.comment ? (
+                    <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere" title={d.comment.slice(0, 1000)}>
+                      «{d.comment}»
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
+                    {/* Corrected since: said to everyone. */}
+                    {d.corrected ? <WrittenMark>{t("Corrected on {0}", dateTime(lang, d.corrected.at))}</WrittenMark> : null}
                   </div>
-                ) : null}
+                </div>
+                <RowActions className="ms-auto empty:hidden">
+                  {/* From the reply without its citation marks, as in the classic console. */}
+                  {asked && corrects && !d.corrected ? (
+                    <RowAction
+                      icon={Pencil}
+                      name={t("Correct this answer")}
+                      done={said(`rated:${d.messageId}`)}
+                      aria-label={actionName(said(`rated:${d.messageId}`) ?? t("Correct this answer"), asked)}
+                      onClick={() =>
+                        setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
+                      }
+                    />
+                  ) : null}
+                  {see(d.corrected ?? done.get(`rated:${d.messageId}`)?.written, asked ?? "")}
+                </RowActions>
               </li>
             );
           })}
         </ListCard>,
-        <ListCard key="top" title={t("Top questions")} empty={t("No questions yet.")} rows={cn(BARS.questions.list, config && BARS.questions.action)}>
+        <ListCard key="top" title={t("Top questions")} hint={config ? t("A question added to the suggested ones shows on the chat's start screen.") : undefined} empty={t("No questions yet.")} rows={cn(BARS.questions.list, config && BARS.questions.action)}>
           {ins.topQuestions.map((q, i) => {
             const text = maskedText(t, q.question);
             return (
@@ -524,7 +490,13 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
-                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`)} question={text} icon={MessageSquarePlus} onClick={() => setOpen({ kind: "suggestion", question: text })} />
+                  <RowAction
+                    icon={MessageSquarePlus}
+                    name={t("Add to suggested questions")}
+                    done={said(`suggestion:${text}`)}
+                    aria-label={actionName(said(`suggestion:${text}`) ?? t("Add to suggested questions"), text)}
+                    onClick={() => setOpen({ kind: "suggestion", question: text })}
+                  />
                 ) : null}
               </li>
             );

@@ -12,7 +12,6 @@ import type { AdminConversation } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
 import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
@@ -20,10 +19,11 @@ import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
+import { Download, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
 import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
@@ -32,7 +32,6 @@ import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormField } from "../../shell/form";
-import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
@@ -154,29 +153,15 @@ export function ConversationsPage() {
           {
             head: t("Actions"),
             corner: true,
-            cell: (c: AdminConversation) => {
-              const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
-              return (
-                // In the table the dots, not the button's box, start under the column's heading, on a touch screen too:
-                // no button stands before them there.
-                <DropdownMenu>
-                  <IconTip name={more}>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2 pointer-coarse:@4xl/rows:-ms-2`}>
-                        <Ellipsis aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                  </IconTip>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
-                      {t("Delete")}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              );
-            },
+            cell: (c: AdminConversation) => (
+              <RowMenu
+                label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}
+                actions={[
+                  { id: "open", icon: MessagesSquare, name: t("Open"), onSelect: () => setReading(c) },
+                  { id: "delete", icon: Trash2, name: t("Delete"), danger: true, onSelect: () => setDeleting(c) },
+                ]}
+              />
+            ),
           },
         ]
       : []),
@@ -442,7 +427,7 @@ export function ExportDialog({ listed }: { listed: number }) {
           {t("Export")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent size="reader">
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
           <DialogDescription>{t("The file has every site and assistant you can see, even when the list is filtered by site, assistant or search.")}</DialogDescription>

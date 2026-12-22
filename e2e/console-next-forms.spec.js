@@ -154,9 +154,10 @@ for (const width of [1366, 2576]) {
       // The page filtered by the seed's assistant: its test set is chosen, not the first in the list.
       const { assistantName } = await setUp(request, baseURL);
       await settled(page, () => page.getByRole("combobox", { name: "Assistant" }).first().selectOption({ label: assistantName }));
-      const toSet = page.getByRole("button", { name: /^Add to a test set/ }).first();
-      await toSet.scrollIntoViewIfNeeded();
-      await toSet.click();
+      const more = page.getByRole("button", { name: /^More actions for / }).first();
+      await more.scrollIntoViewIfNeeded();
+      await more.click();
+      await page.getByRole("menuitem", { name: "Add to a test set" }).click();
       const sets = page.getByRole("dialog", { name: "Add to a test set" });
       await expect(sets).toBeVisible();
       await expect(sets.getByRole("combobox", { name: "Test set" })).toBeFocused();

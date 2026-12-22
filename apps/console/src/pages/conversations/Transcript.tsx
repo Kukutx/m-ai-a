@@ -11,12 +11,12 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AdminConversation, AdminMessageList, AnswerWritten, Message, RunTrace } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
-import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@m-ai-a/ui/components/dialog";
+import { RowAction, RowActions } from "@m-ai-a/ui/components/row-actions";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check } from "lucide-react";
+import { Info, Pencil } from "lucide-react";
 import { PageLink } from "../../links";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
@@ -176,25 +176,22 @@ function MessageItem({
     <>
       {m.feedback ? <Badge variant={m.feedback === "up" ? "success" : "attention"}>{m.feedback === "up" ? t("helpful") : t("not helpful")}</Badge> : null}
       {state ? <Badge variant="warning">{answerState(t, state, trace)}</Badge> : null}
-      {trace ? (
-        <Button type="button" variant="outline" size="xs" onClick={() => onDetails(trace)}>
-          {t("Details")}
-        </Button>
-      ) : null}
-      {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
-      {correct?.saved ? (
-        <Button type="button" variant="ghost" size="xs" wrap className="max-w-full" aria-disabled="true" aria-label={actionName(savedWords, correct.question)}>
-          <Check aria-hidden="true" />
-          {savedWords}
-        </Button>
-      ) : corrected ? (
-        <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark>
-      ) : correct ? (
-        <Button type="button" variant="outline" size="xs" wrap className="max-w-full" aria-label={actionName(t("Correct this answer"), correct.question)} onClick={correct.open}>
-          {t("Correct this answer")}
-        </Button>
-      ) : null}
-      {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
+      {corrected && !correct?.saved ? <WrittenMark className="text-xs">{t("Corrected on {0}", dateTime(lang, corrected.at))}</WrittenMark> : null}
+      {/* As tall as the line of names and badges they stand on. */}
+      <RowActions className="-my-1.5 empty:hidden pointer-coarse:-my-0.5">
+        {trace ? <RowAction icon={Info} name={t("Details")} onClick={() => onDetails(trace)} /> : null}
+        {/* Once saved, the same button says so and does nothing more: the focus stays on it. */}
+        {correct && (correct.saved || !corrected) ? (
+          <RowAction
+            icon={Pencil}
+            name={t("Correct this answer")}
+            done={correct.saved ? savedWords : null}
+            aria-label={actionName(correct.saved ? savedWords : t("Correct this answer"), correct.question)}
+            onClick={correct.open}
+          />
+        ) : null}
+        {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
+      </RowActions>
     </>
   );
   return (

@@ -27,11 +27,14 @@ const MASKED: Record<string, string> = {
   phone: msg("[phone number hidden]"),
 };
 
+/** A visitor's question as part of a button's name: cut to 80 characters. */
+export const shortQuestion = (question: string): string => (question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question);
+
 /**
- * A row's button named with the visitor's question it acts on ("Correct this answer: When is…", cut to 80 characters),
- * so a list of such buttons can be told apart; the label alone when there is no question.
+ * A row's button named with the visitor's question it acts on ("Correct this answer: When is…"), so a list of such
+ * buttons can be told apart; the label alone when there is no question.
  */
-export const actionName = (label: string, question: string): string => (question ? `${label}: ${question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question}` : label);
+export const actionName = (label: string, question: string): string => (question ? `${label}: ${shortQuestion(question)}` : label);
 
 /** A stored text with its masked-data markers ("[email]", "[tax id]"…) in words. */
 export function maskedText(t: I18n["t"], text: string | null | undefined): string {

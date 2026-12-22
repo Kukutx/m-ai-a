@@ -1,7 +1,6 @@
-// The actions of a row in Conversations and Insights (the new console, preview at /console/, e2e/preview.js;
-// shell/IconTip.tsx): one drawn as an icon says its name on hover and on keyboard focus and has it for a screen reader,
-// is as tall as the button beside it, and has 44 px of its own for a finger, none of them a neighbour's. The main action
-// keeps its word at every size, and Delete is a word at the end of its menu.
+// The actions of a row in Conversations and Insights (the new console, preview at /console/, e2e/preview.js; the kit's
+// row-actions.tsx): icons at every size of screen, each of which says its name on hover and on keyboard focus and has it
+// for a screen reader, 36 px, and 44 px of its own for a finger, none of them a neighbour's. The menu says them in words.
 import { devices } from "@playwright/test";
 import { clearSignInLimits, expect, seed, settled, test } from "./helpers.js";
 import { preview } from "./preview.js";
@@ -53,60 +52,104 @@ async function expectNamed(page, button, words) {
   await expect(button).toBeVisible();
   await expect(shown(page)).toHaveCount(0);
   await button.hover();
-  await expect(shown(page)).toContainText(words);
-  // In steps, as a hand moves it: the tooltip waits for a move outside the way from the button to it.
-  await page.mouse.move(2, 2, { steps: 8 });
+  await expect(shown(page)).toHaveText(words);
+  await page.mouse.move(2, 2);
   await expect(shown(page)).toHaveCount(0);
   await button.focus();
   await page.keyboard.press("Tab");
   await expect(shown(page).filter({ hasText: words })).toHaveCount(0);
   await page.keyboard.press("Shift+Tab");
   await expect(button).toBeFocused();
-  await expect(shown(page)).toContainText(words);
+  await expect(shown(page)).toHaveText(words);
 }
 
-test("Conversations at 1366 px: the ⋯ says its name on hover and focus; Delete is the menu's last word", async ({ page, request, baseURL }) => {
+test("Conversations at 1366 px: the ⋯ says there is more on hover and focus; its menu has a word and an icon each, Delete last", async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, request, baseURL, "conversations");
   const more = page.getByRole("table", { name: "Conversazioni" }).getByRole("button", { name: `Altre azioni per ${QUESTION}`, exact: true });
-  await expectNamed(page, more, `Altre azioni per ${QUESTION}`);
+  await expectNamed(page, more, "Altre azioni");
   await page.keyboard.press("Enter");
   const items = page.getByRole("menu").getByRole("menuitem");
   await expect(items).toHaveText(["Apri", "Elimina"]);
+  await expect(items.locator("svg")).toHaveCount(2);
   // The name does not stay over the open menu.
   await expect(shown(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(more).toBeFocused();
 });
 
-test("Insights: words from 40rem up; in a window as narrow as a phone the second action is an icon with its name", async ({ page, request, baseURL }) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
+for (const [width, height] of [[1920, 1080], [1366, 768], [600, 860]])
+  test(`Insights at ${width} px: a gap's actions are icons with their names, level with each other, and words in its menu`, async ({ page, request, baseURL }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, request, baseURL, "insights");
+    const write = page.getByRole("button", { name: `Scrivi la risposta: ${QUESTION}`, exact: true });
+    const more = page.getByRole("button", { name: `Altre azioni per ${QUESTION}`, exact: true });
+    await expect(write).toHaveText("");
+    await expectNamed(page, write, "Scrivi la risposta");
+    const [a, b] = await Promise.all([write.boundingBox(), more.boundingBox()]);
+    expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(0.5);
+    expect([a.width, a.height, b.width, b.height].map(Math.round)).toEqual([36, 36, 36, 36]);
+    expect(Math.round(b.x - a.x - a.width)).toBe(2);
+    await more.click();
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Scrivi la risposta", "Aggiungi a una serie di test"]);
+  });
+
+test("Insights: a name that covers the button of the row above gives way to it, in name and in press", async ({ page, request, baseURL }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await open(page, request, baseURL, "insights");
-  const write = page.getByRole("button", { name: `Scrivi la risposta: ${QUESTION}`, exact: true });
-  const suite = page.getByRole("button", { name: `Aggiungi a una serie di test: ${QUESTION}`, exact: true });
-  await expect(write).toHaveText("Scrivi la risposta");
-  await expect(suite).toHaveText("Aggiungi a una serie di test");
-  await page.setViewportSize({ width: 600, height: 860 });
-  await expect(write).toHaveText("Scrivi la risposta");
-  await expect(suite).toHaveText("");
-  await expectNamed(page, suite, "Aggiungi a una serie di test");
-  const [a, b] = await Promise.all([write.boundingBox(), suite.boundingBox()]);
-  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(0.5);
+  const [above, below] = ["Come pago la mensa?", "Dove si buttano gli ingombranti?"].map((q) => page.getByRole("button", { name: `Scrivi la risposta: ${q}`, exact: true }));
+  await below.scrollIntoViewIfNeeded();
+  // As close as rows get: 45 px from one to the next, where the lower name covers the middle of the button above.
+  await below.evaluate((el) => {
+    const list = el.closest("ul");
+    for (const li of list.children) Object.assign(li.style, { paddingBlock: "0", height: "45px" });
+  });
+  const [a, b] = [await above.boundingBox(), await below.boundingBox()];
+  expect(Math.round(b.y - a.y)).toBe(45);
+  const middle = (box) => [box.x + box.width / 2, box.y + box.height / 2];
+  const over = async (box) => {
+    await page.waitForTimeout(100);
+    await expect(shown(page)).toHaveCount(1);
+    const words = await shown(page).boundingBox();
+    return Math.round(box.y - words.y - words.height);
+  };
+  for (const steps of [1, 12]) {
+    await page.mouse.move(2, 2);
+    await page.mouse.move(...middle(b));
+    await expect(shown(page)).toHaveText("Scrivi la risposta");
+    expect(await over(b)).toBe(6);
+    const words = await shown(page).boundingBox();
+    expect(words.y).toBeLessThan(middle(a)[1]);
+    expect(words.y + words.height).toBeGreaterThan(middle(a)[1]);
+    await page.mouse.move(...middle(a), { steps });
+    expect(await over(a), `${steps} steps`).toBe(6);
+  }
+  // Where nothing can be pressed the pointer rests on it.
+  await page.mouse.move(2, 2);
+  await page.mouse.move(...middle(b));
+  await expect(shown(page)).toHaveText("Scrivi la risposta");
+  const words = await shown(page).boundingBox();
+  await page.mouse.move(words.x + 6, words.y + words.height / 2, { steps: 6 });
+  expect(await over(b)).toBe(6);
+  // One jump and one press, with nothing between: the question of the row above.
+  await page.mouse.move(2, 2);
+  await page.mouse.move(...middle(b));
+  await expect(shown(page)).toHaveText("Scrivi la risposta");
+  await page.mouse.move(...middle(a));
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toContainText("Come pago la mensa?");
 });
 
 for (const text of [1, 1.25]) {
   test.describe(`a phone, the text at ${text * 100} %`, () => {
     test.use({ ...device(devices["Pixel 7"]), viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } });
 
-    for (const [id, name] of [
-      ["conversations", `Altre azioni per ${QUESTION}`],
-      ["insights", `Aggiungi a una serie di test: ${QUESTION}`],
-    ])
+    for (const id of ["conversations", "insights"])
       test(`${id}: the icon has 44 px of its own for a finger, and the button beside it keeps its edge`, async ({ page, request, baseURL }) => {
         if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
         await open(page, request, baseURL, id);
-        const icon = page.getByRole("button", { name, exact: true });
+        const icon = page.getByRole("button", { name: `Altre azioni per ${QUESTION}`, exact: true });
         await icon.scrollIntoViewIfNeeded();
         await expect(icon).toHaveText("");
         const own = await icon.evaluate((el) => {
