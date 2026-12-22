@@ -73,6 +73,9 @@ export function CustomersPage() {
         title={t("Customers")}
         description={t("Every organisation you serve: its state, its activity and what needs a look.")}
         more={t("Figures only: no conversations, visitors or people's addresses.")}
+        // It changes how the page shows them, not which: beside the title, apart from the filters.
+        actions={<ViewSwitch view={view} onView={(v) => go({ view: v })} />}
+        phoneActions={false}
       />
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -126,24 +129,12 @@ export function CustomersPage() {
                 </ToggleGroupItem>
               </ToggleGroup>
             </Choice>
-            <Choice label={t("View")}>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                value={view}
-                onValueChange={(v) => v && go({ view: v === "board" ? undefined : "list" })}
-                aria-label={t("View")}
-              >
-                <ToggleGroupItem value="board">
-                  <Columns2 aria-hidden="true" />
-                  {t("Cards")}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="list">
-                  <List aria-hidden="true" />
-                  {t("List")}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </Choice>
+            {/* On a phone here, folded with them: under the title it would push the first customer down. */}
+            <div className="sm:hidden">
+              <Choice label={t("View")}>
+                <ViewSwitch view={view} onView={(v) => go({ view: v })} />
+              </Choice>
+            </div>
           </div>
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             {list.isPlaceholderData ? (
@@ -198,6 +189,23 @@ export function CustomersPage() {
   );
 }
 
+/** The customers as cards or as a list; cards, the usual view, are left out of the address. */
+function ViewSwitch({ view, onView }: { view: "board" | "list"; onView: (view: CustomersSearch["view"]) => void }) {
+  const { t } = useI18n();
+  return (
+    <ToggleGroup type="single" variant="outline" value={view} onValueChange={(v) => v && onView(v === "board" ? undefined : "list")} aria-label={t("View")}>
+      <ToggleGroupItem value="board">
+        <Columns2 aria-hidden="true" />
+        {t("Cards")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="list">
+        <List aria-hidden="true" />
+        {t("List")}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 /** A group of choices: under its name on a phone, on its own in the row where there is room (its name is read out). */
 function Choice({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -243,8 +251,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
     },
     {
       head: t("Last activity"),
-      stack: true,
-      cell: (c) => (c.health ? <Activity h={c.health} /> : "—"),
+      cell: (c) => (c.health ? <Activity h={c.health} titled /> : "—"),
     },
     {
       head: t("Last 30 days"),
@@ -367,15 +374,28 @@ function Labels({ customer }: { customer: Customer }) {
   );
 }
 
-function Activity({ h }: { h: TenantHealth }) {
+/**
+ * The last conversation and the last console sign-in, a line each. `titled`, under a heading that already says "Last
+ * activity": in few words, the whole sentence read out by a screen reader and shown with the time under the mouse.
+ */
+function Activity({ h, titled = false }: { h: TenantHealth; titled?: boolean }) {
   const { t, lang } = useI18n();
+  const line = (iso: string | null, full: (when: string) => string, short: (when: string) => string, none: string) => {
+    if (!iso) return none;
+    const when = ago(lang, iso);
+    if (!titled) return <span title={fullTime(lang, iso)}>{full(when)}</span>;
+    return (
+      <span title={`${full(when)} · ${fullTime(lang, iso)}`}>
+        <span aria-hidden="true">{short(when)}</span>
+        <span className="sr-only">{full(when)}</span>
+      </span>
+    );
+  };
   return (
     <div className="flex flex-col">
-      <span title={h.lastConversationAt ? fullTime(lang, h.lastConversationAt) : undefined}>
-        {h.lastConversationAt ? t("Last conversation {0}", ago(lang, h.lastConversationAt)) : t("No conversations")}
-      </span>
-      <span className="text-sm text-muted-foreground" title={h.lastSignInAt ? fullTime(lang, h.lastSignInAt) : undefined}>
-        {h.lastSignInAt ? t("Last console sign-in {0}", ago(lang, h.lastSignInAt)) : t("Nobody signed in yet")}
+      <span>{line(h.lastConversationAt, (w) => t("Last conversation {0}", w), (w) => w, t("No conversations"))}</span>
+      <span className="text-sm text-muted-foreground">
+        {line(h.lastSignInAt, (w) => t("Last console sign-in {0}", w), (w) => t("sign-in: {0}", w), t("Nobody signed in yet"))}
       </span>
     </div>
   );

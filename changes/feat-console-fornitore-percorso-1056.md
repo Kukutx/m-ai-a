@@ -15,6 +15,11 @@
 - **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
   theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
   shows behind it: it fills the panel only when no picture is set.
+- **Provider console: cards or list, chosen beside the title.** The choice stood alone on a row under the filters on a
+  1366-pixel screen. In the list, "Last activity" takes two short lines instead of five: when the last conversation was,
+  and when somebody last signed in.
+- **Sign-in code step, both consoles: the account's address is whole.** A long one was cut with dots; it now goes on
+  under itself.
 - **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
   cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the

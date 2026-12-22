@@ -27,8 +27,8 @@ shows only the pages your role may open; your name, e-mail and role are at the b
 
 Every organisation you serve, 50 at a time (**Show more** for the next ones). By default you see them as cards in two
 columns, **Managed by us** and **Status only** (see [Managed by us or status only](#managed-by-us-or-status-only));
-**List** shows them in a table. Search by name, show only active or suspended ones, and only those we manage or those
-we see the state of. Each card, and each row of the list, has:
+**List**, beside the title (on a phone among the filters), shows them in a table. Search by name, show only active or
+suspended ones, and only those we manage or those we see the state of. Each card, and each row of the list, has:
 
 - **State**: active, suspended (with the reason, when given) or deletion scheduled.
 - **Last activity**: the last conversation and the last console sign-in. A customer with neither for weeks may need a

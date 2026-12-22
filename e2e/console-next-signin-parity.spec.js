@@ -71,6 +71,7 @@ const STEPS = {
     back: [".login-back", ".signin-back button", { ink: true }],
     account: [".login-account", ".signin-account"],
     who: [".login-account strong", ".signin-account strong"],
+    another: [".login-account button", ".signin-account button", { ink: true }],
     code: ['.login-card input[name="code"]', '.signin-body input[name="code"]'],
     submit: ['.login-card form button[type="submit"]', '.signin-body form button[type="submit"]'],
     recovery: [".login-links button", "[data-other-code] button", { ink: true }],
@@ -144,7 +145,7 @@ async function toCorrect(field) {
 }
 
 /** Opens one console's sign-in with the given look, and goes to the step. `text`: the browser's own text size, 1.25 for 125 %. */
-async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL, text = 1 }) {
+async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL, text = 1, who = EMAIL }) {
   const context = await browser.newContext({ ...SIZES[size], baseURL, colorScheme: scheme, locale: "it-IT" });
   const page = await context.newPage();
   if (text !== 1) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
@@ -194,7 +195,7 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
       await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
     }
   } else if (step !== "sign-in") {
-    await email.fill(EMAIL);
+    await email.fill(who);
     await password.fill("a quiet bookshelf in the corner");
     await password.press("Enter");
     if (step === "wrong-password") {
@@ -412,6 +413,33 @@ for (const [size, scheme, text = 1] of [[1366, "light"], [1366, "dark"], [1920, 
       expect.soft(missing, `${step}: parts of /admin/ not found`).toEqual([]);
       expect.soft(differences(both[0], both[1]), step).toEqual([]);
     }
+  });
+}
+
+for (const [size, text] of [[1366, 1], [1366, 1.25], [390, 1.25]]) {
+  test(`the code step names the account whole, also a long address: ${size} px, text at ${text * 100} %`, async ({ browser, baseURL }) => {
+    const who = "ufficio.relazioni.pubblico@servizi.comune.example.org";
+    const both = [];
+    for (const [which, path] of ["/admin/", "/console/"].entries()) {
+      const { page, context } = await open(browser, path, { size, text, scheme: "light", theme: "m-ai-a", look: PAGE, step: "code", baseURL, who });
+      const address = page.locator(STEPS.code.who[which]);
+      await expect(address).toHaveText(who);
+      const seen = await address.evaluate((el) => {
+        const lines = (node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set([...range.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size;
+        };
+        return { cut: el.scrollWidth - el.clientWidth, parts: [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map(lines) };
+      });
+      expect(seen.cut, `${path}: px of the address out of sight`).toBeLessThanOrEqual(0);
+      // At a computer it breaks before its "@" only.
+      if (size !== 390) expect(seen.parts, `${path}: the lines of the name and of the domain`).toEqual([1, 1]);
+      if (process.env.SIGN_IN_SHOTS) await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `long-address-${size}-${text * 100}-${which ? "console" : "admin"}.png`) });
+      both.push(await read(page, STEPS.code, which));
+      await context.close();
+    }
+    expect(differences(both[0], both[1])).toEqual([]);
   });
 }
 

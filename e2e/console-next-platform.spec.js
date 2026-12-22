@@ -330,6 +330,10 @@ async function fits(page, label) {
   expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
+/** What moves on the page has arrived (a loading sign, which never ends, aside). */
+const settled = (page) =>
+  page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+
 /** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
 async function alertInView(dialog) {
   const hidden = () =>
@@ -393,7 +397,14 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
         }
         if (use.isMobile) {
           await page.getByRole("button", { name: /^(Open the menu|Apri il menu)$/ }).click();
-          await expect(page.getByRole("dialog")).toBeVisible();
+          const menu = page.getByRole("dialog");
+          await expect(menu).toBeVisible();
+          // Once it has come in, the menu starts at the screen's edge: nothing of it is cut.
+          await settled(page);
+          const box = await menu.boundingBox();
+          test.info().annotations.push({ type: "the menu's left edge", description: `${box.x} px, ${box.width} px wide` });
+          expect(Math.round(box.x), "the menu's left edge").toBe(0);
+          await fits(page, "the menu");
           if (dir) await page.screenshot({ path: join(dir, "menu.png") });
         }
       });
@@ -406,7 +417,7 @@ const step = async (page, name) => {
   if (!SHOTS) return;
   mkdirSync(join(SHOTS, "steps"), { recursive: true });
   // What is still fading in would be photographed half-transparent.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  await settled(page);
   await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
 };
 
@@ -622,6 +633,37 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "25
         await step(page, `names-${size}-${view}`);
         expect(await namesAndList(page), view).toEqual({ broken: [], sideways: 0 });
       }
+    });
+  });
+}
+
+for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].includes(s)), ["1366, text at 125 %", { viewport: { width: 1366, height: 768 }, textScale: 1.25 }]]) {
+  test.describe(`the customers' page, ${size}`, () => {
+    test.use({ ...use, locale: "it-IT" });
+
+    test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const title = await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox();
+      const views = page.locator('[data-slot="toggle-group"][aria-label="Vista"]').filter({ visible: true });
+      await expect(views).toHaveCount(1);
+      const box = await views.boundingBox();
+      expect(Math.round(title.x + title.width - box.x - box.width), "from the switch to the end of the title's row").toBe(0);
+      expect(box.y + box.height, "the switch, above the end of the title's row").toBeLessThanOrEqual(title.y + title.height + 1);
+      const search = await page.getByRole("searchbox").boundingBox();
+      expect(search.y, "the search, below the title's row").toBeGreaterThan(title.y + title.height);
+      await page.getByRole("radio", { name: "Elenco" }).click();
+      await expect(page).toHaveURL(/view=list/);
+      // Each of the two in few words on a line of its own; read out, and under the mouse, the whole sentence.
+      const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: "Azienda sanitaria di esempio" }).filter({ visible: true });
+      const lines = [row.getByText("2 ore fa", { exact: true }), row.getByText("accesso: ieri", { exact: true })];
+      for (const line of lines) {
+        await expect(line).toBeVisible();
+        expect(await line.evaluate((el) => el.getClientRects().length), "lines").toBe(1);
+      }
+      await expect(row.getByTitle(/^Ultima conversazione 2 ore fa · /)).toBeVisible();
+      await expect(row.getByTitle(/^Ultimo accesso alla console ieri · /)).toBeVisible();
+      await expect(row.getByText("Ultimo accesso alla console ieri", { exact: true })).toHaveCount(1);
     });
   });
 }
@@ -917,7 +959,7 @@ test.describe("a customer's lifecycle", () => {
         if (!SHOTS) return;
         const dir = join(SHOTS, `lifecycle-${size}`);
         mkdirSync(dir, { recursive: true });
-        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+        await settled(page);
         await page.screenshot({ path: join(dir, `${name}.png`), fullPage: !(await page.getByRole("dialog").count()) });
       };
 
