@@ -156,13 +156,13 @@ const CUSTOMERS = [
     status: "suspended",
     suspendedAt: at(6 * DAY),
     suspensionReason: { category: "contract_ended", text: "Contratto scaduto il 30 novembre" },
-    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY) }),
+    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY), lastSignInAt: at(29 * DAY) }),
   }),
   tenant(6, "Consorzio di esempio per i servizi sociali con un nome molto lungo", {
     status: "suspended",
     suspendedAt: at(2 * DAY),
     deletion: { scheduledFor: at(-5 * DAY), requestedAt: at(2 * DAY), requestedBy: "Operatrice di esempio", reason: "Richiesta del cliente" },
-    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null }),
+    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null, lastSignInAt: at(40 * DAY) }),
   }),
 ];
 
@@ -655,9 +655,12 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].inc
       await page.getByRole("radio", { name: "Elenco" }).click();
       await expect(page).toHaveURL(/view=list/);
       // Each of the two in few words on a line of its own; read out, and under the mouse, the whole sentence.
-      const row = page.getByRole("row").or(page.getByRole("listitem")).filter({ hasText: "Azienda sanitaria di esempio" }).filter({ visible: true });
-      const lines = [row.getByText("2 ore fa", { exact: true }), row.getByText("accesso: ieri", { exact: true })];
-      for (const line of lines) {
+      const rows = page.getByRole("row").or(page.getByRole("listitem"));
+      const row = rows.filter({ hasText: "Azienda sanitaria di esempio" });
+      const never = rows.filter({ hasText: "Camera di commercio di esempio" });
+      const longest = rows.filter({ hasText: "Consorzio di esempio" });
+      const words = [[row, "2 ore fa"], [row, "accesso: ieri"], [never, "mese scorso"], [never, "accesso: mai"], [longest, "Ancora nessuna"], [longest, "accesso: mese scorso"]];
+      for (const line of words.map(([of, text]) => of.getByText(text, { exact: true }))) {
         await expect(line).toBeVisible();
         expect(await line.evaluate((el) => el.getClientRects().length), "lines").toBe(1);
       }

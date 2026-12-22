@@ -228,7 +228,7 @@ function CustomerTable({ rows }: { rows: readonly Customer[] }) {
       head: t("Customer"),
       cell: (c) => (
         // The name's longest word holds the column open: a name wraps between words, never inside one.
-        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-36">
+        <div className="flex min-w-0 flex-col gap-1 @4xl/rows:min-w-32">
           <Link
             to="/platform/customers/$tenantId/$tab"
             params={{ tenantId: c.id, tab: "overview" }}
@@ -380,22 +380,23 @@ function Labels({ customer }: { customer: Customer }) {
  */
 function Activity({ h, titled = false }: { h: TenantHealth; titled?: boolean }) {
   const { t, lang } = useI18n();
-  const line = (iso: string | null, full: (when: string) => string, short: (when: string) => string, none: string) => {
-    if (!iso) return none;
-    const when = ago(lang, iso);
-    if (!titled) return <span title={fullTime(lang, iso)}>{full(when)}</span>;
+  const conversation = h.lastConversationAt && ago(lang, h.lastConversationAt);
+  const signIn = h.lastSignInAt && ago(lang, h.lastSignInAt);
+  const line = (whole: string, short: string, iso: string | null) => {
+    const time = iso && fullTime(lang, iso);
+    if (!titled) return <span title={time ?? undefined}>{whole}</span>;
     return (
-      <span title={`${full(when)} · ${fullTime(lang, iso)}`}>
-        <span aria-hidden="true">{short(when)}</span>
-        <span className="sr-only">{full(when)}</span>
+      <span title={time ? `${whole} · ${time}` : whole}>
+        <span aria-hidden="true">{short}</span>
+        <span className="sr-only">{whole}</span>
       </span>
     );
   };
   return (
     <div className="flex flex-col">
-      <span>{line(h.lastConversationAt, (w) => t("Last conversation {0}", w), (w) => w, t("No conversations"))}</span>
+      {line(conversation ? t("Last conversation {0}", conversation) : t("No conversations"), conversation || t("None yet"), h.lastConversationAt)}
       <span className="text-sm text-muted-foreground">
-        {line(h.lastSignInAt, (w) => t("Last console sign-in {0}", w), (w) => t("sign-in: {0}", w), t("Nobody signed in yet"))}
+        {line(signIn ? t("Last console sign-in {0}", signIn) : t("Nobody signed in yet"), signIn ? t("sign-in: {0}", signIn) : t("sign-in: never"), h.lastSignInAt)}
       </span>
     </div>
   );
