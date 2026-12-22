@@ -3,7 +3,7 @@ import { allowed, me } from "../lib/auth.js";
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { languageName } from "../lib/languages.js";
 import { route } from "../lib/nav.js";
-import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions } from "../lib/ui.js";
+import { api, busySubmit, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, hashParam, maskedText, modal, present, safely, helpLine, formActions, rowAction } from "../lib/ui.js";
 import { field, row } from "../lib/form.js";
 import { verifyAnswerDialog, withoutCitations, writtenMark } from "./answers.js";
 import { addToSuite } from "./evals.js";
@@ -30,7 +30,7 @@ export async function insights(main) {
   /** A visitor's question in a table: up to three lines, all of it on hover and for screen readers. */
   const question = (text) => h("td", {}, h("div", { class: "clamp", dir: "auto", title: text.slice(0, 1000), text }));
   /** A button that opens a dialog after loading: pressed once, failures shown. */
-  const act = (label, open) => h("button", { class: "btn", type: "button", text: label, onclick: safely(open) });
+  const act = (glyph, label, open) => rowAction(glyph, label, { onclick: safely(open) });
   const list = (title, hint, rows, empty) =>
     h(
       "div",
@@ -65,8 +65,8 @@ export async function insights(main) {
       ? h("p", {
           class: "muted small",
           style: "margin:-8px 0 16px",
-          // One sentence, so each language can order the counts its own way.
-          text: tx("Resolved: {0} of {1} conversations with an answer. Not resolved: {2} handed to a person, {3} with an answer rated not helpful, {4} whose last question went without an answer (a conversation can count in several).", ...["resolved", "engaged", "handedOff", "downvoted", "noKnowledge"].map((k) => fmtNumber(ins.resolution[k]))),
+          // Each count after its name, so the words read right for one and for many in every language.
+          text: tx("Conversations with an answer: {1}, resolved: {0}. Not resolved (a conversation can count in several): handed to a person {2}, with an answer rated not helpful {3}, whose last question went without an answer {4}.", ...["resolved", "engaged", "handedOff", "downvoted", "noKnowledge"].map((k) => fmtNumber(ins.resolution[k]))),
         })
       : null,
     // Roles that cannot read conversations get the figures, not what visitors wrote.
@@ -108,7 +108,7 @@ function quoteLists(ins, { list, question, act }) {
     gapsCard(ins.knowledgeGaps, { question, act, open: ins.knowledgeGapsOpen }),
     ins.searches?.count
       ? list(
-          tx("Searches without results ({0} of {1} searches)", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
+          tx("Searches without results ({0} of {1})", fmtNumber(ins.searches.withoutResults), fmtNumber(ins.searches.count)),
           tx("Queries typed in a search box using the search API that matched no knowledge."),
           ins.searches.gaps.map((q) => h("tr", {}, question(maskedText(q.question)), h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }), h("td", { class: "small muted", text: fmtDate(q.lastAskedAt) }))),
           tx("Every search found something."),
@@ -133,7 +133,7 @@ function quoteLists(ins, { list, question, act }) {
           d.corrected
             ? h("td", { class: "row" }, writtenMark(d.corrected, { corrected: true }))
             : d.question && allowed("knowledge:write")
-              ? h("td", { class: "row" }, act(tx("Correct this answer"), () => verifyAnswerDialog({
+              ? h("td", { class: "row" }, act("edit", tx("Correct this answer"), () => verifyAnswerDialog({
                   question: maskedText(d.question),
                   answer: withoutCitations(d.answer ?? ""),
                   assistantId: d.assistantId ?? null,
@@ -157,7 +157,7 @@ function quoteLists(ins, { list, question, act }) {
           question(maskedText(q.question)),
           h("td", { class: "small muted", text: `${fmtNumber(q.count)}×` }),
           // Shown to visitors only once a person adds it, masked, and rewrites it if needed.
-          allowed("config:write") ? h("td", { class: "row" }, act(tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
+          allowed("config:write") ? h("td", { class: "row" }, act("plus", tx("Add to suggested questions"), () => addSuggestionDialog(maskedText(q.question)))) : null,
         ),
       ),
       tx("No questions yet."),
@@ -213,7 +213,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
         { class: "row" },
         // Copies of a visitor's words: shown masked as on screen, and masked again by the server when saved.
         allowed("knowledge:write")
-          ? act(tx("Write the answer"), () =>
+          ? act("edit", tx("Write the answer"), () =>
               verifyAnswerDialog({
                 question: maskedText(q.question),
                 fromVisitor: true,
@@ -235,7 +235,7 @@ function gapsCard(gaps, { question, act, open: openTotal }) {
               }),
             )
           : null,
-        allowed("config:write") ? act(tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
+        allowed("config:write") ? act("plus", tx("Add to a test set"), () => addToSuite(maskedText(q.question), { fromVisitor: true })) : null,
       ),
     );
     openBody.append(row);
@@ -325,8 +325,7 @@ async function addSuggestionDialog(question) {
     field(tx("Suggested question"), text, mark),
     current,
     h("p", { class: "muted small", text: tx("Personal data such as e-mail addresses and phone numbers is masked when saved. People see it on the start screen of the website chat, in this language.") }),
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Add") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Add to suggested questions"), form);

@@ -315,7 +315,29 @@ test("the greeting on taking over: a changed text asks before leaving, and its s
 test.describe("in a short window", () => {
   test.use({ viewport: { width: 1440, height: 600 } });
 
-  test("Save stays in view: a long page form's bar at the bottom of the window, a dialog's actions at the bottom of the dialog", async ({ page }) => {
+  test("a saved form's bar says when it was saved before it goes back to the form's end", async ({ page }) => {
+    const before = await adminApi(page, "GET", "/settings");
+    try {
+      await signIn(page);
+      await openPage(page, "settings");
+      const form = dataForm(page);
+      const bar = form.locator(".save-bar");
+      await expect(bar).toHaveCSS("position", "static");
+      await form.getByRole("checkbox", { name: "Weekly insights digest" }).click();
+      await expect(bar).toHaveCSS("position", "sticky");
+      await bar.locator('button[type="submit"]').click();
+      await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+      // Also where a pressed button does not take the focus (Safari).
+      await page.evaluate(() => document.activeElement.blur());
+      await expect(bar).toHaveCSS("position", "sticky");
+      await expect(bar).toHaveCSS("position", "static", { timeout: 8000 });
+      await expect(bar.locator(".save-status")).toHaveText(new RegExp(`^Saved at ${TIME}$`));
+    } finally {
+      await adminApi(page, "PATCH", "/settings", { weeklyDigest: before.weeklyDigest });
+    }
+  });
+
+  test("Save stays in view: a changed page form's bar at the bottom of the window, a dialog's actions at the bottom of the dialog", async ({ page }) => {
     await signIn(page);
     await openPage(page, "settings");
     // The longest page form with a bar that stays in view.
@@ -325,12 +347,30 @@ test.describe("in a short window", () => {
     expect(Math.max(...heights)).toBeGreaterThan(600);
     await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
     const bar = longest.locator(".save-bar.sticky");
+    // With nothing changed it rests at its form's end, over no field (1.0.56).
+    const places = () => longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom].map(Math.round));
+    const [restBottom, endBottom] = await places();
+    expect(Math.abs(restBottom - endBottom)).toBeLessThanOrEqual(2);
+    expect(endBottom).toBeGreaterThan(600);
+    // A field at the window's very bottom: the bar that comes up with its first change does not cover it.
+    const field = longest.locator("input:not([type=file], [type=color], [type=checkbox], [type=radio]):not(:disabled):not([readonly])").filter({ visible: true }).last();
+    await field.evaluate((el) => (el.focus({ preventScroll: true }), scrollBy({ top: el.getBoundingClientRect().bottom - innerHeight + 2, behavior: "instant" })));
+    const typed = (await field.getAttribute("type")) === "number" ? "7" : "x";
+    await field.press(typed);
+    await expect(bar.locator(".save-status")).toHaveText("Unsaved changes");
+    await expect.poll(() => longest.evaluate((el) => Math.round(document.activeElement.getBoundingClientRect().bottom - el.querySelector(".save-bar.sticky").getBoundingClientRect().top))).toBeLessThanOrEqual(0);
+    await expect(field).toBeInViewport({ ratio: 1 });
+    // Changed: at the bottom of the window, while the form goes on below it.
+    await longest.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await expect(bar).toBeInViewport({ ratio: 1 });
     await expect(bar.locator('button[type="submit"]')).toBeInViewport({ ratio: 1 });
-    // At the bottom of the window, while the form goes on below it.
-    const [barBottom, formBottom] = await longest.evaluate((el) => [el.querySelector(".save-bar.sticky").getBoundingClientRect().bottom, el.getBoundingClientRect().bottom]);
+    const [barBottom, formBottom] = await places();
     expect(Math.abs(barBottom - 600)).toBeLessThanOrEqual(2);
     expect(formBottom).toBeGreaterThan(600);
+    // As it was again: back at the form's end.
+    await field.press("Backspace");
+    await expect(bar.locator(".save-status")).toBeHidden();
+    expect((await places())[0]).toBeGreaterThan(600);
 
     // A dialog whose form is longer than the window: its actions stay at the bottom of its body.
     await openPage(page, "models");

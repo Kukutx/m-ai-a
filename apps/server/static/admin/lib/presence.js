@@ -2,7 +2,7 @@
 // A switch in the Inbox over GET and PUT /v1/admin/me/presence, as the away mode of mature help desks: off, the person
 // does not count as online, so while nobody else who answers is, visitors are told that nobody is available and are
 // offered no person. They still see and answer requests. Only for people who answer requests: nothing for others.
-// Away is also said by the name in the account menu, on every page; both are read again when the page is seen again,
+// Away is also said by the role in the account card, on every page; both are read again when the page is seen again,
 // so a change made in another tab or on another device shows.
 import { tx } from "./i18n.js";
 import { announce, api, h } from "./ui.js";
@@ -84,10 +84,10 @@ export function presenceBox() {
   return box;
 }
 
-/** «Away» by the name in the account menu, on every page, while the person is away; nothing for those who do not answer. */
+/** «· Away» after the role in the account card, on every page, while the person is away; nothing for those who do not answer. */
 export function awayMark() {
-  const mark = h("span", { class: "role who-away", hidden: true, text: tx("Away") });
-  views.add({ el: mark, draw: (state) => (mark.hidden = !(state.answers && state.away)) });
+  const mark = h("span", { class: "who-away" });
+  views.add({ el: mark, draw: (state) => (mark.textContent = state.answers && state.away ? ` ·\u00a0${tx("Away")}` : "") });
   read();
   return mark;
 }

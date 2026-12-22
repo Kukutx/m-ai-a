@@ -5,7 +5,7 @@ import { tx } from "../lib/i18n.js";
 import { route } from "../lib/nav.js";
 import { browserName, loadWebAuthn, passkeyCancelText, passkeyNameForm, passkeysAvailable, recoveryCodesPanel, signInErrorText, totpSetupPanel } from "../lib/signin.js";
 import { cookieSession } from "../lib/session.js";
-import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely } from "../lib/ui.js";
+import { ApiError, announce, api, busySubmit, errorNotice, fmtDate, h, headRow, modal, notice, safely, rowAction } from "../lib/ui.js";
 import { check, field, row } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
 import { adoptBrowserName, nameForm } from "./inbox.js";
@@ -259,8 +259,8 @@ function passkeysPart(sec, keepLast, showCodes) {
         h(
           "div",
           { class: "row" },
-          h("button", { class: "btn", type: "button", text: tx("Rename"), onclick: () => rename(p) }),
-          keepLast ? null : h("button", { class: "btn danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
+          rowAction("edit", tx("Rename"), { class: "small", onclick: () => rename(p) }),
+          keepLast ? null : h("button", { class: "btn small danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
         ),
       ),
     ),

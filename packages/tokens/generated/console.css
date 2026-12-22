@@ -5,9 +5,11 @@
   --focus-halo: 3px;
   --target-min: 1.5rem;
   --target-touch: 2.75rem;
-  --sidebar-width: 16rem;
+  --sidebar-width: 15.5rem;
   --sidebar-width-icon: 3rem;
   --sidebar-width-mobile: 18rem;
+  --sidebar-text: 0.8125rem;
+  --sidebar-leading: 1.1375rem;
   --radius: 0.625rem;
   --pill-radius: 9999rem;
   --control-border: 1.5px;
@@ -464,5 +466,7 @@
 
 /* side-menu: wide enough for the menu beside the page (consoleShape.sidebar.breakpoint); below it, a drawer. */
 @custom-variant side-menu (@media (width >= 64rem));
+/* short-menu: the menu beside the page in a short window (consoleShape.sidebar.short): closer rows. */
+@custom-variant short-menu (@media (width >= 64rem) and (height <= 51.25rem));
 /* wide-page: a screen wide enough for the page's wider content (consoleShape.page.wideFrom). */
 @custom-variant wide-page (@media (width >= 100rem));
