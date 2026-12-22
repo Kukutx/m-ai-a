@@ -105,9 +105,10 @@ export const ERASED_IDS_MAX = 1000;
 /**
  * `subject.erased` (1.0.55), queued in the erasure's own transaction (sent, with retries, only once it commits): whose
  * data was erased and which conversations, so that whoever received them by webhook (a helpdesk, an archive) deletes
- * their copies too. No content and no address. Deliveries still waiting that name the subject or one of those
- * conversations (a first try, or a retry after a failure) are dropped first: what was erased is not sent afterwards,
- * nor after this event. One being sent at that moment goes out.
+ * their copies too. No content and no address. Deliveries that name the subject or one of those conversations, waiting
+ * (a first try, or a retry after a failure) or being sent at that moment, are dropped first: what was erased is not
+ * sent afterwards, nor after this event. One being sent goes out once and is never retried (the runner ends or
+ * re-queues a job only while its row is still there, `held`).
  */
 export async function emitSubjectErased(
   sql: Tx,
@@ -116,7 +117,7 @@ export async function emitSubjectErased(
 ): Promise<void> {
   await sql`
     DELETE FROM jobs j
-    WHERE j.tenant_id = ${tenantId} AND j.type = 'deliver_webhook' AND j.status = 'queued'
+    WHERE j.tenant_id = ${tenantId} AND j.type = 'deliver_webhook' AND j.status IN ('queued', 'running')
       AND EXISTS (
         SELECT 1 FROM (SELECT ((j.payload->>'body')::jsonb)->'data' AS d) x
         WHERE x.d->>'conversationId' = ANY(${e.conversationIds}::text[])

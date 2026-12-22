@@ -400,7 +400,7 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     expect((await eventOf("user:someone-1")).data).toEqual({ subjectId: "user:someone-1", by: "admin", deletedConversations: 0, conversationIds: [], deletedMemories: 0 });
   }, 60_000);
 
-  it("drops the deliveries still waiting that carry an erased person's data, and no other", async () => {
+  it("drops the deliveries waiting or being sent that carry an erased person's data, and no other", async () => {
     await hookErased();
     const w = await channelWidget("Waiting deliveries desk", { dataCommands: true });
     const [{ tenant_id: tenant }] = await sql<{ tenant_id: string }[]>`SELECT tenant_id FROM widgets WHERE id = ${w.id}`;
@@ -410,19 +410,32 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
       return (await threadOf(w, address))!;
     };
     const [a, b, other] = [await person("+391084"), await person("+391085"), await person("+391086")];
+    const queued = (event: string, data: Record<string, unknown>, org = tenant) =>
+      enqueueJob(sql, org, "deliver_webhook", { webhookId: "wh_test", eventId: `evt_t${++seq}`, event, body: JSON.stringify({ type: event, timestamp: new Date().toISOString(), data }) });
     /** A delivery of an earlier event that failed once and waits for its retry (the receiver answered 503). */
-    const waiting = async (event: string, data: Record<string, unknown>) => {
-      const id = await enqueueJob(sql, tenant, "deliver_webhook", { webhookId: "wh_test", eventId: `evt_t${++seq}`, event, body: JSON.stringify({ type: event, timestamp: new Date().toISOString(), data }) });
+    const waiting = async (event: string, data: Record<string, unknown>, org = tenant) => {
+      const id = await queued(event, data, org);
       await sql`UPDATE jobs SET attempts = 1, last_error = 'HTTP 503 Service Unavailable', run_after = now() + interval '8 minutes' WHERE id = ${id}`;
       return id;
     };
+    /** A delivery being sent right now (claimed by the job runner). */
+    const sending = async (event: string, data: Record<string, unknown>) => {
+      const id = await queued(event, data);
+      await sql`UPDATE jobs SET status = 'running', attempts = 2, locked_at = now(), locked_by = 'test' WHERE id = ${id}`;
+      return id;
+    };
+    const elsewhere = await createTenant(sql, "Another office");
     const subjectOf = (t: { id: string }) => ({ id: `channel:${t.id}`, kind: "anonymous", name: null });
     // Each names the person in one way only: by a conversation's id, by its `conversation`, or by the subject.
     const jobs = {
       aFeedback: await waiting("feedback.submitted", { conversationId: a.conversation_id, messageId: "msg_1", rating: -1, comment: "my tax code" }),
       aSubject: await waiting("message.completed", { subject: subjectOf(a), answer: "an answer" }),
       bExpired: await waiting("handoff.expired", { conversation: { id: b.conversation_id }, reason: "timeout" }),
+      bSending: await sending("message.received", { conversationId: b.conversation_id, message: { content: "my address" }, subject: subjectOf(b) }),
+      userOne: await waiting("message.completed", { subject: { id: "user:1", kind: "user", name: "A user" }, answer: "an answer" }),
       otherMessage: await waiting("message.received", { conversationId: other.conversation_id, message: { content: "hello" }, subject: subjectOf(other) }),
+      // Another organization's user with the same id: not the one erased here.
+      otherOrgUserOne: await waiting("message.completed", { subject: { id: "user:1", kind: "user", name: "Someone else" }, answer: "an answer" }, elsewhere),
     };
     // By the person.
     await play(w, [msg("+391084", "delete my data")]);
@@ -431,8 +444,9 @@ describe.skipIf(!DB)("channels: 1.0.55 extras (postgres, simulator)", () => {
     await waitFor(() => sentTo(w, "+391084").at(-1) === T.more.erased, 10_000, "erased line");
     // By an admin.
     await admin("DELETE", `/subjects/${encodeURIComponent(`channel:${b.id}`)}`, undefined, 200);
-    const left = (await sql<{ id: string }[]>`SELECT id FROM jobs WHERE id = ANY(${Object.values(jobs)})`).map((r) => r.id);
-    expect(left).toEqual([jobs.otherMessage]);
+    await admin("DELETE", `/subjects/${encodeURIComponent("user:1")}`, undefined, 200);
+    const left = (await sql<{ id: string }[]>`SELECT id FROM jobs WHERE id = ANY(${Object.values(jobs)}) ORDER BY id`).map((r) => r.id);
+    expect(left).toEqual([jobs.otherMessage, jobs.otherOrgUserOne].sort());
     await eventOf(`channel:${a.id}`);
     await eventOf(`channel:${b.id}`);
   }, 60_000);
