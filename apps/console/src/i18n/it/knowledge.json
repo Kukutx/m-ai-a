@@ -350,5 +350,6 @@
   "Test the reading": "Prova la lettura",
   "No pagination": "Nessuna",
   "e.g. {0}": "ad es. {0}",
-  "For items without their own address, e.g. {0}": "Per gli elementi senza un indirizzo proprio, ad es. {0}"
+  "For items without their own address, e.g. {0}": "Per gli elementi senza un indirizzo proprio, ad es. {0}",
+  "This answer was deleted meanwhile.": "Nel frattempo questa risposta è stata eliminata."
 }
