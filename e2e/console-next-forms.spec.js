@@ -246,7 +246,7 @@ test.describe("on a phone, the text at 125 %", () => {
     await expect(list).toBeVisible();
     expect(await lastLineWords(list.locator('[data-slot="dialog-title"]'))).not.toBe(1);
     await list.getByRole("button", { name: /^Conferma/ }).first().click();
-    const confirm = page.getByRole("dialog", { name: /^Conferma/ }).last();
+    const confirm = page.getByRole("dialog", { name: /^Conferm/ }).last();
     await expect(confirm).toBeVisible();
     expect(await lastLineWords(confirm.locator('[data-slot="dialog-title"]'))).toBeGreaterThan(1);
   });
@@ -381,7 +381,8 @@ const wholeExample = (input) =>
     const style = getComputedStyle(input);
     const context = document.createElement("canvas").getContext("2d");
     context.font = style.font;
-    return context.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    // With 12 px to spare: the same text draws a few pixels wider on another machine (CI) than here.
+    return context.measureText(input.placeholder).width + 12 <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   });
 
 /** Opens «Advanced settings» in `dialog` as a person does, marked so the audit knows it was asked for. */
@@ -422,8 +423,8 @@ for (const width of [1366, 2576]) {
     await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
     const url = dialog.getByRole("textbox", { name: "URL", exact: true });
     await url.fill("");
-    await expect(dialog.getByRole("button", { name: "Test" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Test" }).click();
+    await expect(dialog.getByRole("button", { name: "Test the reading" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Test the reading" }).click();
     await expect(url).toBeFocused();
     await expect(url).toHaveAccessibleDescription("Write the URL to test.");
     expect(await audit(dialog)).toEqual([]);

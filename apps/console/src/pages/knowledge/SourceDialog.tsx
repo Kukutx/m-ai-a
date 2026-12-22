@@ -144,24 +144,26 @@ export function SourceDialog({
       t("A JSON list, such as a portal's most searched pages. An assistant shows its items under Suggested questions, Also show, while its sources answer them."),
     ],
   };
-  // Short enough to show whole, with room to spare, on a phone with large text (390 px at 125 %): «example.org» is as
-  // reserved as «example.com» (RFC 2606) and narrower. The hint says the rest.
-  const urlPlaceholder = api_ || feed ? "https://example.org/api" : "https://example.org";
+  // One sample for every type, whole with room to spare on a phone with large text (390 px at 125 %, the window the
+  // whole screen there): «example.org» is as reserved as «example.com» (RFC 2606) and narrower; a path («/api») did
+  // not fit after «e.g.». The type's hint says what the address must answer.
+  const urlPlaceholder = "https://example.org";
   const urlHint: Partial<Record<SourceType, [string, string?]>> = {
     website: [t("The start page: links are followed on the same site, under its folder."), t("Pages that robots.txt excludes are skipped.")],
     sitemap: [t("A sitemap.xml or llms.txt file.")],
     suggestions: [
-      t("At most 100 items are read, by rank."),
+      t("At most the first 100 items of the list are read."),
       t("An item shows only while the assistant's sources answer it. A feed that fails or returns an empty list keeps its last items for 7 days."),
     ],
   };
   const sync = syncChoices({ t, lang }, form.sync, feed);
-  const wide = api_ || feed;
 
   return (
     <>
       <Dialog open onOpenChange={(o) => o || close()}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={wide ? "sm:max-w-3xl" : "sm:max-w-xl"}>
+        {/* A long form: the whole screen on a phone, as the verified answer's; one width for every type, so nothing
+            jumps when the type changes, wide enough for the API's fields side by side. */}
+        <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{source ? t("Edit {0}", source.name) : t("Add knowledge")}</DialogTitle>
             <DialogDescription>{source ? t("Changes apply from the next sync; access applies at once.") : t("A website, a sitemap, an API, files or answers your team writes.")}</DialogDescription>
@@ -195,7 +197,7 @@ export function SourceDialog({
                   type="url"
                   required
                   maxLength={2048}
-                  placeholder={urlPlaceholder}
+                  placeholder={t("e.g. {0}", urlPlaceholder)}
                   autoFocus={!editing}
                   value={form.url}
                   onChange={(url) => set(named ? { url } : { url, name: nameFromAddress(url) })}
@@ -210,7 +212,7 @@ export function SourceDialog({
                 label={t("Name")}
                 required
                 maxLength={200}
-                placeholder={t("Help center")}
+                placeholder={t("e.g. {0}", t("Help center"))}
                 autoFocus={!editing && pushed}
                 value={form.name}
                 onChange={(name) => {
@@ -377,7 +379,7 @@ function AccessField({
           label={t("Access groups")}
           required
           spellCheck={false}
-          placeholder="staff, hr"
+          placeholder={t("e.g. {0}", "staff, hr")}
           value={form.groups}
           onChange={(groups) => set({ groups })}
           hint={t("Comma-separated.")}

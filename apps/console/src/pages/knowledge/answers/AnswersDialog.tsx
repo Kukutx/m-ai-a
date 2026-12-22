@@ -581,7 +581,7 @@ function AnswerEditor({
             rows={3}
             maxLength={VERIFIED_QUESTION_MAX}
             dir="auto"
-            placeholder={t("How do I reset my password?")}
+            placeholder={t("e.g. {0}", t("How do I reset my password?"))}
             value={draft.question}
             onChange={(question) => setDraft((d) => ({ ...d, question }))}
             hint={t(QUESTION_LINES)}

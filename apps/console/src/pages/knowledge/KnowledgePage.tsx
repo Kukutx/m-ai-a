@@ -164,7 +164,7 @@ function Figures({ sources }: { sources: KnowledgeSource[] }) {
   const items: { icon: typeof BookOpen; value: string; label: string }[] = [
     { icon: BookOpen, value: f.num(sources.length), label: plural(sources.length, "source", "sources") },
     { icon: FileText, value: f.num(documents), label: plural(documents, "document", "documents") },
-    { icon: RefreshCw, value: sync, label: t("automatic update") },
+    { icon: RefreshCw, value: sync, label: t("update") },
     // A figure starts with a capital, as in her screen ("Oggi, 09:45").
     { icon: Check, value: lastText.charAt(0).toLocaleUpperCase(lang) + lastText.slice(1), label: t("last update") },
   ];

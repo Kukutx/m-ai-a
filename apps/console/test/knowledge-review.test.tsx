@@ -90,12 +90,12 @@ describe("who can read a source", () => {
   });
 });
 
-describe("«Prova» of an API or a feed", () => {
+describe("«Prova la lettura» of an API or a feed", () => {
   for (const type of ["api", "suggestions"]) {
     it(`is never off: with no address it marks the URL field and focuses it (${type})`, async () => {
       show(<SourceDialog source={null} onClose={noop} onCreated={noop} onCloseAutoFocus={noop} />, "it");
       fireEvent.change(await screen.findByRole("combobox", { name: "Tipo" }), { target: { value: type } });
-      const test = screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement;
+      const test = screen.getByRole("button", { name: "Prova la lettura" }) as HTMLButtonElement;
       expect(test.disabled).toBe(false);
       fireEvent.click(test);
       const url = screen.getByRole("textbox", { name: "URL" });

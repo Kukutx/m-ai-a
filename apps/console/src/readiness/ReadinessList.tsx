@@ -24,6 +24,7 @@ import { FORM_STACK, FormField } from "../shell/form";
 import { useUnsavedGuard } from "../shell/unsaved";
 import { dateTime, sentences } from "../words";
 import { withZone } from "../zone";
+import { confirmText, confirmTitle } from "./confirmText";
 import { checkTitle, describeItem, FIX_PAGES } from "./readinessText";
 
 /** The readiness of every widget the person may see, or of one assistant's, in the viewer's time zone. */
@@ -225,8 +226,8 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
     <Dialog open onOpenChange={(open) => open || close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("Confirm: {0}", checkTitle(t, item.id))}</DialogTitle>
-          <DialogDescription dir="auto">{describeItem({ t, plural, lang }, installation, shown)}</DialogDescription>
+          <DialogTitle>{confirmTitle(t, item.id)}</DialogTitle>
+          <DialogDescription dir="auto">{confirmText({ t, plural, lang }, installation, shown)}</DialogDescription>
         </DialogHeader>
         <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className={FORM_STACK}>
           {/* One line on what to write. No autoFocus: confirming is the task, the note is optional (the dialog opens on

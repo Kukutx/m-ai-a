@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminDefaults, ReadinessItem, WidgetReadiness } from "@m-ai-a/protocol";
 import { I18nProvider, type Lang } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
+import { CHECK_TITLES, describeItem } from "../src/readiness/readinessText";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
@@ -182,10 +183,45 @@ describe("readiness: the confirmation's title", () => {
     ],
   } as WidgetReadiness;
 
-  it("quotes the item in Italian, with no colon before a capital", async () => {
-    show(<ReadinessList readiness={readiness} />, "/console/overview", "it");
-    fireEvent.click(await screen.findByRole("button", { name: "Conferma che è voluto…" }));
-    expect(await screen.findByRole("dialog", { name: "Conferma «Un modello di IA risponde»" })).toBeTruthy();
+  const item = (over: Record<string, unknown>) => ({ ...readiness.items[0], ...over }) as unknown as ReadinessItem;
+  const opened = async (items: ReadinessItem[], button: string) => {
+    show(<ReadinessList readiness={{ ...readiness, items }} />, "/console/overview", "it");
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    const dialog = await screen.findByRole("dialog");
+    return { title: within(dialog).getByRole("heading").textContent, text: dialog.querySelector('[data-slot="dialog-description"]')!.textContent };
+  };
+
+  it("asks the classic console's question and says what visitors get, never the row's «connect a model» again", async () => {
+    const { title, text } = await opened([readiness.items[0]!], "Conferma che è voluto…");
+    expect(title).toBe("Confermi le risposte solo con citazioni?");
+    expect(text).toBe("I visitatori ricevono solo citazioni dalla base di conoscenza: nessun modello di IA scrive le risposte.");
+  });
+
+  it("names the safeguards left off, and the notice to read before confirming", async () => {
+    const off = await opened([item({ id: "safeguards", reason: "off", params: { missing: ["moderation", "redactPii"] }, fix: { page: "assistants", id: "a1" } })], "Conferma che è voluto…");
+    expect(off.title).toBe("Confermi le protezioni disattivate?");
+    expect(off.text).toBe("I visitatori parlano con questo assistente senza queste protezioni: rifiuto delle richieste dannose e oscuramento dei dati personali.");
+  });
+
+  it("keeps «Conferma: <titolo>» and the row's words for an item only a person decides", async () => {
+    const manual = item({ id: "privacy_review", manual: true, confirmable: false, reason: null, params: {}, fix: null });
+    const { title, text } = await opened([manual], "Conferma…");
+    expect(title).toBe("Conferma: Verifica del responsabile della protezione dei dati (DPO)");
+    expect(text).toMatch(/^Una persona conferma/);
+  });
+});
+
+describe("readiness: the titles and the model's alias", () => {
+  const words = { t: (k: string, ...a: unknown[]) => k.replace(/\{(\d)\}/g, (_, i) => String(a[Number(i)])), plural: () => "", lang: "en" } as never;
+  it("names each check so it reads right beside «To do» and «Done»", () => {
+    expect(CHECK_TITLES.model).toBe("AI model");
+    expect(CHECK_TITLES.quality_tests).toBe("Quality tests");
+    expect(CHECK_TITLES.security_contact).toBe("Security contact");
+  });
+  it("names the alias only when it is not the one every assistant starts with", () => {
+    const quotes = (alias: string) => describeItem(words, null, { id: "model", reason: "quotes_only", state: "todo", params: { alias } });
+    expect(quotes("standard")).toMatch(/^No AI model answers: /);
+    expect(quotes("support")).toMatch(/^No AI model answers the alias "support": /);
   });
 });
 

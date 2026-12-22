@@ -9,6 +9,18 @@
   paging fields are named as the fields they are, the documents' search works as every list's, «Prova» is never off
   (it says what is missing), saving a verified answer fits a 1366x768 screen, and on a phone with large text the URL
   examples, kinds and paging are shown whole.
+- **The new console (preview): readiness and Knowledge's words after their review.** The readiness list names each check
+  as what it looks at («Modello di IA», «Avviso sull'IA», «Stato della chat»), so a row reads right under «Da fare» and
+  «Fatto» alike; confirming one asks the classic console's question («Confermi le risposte solo con citazioni?») and
+  says what visitors get once it is confirmed, where it repeated the row; the alias every assistant starts with is no
+  longer named. Every example in Knowledge's forms starts with «ad es.», the URL's example fits a phone with large
+  text, «Aggiungi una fonte» takes the whole screen on a phone and keeps one width for every type, hints say «Se lo
+  lasci vuoto, …» in one way, «Prova la lettura» says what it tries, and the figures read «Manuale / aggiornamento».
+- **The new console (preview): a window's title stays in view while its fields scroll.** On a screen tall enough
+  (30rem, so not a phone at 200 % text) a window's header stays at the top as its buttons stay at the foot, with a
+  hairline once something is scrolled under it, and its close button sits on the title's line, where it covered long
+  titles in the corner; a window keeps 16 px at each side of a 768 px screen, and the readiness list scrolls with its
+  window instead of inside a box of its own.
 
 ### Fixes
 
