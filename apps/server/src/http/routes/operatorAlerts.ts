@@ -72,7 +72,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "put", path: "/v1/admin/me/alerts/device", tag: ME, summary: "Turn alerts on for this computer",
       description:
         "1.0.55. Registers this browser's push subscription for the caller and their current sign-in, replacing the one this sign-in had and taking the " +
-        "subscription over from any other sign-in. Alerts say «New request» or «New message in a request» and the site's name, never a visitor's words. " +
+        "subscription over from any other sign-in. Alerts say «New request», «Request still waiting» or «New message in a request» and the site's name, never a visitor's words. " +
         "They end when this sign-in ends (signing out included). 409 `push_off` when the server sends no alerts while the console is closed; " +
         "400 `push_service` for an address that is not a browser's push service, `push_keys` for keys no push can be encrypted with (`p256dh` is a point of " +
         "P-256, `auth` 16 bytes).",
@@ -148,7 +148,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. One `changed` event for each change of a conversation the caller may see (a request asked for, taken over, closed, a message " +
         "written to a person): `data` is `{ id, conversationId, widgetId, kind }`, where `kind` is `message` for a visitor's message in a request the caller " +
-        "handles and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). No text of the conversation. Each frame's " +
+        "handles (with its `messageId` since 1.0.56) and `update` otherwise, and `id` the change's own id (the same each time it is sent while SECRET_KEY is unchanged). No text of the conversation. Each frame's " +
         "`id:` is an opaque position, also on the first line, `: ready`; reconnect with Last-Event-ID set to the last one read to go on from there " +
         "(from the last 5 minutes at most). A change written earlier but seen later comes after newer ones: keep each `data.id` once. The server " +
         "closes the stream after a minute; reconnect to continue. 429 with more than " +
@@ -207,10 +207,11 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
               late.add(skipped);
               const lateIds = late.ids(last);
               if (lateIds.length) {
-                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; message: boolean }[]>`
+                const shown = await sql<{ id: string; conversation_id: string; widget_id: string; tenant_id: string; message: boolean; message_id: string | null }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id, c.tenant_id,
                     (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
-                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message
+                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message,
+                    e.data->'message'->>'id' AS message_id
                   FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id WHERE e.id = ANY(${lateIds}) ORDER BY e.id`;
                 shown.forEach((r) => late.found(Number(r.id)));
                 const mine = shown.filter((r) => r.tenant_id === tenantId && (!scope || scope.includes(r.widget_id)));
@@ -221,7 +222,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id } : { kind: "update" }) };
                   // Seen late: the position stays where the stream is.
                   await stream.writeSSE({ id: ids.position(tenantId, last), event: "changed", data: JSON.stringify(data) });
                   lastWrite = Date.now();
@@ -229,10 +230,11 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                 if (ended) break;
               }
               if (upTo > last) {
-                const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean }[]>`
+                const rows = await sql<{ id: string; conversation_id: string; widget_id: string; message: boolean; message_id: string | null }[]>`
                   SELECT e.id, e.conversation_id, c.widget_id,
                     (e.type = 'message.created' AND e.data->'message'->>'role' = 'user' AND c.mode = 'human'
-                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message
+                      AND c.assignee_id IS NOT DISTINCT FROM ${actor.type === "user" ? actor.id : null}::text) AS message,
+                    e.data->'message'->>'id' AS message_id
                   FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
                   WHERE e.id > ${last} AND e.id <= ${upTo} AND c.tenant_id = ${tenantId}
                     ${scope ? sql`AND c.widget_id = ANY(${scope})` : sql``}
@@ -246,7 +248,7 @@ export function operatorAlertRoutes(app: Hono<AppEnv>, s: Services): void {
                     ended = true;
                     break;
                   }
-                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, kind: r.message && actor.type === "user" ? "message" : "update" };
+                  const data = { id: ids.event(tenantId, Number(r.id)), conversationId: r.conversation_id, widgetId: r.widget_id, ...(r.message && actor.type === "user" ? { kind: "message", messageId: r.message_id } : { kind: "update" }) };
                   await stream.writeSSE({ id: ids.position(tenantId, Number(r.id)), event: "changed", data: JSON.stringify(data) });
                   late.found(Number(r.id));
                   lastWrite = Date.now();

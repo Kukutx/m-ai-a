@@ -519,6 +519,9 @@ them back with the 1.0.45 image while no 1.0.45 server runs: `upgrade.sh` of
 1.0.45 or later does it; otherwise follow the steps for
 [a single server](../deploy/single-server/README.md#going-back-to-a-version-before-1045) (also Docker
 Compose by hand, SSH deploy and Oracle Cloud) or [Helm](../deploy/helm/m-ai-a/README.md#going-back-to-a-version-before-1045).
+Going back from 1.0.56 to 1.0.55, a notification to the operators that was
+waiting for its next attempt reaches the computers already told a second time:
+1.0.55 does not read whom it told.
 
 ### The database image
 

@@ -2812,6 +2812,8 @@
 "You have access to the console. Choose the password for your first sign-in.": "Hai accesso alla console. Scegli la password per il primo accesso.",
 "For the account {0}.": "Per l'account {0}.",
 "Try the new console": "Prova la nuova console",
+"New console": "Nuova console",
+"Back to the new console": "Torna alla nuova console",
 "This sign-in cannot confirm this action yet. Sign in to the classic console with your password or the admin key to do it.": "Con questo accesso non puoi ancora confermare questa operazione. Per farla, accedi alla console classica con la password o con la chiave di amministrazione.",
 "This action gives access to the console or to restricted content: confirm it is you to go on.": "Questa operazione dà accesso alla console o a contenuti riservati: conferma che sei tu per continuare.",
 "The current password is wrong.": "La password attuale è errata.",
