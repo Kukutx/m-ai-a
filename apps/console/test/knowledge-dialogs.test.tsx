@@ -101,7 +101,7 @@ describe("the source form", () => {
 
   it("Test, pressed with no address, says so on the URL field and focuses it; typed, the message goes", async () => {
     await newSource("api");
-    const test = screen.getByRole("button", { name: "Test the reading" }) as HTMLButtonElement;
+    const test = screen.getByRole("button", { name: "Test the API" }) as HTMLButtonElement;
     expect(test.disabled).toBe(false);
     fireEvent.click(test);
     const url = screen.getByRole("textbox", { name: "URL" });

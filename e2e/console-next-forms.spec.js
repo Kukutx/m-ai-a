@@ -423,8 +423,8 @@ for (const width of [1366, 2576]) {
     await dialog.getByRole("combobox", { name: "Type" }).selectOption("api");
     const url = dialog.getByRole("textbox", { name: "URL", exact: true });
     await url.fill("");
-    await expect(dialog.getByRole("button", { name: "Test the reading" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Test the reading" }).click();
+    await expect(dialog.getByRole("button", { name: "Test the API" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Test the API" }).click();
     await expect(url).toBeFocused();
     // Its hint (the API's own) and then what is missing, in that order (GOV.UK: aria-describedby="hint error").
     await expect(url).toHaveAccessibleDescription("An address that answers a GET request with JSON. Write the URL to test.");

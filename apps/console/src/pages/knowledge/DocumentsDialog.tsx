@@ -17,6 +17,7 @@ import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { ExternalLink, Plus, Search } from "lucide-react";
 import { formats } from "../../format";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
@@ -181,7 +182,11 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                   ))}
                 </ul>
               ) : null}
-              {docs.isError ? <ErrorNotice error={docs.error} /> : null}
+              {docs.isError ? (
+                <div ref={intoView}>
+                  <ErrorNotice error={docs.error} />
+                </div>
+              ) : null}
               {more ? (
                 <div>
                   <Button variant="outline" disabled={docs.isFetchingNextPage} onClick={() => void docs.fetchNextPage()}>
@@ -260,7 +265,11 @@ function DeleteDocument({
               : t("Delete \"{0}\"? Answers stop using it. If it is still at its source, it may come back at a later sync.", d.title)}
           </DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}
@@ -336,7 +345,11 @@ function PushForm({ source: s, onDirty, onSaved, onCancel }: { source: Knowledge
           hint={t("Markdown or plain text. A document with the same title replaces the one there.")}
           refused={refused}
         />
-        {save.error ? <ErrorNotice error={save.error} labels={labels} /> : null}
+        {save.error ? (
+          <div ref={intoView}>
+            <ErrorNotice error={save.error} labels={labels} />
+          </div>
+        ) : null}
       </form>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>

@@ -68,7 +68,7 @@ describe("Insights: adding a question to a test set", () => {
     expect(offPattern(dialog)).toEqual([]);
     // The label says what they are, optional; the hint only how to write them.
     const must = within(dialog).getByRole("textbox", { name: "Expected phrases in the answer (optional)" });
-    expect(described(must)).toEqual(["One per line."]);
+    expect(described(must)).toEqual(["One phrase per line."]);
   });
 
   it("chooses the first test set when the page is not filtered", async () => {

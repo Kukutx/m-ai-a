@@ -161,7 +161,7 @@ export function AddToTestSetDialog({ question, assistant, onAdded, onClose }: { 
             </FormField>
             {/* On a phone, where a longer question already takes the height, the field starts one line high and grows
                 with each phrase, as the textarea does everywhere. */}
-            <FormField id={`${id}-must`} label={t("Expected phrases in the answer (optional)")} hint={t("One per line.")}>
+            <FormField id={`${id}-must`} label={t("Expected phrases in the answer (optional)")} hint={t("One phrase per line.")}>
               {(p) => <Textarea {...p} rows={2} dir="auto" value={must} onChange={(e) => setMust(e.target.value)} className="max-sm:min-h-0" />}
             </FormField>
             {/* The server names a case's fields under cases.0. */}

@@ -15,6 +15,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Textarea } from "@m-ai-a/ui/components/textarea";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { Info } from "lucide-react";
+import { intoView } from "../inView";
 import { useInstallation } from "../languages/installation";
 import { PageLink } from "../links";
 import { api, ApiError } from "../session/api";
@@ -139,9 +140,13 @@ function ReadinessRow({ widgetId, item }: { widgetId: string; item: ReadinessIte
             {t("Confirmed by {0} on {1}, but what it covered has changed since: confirm it again.", c.by ?? "—", dateTime(lang, c.at))}
           </p>
         ) : null}
-        {failed ? <ErrorNotice error={failed} /> : null}
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice error={failed} />
+          </div>
+        ) : null}
         {moved ? (
-          <p className="text-sm text-attention" role="status">
+          <p ref={intoView} className="text-sm text-attention" role="status">
             {t("This item changed meanwhile: it is shown as it is now.")}
           </p>
         ) : null}
@@ -245,12 +250,16 @@ function ConfirmDialog({ widgetId, item, onClose }: { widgetId: string; item: Re
           </p>
           <div aria-live="polite" className="empty:hidden">
             {changed ? (
-              <Alert>
+              <Alert ref={intoView}>
                 <Info />
                 <AlertDescription>{t("This item changed while you were reading it. It is shown again as it is now: read it, then confirm.")}</AlertDescription>
               </Alert>
             ) : null}
-            {failed ? <ErrorNotice error={failed} /> : null}
+            {failed ? (
+              <div ref={intoView}>
+                <ErrorNotice error={failed} />
+              </div>
+            ) : null}
           </div>
         </form>
         <DialogFooter>

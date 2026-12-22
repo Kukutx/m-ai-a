@@ -14,6 +14,7 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords } from "../../shell/ErrorNotice";
@@ -299,16 +300,22 @@ export function SourceDialog({
           ) : null}
           {refusal && words ? (
             changedMeanwhile(refusal) ? (
-              <div className="flex flex-col items-start gap-2">
+              <div ref={intoView} className="flex flex-col items-start gap-2">
                 <ErrorNotice error={refusal} />
                 <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
                   {reload.isPending ? <Spinner aria-hidden="true" /> : null}
                   {t("Reload and keep my changes")}
                 </Button>
-                {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+                {reload.isError ? (
+                  <div ref={intoView}>
+                    <ErrorNotice error={reload.error} />
+                  </div>
+                ) : null}
               </div>
             ) : (
-              <ErrorNotice error={refusal} labels={labels} />
+              <div ref={intoView}>
+                <ErrorNotice error={refusal} labels={labels} />
+              </div>
             )
           ) : null}
           <DialogFooter>

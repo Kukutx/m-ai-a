@@ -15,7 +15,9 @@
   says what visitors get once it is confirmed, where it repeated the row; the alias every assistant starts with is no
   longer named. Every example in Knowledge's forms starts with «ad es.», the URL's example fits a phone with large
   text, «Aggiungi una fonte» takes the whole screen on a phone and keeps one width for every type, hints say «Se lo
-  lasci vuoto, …» in one way, «Prova la lettura» says what it tries, and the figures read «Manuale / aggiornamento».
+  lasci vuoto, …» in one way, the read test is «Prova l'API» or «Prova il feed» as in the classic console, a test
+  case's expected phrases are «Frasi attese nella risposta (facoltative)», «Una frase per riga.», as there too, and
+  the figures read «Manuale / aggiornamento».
 - **The new console (preview): a window's title stays in view while its fields scroll.** On a screen tall enough
   (30rem, so not a phone at 200 % text) a window's header stays at the top as its buttons stay at the foot, with a
   hairline once something is scrolled under it, and its close button sits on the title's line, where it covered long
@@ -28,7 +30,9 @@
   one under the other and a hint breaks a long address, where the page and the windows over it were wider than the
   screen and «Annulla» fell below it. A file field's own button looks like a button in every theme. A window without
   fields opens on its first button, not on its close button. On a touch screen a row's icon keeps its larger area
-  clear of the button beside it, and tick boxes sit on their text's first line.
+  clear of the button beside it, and tick boxes sit on their text's first line. Why a save, a delete, an upload, an
+  import or a test failed, and what a test or a search found, comes into view as it appears, where on a phone it lay
+  under the window's pinned footer and the press seemed to do nothing.
 
 ### Fixes
 

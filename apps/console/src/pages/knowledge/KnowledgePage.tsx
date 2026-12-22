@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { BookOpen, Check, Ellipsis, FileText, Globe, Lock, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { formats } from "../../format";
+import { intoView } from "../../inView";
 import { partialRead, listWords } from "../../knowledge/syncWords";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
@@ -487,7 +488,11 @@ function DeleteDialog({ source: s, onClose, onCloseAutoFocus }: { source: Knowle
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>{t("Delete \"{0}\" and all its documents?", s.name)}</DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}

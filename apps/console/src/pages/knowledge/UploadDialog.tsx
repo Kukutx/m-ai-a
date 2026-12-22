@@ -12,6 +12,7 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { formats } from "../../format";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
@@ -86,9 +87,13 @@ export function UploadDialog({ source: s, onClose, onCloseAutoFocus }: { source:
         </form>
         <div aria-live="polite" className="flex flex-col gap-3">
           {upload.isPending ? <p className="text-sm text-muted-foreground">{isOne(lang, n) ? t("Reading {0} file…", n) : t("Reading {0} files…", n)}</p> : null}
-          {upload.isError ? <ErrorNotice error={upload.error} /> : null}
+          {upload.isError ? (
+            <div ref={intoView}>
+              <ErrorNotice error={upload.error} />
+            </div>
+          ) : null}
           {upload.isSuccess ? (
-            <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Result")}>
+            <ul ref={intoView} className="flex flex-col divide-y rounded-lg border" aria-label={t("Result")}>
               {upload.data.results.map((r, i) => {
                 const why = r.error ? uploadProblem(t, r, bytes) : null;
                 return (

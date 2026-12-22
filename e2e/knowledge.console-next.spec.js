@@ -536,4 +536,114 @@ test.describe("Knowledge, phone", () => {
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
   });
+
+  // A refusal is said under the window's fields; on a phone those run past the pinned footer, and a press that seemed
+  // to do nothing left its reason out of sight. Each window's reason, measured inside the part of the window in view.
+  for (const height of [844, 500])
+    test(`390 x ${height}, text at 125 %: why a save, a delete, an upload, an import or an acceptance failed is in sight`, async ({ page, request }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: 390, height });
+      await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+      allowConsoleError(page, /status of 503/);
+      const s = await admin(request, "POST", "/sources", { name: `E2E reasons ${height}`, type: "answers", url: null, access: ["public"], maxPages: 1 });
+      await admin(request, "PUT", `/sources/${s.id}/answers`, { question: "When is the e2e office open?", answer: "From nine to five." });
+      const down = (method) => (route) =>
+        route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
+      // A shorter list waiting on the demo source, so its window can be refused too.
+      const list = { id: "list_e2e", items: 3, before: 40, toRemove: 37, titles: ["Old page one", "Old page two"], listedBy: "api", at: new Date().toISOString() };
+      await page.route("**/v1/admin/sources", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const response = await route.fetch();
+        const all = (await response.json()).map((x) => (x.name === "Getting started (demo)" ? { ...x, status: "succeeded", shorterList: list } : x));
+        await route.fulfill({ response, json: all });
+      });
+      await page.route("**/v1/admin/sources/*", down("PATCH"));
+      await page.route("**/v1/admin/sources/*/documents", down("PUT"));
+      await page.route("**/v1/admin/sources/*/documents/*", down("DELETE"));
+      await page.route("**/v1/admin/sources/*/answers", down("PUT"));
+      await page.route("**/v1/admin/sources/*/answers/import-file", down("POST"));
+      await page.route("**/v1/admin/sources/*/sync", down("POST"));
+      /** `what` lies between the window's top (below its header when that is pinned) and its footer, on the screen. */
+      const inSight = async (what, name) => {
+        await expect(what).toBeVisible();
+        const room = () =>
+          what.evaluate((el) => {
+            const d = el.closest("[role=dialog]");
+            const [box, r] = [d.getBoundingClientRect(), el.getBoundingClientRect()];
+            const head = d.querySelector("[data-slot=dialog-header]");
+            const foot = d.querySelector("[data-slot=dialog-footer]");
+            const top = Math.max(box.top, 0, head && getComputedStyle(head).position === "sticky" ? head.getBoundingClientRect().bottom : 0);
+            const bottom = Math.min(box.bottom, visualViewport.height, foot ? foot.getBoundingClientRect().top : Infinity);
+            return { above: Math.round(r.top - top), below: Math.round(bottom - r.bottom) };
+          });
+        await expect.poll(async () => { const x = await room(); return x.above >= 0 && x.below >= 0 ? "in sight" : `${name}: ${JSON.stringify(x)}`; }, { timeout: 5000 }).toBe("in sight");
+      };
+
+      try {
+        await openKnowledge(page);
+        const demo = sourceRow(page, "Getting started (demo)");
+        const more = () => demo.getByRole("button", { name: "More actions for Getting started (demo)" }).click();
+
+        // The source form, its save refused.
+        await more();
+        await page.getByRole("menuitem", { name: "Edit" }).click();
+        let dialog = page.getByRole("dialog", { name: "Edit Getting started (demo)" });
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await inSight(dialog.getByRole("alert").last(), "source form");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await expect(dialog).toBeHidden();
+
+        // Upload: a file refused.
+        await more();
+        await page.getByRole("menuitem", { name: "Upload files" }).click();
+        dialog = page.getByRole("dialog", { name: "Upload to Getting started (demo)" });
+        await dialog.getByLabel("Files", { exact: true }).setInputFiles([{ name: "e2e-empty.txt", mimeType: "text/plain", buffer: Buffer.from("") }]);
+        await dialog.getByRole("button", { name: "Upload" }).click();
+        await inSight(dialog.getByRole("list", { name: "Result" }).locator("li").filter({ hasText: "The file is empty." }), "upload");
+        await dialog.getByRole("button", { name: "Close" }).last().click();
+        await expect(dialog).toBeHidden();
+
+        // Documents: a delete refused, then a document's save.
+        await demo.getByRole("button", { name: "Documents" }).click();
+        dialog = page.getByRole("dialog", { name: "Getting started (demo)", exact: true });
+        await dialog.getByRole("button", { name: /^Delete / }).first().click();
+        const confirm = page.getByRole("dialog", { name: "Please confirm" });
+        await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+        await inSight(confirm.getByRole("alert").last(), "document's delete");
+        await confirm.getByRole("button", { name: "Cancel" }).click();
+        await dialog.getByRole("button", { name: "Add a document" }).click();
+        await dialog.getByLabel("Title", { exact: true }).fill("E2E refused document");
+        await dialog.getByLabel("Content").fill("Opening hours of the e2e office: always.");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await inSight(dialog.getByRole("alert").last(), "document's save");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+        await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+        await expect(dialog).toBeHidden();
+
+        // Answers: an import refused, then an answer's save.
+        await sourceRow(page, s.name).getByRole("button", { name: "Answers", exact: true }).click();
+        dialog = page.getByRole("dialog", { name: s.name, exact: true });
+        await dialog.locator("input[type=file]").setInputFiles([{ name: "e2e-answers.csv", mimeType: "text/csv", buffer: Buffer.from("question,answer\nWhere is the office?,In the square.\n") }]);
+        await inSight(dialog.getByRole("alert").last(), "answers' import");
+        await dialog.getByRole("button", { name: "Add an answer" }).click();
+        await dialog.getByLabel("Question", { exact: true }).fill("Where is the e2e office?");
+        await dialog.getByLabel("Answer", { exact: true }).fill("In the square.");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await inSight(dialog.getByRole("alert").last(), "answer's save");
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await page.getByRole("dialog", { name: "Please confirm" }).getByRole("button", { name: "Leave without saving" }).click();
+        await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
+        await expect(dialog).toBeHidden();
+
+        // The shorter list, its acceptance refused.
+        await demo.getByRole("button", { name: "Accept the shorter list" }).click();
+        dialog = page.getByRole("dialog");
+        await dialog.getByRole("button", { name: "Accept and sync" }).click();
+        await inSight(dialog.getByRole("alert").last(), "shorter list");
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await admin(request, "DELETE", `/sources/${s.id}`);
+      }
+    });
 });

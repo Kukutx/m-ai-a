@@ -16,6 +16,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@m-ai-a/ui/components/table";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle } from "lucide-react";
+import { intoView } from "../../inView";
 import { api, ApiError } from "../../session/api";
 import { ErrorNotice, TechnicalDetails } from "../../shell/ErrorNotice";
 import { FORM_STACK, FormRow } from "../../shell/form";
@@ -77,16 +78,16 @@ function ItemsPathField({ form, path, value, onChange, refused }: { form: string
 }
 
 /**
- * Test reads the first page. It is never off: pressed with no address, the URL field says so and takes the focus, as
- * Upload does with no file (GOV.UK: no disabled buttons; the console's pattern).
+ * Test reads the first page, by the classic console's name («Prova l'API», «Prova il feed»). It is never off: pressed
+ * with no address, the URL field says so and takes the focus, as Upload does with no file (GOV.UK: no disabled buttons;
+ * the console's pattern).
  */
-function TestButton({ url, pending, onTest, onNoUrl }: { url: string; pending: boolean; onTest: () => void; onNoUrl: () => void }) {
-  const { t } = useI18n();
+function TestButton({ label, url, pending, onTest, onNoUrl }: { label: string; url: string; pending: boolean; onTest: () => void; onNoUrl: () => void }) {
   return (
     <div>
       <Button type="button" variant="outline" disabled={pending} onClick={() => (url.trim() ? onTest() : onNoUrl())}>
         {pending ? <Spinner aria-hidden="true" /> : null}
-        {t("Test the reading")}
+        {label}
       </Button>
     </div>
   );
@@ -178,12 +179,16 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
       {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
           until a result arrives. */}
       <div className="flex flex-col">
-      <TestButton url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
+      <TestButton label={t("Test the API")} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
       <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the API…")}</p> : null}
-        {test.isError ? <TestError error={test.error} /> : null}
+        {test.isError ? (
+          <div ref={intoView}>
+            <TestError error={test.error} />
+          </div>
+        ) : null}
         {test.isSuccess ? (
-          <>
+          <div ref={intoView} className="flex flex-col gap-2">
             <p className="text-sm">
               {plural(test.data.itemCount, "{0} item in the first page. The first documents, as they will be stored:", "{0} items in the first page. The first documents, as they will be stored:")}
             </p>
@@ -207,7 +212,7 @@ export function ApiSettings({ form, value: a, onChange, source, currentUrl, head
             ) : (
               <p className="text-sm text-muted-foreground">{t("No item yields a document: check the title and content fields.")}</p>
             )}
-          </>
+          </div>
         ) : null}
       </div>
       </div>
@@ -427,12 +432,16 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
       {/* Test and what it read, one item of the form: the live region stays in place, empty and without a gap
           until a result arrives. */}
       <div className="flex flex-col">
-      <TestButton url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
+      <TestButton label={t("Test the feed")} url={currentUrl} pending={test.isPending} onTest={() => test.mutate()} onNoUrl={onNoUrl} />
       <div aria-live="polite" className="flex flex-col gap-2 not-empty:mt-3">
         {test.isPending ? <p className="text-sm text-muted-foreground">{t("Reading the feed…")}</p> : null}
-        {test.isError ? <TestError error={test.error} /> : null}
+        {test.isError ? (
+          <div ref={intoView}>
+            <TestError error={test.error} />
+          </div>
+        ) : null}
         {test.isSuccess ? (
-          <>
+          <div ref={intoView} className="flex flex-col gap-2">
             <p className="text-sm">{plural(test.data.itemCount, "{0} item read. The first, by rank:", "{0} items read. The first, by rank:")}</p>
             {test.data.items.length ? (
               <div className="rounded-lg border bg-card">
@@ -471,7 +480,7 @@ export function FeedSettings({ form, value: fd, onChange, source, currentUrl, he
             ) : (
               <p className="text-sm text-muted-foreground">{t("The feed has no items.")}</p>
             )}
-          </>
+          </div>
         ) : null}
       </div>
       </div>

@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertTriangle, ExternalLink } from "lucide-react";
+import { intoView } from "../../inView";
 import { api } from "../../session/api";
 import { ErrorNotice } from "../../shell/ErrorNotice";
 import { FORM_STACK } from "../../shell/form";
@@ -86,10 +87,14 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
             </Alert>
           ) : null}
           {search.isPending ? <p className="text-sm text-muted-foreground">{t("Searching…")}</p> : null}
-          {search.isError ? <ErrorNotice error={search.error} /> : null}
+          {search.isError ? (
+            <div ref={intoView}>
+              <ErrorNotice error={search.error} />
+            </div>
+          ) : null}
           {search.isSuccess ? (
             search.data.results.length ? (
-              <ol className="flex flex-col divide-y rounded-lg border" aria-label={t("Results")}>
+              <ol ref={intoView} className="flex flex-col divide-y rounded-lg border" aria-label={t("Results")}>
                 {search.data.results.map((x, i) => (
                   <li key={i} className="flex flex-col gap-1 px-3 py-2.5 text-sm" dir="auto">
                     {/^https?:\/\//i.test(x.url ?? "") ? (
@@ -107,7 +112,7 @@ export function SearchDialog({ assistants, onClose, onCloseAutoFocus }: { assist
                 ))}
               </ol>
             ) : (
-              <p className="text-sm text-muted-foreground">{t("Nothing found. Visitors asking this get no grounded answer: add or fix a document.")}</p>
+              <p ref={intoView} className="text-sm text-muted-foreground">{t("Nothing found. Visitors asking this get no grounded answer: add or fix a document.")}</p>
             )
           ) : null}
         </div>

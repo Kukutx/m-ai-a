@@ -28,6 +28,7 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertTriangle, Download, Plus, Search, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
+import { intoView } from "../../../inView";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason } from "../../../knowledge/answers";
 import { VisitorWords } from "../../../knowledge/VisitorWords";
 import { api, ApiError, download } from "../../../session/api";
@@ -420,9 +421,13 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
       </div>
       <div aria-live="polite" className="flex flex-col gap-2">
         {load.isPending ? <p className="text-sm text-muted-foreground">{t("Importing…")}</p> : null}
-        {load.isError ? <ImportRefused error={load.error} /> : null}
+        {load.isError ? (
+          <div ref={intoView} className="flex flex-col gap-2">
+            <ImportRefused error={load.error} />
+          </div>
+        ) : null}
         {r ? (
-          <>
+          <div ref={intoView} className="flex flex-col gap-2">
             <p className="text-sm">{saved ? t("Import finished: {0}.", listOf(lang, parts)) : t("No rows with a question and an answer were found.")}</p>
             {r.skipped.length ? (
               <Alert>
@@ -438,7 +443,7 @@ function ImportFile({ source: s, onImported }: { source: KnowledgeSource; onImpo
                 </AlertDescription>
               </Alert>
             ) : null}
-          </>
+          </div>
         ) : null}
       </div>
     </section>
@@ -517,7 +522,11 @@ function DeleteAnswer({ source: s, answer: a, onClose, onDeleted }: { source: Kn
           <DialogTitle>{t("Please confirm")}</DialogTitle>
           <DialogDescription>{t("Delete the answer to \"{0}\"?", firstQuestion(a.question))}</DialogDescription>
         </DialogHeader>
-        {remove.isError ? <ErrorNotice error={remove.error} /> : null}
+        {remove.isError ? (
+          <div ref={intoView}>
+            <ErrorNotice error={remove.error} />
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             {t("Cancel")}
@@ -651,16 +660,22 @@ function AnswerEditor({
           </p>
         ) : null}
         {save.isError && changedMeanwhile(save.error) ? (
-          <div className="flex flex-col items-start gap-2">
+          <div ref={intoView} className="flex flex-col items-start gap-2">
             <ErrorNotice error={save.error} />
             <Button type="button" variant="outline" disabled={reload.isPending} onClick={() => reload.mutate()}>
               {reload.isPending ? <Spinner aria-hidden="true" /> : null}
               {t("Reload and keep my changes")}
             </Button>
-            {reload.isError ? <ErrorNotice error={reload.error} /> : null}
+            {reload.isError ? (
+              <div ref={intoView}>
+                <ErrorNotice error={reload.error} />
+              </div>
+            ) : null}
           </div>
         ) : words ? (
-          <ErrorNotice error={save.error} labels={labels} />
+          <div ref={intoView}>
+            <ErrorNotice error={save.error} labels={labels} />
+          </div>
         ) : null}
       </form>
       {/* The editor's actions in the dialog's footer, where every form has them: Cancel goes back to the list. */}
