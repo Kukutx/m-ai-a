@@ -4,6 +4,7 @@
 // «Show all». The operator-set cards and the topics are answered here (page.route): nothing on the server changes for
 // them.
 import { allowConsoleError, expect, openPage, seed, signIn, test } from "./helpers.js";
+import { openRow } from "./dialog-actions.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -872,6 +873,7 @@ test("Actions on a phone: a name of 64 characters wraps inside its card", async 
     for (const [width, text] of [[390, 20], [360, 20], [390, 16]]) {
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: text, fixed: 16 } });
       await page.setViewportSize({ width, height: 844 });
+      await openRow(shownPage(page).locator("tr", { hasText: name.slice(0, 20) }));
       const code = shownPage(page).locator("tr", { hasText: name.slice(0, 20) }).locator("code", { hasText: name.slice(0, 20) });
       await expect(code).toBeVisible();
       const past = await code.evaluate((el) => Math.round(el.getBoundingClientRect().right - el.closest(".card").getBoundingClientRect().right));
@@ -922,6 +924,7 @@ test("Code names: whole in a table at 1366 and 1526 px (an MCP tool of 24 letter
     await page.setViewportSize({ width: 390, height: 844 });
     for (const [view, name] of [["actions", long], ["mcp", tool]]) {
       await openPage(page, view);
+      await openRow(shownPage(page).locator("tr", { has: page.locator("code", { hasText: name }) }));
       const code = shownPage(page).locator("code", { hasText: name });
       await expect(code).toBeVisible();
       expect(await code.evaluate((el) => Math.round(Math.max(...[...el.getClientRects()].map((r) => r.right)) - el.closest(".card").getBoundingClientRect().right)), `${view} at 390 px`).toBeLessThanOrEqual(0);

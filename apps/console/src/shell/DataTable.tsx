@@ -26,7 +26,7 @@ export interface Column<T> {
   cell: (row: T) => React.ReactNode;
   /** A figure: aligned right. */
   numeric?: boolean;
-  /** A value of several parts or lines: on phones it sits under its label, not beside it. */
+  /** A value of several parts or lines: it wraps, and shares the table's room with the name. */
   stack?: boolean;
   /** A value of any number of parts (what needs a look): under its row it has a line of its own, as wide as the row. */
   line?: boolean;
@@ -50,7 +50,7 @@ const CORNER = "w-px text-end";
  */
 const WRAPS = "[&_[data-slot=badge]]:shrink [&_[data-slot=badge]]:rounded-lg [&_[data-slot=badge]]:whitespace-normal";
 
-/** Beside or under its label, a figure of two lines starts where the label's value does, not at the right. */
+/** By its label, a figure of two lines starts at the left as every other value, not at the right. */
 const START = "[&>.items-end]:items-start";
 /** While a part is measured, no word of it is broken. */
 const WORDS = "**:[overflow-wrap:normal]!";
@@ -300,9 +300,9 @@ function PhoneRow<T>({ row, first, facts, corner }: { row: T; first: Column<T>; 
       {(folds && open) || (!folds && shown.length) ? (
         <div className={cn("px-4 pb-4", folds && "animate-in duration-150 fade-in motion-reduce:animate-none")}>
           <dl className={cn("flex flex-col gap-1.5 text-sm", WRAPS)}>
-            {/* Each value beside its label, or under it where it is long or of several parts: one left edge. */}
+            {/* Each value under its label, whatever it is, as the classic console's rows: one left edge. */}
             {shown.map((c) => (
-              <div key={c.head} className={c.stack ? "flex flex-col gap-1" : "flex flex-wrap gap-x-2"}>
+              <div key={c.head} className="flex flex-col gap-0.5">
                 <dt className="text-muted-foreground">{c.head}</dt>
                 <dd className={cn("min-w-0", START)}>{c.cell(row)}</dd>
               </div>
