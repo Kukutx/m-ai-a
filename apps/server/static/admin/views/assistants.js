@@ -1037,7 +1037,9 @@ const offerWords = (label = me?.teams?.label) =>
  * The groups of people who answer requests that the assistant offers (handoff.teamIds, 1.0.56): all of them, those added
  * later too (null), or only those ticked; none ticked sends requests to the general queue. Two choices, then the ticks
  * (GitHub's «All repositories / Only select repositories»), in the organization's words. Shown with at least one group
- * and the confirmation card on, where a visitor chooses; hidden, the saved value is sent as it is. A server that leaves
+ * and either the confirmation card on, where a visitor chooses, or the group chosen automatically (GET /teams `choice`
+ * "auto"), where the server sends a clear request to one of them by itself (inbox/teams.ts mayOffer); hidden, the saved
+ * value is sent as it is, less a group deleted since. A server that leaves
  * the field out of its answers (older than 1.0.56) gets none: an assistant's own answer says so, a new one's `known`
  * (the list's). `teams`: GET /teams, or null.
  */
@@ -1071,7 +1073,7 @@ function offeredTeams(a, teams, confirm, serverKnows = true) {
   // Shown also without the confirmation once the server refused the list (its ticks are then what is to fix).
   let refusedHidden = false;
   const sync = () => {
-    el.hidden = !(known && groups.length && (confirm.checked || refusedHidden));
+    el.hidden = !(known && groups.length && (confirm.checked || teams?.choice === "auto" || refusedHidden));
     picks.hidden = !only.checked;
     none.hidden = !only.checked || boxes.some((b) => b.checked);
   };

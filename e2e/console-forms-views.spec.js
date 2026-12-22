@@ -979,6 +979,34 @@ test("the groups an assistant offers: a deleted group is left out while the list
   }
 });
 
+// With the group chosen automatically the server sends a clear request to one of the offered groups by itself, so the
+// list is shown without the confirmation too, and what is ticked is saved; with the visitor choosing it stays hidden.
+for (const choice of ["auto", "visitor"])
+  test(`the groups an assistant offers with the group chosen ${choice === "auto" ? "automatically" : "by the visitor"}, the confirmation off (mocked server)`, async ({ page, request }) => {
+    const a = await made(request, "assistants", { name: `Uffici ${choice} e2e ${Date.now() % 100000}` });
+    const sent = await mockedGroups(page.context(), a.id, { teams: () => ({ ...OFFICES, choice }), saved: () => ["team_e2e_1"], accept: true });
+    try {
+      await signIn(page, { lang: "it" });
+      await page.goto(`/admin/#/assistants`);
+      await expect(page.locator("section.page:not(.pending) .loading")).toHaveCount(0);
+      await page.locator("main tr", { hasText: a.name }).getByRole("button", { name: "Modifica" }).click();
+      const dialog = page.locator("dialog[open]");
+      await tabOf(dialog, "Inoltro a un operatore").click();
+      await dialog.getByRole("checkbox", { name: "Chiedi conferma prima di passare a un operatore", exact: true }).uncheck();
+      const field = dialog.getByRole("group", { name: "Uffici tra cui scegliere", exact: true });
+      if (choice === "auto") {
+        await expect(field).toBeVisible();
+        await expect(field.getByRole("checkbox", { name: "Tributi", exact: true })).toBeChecked();
+        await field.getByRole("checkbox", { name: "Ufficio 3 dei servizi e2e", exact: true }).check();
+      } else await expect(field).toBeHidden();
+      await dialog.getByRole("button", { name: "Salva", exact: true }).click();
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0].handoff.teamIds).toEqual(choice === "auto" ? ["team_e2e_1", "team_e2e_2"] : ["team_e2e_1"]);
+    } finally {
+      await removed(request, `assistants/${a.id}`);
+    }
+  });
+
 /** An assistant's editor opened from its row, on «Human handoff». */
 async function handoffOf(page, name) {
   await openPage(page, "assistants");
@@ -1269,7 +1297,10 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     await page.goto(`/admin/#/widgets?open=${w.id}`);
     const editor = page.getByRole("dialog", { name: "Edit widget" });
     await editor.getByRole("textbox", { name: "Name", exact: true }).fill(`${w.name} rinominato`);
+    // The readiness check that opens after saving is read before the widget is deleted at the end.
+    const ready = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${w.id}/readiness`));
     await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await ready;
     await expect.poll(async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).name).toBe(`${w.name} rinominato`);
     const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
     expect(after.theme.aiNotice).toBe("off");

@@ -3,7 +3,7 @@
 - **An assistant offers only the groups chosen for it.** In the assistant's «Human handoff», under the confirmation
   tick, «Offices to choose from» (or «Groups to choose from», as the organization names them): all of them, those
   added later too, or only those ticked; none ticked sends requests to the general queue. It shows when the
-  organization has groups and the confirmation is on; the version comparison names the groups. A group ticked and
+  organization has groups and the confirmation is on or the group is chosen automatically; the version comparison names the groups. A group ticked and
   deleted meanwhile is named in the answer to Save and in «Try it», to untick it there and save again. Needs a server
   with `handoff.teamIds`; an older one shows nothing new.
 - **The server's settings name the floor of answers that only quote passages.** `GET /v1/admin/settings` returns
