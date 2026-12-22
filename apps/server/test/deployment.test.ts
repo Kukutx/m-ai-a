@@ -50,11 +50,13 @@ describe("startup configuration check", () => {
     expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.comune.example" }))).toEqual([expect.stringMatching(/uses http in production/)]);
     expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.comune.example" }))).toEqual([]);
     // With the new console's preview on, its sign-in is refused there (403 https_required): said at start.
-    expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.example", CONSOLE_PREVIEW: "true" }))).toEqual([
-      expect.stringMatching(/uses http in production/),
-      expect.stringMatching(/CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused/),
-    ]);
-    expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.example", CONSOLE_PREVIEW: "true" }))).toEqual([]);
+    for (const mode of ["true", "platform"]) {
+      expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "http://assistant.example", CONSOLE_PREVIEW: mode })), mode).toEqual([
+        expect.stringMatching(/uses http in production/),
+        expect.stringMatching(/CONSOLE_PREVIEW is on with an http PUBLIC_BASE_URL in production: the new console's sign-in is refused/),
+      ]);
+      expect(configWarnings(loadConfig({ ...BASE, NODE_ENV: "production", PUBLIC_BASE_URL: "https://assistant.example", CONSOLE_PREVIEW: mode })), mode).toEqual([]);
+    }
     expect(configWarnings(loadConfig(BASE))).toEqual([]);
     expect(configWarnings(loadConfig({ ...BASE, TRUST_PROXY_HOPS: "2" }))).toEqual([expect.stringMatching(/TRUST_PROXY is off/)]);
   });
