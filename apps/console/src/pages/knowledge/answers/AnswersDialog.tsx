@@ -135,7 +135,7 @@ export function AnswersDialog({
   return (
     <>
       <Dialog open onOpenChange={(o) => o || guard.leave(finish)}>
-        <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
+        <DialogContent size="reader" onCloseAutoFocus={onCloseAutoFocus} className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>{s.name}</DialogTitle>
             <HelpLine
