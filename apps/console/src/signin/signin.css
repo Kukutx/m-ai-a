@@ -229,6 +229,10 @@
   & [data-slot="input"]:focus {
     background: var(--card);
   }
+  & [data-slot="input"]:disabled {
+    background: var(--muted);
+    opacity: 1;
+  }
   & [data-slot="button"][data-size="inline"] {
     font-size: 0.875rem;
     font-weight: 500;
@@ -246,6 +250,36 @@
     &::placeholder {
       font-weight: 300;
     }
+  }
+  /* A message: an icon before it, its words at one line's start; a warning has a line along its side. */
+  & [data-slot="alert"] {
+    grid-template-columns: 1.125rem minmax(0, 1fr);
+    column-gap: 0.5rem;
+    padding: 0.75rem 0.875rem;
+    border-width: 0;
+    line-height: 1.45;
+    & > svg {
+      width: 1.125rem;
+      height: 1.125rem;
+      translate: 0 0.0625rem;
+    }
+  }
+  & [data-slot="alert"][data-variant="warning"] {
+    border-inline-start-width: 0.25rem;
+    padding-inline-start: 0.625rem;
+  }
+  & [data-slot="alert-description"] {
+    font-size: 0.875rem;
+    line-height: inherit;
+  }
+  /* A second way under the main one, and one that can wait. */
+  & [data-slot="button"][data-variant="outline"][data-size="xl"] {
+    min-height: 3rem;
+  }
+  & [data-slot="button"][data-variant="ghost"] {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--primary);
   }
   /* The language menu: the classic console's select. Its slot is the menu's trigger, not a button's. */
   & [data-variant="field"] {
@@ -275,7 +309,7 @@
   gap: 0.75rem;
   margin-bottom: 1.375rem;
   padding: 0.625rem 0.75rem;
-  border-radius: calc(var(--radius) * 1.4);
+  border-radius: var(--radius);
   & > div {
     min-width: 0;
     flex: 1;
@@ -285,6 +319,83 @@
   & [data-slot="button"][data-size="inline"] {
     font-size: 0.8125rem;
     white-space: nowrap;
+  }
+}
+/* ---- the steps that set up two-step verification */
+.signin-notices > [data-slot="alert"] {
+  margin-bottom: 1.25rem;
+  &[data-variant="destructive"] {
+    margin-bottom: 0.75rem;
+  }
+}
+/* About the button above it. */
+.signin-hint {
+  margin-block: 0.75rem 1rem;
+  font-size: 0.78125rem;
+}
+.signin-sub + .signin-body:has(> :is(.signin-qr, .signin-codes)) {
+  margin-top: 1rem;
+}
+.signin-qr {
+  display: block;
+  width: 12.5rem;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 0.75rem;
+  padding: 0.5rem;
+  border-radius: var(--radius);
+}
+.signin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  & [data-slot="button"] {
+    height: 3rem;
+    padding-inline: 0.75rem;
+    font-size: 1rem;
+  }
+  .signin-qr + & {
+    margin-bottom: 1rem;
+  }
+}
+.signin-key {
+  min-width: 0;
+  padding: 0.0625rem 0.3125rem;
+  border-radius: calc(var(--radius) * 0.6);
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+/* Two columns where a code fits whole in each, else one (a phone, large text): a code never breaks across lines. */
+.signin-codes {
+  columns: 2 9rem;
+  column-gap: 1.75rem;
+  margin-bottom: 0.875rem;
+  padding-inline-start: 4ch;
+  font-size: 0.9375rem;
+  list-style: decimal;
+  & li {
+    padding-block: 0.125rem;
+    break-inside: avoid;
+    white-space: nowrap;
+  }
+}
+.signin-saved {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 0.5rem 0.25rem;
+  & [data-slot="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  /* The whole line answers a press. */
+  & [data-slot="label"] {
+    flex: 1;
+    align-self: stretch;
+    font-size: 0.875rem;
   }
 }
 /* On the password's own line, nearer to it than the next field is. */

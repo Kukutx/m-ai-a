@@ -17,7 +17,7 @@ import { SignIn } from "../src/signin/SignIn";
 
 const METHODS: AuthMethods = { password: { enabled: true, forgotPassword: true }, sso: { enabled: false, tenantRequired: false }, keyFirst: false };
 const json = (body: unknown, status = 200) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const refused = (status: number, reason: string) => json({ error: { code: "x", message: "x", details: { reason } } }, status);
+const refused = (status: number, reason: string, details = {}) => json({ error: { code: "x", message: "x", details: { reason, ...details } } }, status);
 
 type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
 /** An answer the test sends when it chooses (a slow connection). */
@@ -83,12 +83,12 @@ describe("the code step", () => {
     expect(screen.getByText("sam@example.com")).toBeTruthy();
     fireEvent.change(code, { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
-    await screen.findByText(/Check that the time on your phone is correct/);
+    await screen.findByText(/Check that your phone's time is correct/);
     expect(screen.getByLabelText("Verification code").getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Use a recovery code" }));
     const recovery = await screen.findByLabelText("Recovery code");
-    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    expect(screen.queryByText(/Check that your phone's time is correct/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(recovery.getAttribute("aria-invalid")).toBeNull();
     // And back: the app's way is clean too.
@@ -98,6 +98,73 @@ describe("the code step", () => {
     // "Change account" goes back to the sign-in.
     fireEvent.click(screen.getByRole("button", { name: "Change account" }));
     expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+});
+
+describe("a sign-in that is over", () => {
+  const TOTP = { secret: "ABCD EFGH IJKL MNOP", uri: "otpauth://totp/x", qrSvg: "data:image/svg+xml;base64,PHN2Zy8+" };
+  /** The step keeps its message and offers one thing: the way back, focused, to the sign-in with the address in it. */
+  const onlyWayBack = async (words: RegExp) => {
+    expect((await screen.findByRole("alert")).textContent).toMatch(words);
+    const buttons = [...document.querySelectorAll<HTMLElement>(".signin-card button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Back to sign-in"]);
+    expect(document.activeElement).toBe(buttons[0]);
+    for (const field of document.querySelectorAll<HTMLInputElement>(".signin-card input")) expect(field.disabled).toBe(true);
+    fireEvent.click(buttons[0]!);
+    expect(((await screen.findByLabelText("E-mail")) as HTMLInputElement).value).toBe("sam@example.com");
+    expect(screen.queryByRole("alert")).toBeNull();
+  };
+
+  it("after too many wrong codes, which the last try says first", async () => {
+    let tries = 0;
+    server({
+      "/auth/password": () => json({ next: "second-factor", pending: "p1", methods: ["totp", "recovery"] }),
+      "/auth/second-factor": () => (tries++ ? refused(410, "too_many_codes") : refused(401, "code_wrong", { left: 1 })),
+    });
+    signIn();
+    await passwordSignIn();
+    const code = await screen.findByLabelText("Verification code");
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Last try: .*The code is wrong/);
+    fireEvent.click(screen.getByRole("button", { name: "Verify and sign in" }));
+    await screen.findByText(/Too many wrong codes/);
+    expect(screen.getByText("sam@example.com")).toBeTruthy();
+    await onlyWayBack(/Too many wrong codes. For your safety, sign in again from the start/);
+  });
+
+  it("while two-step verification is set up", async () => {
+    let expired = true;
+    server({
+      "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z" }),
+      "/auth/setup/totp": () => (expired ? refused(410, "pending_expired") : json(TOTP)),
+      "/auth/setup/totp/confirm": () => refused(409, "factor_added"),
+    });
+    signIn();
+    await passwordSignIn();
+    fireEvent.click(await screen.findByRole("button", { name: "Authenticator app" }));
+    await onlyWayBack(/This sign-in has expired/);
+
+    expired = false;
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a quiet bookshelf in the corner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Authenticator app" }));
+    fireEvent.change(await screen.findByLabelText("Enter the 6-digit code it shows"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await onlyWayBack(/two-step verification was set up meanwhile/);
+    // The key of a set-up that is over is of no use.
+    expect(screen.queryByText(TOTP.secret)).toBeNull();
+  });
+});
+
+describe("the set-up of two-step verification", () => {
+  it("says why it is asked again, what the app does, and until when it can wait", async () => {
+    server({ "/auth/password": () => json({ next: "setup", pending: "p1", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true }) });
+    signIn();
+    await passwordSignIn();
+    expect((await screen.findByRole("status")).textContent).toBe("Your two-step verification was reset: set it up again.");
+    expect(screen.getByText("An app on your phone that shows a new 6-digit code every 30 seconds.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Later \(required from 12\/29\/2026/ })).toBeTruthy();
   });
 });
 
@@ -117,7 +184,7 @@ describe("an answer that comes late", () => {
     const recovery = await screen.findByLabelText("Recovery code");
     slow.send(refused(401, "code_wrong"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Verify and sign in" }).hasAttribute("disabled")).toBe(false));
-    expect(screen.queryByText(/Check that the time on your phone is correct/)).toBeNull();
+    expect(screen.queryByText(/Check that your phone's time is correct/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(recovery.getAttribute("aria-invalid")).toBeNull();
   });
@@ -151,11 +218,11 @@ describe("focus", () => {
     });
     signIn();
     await passwordSignIn();
-    const setUp = await screen.findByRole("button", { name: "Set up the authenticator app" });
+    const setUp = await screen.findByRole("button", { name: "Authenticator app" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Set up two-step verification" })));
     setUp.focus();
     fireEvent.click(setUp);
-    const heading = await screen.findByRole("heading", { level: 1, name: "Set up the authenticator app" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Authenticator app" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 });

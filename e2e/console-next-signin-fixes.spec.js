@@ -100,7 +100,7 @@ test("the code step names the account, and a recovery code starts without the ap
   await expect(page.getByText(p.email)).toBeVisible();
   await page.getByLabel("Verification code").fill("000000");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("Check that the time on your phone is correct");
+  await expect(page.getByRole("alert")).toContainText("Check that your phone's time is correct");
   await page.getByRole("button", { name: "Use a recovery code" }).click();
   await expect(page.getByLabel("Recovery code")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -116,9 +116,9 @@ test("focus goes to the heading of the authenticator app's setup", async ({ page
   await passwordSignIn(page, p.email);
   await expect(page.getByRole("heading", { level: 1, name: "Set up two-step verification" })).toBeFocused();
   // By keyboard, as a screen-reader user would.
-  await page.getByRole("button", { name: "Set up the authenticator app" }).focus();
+  await page.getByRole("button", { name: "Authenticator app" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: "Set up the authenticator app" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Authenticator app" })).toBeFocused();
 });
 
 test("on a wide screen the sign-in is one centred group, with a still mascot and no label pill", async ({ browser, request }) => {

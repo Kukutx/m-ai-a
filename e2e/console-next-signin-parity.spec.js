@@ -1,8 +1,10 @@
 // One sign-in design in both consoles (1.0.56): the classic console's page (/admin/) and the new console's (/console/)
-// are drawn with the same settings, and the parts of the page stand in the same place, with the same size, text and
-// look. Sign-in, code and recovery code step; from a 1366x768 window to a 2576x1300 one and a 390 px phone; light and
-// dark; with the installation's mark, picture and background, and with none. No picture is compared: a part is read by
-// its box and its computed style. The panel beside the form: one even tint, as tall as the form's card, the picture
+// are drawn with the same settings, and the parts of the page stand in the same place, with the same size, text, colour
+// and corners. Sign-in, code and recovery code step; from a 1366x768 window to a 2576x1300 one and a 390 px phone; light
+// and dark; with the installation's mark, picture and background, and with none. Then every other step in a few of these
+// windows: a wrong password, a wrong code, the last try, too many wrong codes, the first set-up of the authenticator app
+// with its recovery codes, a forgotten password. No picture is compared: a part is read by its box and its computed
+// style. The panel beside the form: one even tint, as tall as the form's card, the picture
 // centred in it and large; a background shows only without a picture. And once settled, nothing moves by itself.
 // SIGN_IN_SHOTS=<folder>: also saves both pages of each case, to look at side by side.
 import { mkdirSync } from "node:fs";
@@ -27,6 +29,11 @@ const PAGE = {
 const NONE = Object.fromEntries(Object.keys(PAGE).map((k) => [k, null]));
 
 const EMAIL = "anna.rossi@example.org";
+const RECOVERY_CODES = ["7KQ4-M2XD-9PRT", "3WCH-H6NB-Z8FJ", "D3VS-Q5MY-X2GM", "K7TP-R8CW-N4HE", "B5JM-T9QA-F4YW", "W6RD-M7EZ-C3KS", "S9HP-V2NB-G8XQ", "P4TZ-J6KM-A3VR", "E8YN-Q2WD-H5CB", "Z7GF-X3RT-M9KP"];
+/** Not a working QR code: its shape. */
+const QR = svg(29, 29, '<path d="M2 2h7v7H2zM20 2h7v7h-7zM2 20h7v7H2zM12 4h3v3h-3zM12 12h6v3h-6zM20 13h3v6h-3zM13 20h4v5h-4zM21 22h5v3h-5z"/>');
+/** The steps after a right password on an account without a second factor. */
+const SET_UP = ["set-up", "app", "app-wrong-code", "recovery-codes"];
 
 /**
  * A part's place in each console. `text` false: its words are compared in its parts, or are written differently on
@@ -68,6 +75,48 @@ const STEPS = {
     recovery: [".login-links button", "[data-other-code] button", { ink: true }],
   },
 };
+const MESSAGE = { message: [".login-card .notice", '.signin-card [data-slot="alert"]'] };
+/** A step's main button outside a form, and its second one. */
+const MAIN = [".login-card > .btn.primary, .login-card > div > .btn.primary", '.signin-body > [data-slot="button"][data-variant="flat"]'];
+const { sub: _lead, ...TITLED } = COMMON;
+const APP = {
+  ...TITLED,
+  back: STEPS.code.back,
+  lead2: [".totp-setup > p", ".signin-sub"],
+  qr: [".totp-setup .qr", ".signin-qr"],
+  key: [".totp-setup .key", ".signin-key"],
+  copy: [".totp-setup > .row > .btn", '.signin-row > [data-slot="button"]'],
+  code: STEPS.code.code,
+  submit: STEPS.code.submit,
+};
+/** The steps beyond the everyday ones, each reached as a person does, the server's answers written here. */
+const MORE = {
+  "wrong-password": { ...STEPS["sign-in"], ...MESSAGE },
+  "wrong-code": { ...STEPS.code, ...MESSAGE },
+  "last-try": { ...STEPS.code, ...MESSAGE },
+  "too-many-codes": { ...COMMON, ...MESSAGE, account: STEPS.code.account, code: STEPS.code.code, submit: MAIN },
+  "set-up": {
+    ...COMMON,
+    ...MESSAGE,
+    back: STEPS.code.back,
+    submit: MAIN,
+    hint: [".login-card > p.small", ".signin-hint"],
+    later: [".login-card > .btn.ghost", '.signin-body > [data-variant="ghost"]'],
+  },
+  app: APP,
+  "app-wrong-code": { ...APP, ...MESSAGE },
+  "recovery-codes": {
+    ...TITLED,
+    lead2: [".recovery-codes > p", ".signin-sub"],
+    codes: [".recovery-codes > ol", ".signin-codes"],
+    copy: [".recovery-codes .btn:nth-child(1)", '.signin-row > [data-slot="button"]:nth-child(1)'],
+    print: [".recovery-codes .btn:nth-child(3)", '.signin-row > [data-slot="button"]:nth-child(3)'],
+    saved: [".recovery-codes label.check", ".signin-saved"],
+    submit: MAIN,
+  },
+  forgot: { ...COMMON, back: STEPS.code.back, email: ['.login-card input[name="email"]', "#forgot-email"], submit: STEPS.code.submit },
+  "link-sent": { ...COMMON, ...MESSAGE, back: STEPS.code.back, again: [".login-card > .btn.block", '.signin-body > [data-slot="button"]'] },
+};
 STEPS.recovery = { ...STEPS.code, code: ['.login-card input[name="recovery"]', '.signin-body input[name="recovery-code"]'] };
 
 /** The column beside the form is a panel from this window width; below it the picture stands under the texts. */
@@ -91,6 +140,8 @@ const withTheme = (html, theme) => (theme === "m-ai-a" ? html : html.replace(/<h
 async function open(browser, consolePath, { size, scheme, theme, look, step, baseURL }) {
   const context = await browser.newContext({ ...SIZES[size], baseURL, colorScheme: scheme, locale: "it-IT" });
   const page = await context.newPage();
+  // A browser without passkeys: only /admin/ offers one so far, a button more at the set-up of the second factor.
+  await page.addInitScript(() => delete window.PublicKeyCredential);
   await page.route("**/parity/*.svg", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: PICTURES[new URL(route.request().url()).pathname.split("/").pop()] }));
   await page.route("**/admin/", async (route) => {
     const res = await route.fetch();
@@ -104,17 +155,58 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), sso: { enabled: false, tenantRequired: false }, password: { enabled: true, forgotPassword: true }, keyFirst: false } });
   });
-  // The right password, answered here: the code step needs no account.
-  await page.route("**/auth/password", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ next: "second-factor", pending: "parity", methods: ["totp", "recovery"], expiresIn: 300 }) }));
+  // The server's answers, written here: no step needs an account.
+  const refuse = (route, status, reason, details = {}) => route.fulfill({ status, json: { error: { code: "refused", message: reason, details: { reason, ...details } } } });
+  await page.route("**/auth/password", (route) =>
+    step === "wrong-password"
+      ? refuse(route, 401, "sign_in_failed")
+      : route.fulfill({ json: SET_UP.includes(step) ? { next: "setup", pending: "parity", postponable: true, dueAt: "2026-12-29T10:00:00Z", afterReset: true } : { next: "second-factor", pending: "parity", methods: ["totp", "recovery"], expiresIn: 300 } }),
+  );
+  await page.route("**/auth/second-factor", (route) => (step === "too-many-codes" ? refuse(route, 410, "too_many_codes") : refuse(route, 401, "code_wrong", { left: step === "last-try" ? 1 : 3 })));
+  await page.route("**/auth/setup/totp", (route) => route.fulfill({ json: { secret: "KM3U 7AX7 IFAP BH2V 42FY FM62 7CL5 Y3EQ", uri: "otpauth://totp/example", qrSvg: `data:image/svg+xml,${encodeURIComponent(QR)}` } }));
+  await page.route("**/auth/setup/totp/confirm", (route) =>
+    step === "recovery-codes" ? route.fulfill({ json: { next: "done", token: "parity", user: { email: EMAIL }, recoveryCodes: RECOVERY_CODES } }) : refuse(route, 401, "code_wrong", { left: 3 }),
+  );
+  await page.route("**/auth/forgot-password", (route) => route.fulfill({ status: 202, body: "" }));
   await page.goto(consolePath);
   const [email, password] = consolePath === "/admin/" ? [page.locator('.login-card input[name="email"]'), page.locator('.login-card input[name="password"]')] : [page.locator("#signin-email"), page.locator("#signin-password")];
   await expect(email).toBeVisible();
-  if (step !== "sign-in") {
+  const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  const code = page.locator('input[name="code"]');
+  const typeCode = async () => {
+    await code.fill("123456");
+    await code.press("Enter");
+  };
+  if (step === "forgot" || step === "link-sent") {
+    await email.fill(EMAIL);
+    await press("Password dimenticata?");
+    await expect(page.getByRole("heading", { level: 1, name: "Password dimenticata?" })).toBeVisible();
+    if (step === "link-sent") {
+      await press("Invia il link");
+      await expect(page.getByRole("heading", { level: 1, name: "Controlla la tua e-mail" })).toBeVisible();
+    }
+  } else if (step !== "sign-in") {
     await email.fill(EMAIL);
     await password.fill("a quiet bookshelf in the corner");
     await password.press("Enter");
-    await expect(page.locator('input[name="code"]')).toBeVisible();
-    if (step === "recovery") await page.getByRole("button", { name: "Usa un codice di recupero" }).click();
+    if (step === "wrong-password") await expect(page.getByRole("alert")).toBeVisible();
+    else if (SET_UP.includes(step)) {
+      await expect(page.getByRole("heading", { level: 1, name: "Attiva la verifica in due passaggi" })).toBeVisible();
+      if (step !== "set-up") {
+        await press("App di autenticazione");
+        await expect(code).toBeVisible();
+        if (step !== "app") await typeCode();
+        if (step === "app-wrong-code") await expect(page.getByRole("alert")).toBeVisible();
+        if (step === "recovery-codes") await expect(page.getByRole("heading", { level: 1, name: "Codici di recupero" })).toBeVisible();
+      }
+    } else {
+      await expect(code).toBeVisible();
+      if (step === "recovery") await press("Usa un codice di recupero");
+      else if (step !== "code") {
+        await typeCode();
+        await expect(page.getByRole("alert")).toBeVisible();
+      }
+    }
   }
   // Fonts and pictures in place, and no ring on the focused field, which each console draws after its own time.
   await page.evaluate(async () => {
@@ -126,11 +218,21 @@ async function open(browser, consolePath, { size, scheme, theme, look, step, bas
   return { page, context };
 }
 
-/** Each part's box, text and look, null where the page does not show it. */
+/**
+ * Each part's box, text and look, null where the page does not show it. The words are those on the screen (a hidden
+ * button's are not); a field is named by its label. Colours are read as drawn, whatever way they are written.
+ */
 const read = (page, parts, which) =>
   page.evaluate(
-    ([parts, which]) =>
-      Object.fromEntries(
+    ([parts, which]) => {
+      const ink = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+      const drawn = (color) => {
+        ink.clearRect(0, 0, 1, 1);
+        ink.fillStyle = color;
+        ink.fillRect(0, 0, 1, 1);
+        return [...ink.getImageData(0, 0, 1, 1).data];
+      };
+      return Object.fromEntries(
         Object.entries(parts).map(([part, places]) => {
           const el = document.querySelector(places[which]);
           // The words' own box: from the first letter to the last, whatever holds them.
@@ -144,17 +246,23 @@ const read = (page, parts, which) =>
           const box = words.length ? range.getBoundingClientRect() : el?.getBoundingClientRect();
           if (!el || !box.width || !box.height || getComputedStyle(el).visibility === "hidden") return [part, null];
           const s = getComputedStyle(el);
+          const field = el.matches("input");
+          const text = places[2]?.text === false ? null : field ? (el.labels[0]?.firstChild.textContent ?? "") : (el.innerText ?? "").replace(/\s+/g, " ").trim();
+          const surface = drawn(s.backgroundColor);
+          const seen = surface[3] > 0 || (parseFloat(s.borderTopWidth) > 0 && drawn(s.borderTopColor)[3] > 0);
           return [
             part,
             {
               box: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height },
-              text: places[2]?.text === false ? null : (el.textContent ?? "").replace(/\s+/g, " ").trim(),
-              look: { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, ""), ...(el.matches("input") ? { color: s.color } : {}) },
-              field: el.matches("input"),
+              text,
+              look: text ? { size: s.fontSize, weight: s.fontWeight, family: s.fontFamily.split(",")[0].replace(/["']/g, "") } : null,
+              colors: { text: text ? drawn(s.color) : null, surface: places[2]?.ink ? null : surface, opacity: [Number(s.opacity) * 255] },
+              corner: seen && !places[2]?.ink ? parseFloat(s.borderTopLeftRadius) : 0,
             },
           ];
         }),
-      ),
+      );
+    },
     [parts, which],
   );
 
@@ -195,8 +303,13 @@ function differences(classic, next) {
       const d = b.box[k] - a.box[k];
       if (Math.abs(d) > NEAR) out.push(`${part}: ${k} ${a.box[k].toFixed(1)} in /admin/, ${b.box[k].toFixed(1)} in /console/`);
     }
-    if (a.text !== null && a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
-    if (a.text !== null && (a.text !== "" || a.field) && JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
+    if (a.text !== b.text) out.push(`${part}: "${a.text}" in /admin/, "${b.text}" in /console/`);
+    if (JSON.stringify(a.look) !== JSON.stringify(b.look)) out.push(`${part}: ${JSON.stringify(a.look)} in /admin/, ${JSON.stringify(b.look)} in /console/`);
+    if (Math.abs(a.corner - b.corner) > 0.5) out.push(`${part}: corners of ${a.corner} px in /admin/, ${b.corner} px in /console/`);
+    for (const k of ["text", "surface", "opacity"]) {
+      const [x, y] = [a.colors[k], b.colors[k]];
+      if (x && y && x.some((v, i) => Math.abs(v - y[i]) > 3)) out.push(`${part}: ${k} ${x} in /admin/, ${y} in /console/`);
+    }
   }
   return out;
 }
@@ -254,7 +367,29 @@ for (const { name, ...shown } of CASES) {
   });
 }
 
-for (const [which, path] of ["/admin/", "/console/"].entries()) {
+for (const [size, scheme] of [[1366, "light"], [1366, "dark"], [1920, "light"], [390, "light"]]) {
+  test(`every other step of the two sign-ins is one design: ${size} px, ${scheme}`, async ({ browser, baseURL }) => {
+    test.setTimeout(180_000);
+    for (const [step, parts] of Object.entries(MORE)) {
+      const both = [];
+      for (const [which, path] of ["/admin/", "/console/"].entries()) {
+        const { page, context } = await open(browser, path, { size, scheme, theme: "m-ai-a", look: PAGE, step, baseURL });
+        both.push(await read(page, parts, which));
+        if (process.env.SIGN_IN_SHOTS) {
+          mkdirSync(process.env.SIGN_IN_SHOTS, { recursive: true });
+          await page.screenshot({ path: join(process.env.SIGN_IN_SHOTS, `step-${step}-${size}-${scheme}-${which ? "console" : "admin"}.png`), fullPage: true });
+        }
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${step}, ${path}: sideways`).toBe(0);
+        await context.close();
+      }
+      const missing = Object.entries(both[0]).filter(([part, v]) => !v && !(size === 390 && ["lead", "service"].includes(part))).map(([part]) => part);
+      expect.soft(missing, `${step}: parts of /admin/ not found`).toEqual([]);
+      expect.soft(differences(both[0], both[1]), step).toEqual([]);
+    }
+  });
+}
+
+for (const path of ["/admin/", "/console/"]) {
   test(`once settled, nothing on ${path} moves by itself, also while the window changes its width`, async ({ browser, baseURL }) => {
     test.setTimeout(90_000);
     const { page, context } = await open(browser, path, { size: 1920, scheme: "light", theme: "m-ai-a", look: PAGE, step: "sign-in", baseURL });

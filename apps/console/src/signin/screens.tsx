@@ -13,10 +13,10 @@ import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Clock, Info, KeyRound, TriangleAlert } from "lucide-react";
+import { Clock, Info, KeyRound } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
-import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, passwordChecks } from "./parts";
+import { AccountChip, EmailInput, FormError, OrganizationInput, OtherWays, PasswordInput, PasswordRules, StartAgain, passwordChecks } from "./parts";
 
 /** An organization the e-mail and password open. */
 export interface SignInOrganization {
@@ -27,7 +27,7 @@ export interface SignInOrganization {
 const strong = (text: string) => <strong className="font-semibold text-heading">{text}</strong>;
 
 /** The admin key's field and button: under "Other ways to sign in", or the page itself on a new installation. */
-function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: string | null; busy: boolean; onSubmit: (key: string) => void }) {
+function KeyForm({ primary, error, busy, onSubmit }: { primary: boolean; error: React.ReactNode; busy: boolean; onSubmit: (key: string) => void }) {
   const { t } = useI18n();
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -76,8 +76,8 @@ export function SignInStep({
   methods: AuthMethods;
   /** Why the sign-in shows again (the session ended, the code expired): a warning above the form, not an error. */
   notice?: string | null;
-  error?: string | null;
-  keyError?: string | null;
+  error?: React.ReactNode;
+  keyError?: React.ReactNode;
   /** Which form waits for the server: only its button spins. */
   busy?: "password" | "key" | null;
   /** The account is in more than one organisation: which one, chosen from `organizations` or written. */
@@ -235,6 +235,7 @@ export function SecondFactorStep({
   mode,
   error = null,
   busy = false,
+  ended = false,
   code = "",
   onSubmit,
   onMode,
@@ -244,8 +245,10 @@ export function SecondFactorStep({
   email?: string;
   methods: string[];
   mode: "totp" | "recovery";
-  error?: string | null;
+  error?: React.ReactNode;
   busy?: boolean;
+  /** This sign-in is over (too many wrong codes, too late): the step says why, and only the way back is left. */
+  ended?: boolean;
   /** A code already typed (the gallery). */
   code?: string;
   onSubmit: (code: string) => void;
@@ -257,15 +260,16 @@ export function SecondFactorStep({
 }) {
   const { t } = useI18n();
   const recovery = mode === "recovery";
-  const both = methods.includes("totp") && methods.includes("recovery");
+  const both = !ended && methods.includes("totp") && methods.includes("recovery");
   return (
     <AuthLayout
       title={t("Two-step verification")}
       description={recovery ? t("Enter one of the recovery codes you saved.") : t("Open the authenticator app on your phone and enter the 6-digit code it shows.")}
-      back={{ onClick: onRestart }}
+      back={ended ? undefined : { onClick: onRestart }}
     >
-      {email ? <AccountChip email={email} onChange={onChangeAccount} /> : null}
-      <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
+      {email ? <AccountChip email={email} onChange={ended ? undefined : onChangeAccount} /> : null}
+      <CodeField key={mode} kind={recovery ? "recovery" : "totp"} busy={busy} ended={ended} error={error} onSubmit={onSubmit} submitLabel={t("Verify and sign in")} initial={code} />
+      {ended ? <StartAgain onClick={onRestart} /> : null}
       {both ? (
         <p data-other-code="" className="mt-4.5 text-center">
           <Button wrap type="button" variant="link" size="inline" onClick={() => onMode(recovery ? "totp" : "recovery")}>
@@ -284,16 +288,20 @@ export function SetupStep({
   due = null,
   error = null,
   busy = false,
+  ended = false,
   onTotp,
   onLater,
   onRestart,
 }: {
   afterReset?: boolean;
   postponable?: boolean;
-  /** Until when it can be postponed, written out. */
+  /** From when it can no longer be postponed, written out. */
   due?: string | null;
-  error?: string | null;
-  busy?: boolean;
+  error?: React.ReactNode;
+  /** The button that waits for the server: only it spins. */
+  busy?: "app" | "later" | false;
+  /** This sign-in is over: only the way back is left. */
+  ended?: boolean;
   onTotp: () => void;
   onLater: () => void;
   onRestart: () => void;
@@ -303,36 +311,42 @@ export function SetupStep({
     <AuthLayout
       title={t("Set up two-step verification")}
       description={t("Owners and admins must use two-step verification when they sign in with a password.")}
-      back={{ onClick: onRestart }}
+      back={ended ? undefined : { onClick: onRestart }}
     >
-      <div className="flex flex-col gap-4">
-        {afterReset ? (
-          <Alert variant="warning" role="status">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{t("An owner or an administrator reset your two-step verification: set it up again.")}</AlertDescription>
-          </Alert>
-        ) : null}
-        <p className="text-sm">{t("You need an app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
-        <FormError message={error} />
-        <Button wrap variant="flat" size="xl" className="w-full" disabled={busy} onClick={onTotp}>
-          {busy ? <Spinner /> : null}
-          {t("Set up the authenticator app")}
-        </Button>
-        {postponable ? (
-          <>
-            <Button wrap variant="outline" size="xl" className="w-full" disabled={busy} onClick={onLater}>
-              {t("Later")}
+      {afterReset || error ? (
+        <div className="signin-notices">
+          {afterReset ? (
+            <Alert variant="info" role="status">
+              <Info aria-hidden="true" />
+              <AlertDescription>{t("Your two-step verification was reset: set it up again.")}</AlertDescription>
+            </Alert>
+          ) : null}
+          <FormError message={error} />
+        </div>
+      ) : null}
+      {ended ? (
+        <StartAgain onClick={onRestart} />
+      ) : (
+        <>
+          <Button wrap variant="flat" size="xl" className="mt-2 w-full" disabled={!!busy} onClick={onTotp}>
+            {busy === "app" ? <Spinner /> : null}
+            {t("Authenticator app")}
+          </Button>
+          <p className="signin-hint text-muted-foreground">{t("An app on your phone that shows a new 6-digit code every 30 seconds.")}</p>
+          {postponable ? (
+            <Button wrap variant="ghost" size="lg" className="mt-2 w-full" disabled={!!busy} onClick={onLater}>
+              {busy === "later" ? <Spinner /> : null}
+              {t("Later (required from {0})", due ?? "")}
             </Button>
-            {due ? <FieldDescription className="text-center">{t("You can postpone it until {0}.", due)}</FieldDescription> : null}
-          </>
-        ) : null}
-      </div>
+          ) : null}
+        </>
+      )}
     </AuthLayout>
   );
 }
 
 /** "Forgot password?": the account's e-mail, for a link to choose a new password. */
-export function ForgotStep({ email = "", error = null, busy = false, onSubmit, onBack }: { email?: string; error?: string | null; busy?: boolean; onSubmit: (email: string) => void; onBack: () => void }) {
+export function ForgotStep({ email = "", error = null, busy = false, onSubmit, onBack }: { email?: string; error?: React.ReactNode; busy?: boolean; onSubmit: (email: string) => void; onBack: () => void }) {
   const { t } = useI18n();
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -377,17 +391,17 @@ export function ForgotSentStep({ email, onResend, onBack }: { email: string; onR
       }
       back={{ onClick: onBack }}
     >
-      <div className="flex flex-col gap-4">
+      <div className="signin-notices">
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription>{t("Can't find the e-mail? Check the spam folder, or ask for a new link.")}</AlertDescription>
         </Alert>
-        {onResend ? (
-          <Button wrap type="button" variant="outline" size="xl" className="w-full" onClick={onResend}>
-            {t("Send the link again")}
-          </Button>
-        ) : null}
       </div>
+      {onResend ? (
+        <Button wrap type="button" variant="outline" size="xl" className="mt-2 w-full" onClick={onResend}>
+          {t("Send the link again")}
+        </Button>
+      ) : null}
     </AuthLayout>
   );
 }
@@ -412,7 +426,7 @@ export function SetPasswordStep({
   organisation: string;
   /** False on an installation with one organization: the texts do not name it (its name still counts for the rules). */
   named?: boolean;
-  error?: string | null;
+  error?: React.ReactNode;
   busy?: boolean;
   /** A password already typed (the gallery shows the rules being met). */
   initial?: string;

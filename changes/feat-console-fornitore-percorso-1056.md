@@ -5,7 +5,11 @@
   the password again, the QR code, a code, the recovery codes, then the customers. Before, the platform's pages stayed
   closed until the app had been set up in the classic console.
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
-  "Show" inside the password field, and the admin key under "Other ways to sign in". A test compares the two pages.
+  "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
+  the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
+  and after too many wrong codes the step stays, says why, and offers the way back. A test compares the two pages.
+- **Authenticator app's set-up in the classic console: a refused code is said above the field**, as at the sign-in's
+  code step.
 - **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
   theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
   shows behind it: it fills the panel only when no picture is set.
