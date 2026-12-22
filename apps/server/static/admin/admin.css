@@ -1305,3 +1305,31 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
 .alerts-panel>p[role=status]:empty{display:none}
 .alerts-panel>p.alerts-device:empty{display:none}
 .alerts-panel>p.alerts-device.warn{color:var(--warn);background:var(--warn-soft);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small)}
+
+/* Groups of people who answer (views/teams.js), besides inbox.css .rp- and .tm-. Who chooses a request's group: the two
+   answers side by side where they fit. */
+.tm-choice{all:unset;display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(22rem,40%)),1fr));gap:4px 24px}
+.tm-choice>legend{grid-column:1/-1;padding:0}
+.tm-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
+.tm-period .help-text{flex-basis:100%}
+.tm-days{display:flex;flex-wrap:wrap;gap:4px}
+.tm-days .btn{padding:4px 10px;font-size:.8125rem}
+.tm-days .btn[aria-pressed=true]{color:var(--active-fg);background:var(--fill-active);border-color:transparent}
+/* A group's topics and its requests: under its text, beside it on a wide list. */
+.tm-topics,.tm-count{grid-column:1/-1}
+.tm-topics{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
+.tm-topics>li:not(.tm-rest){max-width:100%;padding:2px 9px;border-radius:var(--radius-pill);background:var(--code);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
+.tm-topics>li[hidden]{display:none}
+.btn.tm-more{padding:2px 8px;font-size:.8125rem;color:var(--accent)}
+.tm-list{container-type:inline-size}
+@container (min-width:64rem){
+  .rp-item.tm-item{grid-template:auto auto 1fr/minmax(0,1fr) minmax(0,1.2fr) 11rem auto;column-gap:20px}
+  .tm-item>*{grid-column:1}
+  .tm-item>:not(.tm-topics,.tm-count,.rp-tools){align-self:start}
+  .tm-item>.tm-topics{grid-column:2;grid-row:1/span 3}
+  .tm-item>.tm-count{grid-column:3;grid-row:1/span 3}
+  .rp-item.tm-item>.rp-tools{grid-column:4;grid-row:1/span 3}
+}
+/* On a phone «?» stays beside the words it explains, not alone under the days. */
+@media (max-width:600px){.tm-days{order:1}.tm-period>.help-text{order:2}}
+@media (hover:none){.tm-days .btn,.tm-more{min-height:44px}.tm-choice label.check{min-height:44px;align-items:center}}
