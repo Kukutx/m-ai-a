@@ -188,7 +188,7 @@ describe.skipIf(!DB)("groups of people who answer requests (postgres)", () => {
   it("without groups everything is as before: no choice in the config or on the card, requests in the one queue", async () => {
     expect(await admin("GET", "/teams", undefined, 200)).toMatchObject({ label: "groups", teams: [] });
     // The console learns from /me whether to show groups at all.
-    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0 });
+    expect((await admin("GET", "/me", undefined, 200)).teams).toEqual({ label: "groups", count: 0, mine: 0 });
     const cfg = await config("main");
     expect(cfg.handoff).not.toHaveProperty("teams");
     expect(cfg.languages.it.handoff).not.toHaveProperty("teams");

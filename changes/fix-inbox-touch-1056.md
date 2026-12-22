@@ -6,15 +6,15 @@
   address or an alert. `GET /v1/admin/me` gives `teams.mine`, how many groups the caller belongs to.
 - **The Inbox fits the window.** With the installation's frame on or off, the page itself no longer scrolls: only the
   list and the open conversation do, each with a thin bar that takes no room from the text. The installation's footer is
-  one line there, and in a window up to 760 px high the page's title gives its room to the conversation (the menu and the
+  one line there, and in a window up to 760 px high (950 with text at 125 %) the page's title gives its room to the conversation (the menu and the
   list say where one is; screen readers still read it).
 - **The Inbox's column of views always shows whole**, with Available, Alerts, Unanswered after and Quick replies at its
   bottom. Where the channels do not all fit, those with requests waiting and the one chosen stay in sight and the others
   are under «More channels», whose list opens beside it.
 - **In a window narrower than 1280 px and on a phone the list's title opens the views in a panel**, in place of a bar
   cut at the screen's edge. «My groups» and the channel chosen are named above the list, with × to remove them.
-- **A narrow conversation has a short header**: the title, the buttons, and the wait and the reason on one line; «Show
-  all» opens the rest, so more than one message is in sight on a small laptop.
+- **On a laptop the conversation has a short header**: the title, the buttons, and the wait and the reason on one line
+  each; «Show all», at the title's end, opens the rest, so more messages are in sight. Wider conversations keep theirs.
 - **Available, Alerts, Unanswered after and Quick replies are four rows of one kind**, with their icon, the text of the
   views above them and their value at the end: Alerts says whether they are on for this computer.
 - **A request's title takes two lines in the Inbox before «…».** It was cut after one, so requests that start with the
@@ -29,7 +29,9 @@
 - **Ticking a request no longer moves the list.** The actions for the requests ticked take the place of the list's title
   and search (on a phone, the bottom of the screen), so a second tick hits the request it is on. Requests can be ticked
   only in the views where something can be done to several: in Resolved the bar said «nullnull».
-- **Quick replies open at the height they keep**, not in two steps, and **«Show all» stays where it was pressed**.
+- **The column of views holds still when a request is opened or the view changes.** «Available» went away and came back
+  each time, and the channels were laid out again under the eyes.
+- **Quick replies open at the height they keep**, not in two steps, and inside the conversation in a low window too; and **«Show all» stays where it was pressed**.
 - **The bar of channels no longer jumps between 901 and 1180 px.** At some widths it measured itself with the numbers it
   had before and was laid out again on every frame. The panel of views replaces it.
 - **The knob of «Available» is in the middle of its switch**, and turning it off moves nothing: what «away» means shows
@@ -51,7 +53,7 @@
   vista quelli con richieste in attesa; gli altri sono in **Altri canali**.
 - **Su un portatile piccolo, su un tablet e sul telefono le viste si aprono dal titolo dell'elenco**, in un riquadro che
   le mostra tutte: prima erano una barra tagliata sul bordo dello schermo.
-- **Sullo schermo di un portatile piccolo si leggono più messaggi**: l'intestazione della conversazione è più bassa e
+- **Sullo schermo di un portatile si leggono più messaggi**: l'intestazione della conversazione è più bassa e
   **Mostra tutto** apre il resto.
 - **Disponibile, Avvisi, Senza risposta dopo e Risposte rapide sono quattro righe uguali**, con il loro valore in fondo:
   **Avvisi** dice se sono attivi su questo computer.

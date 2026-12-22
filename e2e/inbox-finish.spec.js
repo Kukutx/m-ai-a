@@ -333,8 +333,12 @@ test("on a short tablet screen at larger text the reply box stays whole in sight
     expect(await panel.evaluate((l) => {
       const b = l.getBoundingClientRect();
       const foot = l.querySelector(".ib-rail-foot > :last-child").getBoundingClientRect();
-      return b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && foot.bottom <= b.bottom && l.contains(document.elementFromPoint(foot.left + 20, foot.top + foot.height / 2));
-    }), "the panel whole and on top").toBe(true);
+      return {
+        within: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+        foot: foot.bottom <= b.bottom,
+        onTop: l.contains(document.elementFromPoint(foot.left + 20, foot.top + foot.height / 2)),
+      };
+    }), "the panel whole and on top").toEqual({ within: true, foot: true, onTop: true });
   } finally {
     await drop([cid]);
     for (const x of extra) await page.request.delete(`/v1/admin/widgets/${x.id}`, { headers: headers() });

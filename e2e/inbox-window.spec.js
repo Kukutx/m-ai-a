@@ -124,6 +124,14 @@ for (const frame of [false, true]) {
         if (hash.includes("&c=")) await expect(shown.locator('.ib-tools [type="submit"]'), what).toBeInViewport({ ratio: 1 });
       }
     }
+    // Also with the browser's text at 125 %, on a laptop.
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await page.setViewportSize({ width: 1526, height: 790 });
+    const large = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open[2]}`);
+    await expect(large.locator(".ib-thread .ib-msg")).toHaveCount(8);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("20px");
+    await expect.poll(async () => (await scrollers(page)).filter((s) => s !== "ib-list" && s !== "ib-thread"), { message: "text at 125 %" }).toEqual([]);
+    expect(await covered(large, ".ib-rail .ib-view, .ib-rail .ib-foot-link, .ib-more > summary"), "text at 125 %").toEqual([]);
   });
 
   test(`${how} the column of views fits whole on a laptop, its foot in sight; the channels it has no room for are behind «Altri canali»`, async ({ page, request }) => {
@@ -425,6 +433,7 @@ test("where nothing can be done to several requests at once, none can be ticked"
 test("«Risposte rapide» opens at the height it keeps, and «Mostra tutto» stays under the pointer", async ({ page, request }) => {
   const admin = api(request);
   const reply = await admin("POST", "/saved-replies", { title: "Orari dello sportello", body: "Siamo aperti dal lunedì al venerdì, dalle 9 alle 12.", language: null, personal: false });
+  const more = [reply.id];
   try {
     await page.setViewportSize({ width: 1509, height: 790 });
     await signInAs(page, "agent", { lang: "it" });
@@ -453,8 +462,18 @@ test("«Risposte rapide» opens at the height it keeps, and «Mostra tutto» sta
     await page.mouse.click(...point);
     await expect(all).toHaveText("Mostra tutto");
     expect(await all.boundingBox()).toEqual(before);
+
+    // In a low window with many replies, the list stays inside the conversation, its search field in sight.
+    await page.setViewportSize({ width: 1093, height: 614 });
+    for (let i = 0; i < 8; i++) more.push((await admin("POST", "/saved-replies", { title: `Risposta ${i + 1}`, body: "Grazie, ti rispondiamo a breve.", language: null, personal: false })).id);
+    await page.reload();
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(8);
+    await shown.getByRole("button", { name: "Risposte rapide" }).click();
+    await expect(shown.locator(".qr-item").nth(8)).toBeAttached();
+    const [list, pane] = [await shown.locator(".qr-pop").boundingBox(), await shown.locator(".ib-pane").boundingBox()];
+    expect(list.y).toBeGreaterThanOrEqual(pane.y);
   } finally {
-    await admin("DELETE", `/saved-replies/${reply.id}`);
+    for (const id of more) await admin("DELETE", `/saved-replies/${id}`);
   }
 });
 

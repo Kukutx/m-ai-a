@@ -133,6 +133,9 @@ export function quickReplies(input, vars) {
     // Closed meanwhile, or asked for the other way.
     if (!open || fromSlash !== slash) return n;
     search.hidden = slash;
+    // Within the conversation, whose edge would cut it in a low window.
+    const pane = picker.closest(".ib-pane");
+    if (pane) picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(picker.parentElement.getBoundingClientRect().top - Math.max(0, pane.getBoundingClientRect().top) - 2))}px`);
     picker.hidden = false;
     if (!slash) {
       search.value = "";

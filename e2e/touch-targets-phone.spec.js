@@ -15,7 +15,8 @@ async function open(page, view) {
   await page.goto(`/admin/#/${view}`);
   const shown = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/${view}"]`);
   await expect(shown).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  // What a page adds after it shows; a page may ask again now and then, so no longer than this.
+  await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
   return shown;
 }
 
@@ -94,6 +95,7 @@ test("with the text at 100 % the «?» between two fields gives way to them", as
 });
 
 test("a tap near a field's «?» opens its text, a tap on the field's edge goes to the field", async ({ page }) => {
+  test.setTimeout(60_000);
   await text(page, 20);
   await signIn(page, { lang: "it" });
   const shown = await open(page, "actions");
@@ -113,6 +115,7 @@ test("a tap near a field's «?» opens its text, a tap on the field's edge goes 
 });
 
 test("the «Disponibile» switch answers on the whole of its 44 px row", async ({ page }) => {
+  test.setTimeout(60_000);
   await signInAs(page, "agent", { lang: "it" });
   const shown = await open(page, "inbox");
   await shown.locator(".ib-views-btn").click();

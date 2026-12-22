@@ -1251,6 +1251,6 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
    .edge-fade, set by lib/edgeFade.js: the side with more of the row fades out, so nothing is cut without showing that
    the row goes on; what gets the focus stops clear of the fade. */
 .edge-fade{--edge-fade:40px;scroll-padding-inline:var(--edge-fade)}
-.edge-fade:is(.more-start,.more-end){--fade:linear-gradient(to right,transparent,#000 var(--fade-start,0px),#000 calc(100% - var(--fade-end,0px)),transparent);-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+.edge-fade:is(.more-start,.more-end){--fade:linear-gradient(to right,transparent,var(--fg) var(--fade-start,0px),var(--fg) calc(100% - var(--fade-end,0px)),transparent);-webkit-mask-image:var(--fade);mask-image:var(--fade)}
 .edge-fade.more-start{--fade-start:var(--edge-fade)}
 .edge-fade.more-end{--fade-end:var(--edge-fade)}

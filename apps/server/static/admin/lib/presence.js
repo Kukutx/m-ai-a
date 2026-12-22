@@ -5,18 +5,26 @@
 // Away is also said by the name in the account menu, on every page; both are read again when the page is seen again,
 // so a change made in another tab or on another device shows.
 import { tx } from "./i18n.js";
+import { onIdentityChange } from "./session.js";
 import { announce, api, h, icon } from "./ui.js";
 
 /** What shows the state: `draw(state)`, and `failed()` when it could not be read. */
 const views = new Set();
 let reading = null;
 let boxes = 0;
+/** The state as last read or set: a page drawn again shows it at once, so the switch does not go and come back (1.0.56). */
+let last = null;
+onIdentityChange(() => (last = null));
+const drawAll = (state) => {
+  last = state;
+  views.forEach((v) => v.draw(state));
+};
 
 /** Reads the state once (a read on its way is shared) and shows it everywhere. */
 function read() {
   reading ??= api("GET", "/me/presence")
     .then(
-      (state) => views.forEach((v) => v.draw(state)),
+      drawAll,
       () => views.forEach((v) => v.failed?.()),
     )
     .finally(() => (reading = null));
@@ -69,7 +77,7 @@ export function presenceBox() {
     try {
       const state = await api("PUT", "/me/presence", { away });
       saving = false;
-      views.forEach((v) => v.draw(state));
+      drawAll(state);
       announce(away ? tx("You are away.") : tx("You are available."));
     } catch {
       // Not saved: the switch shows what is stored.
@@ -84,6 +92,7 @@ export function presenceBox() {
   // A row like the others at the foot of the column of views (inbox.css .ib-foot-link), the switch at its end.
   box.append(h("label", { class: "ib-foot-link ib-presence-switch" }, icon("account"), h("span", { class: "ib-foot-text" }, h("span", { class: "ib-foot-name", text: tx("Available") })), input), hint, error);
   views.add({ el: box, draw, failed });
+  if (last) draw(last);
   read();
   return box;
 }
@@ -91,7 +100,9 @@ export function presenceBox() {
 /** «Away» by the name in the account menu, on every page, while the person is away; nothing for those who do not answer. */
 export function awayMark() {
   const mark = h("span", { class: "role who-away", hidden: true, text: tx("Away") });
-  views.add({ el: mark, draw: (state) => (mark.hidden = !(state.answers && state.away)) });
+  const draw = (state) => (mark.hidden = !(state.answers && state.away));
+  views.add({ el: mark, draw });
+  if (last) draw(last);
   read();
   return mark;
 }

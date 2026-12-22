@@ -361,7 +361,8 @@ test("the conversation's header: who asks whole, the wait first, a line each wit
   const layout = await zoomed.locator(".ib-head-top").evaluate((top) => {
     const t = top.querySelector("h2").getBoundingClientRect();
     const a = top.querySelector(".ib-actions").getBoundingClientRect();
-    const buttons = [...top.querySelectorAll(".ib-actions .btn")].map((b) => b.getBoundingClientRect());
+    // Those in sight: the third and later are behind «Mostra tutto».
+    const buttons = [...top.querySelectorAll(".ib-actions .btn")].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect());
     return {
       overTitle: buttons.some((b) => b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top),
       outOfBox: buttons.some((b) => b.right > a.right + 1 || b.left < a.left - 1),
@@ -370,7 +371,7 @@ test("the conversation's header: who asks whole, the wait first, a line each wit
   expect(layout).toEqual({ overTitle: false, outOfBox: false });
 });
 
-test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 and 20 px text: title and buttons on one row at 16, the name under the buttons, a line each for who and why", async ({ page }) => {
+test("the header leaves the messages their room: on a 1366 × 768 laptop, at 16 and 20 px text, a line each for the title, the buttons and who asks with why; on a wide screen title and buttons on one row, the name under the buttons", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   // The console's text at 20 px, as with a larger default font size in the browser, in the second pass.
   await page.addInitScript(() => {
@@ -378,7 +379,12 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
     if (px) document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = `${px}px`));
   });
   await signInAs(page, "owner", { lang: "it" });
-  for (const px of [16, 20]) {
+  for (const [px, width, height] of [
+    [16, 1366, 768],
+    [20, 1366, 768],
+    [16, 1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height });
     await page.evaluate((v) => sessionStorage.setItem("e2e-root-px", String(v)), px);
     await page.reload();
     const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
@@ -395,6 +401,7 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
       };
       return {
         besideTitle: acts.left >= t.right - 1 && acts.top < t.bottom,
+        buttonRows: new Set(buttons.map((b) => Math.round(b.top))).size,
         nameUnderButtons: as.top >= Math.max(...buttons.map((b) => b.bottom)) - 1 && as.left >= t.right - 1,
         metaLines: Math.round(r(".ib-head-meta").height / r(".ib-head-person").height),
         whyLines: line(".ib-head-why"),
@@ -410,26 +417,25 @@ test("on a 1366 × 768 laptop the header leaves the messages their room, at 16 a
         scrolls: document.scrollingElement.scrollHeight > innerHeight,
       };
     });
-    // At 20 px the conversation is narrow for its text (inbox.css, under 32rem): the title on one line, the buttons under
-    // it, the rest behind «Mostra tutto», and the messages keep more room.
-    if (px === 20) {
-      expect(m, "20 px").toMatchObject({ besideTitle: false, whyLines: 1, send: true, scrolls: false });
+    // On a laptop the conversation is narrow for its text (inbox.css, under 44rem): the title on one line, the buttons in
+    // a row under it, the rest behind «Mostra tutto» at the title's end.
+    if (width === 1366) {
+      expect(m, `${px} px`).toMatchObject({ besideTitle: false, whyLines: 1, send: true, scrolls: false });
       await expect(shown.locator(".ib-as")).toBeHidden();
-      expect(m.thread, "20 px").toBeGreaterThanOrEqual(200);
+      if (px === 16) expect(m.buttonRows, "the buttons in one row").toBe(1);
+      expect(m.head, `${px} px`).toBeLessThanOrEqual(px === 16 ? 124 : 190);
+      expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(px === 16 ? 330 : 200);
       continue;
     }
-    // As before 1.0.54 on this laptop: the title's row, then a line for who and one for why, nothing more (the pixels
-    // depend on the fonts of the system: 194 and 233 px here on Windows against 195 and 234 before).
-    expect(m, `${px} px`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
+    // Wider: the title's row, then a line for who and one for why, nothing more.
+    expect(m, `${width}`).toMatchObject({ besideTitle: true, nameUnderButtons: true, metaLines: 1, whyLines: 1, send: true, dot: "visible", scrolls: false });
     expect(m.rowSpare, `${px} px: the title's row ends with the title or the buttons`).toBeLessThanOrEqual(2);
     expect(m.head, `${px} px: nothing but the row and the two lines`).toBeLessThanOrEqual(m.row + m.info + 32);
     expect(m.thread, `${px} px`).toBeGreaterThanOrEqual(240);
   }
-  // The buttons get their room before the title grows: side by side as soon as the title keeps 12em beside them (at
-  // 1366 that is within a pixel or two, so it is checked a little wider, where the title alone could take the rest).
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.evaluate(() => sessionStorage.setItem("e2e-root-px", "16"));
-  await page.reload();
+  // The buttons get their room before the title grows: side by side as soon as the title keeps 12em beside them (in a
+  // window where the title alone could take the rest).
+  await page.setViewportSize({ width: 1680, height: 900 });
   const wider = await inboxAt(page, `#/inbox?tab=waiting&c=${made.open.id}`);
   const row = await wider.locator(".ib-pane").evaluate((pane) => {
     const fs = parseFloat(getComputedStyle(pane.querySelector(".ib-head-top h2")).fontSize);
@@ -735,7 +741,12 @@ test("the header's reason in its own direction, its first words in sight; «Show
     });
     expect(r).toEqual({ dir: "rtl", cut: true, firstInSight: true });
     await expect(shown.locator(".ib-head-all")).toBeVisible();
+    // In a laptop's short header where from is behind «Mostra tutto», which is there though nothing in sight is cut.
     shown = await inboxAt(page, `#/inbox?tab=waiting&c=${longFrom}`);
+    await expect(shown.locator(".ib-head-from")).toBeHidden();
+    await expect(shown.locator(".ib-head-all")).toBeVisible();
+    await page.setViewportSize({ width: 1680, height: 900 });
+    await expect(shown.locator(".ib-head-from")).toBeVisible();
     const cut = await shown.locator(".ib-head-lines").evaluate((lines) => {
       const over = (el) => el.scrollWidth > el.clientWidth + 1;
       return { from: over(lines.querySelector(".ib-head-from")), why: [...lines.querySelectorAll(".ib-head-why > span")].some(over) };
@@ -1394,6 +1405,8 @@ test("a dialog opened while «Prendi in carico» takes a moment is finished firs
       await route.continue();
       answered();
     });
+    // The name, with its «Cambia», is behind «Mostra tutto» on a laptop.
+    await shown.getByRole("button", { name: "Mostra tutto" }).click();
     await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
     await shown.locator(".ib-as .ib-link").click();
     const dialog = page.locator("dialog[open]");

@@ -1021,9 +1021,12 @@ export async function inbox(main) {
   rail.addEventListener("toggle", (e) => {
     const open = e.newState === "open";
     viewsButton.setAttribute("aria-expanded", String(open));
+    rail.style.maxHeight = "";
     if (!open) return;
     fitChannels();
     placeMenu(rail, viewsButton.getBoundingClientRect());
+    // «More channels» opens in its place: the panel grows down to the window's edge, no further, and scrolls inside.
+    rail.style.maxHeight = `${Math.floor(innerHeight - 8 - rail.getBoundingClientRect().top)}px`;
     rail.style.visibility = "";
     rail.querySelector(".ib-view.current")?.focus({ preventScroll: true });
   });
@@ -1089,13 +1092,18 @@ export async function inbox(main) {
     if (behind.map((w) => w.id).join() !== [...moreList.children].map((a) => a.dataset.site).join()) moreList.replaceChildren(...behind.map((w) => siteLink(w)));
   };
   if (moreSites) {
+    // Fitted before the page shows; again when the column, or its foot (the switch is read after the page), changes size.
+    const foot = rail.querySelector(".ib-rail-foot");
+    if (!inPanel.matches) fitChannels();
     let size = "";
-    new ResizeObserver(() => {
-      const now = `${rail.clientWidth}x${rail.clientHeight}`;
+    const fit = new ResizeObserver(() => {
+      const now = `${rail.clientWidth}x${rail.clientHeight}x${foot?.offsetHeight ?? 0}`;
       if (now === size || inPanel.matches) return;
       size = now;
       fitChannels();
-    }).observe(rail);
+    });
+    fit.observe(rail);
+    if (foot) fit.observe(foot);
     // In the column «More channels» opens a list by its button, over the page, placed before it shows. It closes when the
     // focus leaves it (it would hide what the focus went to), with a click elsewhere and with Escape from anywhere on the
     // page: the focus goes back to «More channels» only from inside it. In the panel it opens in its place.
@@ -1743,6 +1751,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       // It stays where it was pressed, so a second press closes: the lines grow under it. What shows above it (a title
       // whole, the buttons of a narrow conversation) moves it by that much.
       Object.assign(whyAll.style, { alignSelf: open ? "start" : "", marginTop: "" });
+      measureWhy();
       if (open) whyAll.style.marginTop = `${Math.max(0, Math.round((before - whyAll.getBoundingClientRect().top) * 10) / 10)}px`;
     },
   });
