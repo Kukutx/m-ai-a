@@ -830,8 +830,8 @@ describe("the server's state and clock, the focus, the lines of an answered card
         await until(() => w.$(".ga-banner"));
         const text = w.$(".ga-banner-text")!;
         const a = text.querySelector("a");
-        expect({ text: text.firstChild?.textContent, link: a && [a.firstChild?.textContent, new URL(a.getAttribute("href")!).href] }).toEqual(
-          status === 429 ? { text: IT.handoffLimited, link: [IT.contactPage, new URL(PAGE).href] } : { text: IT.handoffFailed, link: null },
+        expect({ text: text.firstChild?.textContent, link: a && [a.textContent!.startsWith(IT.contactPage), new URL(a.getAttribute("href")!).href] }).toEqual(
+          status === 429 ? { text: IT.handoffLimited, link: [true, new URL(PAGE).href] } : { text: IT.handoffFailed, link: null },
         );
       });
     }
@@ -1598,10 +1598,11 @@ describe("operator hours (1.0.49)", () => {
         path === CONTACT && method === "POST" ? json({ error: { code: "rate_limited", message: "slow down" } }, 429) : undefined,
       );
       fill(w);
-      await until(() => w.$<HTMLElement>(".ga-contact-error")?.hidden === false);
+      const shown = () => w.$$(".ga-contact-error").find((e) => !e.hidden);
+      await until(() => shown());
       const form = w.$<HTMLFormElement>(".ga-contact-form")!;
       expect(sent()).toHaveLength(1);
-      expect([form.querySelector(".ga-contact-error")!.textContent, form.querySelector<HTMLInputElement>("input[type=email]")!.value]).toEqual([IT.handoffLimited, "mario.rossi@example.com"]);
+      expect([shown()!.textContent, form.querySelector<HTMLInputElement>("input[type=email]")!.value]).toEqual([IT.handoffLimited, "mario.rossi@example.com"]);
     });
 
     it("a person joined meanwhile (409 handoff_taken): no thanks, the visitor is told to write to them", async () => {

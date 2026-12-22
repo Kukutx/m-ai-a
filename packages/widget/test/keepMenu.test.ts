@@ -277,6 +277,8 @@ describe("keep the conversation on this device (menu)", () => {
     await ask(w);
     menuBtn(w).click();
     keepItem(w).click();
+    // Kept once the client has it (asynchronous: with the close question on, the server is asked first).
+    await until(() => w.$(".ga-banner .ga-banner-text .ga-link-btn"));
     expect(window.localStorage.getItem(KEPT_KEY)).not.toBeNull();
     const cancel = w.$<HTMLButtonElement>(".ga-banner .ga-banner-text .ga-link-btn")!;
     expect(cancel.textContent).toBe(IT.cancel);
