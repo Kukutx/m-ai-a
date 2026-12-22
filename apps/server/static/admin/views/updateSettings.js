@@ -67,6 +67,7 @@ export function updatesCard(view) {
       tx("When a newer version is out, the server updates itself within the hours below, after a backup of the database."),
       tx("If the new version does not start, the server goes back to the previous one and tries it no more. Owners and admins receive the outcome by e-mail."),
     ),
+    view.checking ? null : h("p", { class: "notice warn small", text: tx("The nightly update needs the check for newer versions: whoever manages the server turns it on with UPDATE_CHECK=true in its settings (.env).") }),
     row(field(tx("Window start"), from), field(tx("Window end"), to)),
     narrow(field(tx("Time zone"), zone, tx("Changes of summer time are followed."))),
     hostWarning,
@@ -80,6 +81,8 @@ export function updatesCard(view) {
     { class: "card set-updates", "aria-labelledby": "updates-title" },
     h("h2", { id: "updates-title", text: tx("Updates") }),
     h("p", { class: "muted", text: `${tx("This installation runs version {0}.", view.version)} ${view.checking ? tx("Newer versions are looked for once a day.") : tx("This server does not look for newer versions.")}` }),
+    // Off by default: how to turn it on, for whoever passes it on to the person who runs the server.
+    view.checking || ro ? null : h("p", { class: "small", text: tx("To be told here and on the Overview when one is out, whoever manages the server adds UPDATE_CHECK=true to its settings (.env): once a day the server then asks the product's release page, which sees the server's address.") }),
     ro ? h("p", { class: "notice small", text: tx("The operator of this server updates it.") }) : null,
     ro ? null : form,
   );

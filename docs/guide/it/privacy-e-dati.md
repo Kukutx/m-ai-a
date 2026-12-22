@@ -86,6 +86,7 @@ Solo se l'assistenza tecnica li ha configurati:
 | Azioni e server MCP (altri vostri sistemi) | I dati che l'assistente compila per interrogarli (ad esempio un numero di pratica o d'ordine) |
 | Sistema di single sign-on | Gli accessi del personale alla console |
 | Archivio dei backup fuori sede | Copie complete del database |
+| Pagina delle versioni del prodotto (per impostazione GitHub: `api.github.com` e `raw.githubusercontent.com`), solo se è attivo il controllo delle versioni nuove (`UPDATE_CHECK`, spento per impostazione predefinita) | Nulla delle organizzazioni né dei visitatori: una richiesta al giorno con il numero di versione del server. Come ogni connessione, mostra l'indirizzo IP del server e l'ora |
 | Tracciamento (monitoraggio) | Identificativi, nomi dei modelli, tempi; nessun testo dei messaggi |
 
 **Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.

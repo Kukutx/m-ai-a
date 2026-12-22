@@ -6,6 +6,10 @@ export const AvailableUpdate = z.object({
   version: z.string(),
   /** The notes for customers of every version after the running one up to this one, newest first («Prima di aggiornare» included). */
   notes: z.array(VersionNotes),
+  /** No notes could be read here: read them on the release's page (`releaseUrl`) before updating. */
+  notesMissing: z.boolean(),
+  /** The release's page (https); null when the release names none. */
+  releaseUrl: z.string().nullable(),
   /** The command that updates this installation (the server's UPDATE_COMMAND); null when none is set. */
   command: z.string().nullable(),
 });

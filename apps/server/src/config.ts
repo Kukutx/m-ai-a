@@ -310,9 +310,10 @@ const EnvSchema = z.object({
   HELP_ANSWERS_PER_DAY_TENANT: z.coerce.number().int().min(1).default(200),
   /**
    * Whether the server asks, at most once a day, whether a newer version of the product is published, so the console's
-   * Overview can tell owners and admins (1.0.55). Off for servers without internet, or when nobody should be told.
+   * Overview can tell owners and admins (1.0.55). Off by default: it is a daily connection to the release host, which
+   * sees the server's address; whoever runs the server turns it on.
    */
-  UPDATE_CHECK: bool.default(true),
+  UPDATE_CHECK: bool.default(false),
   /**
    * Where the newest published version is read: JSON with `tag_name` (a GitHub release, the default) or `version`. The
    * request carries nothing but a User-Agent with the running version.

@@ -25,7 +25,14 @@ export async function updateCard() {
           h("button", { class: "btn", type: "button", onclick: () => void showNotes(next.notes, next.version), text: tx("What changes") }),
           before ? h("span", { class: "small", text: tx("Before updating, read the part «Prima di aggiornare» of the notes.") }) : null,
         )
-      : null,
+      : h(
+          "p",
+          { class: "small" },
+          // The notes could not be read here: there may be steps before updating.
+          tx("Before updating, read the notes of version {0}.", next.version),
+          next.releaseUrl ? " " : null,
+          next.releaseUrl ? h("a", { href: next.releaseUrl, target: "_blank", rel: "noopener noreferrer", text: tx("Notes of version {0}", next.version) }) : null,
+        ),
     next.command
       ? h(
           "div",

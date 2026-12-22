@@ -134,9 +134,10 @@ setenv DOMAIN "$DOMAIN"
 setenv M_AI_A_VERSION "$VERSION"
 setenv SECRET_KEY "$(rand 48)"
 setenv POSTGRES_PASSWORD "$(rand 32)"
-# The command the console shows with a newer version (1.0.55), {version} replaced by it. Quoted: backup.sh reads .env
-# as shell, and Docker Compose takes the quotes off.
-setenv UPDATE_COMMAND "'sudo $DIR/upgrade.sh {version}'"
+# The command the console shows with a newer version (1.0.55), {version} replaced by it: this folder's absolute path,
+# written only when it has no character a shell or .env would read otherwise (else the console points to the guide).
+# Quoted: backup.sh reads .env as shell, and Docker Compose takes the quotes off.
+if [[ $PWD =~ ^/[A-Za-z0-9._/-]+$ ]]; then setenv UPDATE_COMMAND "'sudo $PWD/upgrade.sh {version}'"; fi
 if [ -n "${KEYS_FILE:-}" ]; then
   [ -f "$KEYS_FILE" ] || { echo "KEYS_FILE not found: $KEYS_FILE"; exit 1; }
   # Only KEY=value lines; later values for the same key replace earlier ones.

@@ -256,6 +256,7 @@ Data leaves the server only to the services you configure.
 | OpenID Connect provider | Standard sign-in requests for console users | Console sign-in |
 | OpenTelemetry collector (`OTEL_EXPORTER_OTLP_ENDPOINT`) | Ids, model names, token counts and timings; no message text | When tracing is on |
 | Off-site backup storage | Full database dumps | Daily, when configured |
+| The product's release host (`UPDATE_CHECK_URL`, `UPDATE_NOTES_URL`; by default GitHub: `api.github.com`, and `raw.githubusercontent.com` for the notes of a newer version, 1.0.55) | Nothing of the organisations or the visitors: a request with the server's version in its `User-Agent`. Like any connection, it shows the host the server's IP address and the time | Once a day, and only when `UPDATE_CHECK=true` (off by default) |
 | Messaging providers of the channels you switch on (Telegram, Meta for WhatsApp, a partner gateway set as a channel's provider address) | Every message both ways, the person's number or chat id and display name | While a channel is on ([channels](channels.md#privacy-and-data)) |
 
 Choose providers and regions to match your data residency needs; every model

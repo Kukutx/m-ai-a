@@ -3167,5 +3167,9 @@
 "Nightly update to version {0} started on {1}.": "夜间更新到版本 {0} 已于 {1} 开始。",
 "Last nightly update: from version {0} to {1}, on {2}.": "上次夜间更新：{2} 从版本 {0} 更新到 {1}。",
 "The nightly update to version {0} on {1} did not start: the database backup failed.": "{1} 到版本 {0} 的夜间更新未开始：数据库备份失败。",
-"The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.": "{1} 到版本 {0} 的夜间更新未成功：服务器已恢复到之前的版本。"
+"The nightly update to version {0} on {1} did not succeed: the server went back to the previous version.": "{1} 到版本 {0} 的夜间更新未成功：服务器已恢复到之前的版本。",
+"Before updating, read the notes of version {0}.": "更新前，请阅读版本 {0} 的说明。",
+"Notes of version {0}": "版本 {0} 的说明",
+"The nightly update needs the check for newer versions: whoever manages the server turns it on with UPDATE_CHECK=true in its settings (.env).": "夜间更新需要检查新版本：请服务器管理员在服务器设置（.env）中设置 UPDATE_CHECK=true 来开启。",
+"To be told here and on the Overview when one is out, whoever manages the server adds UPDATE_CHECK=true to its settings (.env): once a day the server then asks the product's release page, which sees the server's address.": "如需在此处和“概览”中得知新版本发布，请服务器管理员在服务器设置（.env）中加入 UPDATE_CHECK=true：之后服务器每天会向产品的版本发布页面查询一次，该页面会看到服务器的地址。"
 }

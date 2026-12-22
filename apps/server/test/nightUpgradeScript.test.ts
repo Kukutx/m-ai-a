@@ -95,3 +95,37 @@ describe.skipIf(!hasBash)("night-upgrade.sh", () => {
     expect(run({ args: ["--force"] }).status).toBe(2);
   });
 });
+
+/**
+ * The command install.sh and upgrade.sh write into .env for the console (1.0.55): the folder's absolute path, and only
+ * when no character of it would be read otherwise by backup.sh's `. ./.env` or by a shell where it is pasted.
+ */
+describe.skipIf(!hasBash)("the update command written into .env", () => {
+  const line = (file: string) => {
+    const text = readFileSync(join(REPO, "deploy", "single-server", file), "utf8");
+    const found = text.split("\n").find((l) => l.includes("UPDATE_COMMAND") && l.startsWith("if "));
+    expect(found, `${file} writes UPDATE_COMMAND under a condition`).toBeTruthy();
+    return found!;
+  };
+  const written = (file: string, folder: string) => {
+    const dir = join(mkdtempSync(join(tmpdir(), "ga-cmd-")), folder);
+    mkdirSync(dir);
+    writeFileSync(join(dir, ".env"), "A=1\n");
+    const helpers = 'addenv() { printf "%s=%s\\n" "$1" "$2" >> .env; }\nsetenv() { grep -q "^$1=" .env 2>/dev/null || addenv "$1" "$2"; }\n';
+    const r = spawnSync("bash", ["-c", `cd "$1" && ${helpers}${line(file)}\nset -a; . ./.env; set +a; printf '%s' "\${UPDATE_COMMAND-}"`, "sh", dir], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    return { value: r.stdout, env: readFileSync(join(dir, ".env"), "utf8") };
+  };
+
+  for (const file of ["install.sh", "upgrade.sh"]) {
+    it(`${file}: a plain folder gets its absolute upgrade.sh; one with a quote or a space gets none, and .env stays readable`, () => {
+      const plain = written(file, "m-ai-a");
+      expect(plain.value).toMatch(/^sudo \/.*\/m-ai-a\/upgrade\.sh \{version\}$/);
+      for (const odd of ["o'brien", "my app"]) {
+        const r = written(file, odd);
+        expect(r.value).toBe("");
+        expect(r.env).toBe("A=1\n");
+      }
+    });
+  }
+});
