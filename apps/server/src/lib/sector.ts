@@ -41,17 +41,18 @@ export function cachedSector(sql: Tx, tenantId: string, now = Date.now()): Promi
 
 /**
  * An assistant created from a template for one sector (1.0.55, TemplateDef.sector) sets the organization's sector when it is
- * the organization's first assistant and no person chose the sector in Settings (`sector_chosen_at`). Call it after the
- * assistant is committed: this instance forgets its cached sector once the change is written. Whether it changed.
+ * the organization's first assistant and no person chose the sector in Settings (`sector_chosen_at`). Run it in the
+ * transaction that creates the assistant: "first" means no other assistant of the organization was saved before this one
+ * is, so of two created at once each counts as first. Whether it changed: the caller forgets the cached sector after the
+ * commit (forgetSector).
  */
-export async function sectorFromTemplate(sql: Tx, tenantId: string, assistantId: string, sector: OrganizationSector | undefined): Promise<boolean> {
+export async function sectorFromTemplate(tx: Tx, tenantId: string, assistantId: string, sector: OrganizationSector | undefined): Promise<boolean> {
   if (!sector) return false;
-  const changed = await sql<{ id: string }[]>`
+  const changed = await tx<{ id: string }[]>`
     UPDATE tenants SET sector = ${sector}
     WHERE id = ${tenantId} AND sector IS DISTINCT FROM ${sector} AND sector_chosen_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM assistants WHERE tenant_id = ${tenantId} AND id <> ${assistantId})
     RETURNING id`;
-  if (changed.length) forgetSector(tenantId);
   return changed.length > 0;
 }
 

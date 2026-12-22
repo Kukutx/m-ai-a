@@ -62,7 +62,7 @@ import { getVersion, listVersions, rowAtVersion } from "../../assistants/version
 import { answerOnce, testLocale } from "../../runs/answer.js";
 import { metrics } from "../../lib/metrics.js";
 import { listTemplates, templateById } from "../../templates/assistants.js";
-import { sectorFromTemplate } from "../../lib/sector.js";
+import { forgetSector, sectorFromTemplate } from "../../lib/sector.js";
 import { defaultLanguage, selfTranslatingTexts } from "../../i18n/messages.js";
 import { answerLanguagesProblem } from "../../i18n/answerLanguages.js";
 import { addressLanguages, LANGUAGE_FILES, LANGUAGES } from "../../i18n/languages/index.js";
@@ -227,10 +227,14 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
   route(app, { method: "post", path: "/v1/admin/assistants", tag: A, summary: "Create an assistant", auth: "admin", body: AssistantInput, response: { status: 201, schema: Assistant } },
     async (c, { body }) => {
       await validateAssistantRefs(sql, s.models, tid(c), body);
-      const row = await createAssistant(sql, tid(c), body, { by: actorName(c), note: body.changeNote });
       // The organization's first assistant, from a template for one sector (public-services), sets the organization's
-      // wording, unless a person chose it in Settings (1.0.55). After the assistant is saved, so the cache is forgotten after the commit.
-      await sectorFromTemplate(sql, tid(c), row.id, row.template_id ? templateById(row.template_id)?.sector : undefined);
+      // wording, unless a person chose it in Settings (1.0.55). In the same transaction, so two created at once both
+      // count as first (each sees only saved assistants); the cache is forgotten after the commit.
+      const { row, changed } = await sql.begin(async (tx) => {
+        const row = await createAssistant(tx, tid(c), body, { by: actorName(c), note: body.changeNote });
+        return { row, changed: await sectorFromTemplate(tx, tid(c), row.id, row.template_id ? templateById(row.template_id)?.sector : undefined) };
+      });
+      if (changed) forgetSector(tid(c));
       return c.json(toAssistant(row), 201);
     });
 

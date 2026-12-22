@@ -5,7 +5,7 @@
 
 ### New
 
-- **Built-in texts in neutral words, the public-administration wording as a choice.** Settings → Organization → «Type of organization»: «Company or other organization» (`general`, the default of a new organization) or «Public administration» (`public`). It is in `GET/PATCH /v1/admin/settings` as `sector`, audited as a settings change. The organization's first assistant, created from the public-services template, sets it to `public`, unless someone chose the type in Settings; the demo gallery never sets it. With `general`:
+- **Built-in texts in neutral words, the public-administration wording as a choice.** Settings → Organization → «Type of organization»: «Company or other organization» (`general`, the default of a new organization) or «Public administration» (`public`). It is in `GET/PATCH /v1/admin/settings` as `sector`, audited as a settings change. The organization's first assistant, created from the public-services template, sets it to `public` (also when two are created at once), unless someone chose the type in Settings; the demo gallery never sets it. With `general`:
   - the widget's links title is «Useful links» (not «Online services»), and a verified answer's mark reads «Verified by the team» in every language (Italian «Verificata dal team»); the public config carries `sector: "public"` only for a public administration, and a page that overrides `strings` sets `usefulLinks` and `verifiedTeam` for the others;
   - the handoff card's line is «Your request goes to a person on our team.», and the quotes-only «nothing found» text asks to contact the organization directly (not «the competent office»);
   - the model's rules on contacts and handoff speak of «the organization, or one of its offices or services»;
