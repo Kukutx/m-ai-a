@@ -46,15 +46,15 @@ async function expectScreenOk(page) {
 
 const TEXTS = {
   it: {
-    signIn: "Accedi", setUp: "Configura l'app di autenticazione",
-    code: "Codice di verifica", confirm: "Conferma e continua", saved: "Ho salvato i codici di recupero", codes: "Codici di recupero",
+    signIn: "Accedi", setUp: "App di autenticazione",
+    code: "Codice di verifica", appCode: "Inserisci il codice di 6 cifre mostrato dall'app", confirm: "Conferma", saved: "Li ho salvati", codes: "Codici di recupero",
     next: "Continua", useRecovery: "Usa un codice di recupero", recovery: "Codice di recupero", verify: "Verifica e accedi",
     usedOne: "Hai usato un codice di recupero", widgets: "Widget", openMenu: "Apri il menu", signOut: "Esci",
     classic: "Questa pagina è ancora nella console classica", openClassic: "Apri la console classica", pages: "Pagine", showPassword: "Mostra password",
   },
   en: {
-    signIn: "Sign in", setUp: "Set up the authenticator app",
-    code: "Verification code", confirm: "Confirm and continue", saved: "I have saved the recovery codes", codes: "Recovery codes",
+    signIn: "Sign in", setUp: "Authenticator app",
+    code: "Verification code", appCode: "Enter the 6-digit code it shows", confirm: "Confirm", saved: "I have saved them", codes: "Recovery codes",
     next: "Continue", useRecovery: "Use a recovery code", recovery: "Recovery code", verify: "Verify and sign in",
     usedOne: "You used a recovery code", widgets: "Widgets", openMenu: "Open the menu", signOut: "Sign out",
     classic: "This page is still in the classic console", openClassic: "Open the classic console", pages: "Pages", showPassword: "Show password",
@@ -117,7 +117,7 @@ for (const size of SIZES) {
       await expectScreenOk(page);
       const key = (await page.locator("code").first().textContent()) ?? "";
       expect(key.replace(/\s/g, "")).toMatch(/^[A-Z2-7]{16,}$/);
-      await page.getByLabel(T.code).fill(codeOf(key));
+      await page.getByLabel(T.appCode).fill(codeOf(key));
       // Sent with the button, as in the classic console: nothing goes by itself at the sixth digit.
       await page.getByRole("button", { name: T.confirm }).click();
 

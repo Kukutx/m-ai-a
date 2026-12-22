@@ -5,14 +5,14 @@
  * starts again, and the field is marked and selected for the next try.
  */
 import * as React from "react";
-import { Alert, AlertDescription } from "@m-ai-a/ui/components/alert";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertCircle, KeyRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
+import { FormError } from "./parts";
 
 /** A recovery code's shape, as the server reads it: 12 Crockford letters and digits; spaces, dashes and case ignored, O read as 0 and I or L as 1. */
 export function isRecoveryCode(input: string): boolean {
@@ -22,7 +22,10 @@ export function isRecoveryCode(input: string): boolean {
 
 export function CodeField({
   kind,
+  label,
+  hint = true,
   busy,
+  ended = false,
   error,
   onSubmit,
   submitLabel,
@@ -30,8 +33,14 @@ export function CodeField({
   initial = "",
 }: {
   kind: "totp" | "recovery";
+  /** The field's name, "Verification code" or "Recovery code" when not given. */
+  label?: string;
+  /** The line under the field. */
+  hint?: boolean;
   busy: boolean;
-  error: string | null;
+  /** This sign-in has ended: the field is closed and nothing can be sent. */
+  ended?: boolean;
+  error: React.ReactNode;
   onSubmit: (code: string) => unknown;
   submitLabel: string;
   /** Off where the person first reads instructions above it (setting up the app). */
@@ -79,21 +88,17 @@ export function CodeField({
     spellCheck: false,
     autoFocus,
     inputSize: "lg",
-    "aria-invalid": message ? true : undefined,
-    "aria-describedby": `${id}-hint`,
+    disabled: ended,
+    "aria-invalid": message && !ended ? true : undefined,
+    "aria-describedby": hint ? `${id}-hint` : undefined,
   } as const;
 
   return (
     <form onSubmit={submit} noValidate>
       <FieldGroup spacing="tight">
-        {message ? (
-          <Alert variant="destructive" role="alert">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>{message}</AlertDescription>
-          </Alert>
-        ) : null}
-        <Field data-invalid={message ? true : undefined}>
-          <FieldLabel variant="strong" htmlFor={id}>{totp ? t("Verification code") : t("Recovery code")}</FieldLabel>
+        <FormError message={message} />
+        <Field data-invalid={message && !ended ? true : undefined}>
+          <FieldLabel variant="strong" htmlFor={id}>{label ?? (totp ? t("Verification code") : t("Recovery code"))}</FieldLabel>
           {totp ? (
             <Input name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" maxLength={12} variant="otp" {...field} />
           ) : (
@@ -101,14 +106,18 @@ export function CodeField({
               <Input name="recovery-code" inputMode="text" autoComplete="off" maxLength={40} {...field} />
             </InputGroup>
           )}
-          <FieldDescription id={`${id}-hint`}>
-            {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
-          </FieldDescription>
+          {hint ? (
+            <FieldDescription id={`${id}-hint`}>
+              {totp ? t("The code changes every 30 seconds.") : t("One of the codes you saved when you set up two-step verification. Each works once.")}
+            </FieldDescription>
+          ) : null}
         </Field>
-        <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
-          {busy ? <Spinner /> : null}
-          {submitLabel}
-        </Button>
+        {ended ? null : (
+          <Button wrap type="submit" variant="flat" size="xl" className="w-full" disabled={busy}>
+            {busy ? <Spinner /> : null}
+            {submitLabel}
+          </Button>
+        )}
       </FieldGroup>
     </form>
   );

@@ -107,9 +107,9 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.getByLabel("Password", { exact: true }).fill(PW);
     await page.getByRole("button", { name: "Continue" }).click();
     const secret = ((await page.locator("code").first().textContent()) ?? "").replace(/\s/g, "");
-    await page.getByLabel("Verification code").fill(new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate());
-    await page.getByRole("button", { name: "Confirm and continue" }).click();
-    await page.getByText("I have saved the recovery codes").click();
+    await page.getByLabel("Enter the 6-digit code it shows").fill(new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate());
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page.getByText("I have saved them").click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("button", { name: /Olga Neri/ }).first()).toBeVisible();
     return { email, secret };

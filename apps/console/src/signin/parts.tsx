@@ -10,15 +10,37 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup, InputGroupButton } from "@m-ai-a/ui/components/input-group";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { AlertCircle, Building2, ChevronDown, CircleCheck, Circle, KeyRound, Lock, Mail } from "lucide-react";
+import { lastTry, signInMessage } from "./errors";
 
 /** A refused try, said above the fields where the eye starts again. */
-export function FormError({ message }: { message: string | null }) {
+export function FormError({ message }: { message: React.ReactNode }) {
   if (!message) return null;
   return (
     <Alert variant="destructive" role="alert">
       <AlertCircle aria-hidden="true" />
       <AlertDescription>{message}</AlertDescription>
     </Alert>
+  );
+}
+
+/** A refused step's message (`text` in place of the usual one). With one try left it says that first, on a line of its own. */
+export function refusal(err: unknown, t: (text: string, ...args: unknown[]) => string, text = signInMessage(err, t)): React.ReactNode {
+  if (!lastTry(err)) return text;
+  return (
+    <>
+      <strong className="font-semibold">{t("Last try: if the next code is wrong too, you will have to start the sign-in again.")}</strong>
+      <span>{text}</span>
+    </>
+  );
+}
+
+/** What an ended sign-in leaves: the way back, as the step's main button, with the focus. */
+export function StartAgain({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Button wrap type="button" variant="flat" size="xl" className="mt-2 w-full" autoFocus onClick={onClick}>
+      {t("Back to sign-in")}
+    </Button>
   );
 }
 
@@ -69,8 +91,8 @@ export function initials(email: string): string {
   return `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? domain[0] ?? ""}`.toUpperCase() || "?";
 }
 
-/** Whose account the step is for, after the password, with a way to another one. */
-export function AccountChip({ email, onChange }: { email: string; onChange: () => void }) {
+/** Whose account the step is for, after the password, with a way to another one while the sign-in goes on. */
+export function AccountChip({ email, onChange }: { email: string; onChange?: () => void }) {
   const { t } = useI18n();
   return (
     <div className="signin-account border">
@@ -83,9 +105,11 @@ export function AccountChip({ email, onChange }: { email: string; onChange: () =
         </strong>
         <span className="text-muted-foreground">{t("Password correct")}</span>
       </div>
-      <Button type="button" variant="link" size="inline" onClick={onChange}>
-        {t("Change account")}
-      </Button>
+      {onChange ? (
+        <Button type="button" variant="link" size="inline" onClick={onChange}>
+          {t("Change account")}
+        </Button>
+      ) : null}
     </div>
   );
 }

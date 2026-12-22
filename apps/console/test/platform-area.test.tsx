@@ -167,19 +167,19 @@ describe("an operator without an authenticator app", () => {
     await confirmPassword("wrong");
     expect((await screen.findByRole("alert")).textContent).toContain("The password is wrong.");
     await confirmPassword("right");
-    await heading("Set up the authenticator app");
+    await heading("Authenticator app");
     expect(screen.getByText("ABCD EFGH")).toBeTruthy();
 
-    const code = screen.getByLabelText("Verification code");
+    const code = screen.getByLabelText("Enter the 6-digit code it shows");
     fireEvent.change(code, { target: { value: "000000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect((await screen.findByRole("alert")).textContent).toContain("The code is wrong.");
     fireEvent.change(code, { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
-    await heading("Save your recovery codes");
+    await heading("Recovery codes");
     expect(screen.getByText("aaaa-bbbb-cccc")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("I have saved the recovery codes"));
+    fireEvent.click(screen.getByLabelText("I have saved them"));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await heading("Customers");
     expect(at()).toBe("/console/platform");

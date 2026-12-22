@@ -432,6 +432,8 @@ const backTo = (flow) => backLink(() => flow.back(), flow.backLabel);
 function endStep(card, back) {
   for (const b of card.querySelectorAll("button")) if (b !== back) b.hidden = true;
   for (const i of card.querySelectorAll("input")) i.disabled = true;
+  // The lines about those buttons go with them.
+  for (const p of card.querySelectorAll(":scope > p.small")) p.hidden = true;
   const again = h("button", { class: "btn primary block", type: "button", text: back.textContent, onclick: () => back.click() });
   card.append(again);
   back.hidden = true;
@@ -731,8 +733,9 @@ export function totpSetupPanel(setup, onCode, { ended } = {}) {
           }
         }),
     },
-    field(tx("Enter the 6-digit code it shows"), code),
+    // Above the field, as at the sign-in's code step.
     msg,
+    field(tx("Enter the 6-digit code it shows"), code),
     h("button", { class: "btn primary block", type: "submit", text: tx("Confirm") }),
   );
   const panel = h(

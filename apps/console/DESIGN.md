@@ -198,7 +198,7 @@ organisation if it works with any accent; the contrast test runs every pair with
 | Screen | File |
 |---|---|
 | Sign-in, joined to the session (e-mail and password, single sign-on, admin key, forgot password) | `src/signin/SignIn.tsx` |
-| Every sign-in step, drawn from what it is given, in the same design as the classic console's sign-in (`e2e/console-next-signin-parity.spec.js` holds the two together: the same parts at the same place and size, light and dark): sign-in with the other ways folded, two-step verification, set up two-step, forgot password and its e-mail, a set-password link (invitation, new password), a link no longer valid, a recovery code used | `src/signin/screens.tsx` |
+| Every sign-in step, drawn from what it is given, in the same design as the classic console's sign-in (`e2e/console-next-signin-parity.spec.js` holds the two together: the same words and parts at the same place, size and colour, light and dark): sign-in with the other ways folded, two-step verification, the same when the sign-in is over (only the way back is left), set up two-step, forgot password and its e-mail, a set-password link (invitation, new password), a link no longer valid, a recovery code used | `src/signin/screens.tsx` |
 | Their shared pieces: e-mail and password fields ("Show"), the account after a right password, the new password's rules, the other ways | `src/signin/parts.tsx` |
 | Frame of every sign-in step (the installation's texts, logo, picture and mascot; card; language and theme; help) | `src/signin/AuthLayout.tsx` |
 | Two-step verification: code, recovery code | `src/signin/screens.tsx` (`SecondFactorStep`), `src/signin/CodeField.tsx` |

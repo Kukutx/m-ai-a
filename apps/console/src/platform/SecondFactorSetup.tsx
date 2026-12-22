@@ -16,8 +16,7 @@ import { ExternalLink } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
 import { AuthLayout } from "../signin/AuthLayout";
-import { signInMessage } from "../signin/errors";
-import { FormError, PasswordInput } from "../signin/parts";
+import { FormError, PasswordInput, refusal } from "../signin/parts";
 import { RecoveryCodesView } from "../signin/RecoveryCodes";
 import { TotpEnrolmentView } from "../signin/TotpEnrolment";
 import { ACCOUNT_IN_CLASSIC } from "./account";
@@ -37,7 +36,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
   const security = useQuery({ queryKey: key("me", "security"), queryFn: ({ signal }) => api<MySecurity>("/v1/admin/me/security", { signal }) });
   const [step, setStep] = React.useState<Step>({ kind: "password" });
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<React.ReactNode>(null);
   const run = async (work: () => Promise<void>, refused: (err: unknown) => void) => {
     if (busy) return;
     setBusy(true);
@@ -58,7 +57,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
         const reason = err instanceof ApiError ? err.reason : undefined;
         if (reason === "no_password" || reason === "passwords_off") setStep({ kind: "elsewhere", why: "no-password" });
         else if (reason === "confirm_unavailable") setStep({ kind: "elsewhere", why: "passkey" });
-        else setError(reason === "step_up" ? t("The password is wrong.") : signInMessage(err, t));
+        else setError(reason === "step_up" ? t("The password is wrong.") : refusal(err, t));
       },
     );
   const confirm = (code: string) =>
@@ -69,7 +68,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
         else await onDone();
       },
       (err) => {
-        setError(signInMessage(err, t));
+        setError(refusal(err, t));
         // Started again in another tab: this key no longer counts.
         if (err instanceof ApiError && err.reason === "setup_missing") setStep({ kind: "password" });
       },

@@ -17,17 +17,17 @@ import { AlertCircle } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useSession } from "../session/session";
 import { AuthLayout } from "./AuthLayout";
-import { FormError } from "./parts";
+import { FormError, refusal } from "./parts";
 import { RecoveryCodesView } from "./RecoveryCodes";
 import { CodesLeftStep, ForgotSentStep, ForgotStep, LinkInvalidStep, SecondFactorStep, SetPasswordStep, SetupStep, SignInStep, type SignInOrganization } from "./screens";
 import { TotpEnrolment } from "./TotpEnrolment";
-import { mustRestart, signInMessage } from "./errors";
+import { hasEnded } from "./errors";
 
 /** The answer that ends a sign-in, with its session. */
 type Done = Extract<SignInAnswer, { next: "done" }>;
 
 type Step =
-  | { kind: "sign-in"; notice?: string; email?: string }
+  | { kind: "sign-in"; email?: string }
   | { kind: "forgot"; email: string }
   | { kind: "forgot-sent"; email: string }
   | { kind: "second-factor"; pending: string; methods: string[]; mode: "totp" | "recovery"; email: string }
@@ -108,7 +108,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   }, [kept]);
 
   /** Back to the first step: with the address typed before, unless the person asked for another account. */
-  const restart = (email = "", notice?: string) => setStep({ kind: "sign-in", email, notice });
+  const restart = (email = "") => setStep({ kind: "sign-in", email });
 
   // "Forgot password?" gets an entry in the browser's history, so Back (also Android's) returns to the sign-in instead
   // of leaving the console. Not over the pages (kept): the history is theirs, and it stays as it is while the sign-in
@@ -180,10 +180,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
         <FirstStep
           methods={methods.data}
           email={step.email}
-          notice={
-            step.notice ??
-            (kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null)
-          }
+          notice={kept ? t("Your session ended. Sign in again to go on: what you typed is kept.") : ended ? t("Your session ended. Sign in again to go on.") : null}
           losesTyped={kept && hasUnsavedChanges()}
           onAnswer={follow}
           onKey={enterWithKey}
@@ -214,7 +211,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
       return (
         <Setup
           step={step}
-          due={step.dueAt ? new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(step.dueAt)) : null}
+          due={step.dueAt ? dueText(step.dueAt, lang) : null}
           onTotp={(setup) => setStep({ kind: "totp", pending: step.pending, setup, email: step.email })}
           onAnswer={(answer) => follow(answer, step.email)}
           onRestart={restart}
@@ -226,8 +223,7 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
           pending={step.pending}
           setup={step.setup}
           onAnswer={(answer) => follow(answer, step.email)}
-          onRestart={(notice) => restart(step.email, notice)}
-          onBack={() => restart(step.email)}
+          onRestart={() => restart(step.email)}
         />
       );
     case "codes":
@@ -237,16 +233,22 @@ export function SignIn({ ended = false, kept = false }: { ended?: boolean; kept?
   }
 }
 
+/** Until when the set-up may wait, to the minute, on one line (as the classic console writes a date). */
+const dueText = (iso: string, lang: string) =>
+  new Date(iso).toLocaleString(lang, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(/ /g, "\u00a0");
+
 /**
  * Runs one request at a time for a form: busy state, the error message, and no double submit. An answer that comes
  * after the form left the screen (another account, back to the sign-in, another link) is dropped: `fn` gets `live()`
  * and applies its answer only while it is true. `quiet()`: the form shows another way now (a recovery code in place of
- * the app's), so the call under way may still succeed, but its error is not shown there.
+ * the app's), so the call under way may still succeed, but its error is not shown there. `ended`: the sign-in is over,
+ * the step keeps its message and offers only the way back.
  */
 function useSubmit() {
   const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<React.ReactNode>(null);
+  const [ended, setEnded] = React.useState(false);
   const generation = React.useRef(0);
   const errors = React.useRef(0);
   React.useEffect(() => () => void generation.current++, []);
@@ -262,7 +264,10 @@ function useSubmit() {
       await fn(live);
       return true;
     } catch (err) {
-      if (live() && mineErrors === errors.current && !onError?.(err)) setError(signInMessage(err, t));
+      if (live() && mineErrors === errors.current && !onError?.(err)) {
+        setError(refusal(err, t));
+        setEnded(hasEnded(err));
+      }
       return false;
     } finally {
       if (live()) setBusy(false);
@@ -272,7 +277,7 @@ function useSubmit() {
     errors.current++;
     setError(null);
   };
-  return { busy, error, setError, run, quiet };
+  return { busy, error, ended, setError, run, quiet };
 }
 
 /** Puts focus back in a field after a refused try, its text selected for retyping, or on the first choice of a list. */
@@ -400,11 +405,11 @@ function SecondFactor({
 }: {
   step: Extract<Step, { kind: "second-factor" }>;
   onAnswer: (a: SignInAnswer) => Promise<void>;
-  onRestart: (email?: string, notice?: string) => void;
+  onRestart: (email?: string) => void;
   onMode: (mode: "totp" | "recovery") => void;
 }) {
   const { t } = useI18n();
-  const { busy, error, setError, run, quiet } = useSubmit();
+  const { busy, error, ended, setError, run, quiet } = useSubmit();
   const submit = (code: string) =>
     run(
       async (live) => {
@@ -413,15 +418,9 @@ function SecondFactor({
         if (live()) await onAnswer(answer);
       },
       (err) => {
-        if (mustRestart(err)) {
-          onRestart(step.email, signInMessage(err, t));
-          return true;
-        }
-        if (step.mode === "recovery" && err instanceof ApiError && err.reason === "code_wrong") {
-          setError(t("This recovery code is wrong or was already used."));
-          return true;
-        }
-        return false;
+        if (!(step.mode === "recovery" && err instanceof ApiError && err.reason === "code_wrong")) return false;
+        setError(refusal(err, t, t("This recovery code is wrong or was already used.")));
+        return true;
       },
     );
   return (
@@ -431,6 +430,7 @@ function SecondFactor({
       methods={step.methods}
       mode={step.mode}
       busy={busy}
+      ended={ended}
       error={error}
       onSubmit={(code) => void submit(code)}
       // The other way starts clean: an app code's error says nothing about a recovery code, and the other way round,
@@ -456,15 +456,10 @@ function Setup({
   due: string | null;
   onTotp: (setup: TotpSetup) => void;
   onAnswer: (a: SignInAnswer) => Promise<void>;
-  onRestart: (email?: string, notice?: string) => void;
+  onRestart: (email?: string) => void;
 }) {
-  const { t } = useI18n();
-  const { busy, error, run } = useSubmit();
-  const restartOn = (err: unknown) => {
-    if (!mustRestart(err)) return false;
-    onRestart(step.email, signInMessage(err, t));
-    return true;
-  };
+  const { busy, error, ended, run } = useSubmit();
+  const [pressed, setPressed] = React.useState<"app" | "later">("app");
   const body = { pending: step.pending };
   return (
     <SetupStep
@@ -472,9 +467,16 @@ function Setup({
       postponable={step.postponable}
       due={due}
       error={error}
-      busy={busy}
-      onTotp={() => void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body })), restartOn)}
-      onLater={() => void run(async () => onAnswer(await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body })), restartOn)}
+      busy={busy && pressed}
+      ended={ended}
+      onTotp={() => {
+        setPressed("app");
+        void run(async () => onTotp(await api<TotpSetup>("/auth/setup/totp", { method: "POST", body })));
+      }}
+      onLater={() => {
+        setPressed("later");
+        void run(async () => onAnswer(await api<SignInAnswer>("/auth/setup/postpone", { method: "POST", body })));
+      }}
       onRestart={() => onRestart(step.email)}
     />
   );
@@ -523,7 +525,7 @@ function SetPasswordLink({
   if (info.isError || !info.data) {
     return (
       <AuthLayout title={t("Set your password")} back={{ onClick: () => onLeave() }}>
-        <FormError message={signInMessage(info.error, t)} />
+        <FormError message={refusal(info.error, t)} />
         <Button wrap size="xl" className="mt-4 w-full" variant="outline" onClick={() => void info.refetch()}>
           {t("Try again")}
         </Button>

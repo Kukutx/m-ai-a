@@ -229,7 +229,7 @@ const SUPPORT_SESSION = "sps_01ARZ3NDEKTSV4RRFFQ69G5FAV";
  * The platform API as the test gives it, and the console's own `/me` as an operator's. What the console sent to change
  * a customer's management or to enter its console is in the answer's `changed` and `entered`.
  */
-async function asOperator(page) {
+async function asOperator(page, { name = ME.name } = {}) {
   const changed = [];
   const entered = [];
   const lifecycle = [];
@@ -238,7 +238,7 @@ async function asOperator(page) {
   await page.route("**/v1/admin/me", async (route) => {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
-    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator", id: ME.id, name: ME.name, email: ME.email } });
+    return route.fulfill({ response: res, json: { ...(await res.json()), type: "operator", id: ME.id, name, email: ME.email } });
   });
   await page.route("**/v1/platform/**", (route) => {
     const url = new URL(route.request().url());
@@ -425,9 +425,10 @@ test.describe("an operator's way in", () => {
   }
 
   test("the card names the person and their platform role, whole; My account opens the classic console's page beside", async ({ page, context }) => {
-    await asOperator(page);
+    // A long name, which needs a second line in the menu.
+    await asOperator(page, { name: "Maria Antonietta Operatrice di esempio" });
     await signIn(page, "/console/");
-    const card = page.getByRole("button", { name: /Operatrice di esempio/ });
+    const card = page.getByRole("button", { name: /Maria Antonietta Operatrice di esempio/ });
     await expect(card).toContainText("Proprietario della piattaforma");
     const cut = await card.evaluate((el) =>
       [...el.querySelectorAll("span")]
@@ -480,17 +481,17 @@ test.describe("an operator's way in", () => {
     await password.fill("example password");
     await password.press("Enter");
 
-    await expect(title(page, "Configura l'app di autenticazione")).toBeVisible();
+    await expect(title(page, "App di autenticazione")).toBeVisible();
     await fits(page, "the app's step");
     await step(page, "second-factor-2-app");
-    const code = page.getByLabel("Codice di verifica");
+    const code = page.getByLabel("Inserisci il codice di 6 cifre mostrato dall'app");
     await code.fill("000000");
-    await page.getByRole("button", { name: "Conferma e continua" }).click();
+    await page.getByRole("button", { name: "Conferma" }).click();
     // A wrong code keeps the step and the session.
     await expect(page.getByRole("alert")).toContainText("Il codice è errato.");
     await expect(page.getByText("ABCD EFGH IJKL MNOP")).toBeVisible();
     await code.fill("123456");
-    await page.getByRole("button", { name: "Conferma e continua" }).click();
+    await page.getByRole("button", { name: "Conferma" }).click();
 
     await expect(page.getByText("ab0d-ef0h")).toBeVisible();
     await step(page, "second-factor-3-codes");
