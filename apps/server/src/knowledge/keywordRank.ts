@@ -29,7 +29,10 @@ const TITLE_WEIGHT = 2;
 /** The most words of a question that are searched (as queryTokens). */
 const MAX_TERMS = 32;
 
-const ATTRIBUTES = new Set(Object.values(ATTRIBUTE_WORDS).flatMap((byLanguage) => Object.values(byLanguage).flatMap((list) => list.flatMap((w) => [w, stripAccents(w)]))));
+const wordsOf = (kinds: Readonly<Record<string, readonly string[]>>[]) => new Set(kinds.flatMap((byLanguage) => Object.values(byLanguage).flatMap((list) => list.flatMap((w) => [w, stripAccents(w)]))));
+const ATTRIBUTES = wordsOf(Object.values(ATTRIBUTE_WORDS));
+/** What an office's page says whatever its title: when it is open, where it is, how to reach it. */
+const OFFICE_DETAILS = wordsOf([ATTRIBUTE_WORDS.hours!, ATTRIBUTE_WORDS.place!, ATTRIBUTE_WORDS.contact!]);
 
 /** The words of a question the keyword search looks for, each with its weight (`language`: see queryTokens; the same words in the same order). */
 export function searchTerms(question: string, language: string | null = null): SearchTerm[] {
@@ -68,6 +71,20 @@ export const termQuery = (t: SearchTerm): string | null => {
 
 /** Whether a text's words hold a term as the search finds it: by prefix, at the end of a compound, or in its other number. */
 export const holdsWord = (word: string, words: Set<string>): boolean => termMatches(word, words) || numberForms(word).some((f) => words.has(f));
+
+/**
+ * Whether a question asks an office's hours, place or contacts and a text holds all of it: "registry hours" both the
+ * registry and the hours, each as the same word or in its other number (never by prefix). False for a question that names
+ * no office, or asks anything else of a subject: a home page names every service that can be renewed or applied for.
+ */
+export function holdsOfficeDetails(question: string, text: string): boolean {
+  const terms = searchTerms(question).filter((t) => t.weight > 0);
+  // Both weights: a question of such words only ("orari") has no subject, and they all weigh 1.
+  if (!terms.some((t) => t.weight === ATTRIBUTE_WEIGHT) || !terms.some((t) => t.weight === 1)) return false;
+  if (!searchTokens(question).some((w) => OFFICE_DETAILS.has(w))) return false;
+  const words = new Set(searchTokens(text).flatMap((w) => [w, stem(w)]));
+  return terms.every((t) => words.has(t.word) || t.forms.some((f) => words.has(f)));
+}
 
 /** The passages by what they hold of the question, title included; on a tie as they came. `held`: what the text holds. */
 export function byTermsHeld<T extends { title: string; held: number }>(found: T[], terms: SearchTerm[]): T[] {
