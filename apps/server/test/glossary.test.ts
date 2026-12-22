@@ -754,6 +754,43 @@ describe.skipIf(!DB)("search glossary (postgres)", () => {
     expect(marked(await find(u.tenantId, q))[0]).toBe("Ufficio servizi demografici");
   });
 
+  it("reads the question's other word in every language's forms when the question's language is unclear", async () => {
+    const t = await tenant([
+      { title: "Anagrafe", content: "All'anagrafe l'appuntamento si fissa online: anagrafe, anagrafe." },
+      { title: "Ufficio servizi demografici", content: "Per prendere appuntamenti allo sportello." },
+    ]);
+    // Too short to recognise as Italian: «appuntamenti» still holds «appuntamento».
+    const q = "appuntamenti anagrafe";
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Anagrafe");
+  });
+
+  it("lets an office's page named by the alternative and the question's own word go above a page that only names the term", async () => {
+    const t = await tenant([
+      { title: "Anagrafe", content: "Anagrafe: elenco dei servizi, anagrafe, anagrafe." },
+      { title: "Orari Ufficio servizi demografici", content: "Orari: dal lunedì al venerdì." },
+    ]);
+    expect((await t.save([group(["anagrafe", "ufficio servizi demografici"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, "orari anagrafe"))[0]).toBe("Orari Ufficio servizi demografici");
+  });
+
+  it("never lets a page named only by a broader term of the group go above the page holding the term asked", async () => {
+    const t = await tenant([
+      {
+        title: "Rilascio carta d'identità elettronica",
+        content:
+          "Carta d'identità elettronica: quando posso fissare l'appuntamento per il rilascio della carta d'identità elettronica? La carta d'identità elettronica si richiede entro sei mesi dalla scadenza.",
+      },
+      { title: "Carta di identità", content: "Carta di identità cartacea: si può prenotare solo per urgenze documentate." },
+    ]);
+    // «carta di identità» is the paper card too: it says less than «carta d'identità elettronica».
+    const q = "come prenotare la carta d'identità elettronica?";
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
+    expect((await t.save([group(["CIE", "carta d'identità elettronica", "carta di identità"])])).status).toBe(200);
+    expect(marked(await find(t.tenantId, q))[0]).toBe("Rilascio carta d'identità elettronica");
+  });
+
   it("puts a page above one that only names the question's glossary term, such as a listing of an office's services", async () => {
     const t = await tenant([
       { title: "Library", content: "Hours: nine to twelve. Hours in summer: nine to eleven. Hours on Saturday: closed." },

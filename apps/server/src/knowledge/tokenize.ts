@@ -160,6 +160,8 @@ const LIGHT: Readonly<Record<string, (w: string) => string>> = {
     return w.slice(0, n);
   },
 };
+/** The languages whose ending of number and gender `stem` can take off (LIGHT). */
+export const LIGHT_LANGUAGES: readonly string[] = Object.keys(LIGHT);
 
 /**
  * Per language, a root shorter than this does not fold: a search finds every word that starts with it, and

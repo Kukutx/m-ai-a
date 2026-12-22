@@ -8,7 +8,7 @@ import { PAGE_TEXT_MAX, pageParts } from "./pages.js";
 import { noteKeywordOnlySearch } from "./searchHealth.js";
 import { textLanguage } from "../i18n/messages.js";
 import { alternativesQuery, glossaryCredit, glossaryExpansion, heldAlternatives, readGlossary, unitKey } from "./glossary.js";
-import { foldLanguage, queryParts, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
+import { foldLanguage, LIGHT_LANGUAGES, queryParts, queryTokens, searchTokens, stem, termMatches, toTsQuery } from "./tokenize.js";
 
 export interface RetrieveParams {
   tenantId: string;
@@ -131,7 +131,7 @@ interface GlossaryGuard {
   units: readonly string[];
   /** The question's other words (plainHeld). */
   plain: readonly string[];
-  /** The same words also without the question language's ending of number and gender, matched by prefix. */
+  /** The same words also without the ending of number and gender (in the question's language, or any when unclear), matched by prefix. */
   forms: readonly string[];
   alternatives: Parameters<typeof heldAlternatives>[0];
 }
@@ -153,11 +153,13 @@ const keepsAbove = (c: PassageText, mover: PassageText, g: GlossaryGuard): boole
 /**
  * Whether a passage's title and heading say only an alternative of a term the question holds, with the question's other
  * words and words that say nothing of a topic: "Ufficio Servizi Demografici" for "anagrafe", not "Ristampa PIN della
- * CIE" for "carta d'identità elettronica".
+ * CIE" for "carta d'identità elettronica". Not an alternative made only of words of the term asked: it names something
+ * broader ("carta di identità", the paper card too, for "carta d'identità elettronica").
  */
 const namesOnlyAlternative = (c: PassageText, g: GlossaryGuard): boolean => {
   const head = `${c.title} ${c.heading ?? ""}`;
-  const held = heldAlternatives(g.alternatives, searchTokens(head));
+  const asked = new Set(g.units.flatMap((u) => u.split(" ")));
+  const held = heldAlternatives(g.alternatives, searchTokens(head)).filter((a) => !queryParts(a.words.join(" ")).words.every((w) => asked.has(w)));
   if (!held.length) return false;
   const alternative = new Set(held.flatMap((a) => [...a.words, ...a.folded]).map((w) => stem(w.toLowerCase())));
   return queryParts(head).words.every((w) => alternative.has(w) || g.plain.includes(w));
@@ -555,8 +557,10 @@ export async function retrieve(
     const plain = [...new Set(queryParts(p.query).words.filter((t) => !standing.has(t)))];
     const units = [...new Set(expansion.units.map((u) => unitKey(u, fold)))];
     const terms = new Set([...plain, ...units]);
+    // In the question's language, or in every language with such endings when it is not recognised (a short question):
+    // more forms only keep more passages above a moved one.
     const language = foldLanguage(p.query);
-    const forms = [...new Set(plain.map((w) => stem(w, language)))];
+    const forms = [...new Set(plain.flatMap((w) => [stem(w), ...(language ? [language] : LIGHT_LANGUAGES).map((l) => stem(w, l))]))];
     return { found, terms, plain, forms, units, credit: glossaryCredit(expansion.alternatives, fold), alternatives: expansion.alternatives };
   })());
   // Word forms, only for a search that could not search by meaning (vectors already find other forms of a word):
