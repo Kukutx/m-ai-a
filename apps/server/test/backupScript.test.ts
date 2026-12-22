@@ -26,7 +26,8 @@ const ready = !!DB && found("bash", "--version") && found("psql", "--version") &
 
 /**
  * A stand-in for docker: `compose exec -T db <command>` and `run … <image> <command>` run the command here, and every
- * call is logged. DB_TOOLS: a folder of tools the db container has instead of the ones here. PULL_FAILS: no image comes.
+ * call is logged. DB_TOOLS: a folder of tools the db container has instead of the ones here, OLD_IMAGE: an image that has
+ * them too. PULL_FAILS: no image comes. A \`run\` that Docker would log (no --log-driver none) is refused.
  */
 const DOCKER = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$BACKUP_CALLS"
@@ -35,7 +36,7 @@ case "$*" in
   "compose ps -q db") echo db-container ;;
   "image inspect "*) exit 1 ;;
   "pull -q "*) [ -z "\${PULL_FAILS:-}" ] || { echo "Error response from daemon: pull access denied" >&2; exit 1; } ;;
-  "run --rm -i --network container:db-container "*) shift 6; exec "$@" ;;
+  "run --rm -i --log-driver none --network container:db-container "*) [ "$8" != "\${OLD_IMAGE:-}" ] || PATH="$DB_TOOLS:$PATH"; shift 8; exec "$@" ;;
   *) echo "unexpected: docker $*" >&2; exit 99 ;;
 esac
 `;
@@ -49,6 +50,14 @@ exit 1
   pg_restore: `#!/bin/sh
 echo "pg_restore: error: unsupported version (1.16) in file header" >&2
 exit 1
+`,
+};
+
+/** The bundled image's psql with sslmode=verify-full: it has no certificate authorities (libpq's own words). */
+const NO_AUTHORITIES = {
+  psql: `#!/bin/sh
+echo 'psql: error: connection to server at "db.example.com" (192.0.2.1), port 5432 failed: SSL error: certificate verify failed: unable to get local issuer certificate' >&2
+exit 2
 `,
 };
 
@@ -67,7 +76,7 @@ describe.skipIf(!ready)("backup.sh (postgres)", () => {
   const bundled = { PGHOST: url.hostname, PGPORT: url.port || "5432", PGPASSWORD: decodeURIComponent(url.password) };
 
   /** Runs backup.sh in a folder of its own with this .env; not synchronously, since the upload site answers from this process. */
-  async function run(env: string, opts: { oldTools?: boolean; pullFails?: boolean } = {}) {
+  async function run(env: string, opts: { oldTools?: boolean; oldImage?: string; pullFails?: boolean; noAuthorities?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "m-ai-a-backup-"));
     const bin = join(dir, "bin");
     mkdirSync(bin);
@@ -77,13 +86,13 @@ describe.skipIf(!ready)("backup.sh (postgres)", () => {
     chmodSync(join(bin, "docker"), 0o755);
     const old = join(dir, "old");
     mkdirSync(old);
-    for (const [name, code] of Object.entries(OLD_TOOLS)) {
+    for (const [name, code] of Object.entries(opts.noAuthorities ? NO_AUTHORITIES : OLD_TOOLS)) {
       writeFileSync(join(old, name), code);
       chmodSync(join(old, name), 0o755);
     }
     const r = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const p = spawn("bash", [join(dir, "backup.sh")], {
-        env: { ...process.env, ...bundled, BACKUP_CALLS: join(dir, "calls.log"), DB_TOOLS: opts.oldTools ? old : "", PULL_FAILS: opts.pullFails ? "1" : "", PATH: `${bin}${delimiter}${process.env.PATH}` },
+        env: { ...process.env, ...bundled, BACKUP_CALLS: join(dir, "calls.log"), DB_TOOLS: opts.oldTools || opts.oldImage || opts.noAuthorities ? old : "", OLD_IMAGE: opts.oldImage ?? "", PULL_FAILS: opts.pullFails ? "1" : "", PATH: `${bin}${delimiter}${process.env.PATH}` },
         stdio: ["ignore", "pipe", "pipe"],
       });
       let stdout = "";
@@ -174,15 +183,45 @@ describe.skipIf(!ready)("backup.sh (postgres)", () => {
     expect(asked).toContain(`pull -q ${image}`);
     const runs = asked.filter((c) => c.startsWith("run "));
     expect(runs).toHaveLength(2);
-    for (const c of runs) expect(c.startsWith(`run --rm -i --network container:db-container ${image} `), c).toBe(true);
+    // Never in Docker's own log, where the whole database would stay: pg_dump prints it.
+    for (const c of runs) expect(c.startsWith(`run --rm -i --log-driver none --network container:db-container ${image} `), c).toBe(true);
     expect(runs[1]).toMatch(/ pg_restore --list$/);
     expect(r.calls).not.toContain(password);
     expect(r.calls).not.toContain(encodeURIComponent(password));
-    // Another image when .env names one.
-    const own = await run(`POSTGRES_PASSWORD=x\nPOSTGRES_DB=${names.old}\nDATABASE_URL="${address(names.app)}"\nBACKUP_CLIENT_IMAGE=registry.example.com/postgres:99\n`, { oldTools: true });
-    expect(own.status, own.stderr).toBe(0);
-    expect(own.calls).toContain("run --rm -i --network container:db-container registry.example.com/postgres:99 pg_restore --list");
-    expect(own.calls).not.toContain(image);
+  });
+
+  it("runs every tool in the image BACKUP_CLIENT_IMAGE names, the first question to the database included", async () => {
+    const own = "registry.example.com/postgres:99";
+    const env = `POSTGRES_PASSWORD=x\nPOSTGRES_DB=${names.old}\nDATABASE_URL="${address(names.app)}"\nBACKUP_CLIENT_IMAGE=${own}\n`;
+    // The bundled image cannot open this database at all.
+    const r = await run(env, { noAuthorities: true });
+    expect(r.status, r.stderr).toBe(0);
+    expect(tablesOf(join(r.dir, "backups", r.files.find((f) => f.endsWith(".dump"))!))).toContain("marker_external");
+    const asked = r.calls.trim().split("\n");
+    expect(asked.filter((c) => c.startsWith("pull "))).toEqual([`pull -q ${own}`]);
+    expect(asked.filter((c) => c.startsWith("compose exec "))).toEqual([]);
+    const runs = asked.filter((c) => c.startsWith("run "));
+    for (const c of runs) expect(c.startsWith(`run --rm -i --log-driver none --network container:db-container ${own} `), c).toBe(true);
+    expect(runs.map((c) => /psql|pg_dump|pg_restore/.exec(c)?.[0])).toEqual(["psql", "pg_dump", "pg_dump", "pg_restore"]);
+    expect(r.calls).not.toContain(password);
+    expect(r.calls).not.toContain(encodeURIComponent(password));
+
+    // Too old for the database, or not to be had: said, with the image's name.
+    const old = await run(env, { oldImage: own });
+    expect(old.status).toBe(1);
+    expect(old.lastError).toMatch(/^backup FAILED: the database in DATABASE_URL runs PostgreSQL (\d+) and the pg_dump of registry\.example\.com\/postgres:99 \(BACKUP_CLIENT_IMAGE in \.env\) is 9: name an image with pg_dump \1$/);
+    expect(old.files).toEqual([]);
+    const none = await run(env, { pullFails: true });
+    expect(none.status).toBe(1);
+    expect(none.lastError).toMatch(/^backup FAILED: registry\.example\.com\/postgres:99 \(BACKUP_CLIENT_IMAGE in \.env\) could not be pulled/);
+    expect(none.files).toEqual([]);
+  });
+
+  it("says what to set when the bundled image cannot check the database's certificate", async () => {
+    const r = await run(`POSTGRES_PASSWORD=x\nPOSTGRES_DB=${names.old}\nDATABASE_URL="${address(names.app)}"\n`, { noAuthorities: true });
+    expect(r.status).toBe(1);
+    expect(r.lastError).toMatch(/^backup FAILED: .+ its certificate could not be checked .+ set BACKUP_CLIENT_IMAGE in \.env to an image that has its certificate authority/);
+    expect(r.files).toEqual([]);
   });
 
   it("says which versions do not go together, and what to set, when the newer tools cannot be had", async () => {
@@ -193,11 +232,18 @@ describe.skipIf(!ready)("backup.sh (postgres)", () => {
   });
 
   it("names the parameter of DATABASE_URL that PostgreSQL's tools do not know", async () => {
-    // The server's driver takes ssl=true; pg_dump refuses the whole address for it.
-    const r = await run(`POSTGRES_PASSWORD=x\nPOSTGRES_DB=${names.old}\nDATABASE_URL="${address(names.app).replace("sslmode=disable", "ssl=false")}"\n`);
+    // The server's driver takes ssl=false; pg_dump refuses the whole address for it.
+    const env = (query: string) => `POSTGRES_PASSWORD=x\nPOSTGRES_DB=${names.old}\nDATABASE_URL="${address(names.app).replace("sslmode=disable", query)}"\n`;
+    const r = await run(env("ssl=false"));
     expect(r.status).toBe(1);
     expect(r.lastError).toMatch(/^backup FAILED: DATABASE_URL in \.env has the parameter "ssl", which pg_dump does not know: .*sslmode=/);
     expect(r.files).toEqual([]);
+    // ssl=true it knows, as sslmode=require: a dump where this PostgreSQL has SSL, else that is the reason given.
+    const [has] = await admin<{ ssl: string }[]>`SHOW ssl`;
+    const on = await run(env("ssl=true"));
+    if (has!.ssl === "on") expect(on.status, on.stderr).toBe(0);
+    else expect(on.stderr).toMatch(/server does not support SSL, but SSL was required/);
+    expect(on.stderr).not.toContain("has the parameter");
   });
 
   it("still dumps the bundled database when DATABASE_URL is not set", async () => {
