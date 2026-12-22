@@ -1721,7 +1721,9 @@ class App {
   /** Header buttons, title, composer and tab bar for the current view. */
   /**
    * The button to the newest content: in the conversation, while what is below the fold is more than a line, not over
-   * the open menu. The shadow at the bottom of the body: in every view, while anything is below the fold.
+   * the open menu, nor where the conversation is lower than the button with its margin (54 px, styles/panel.ts): it
+   * would lie over the header's Close. The shadow at the bottom of the body: in every view, while anything is below the
+   * fold.
    */
   private syncLatest() {
     if (this.latestFrame || !this.toLatest) return;
@@ -1731,7 +1733,7 @@ class App {
       const b = this.body;
       const below = b.scrollHeight - b.scrollTop - b.clientHeight;
       this.panel.classList.toggle("ga-below", below > 2);
-      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && this.menu.hidden;
+      const show = this.nav.view === "chat" && this.chat.messages.length > 0 && below > 80 && b.clientHeight >= 54 && this.menu.hidden;
       if (show) label(this.toLatest, this.env.t.toLatest);
       // Leaving with the focus on it: the focus goes on to the conversation, not to the page.
       if (!show && !this.toLatest.hidden && this.ctx.root.activeElement === this.toLatest) b.focus({ preventScroll: true });

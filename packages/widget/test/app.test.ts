@@ -2121,12 +2121,21 @@ describe("a person taking over a conversation nobody asked a person for", () => 
     const body = w.$(".ga-body")!;
     const btn = w.$<HTMLButtonElement>(".ga-to-latest")!;
     let top = 0;
+    let height = 300;
     Object.defineProperty(body, "scrollHeight", { get: () => 1000, configurable: true });
-    Object.defineProperty(body, "clientHeight", { get: () => 300, configurable: true });
+    Object.defineProperty(body, "clientHeight", { get: () => height, configurable: true });
     Object.defineProperty(body, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
     body.dispatchEvent(new Event("scroll"));
     await until(() => !btn.hidden);
     expect(btn.getAttribute("aria-label")).toBe(IT.toLatest);
+    // A conversation lower than the button (a landscape phone with its keyboard open): not over the header (1.0.56).
+    height = 53;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => btn.hidden);
+    height = 54;
+    body.dispatchEvent(new Event("scroll"));
+    await until(() => !btn.hidden);
+    height = 300;
     btn.click();
     expect(top).toBe(1000);
     body.dispatchEvent(new Event("scroll"));

@@ -357,6 +357,15 @@ test.describe("a landscape phone with its keyboard open, at 200 % text (1.0.56)"
           await whole(panel.locator(".ga-wait-text"), `the waiting line at ${visible}px`);
           await whole(cancel, `the cancel button at ${visible}px`);
           for (const sel of [".ga-input", ".ga-send"]) await whole(panel.locator(sel), `${sel} at ${visible}px`);
+          // Scrolled back, with more below: the button to the newest content never lies over Close.
+          const below = await panel.locator(".ga-body").evaluate((b) => {
+            b.style.scrollBehavior = "auto";
+            b.scrollTop = 0;
+            return b.scrollHeight - b.clientHeight;
+          });
+          expect(below).toBeGreaterThan(80);
+          await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+          await whole(panel.locator(".ga-header").getByRole("button", { name: "Chiudi la chat" }), `Close at ${visible}px`);
         }
         await cancel.click();
         await expect(panel.locator(".ga-wait")).toBeHidden();
