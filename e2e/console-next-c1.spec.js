@@ -480,7 +480,7 @@ test.describe("Conversations in the new console", () => {
 
       // Closed by the team: the list and the conversation say so, and nothing leads to the Inbox any more.
       expect((await request.post(`/v1/admin/conversations/${c.id}/release`, { headers: admin(), data: {} })).ok()).toBe(true);
-      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await page.goto(`/console/conversations?q=${visitorId}`);
       await expect(row.getByText("Resolved request")).toBeVisible();
       await expect(row.getByText(/Handoff requested|Handled by/)).toHaveCount(0);
       await title.click();
@@ -1123,7 +1123,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await page.getByRole("button", { name: "Export", exact: true }).click();
     await refused("Export", "Download");
 
-    await signIn(page, "/console/insights?days=7");
+    await page.goto("/console/insights?days=7");
     await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
     await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
     const gaps = card(page, "Knowledge gaps");
@@ -1173,7 +1173,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expectMasked(stored, tag);
     expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
     // Read again, the conversation says it to everyone, from what the server keeps, with the way to that answer.
-    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await page.goto(`/console/conversations?q=${visitorId}`);
     await table.getByRole("row").nth(1).getByRole("button").first().click();
     await expect(transcript.getByText(/^Corrected on /)).toBeVisible();
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
