@@ -162,6 +162,8 @@ export async function auditLog(main) {
   filter.oninput = later;
   for (const el of [kind, from, to]) el.onchange = () => load(true);
 
+  // The first entries before the page is drawn, as on every page: drawn empty first, its table moved when they came.
+  await load(true);
   main.append(
     helpLine(tx("Every change and export. Entries cannot be changed."), tx("Changes made here or through the admin API, and every export of conversations. To keep a copy elsewhere, add a webhook for the event “A change is recorded in the audit log”."), "muted"),
     h(
@@ -175,7 +177,6 @@ export async function auditLog(main) {
     status,
     card,
   );
-  await load(true);
 }
 
 /** One entry in words, with the full record (request body, address, IDs) folded away. */

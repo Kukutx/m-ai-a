@@ -20,6 +20,8 @@
 - **An address without a page** (an old bookmark) shows the first page with its own address, style and mark in the menu.
 - **Nothing moves sideways** when a page becomes longer than the window: the scroll bar keeps its room. The mark of a
   changed section no longer makes its tab taller.
+  Conversations and the activity log are drawn once, with their first rows (while they loaded the page jumped up by the
+  height of «Loading…» and the columns moved).
 - **Settings**: every card saves from the same bar, at the end of the card, with «No changes» until something changes and
   the time of the last save (type of organization, language and organization, nightly updates, support access had a button
   of their own on the other side). On a wide screen the cards no longer change column a moment after the page shows: what
@@ -34,6 +36,9 @@
   line of their text; a page's introduction does not wrap sooner on a wider window.
   On a phone it is big enough for a finger, a title of two lines starts both at the same place, and a conversation's
   title and its «⋯» stand on one line.
+- **Lists on a phone**: each card starts with the name of its row, without a label over it (some lists had one), with the
+  same space over, under and beside it. A channel not connected says only that. With a larger text the figures of Insights
+  take fewer to a row, so no name is cut.
 - **Windows**: the first line stands as far under the title in every window (some had more), «Alerts» and «Unanswered
   after» of the Inbox start where their title starts, tick boxes and choices start where the text over them starts, a
   choice under the pointer no longer has a second ring, the two buttons of a reply in a conversation have one height, and

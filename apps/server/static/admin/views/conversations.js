@@ -199,6 +199,8 @@ export async function conversations(main) {
   filtersLabel();
   period.addEventListener("change", filtersLabel);
   const canExport = allowed("conversations:export");
+  // The first rows before the page is drawn, as on every page: drawn empty first, its list moved when they came.
+  await load();
   main.append(
     h(
       "div",
@@ -246,7 +248,6 @@ export async function conversations(main) {
       more,
     ),
   );
-  await load();
 }
 
 async function transcript(c) {

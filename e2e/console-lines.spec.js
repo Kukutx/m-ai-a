@@ -321,3 +321,68 @@ test("every form of Settings saves from the same place: at the end of its card, 
   expect(forms.filter((f) => !f.bar || f.text !== "No changes")).toEqual([]);
   expect(Math.max(...forms.map((f) => f.end)) - Math.min(...forms.map((f) => f.end))).toBeLessThanOrEqual(2);
 });
+
+test("a page that takes its time is drawn once: nothing on it moves when what it loads arrives", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.moved = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) window.moved.push([Number(e.value.toFixed(4)), e.sources.map((s) => `${s.node?.className ?? s.node?.nodeName} ${Math.round(s.previousRect.y)} → ${Math.round(s.currentRect.y)}`)]);
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  await signIn(page);
+  // Longer than the 200 ms after which a page says «Loading…».
+  await page.route("**/v1/admin/**", async (route) => {
+    await new Promise((done) => setTimeout(done, 350));
+    await route.fallback().catch(() => {});
+  });
+  for (const view of ["conversations", "audit", "insights", "knowledge", "webhooks"]) {
+    await openPage(page, "playbooks");
+    await page.evaluate(() => { window.moved.length = 0; });
+    await openPage(page, view);
+    await expect(page.locator("section.page .loading")).toHaveCount(0);
+    await page.waitForTimeout(400);
+    // Less than this is not a line of text that moves by its own height.
+    expect((await page.evaluate(() => window.moved)).filter(([value]) => value > 0.005), view).toEqual([]);
+  }
+});
+
+test("with a text twice as large no name of a figure is cut", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  await openPage(page, "insights");
+  await page.addStyleTag({ content: "html{font-size:200%!important}" });
+  const figures = page.locator("section.page:not(.pending) .grid>.stat");
+  await expect(figures.first()).toBeVisible();
+  await expect.poll(() => figures.evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent))).toEqual([]);
+});
+
+test("on a phone a list's card starts with the name of its row, as far from the card's top and bottom as from its sides", async ({ page, request }) => {
+  const made = await request.post("/v1/admin/playbooks", {
+    headers: auth(),
+    data: { name: `lines_${Date.now().toString(36)}`, title: "Lines of a card", description: "When someone asks about the lines of a card.", instructions: "1. Look.", enabled: false },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    await openPage(page, "playbooks");
+    const card = page.locator("section.page:not(.pending) .card", { has: page.locator("table.stacked") }).first();
+    const at = await card.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const rows = [...el.querySelectorAll("tbody>tr")];
+      const range = document.createRange();
+      range.selectNodeContents(rows[0].querySelector("strong"));
+      const name = range.getBoundingClientRect();
+      return { top: name.top - box.top, side: name.left - box.left, bottom: box.bottom - rows.at(-1).querySelector("td:last-child .btn:last-child").getBoundingClientRect().bottom };
+    });
+    expect(Math.abs(at.top - at.side), JSON.stringify(at)).toBeLessThan(6);
+    expect(Math.abs(at.bottom - at.side), JSON.stringify(at)).toBeLessThan(6);
+    const row = card.locator("tr", { hasText: "Lines of a card" });
+    expect(await row.locator("td").first().evaluate((td) => getComputedStyle(td, "::before").content)).toBe("none");
+    // The state beside the name does not touch it.
+    const gap = await row.locator("td").first().evaluate((td) => td.querySelector(".badge").getBoundingClientRect().left - td.querySelector("strong").getBoundingClientRect().right);
+    expect(gap).toBeGreaterThan(4);
+  } finally {
+    await request.delete(`/v1/admin/playbooks/${(await made.json()).id}`, { headers: auth() });
+  }
+});

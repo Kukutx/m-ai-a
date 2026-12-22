@@ -67,7 +67,7 @@ export async function playbooks(main) {
                 h(
                   "tr",
                   {},
-                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : h("span", { class: "badge", text: tx("disabled") })),
+                  h("td", { "data-label": tx("Playbook") }, h("strong", { dir: "auto", text: x.title }), x.enabled ? null : [" ", h("span", { class: "badge", text: tx("disabled") })]),
                   h("td", { class: "small", "data-label": tx("When to use") }, h("div", { class: "clamp", dir: "auto", title: x.description, text: x.description })),
                   h("td", { class: "small muted", "data-label": tx("Steps"), text: stepCount(x.instructions) }),
                   h(
