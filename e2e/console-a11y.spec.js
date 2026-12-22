@@ -414,7 +414,7 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     await expect(person).toBeFocused();
 
     // Knowledge: Sync is switched off while the sync runs (the list says so until the end of the test): the focus goes
-    // to the control before it in the row, and stays there while the page redraws itself.
+    // to the control beside it in the row (none stands before it: the one after), and stays there while the page redraws itself.
     const status = async () => (await (await page.request.get(`/v1/admin/sources/${source.id}`, { headers })).json()).status;
     await expect.poll(status, { timeout: 30_000 }).toBe("failed");
     await openPage(page, "knowledge");
@@ -432,9 +432,9 @@ test("a page drawn again keeps the focus near where it was: a control switched o
     await page.keyboard.press("Enter");
     await expect.poll(() => before.evaluate((el) => el.isConnected)).toBe(false);
     await expect(sync).toBeDisabled();
-    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Documents", exact: true })).toBeFocused();
     await page.waitForTimeout(3500);
-    await expect(syncRow.getByRole("button", { name: "Edit", exact: true })).toBeFocused();
+    await expect(syncRow.getByRole("button", { name: "Documents", exact: true })).toBeFocused();
     await page.unroute("**/v1/admin/sources");
 
     // A row deleted: the page's title takes the focus.
