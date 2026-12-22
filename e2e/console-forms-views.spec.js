@@ -640,10 +640,11 @@ test("the assistant's saved toast stays above the readiness check of its widget"
   }
 });
 
-// One set of actions in every row and at every width (GitHub's and Linear's rows): the main action in its word; the
-// frequent harmless ones (Embed, Pause or Resume, History) their icon below 90rem and their word from there (ui.js
-// rowAction), each named by its word; then «⋯» with the test page and, after a line, what breaks what a site uses, Delete
-// only there (#260, point 7; the owner's note of 1.0.56 on rows: icons on small screens, nothing made tighter).
+// One set of actions in every row and at every width (GitHub's and Linear's rows): the main action first, then the
+// frequent harmless ones (Embed, Pause or Resume, History), each its icon below 90rem and its word from there (ui.js
+// rowAction, as in every list of the console), each named by its word; then «⋯» with the test page and, after a line,
+// what breaks what a site uses, Delete only there, in words (#260, point 7; rows of 1.0.56: icons on small screens,
+// nothing made tighter).
 for (const width of [312, 768, 1366, 1600])
   test(`the widget and assistant lists at ${width} px: one set of actions, icons below 90rem, Delete in «⋯»`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -664,7 +665,7 @@ for (const width of [312, 768, 1366, 1600])
         const buttons = cell.getByRole("button");
         await expect(buttons).toHaveCount(inRow.length + 1);
         for (const [i, name] of inRow.entries()) await expect(buttons.nth(i)).toHaveAccessibleName(name);
-        for (let i = 1; i < inRow.length; i++) {
+        for (let i = 0; i < inRow.length; i++) {
           const icon = await buttons.nth(i).locator(".icon").evaluate((s) => s.getClientRects().length > 0);
           expect(icon, `${view}: action ${i} as ${words ? "a word" : "an icon"}`).toBe(!words);
         }

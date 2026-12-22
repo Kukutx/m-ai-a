@@ -69,9 +69,9 @@ export async function assistants(main) {
   // Deleting an assistant deletes its conversations: only an Owner may.
   const canDelete = canWrite && isOwner();
   /**
-   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first in its
-   * word, History its word on a large screen and its icon on a smaller one (ui.js rowAction), then «⋯» with what
-   * deletes. The same at every width.
+   * A row's actions, in the order of every list (GitHub's and Linear's rows, as Widgets): the main action first (Edit, or
+   * View for who may only read), then History, each its word on a large screen and its icon on a smaller one with its
+   * name on hover and focus (ui.js rowAction), then «⋯» with what deletes, in words.
    */
   const assistantActions = (a) => {
     const history = () => versionHistory(a, { sources, actionList, mcpList, playbookList });
@@ -90,8 +90,8 @@ export async function assistants(main) {
       "td",
       // One line of actions (admin.css td.row.keep-line), the other columns wrapping first.
       { class: "row keep-line" },
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(a, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
-      rowAction("list", tx("History"), { onclick: history }),
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(a, signal), forms) }),
+      rowAction("audit", tx("History"), { onclick: history }),
       rowMenu(tx("More actions for {0}", a.name), [del]),
     );
   };

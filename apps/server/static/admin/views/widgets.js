@@ -41,10 +41,10 @@ export async function widgets(main) {
   const addTexts = (w) => opener(async (e, signal) => (await edit(w, signal))?.showNotice(), forms)();
   /**
    * A row's actions, on one line (admin.css td.row.keep-line), the other columns wrapping first, in one order in every
-   * list (GitHub's and Linear's rows): the main action first in its word, then the frequent harmless ones (Embed, and
-   * Pause or Resume, looked for in a hurry), each its word on a large screen and its icon on a smaller one (ui.js
-   * rowAction), then «⋯» with the test page and, after a line, what breaks what a site uses and asks first (Rotate
-   * secret, Delete). The same at every width. A paused widget also says so under its name.
+   * list (GitHub's and Linear's rows): the main action first (Edit, or View for who may only read), then the frequent
+   * harmless ones (Embed, and Pause or Resume, looked for in a hurry), each its word on a large screen and its icon on a
+   * smaller one with its name on hover and focus (ui.js rowAction), then «⋯» with the test page and, after a line, what
+   * breaks what a site uses and asks first (Rotate secret, Delete), in words. A paused widget also says so under its name.
    */
   const widgetActions = (w) => {
     const label = tx("More actions for {0}", w.name);
@@ -83,7 +83,7 @@ export async function widgets(main) {
     return h(
       "td",
       { class: "row keep-line" },
-      h("button", { class: "btn", type: "button", onclick: opener((e, signal) => edit(w, signal), forms), text: canWrite ? tx("Edit") : tx("View") }),
+      rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: opener((e, signal) => edit(w, signal), forms) }),
       rowAction("code", tx("Embed"), { onclick: embed }),
       pause,
       rowMenu(label, [tryIt, ...risky]),
