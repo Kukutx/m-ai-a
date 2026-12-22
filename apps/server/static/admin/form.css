@@ -243,7 +243,7 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
 }
 /* The acknowledgement's rows: the language, its text and the remove button side by side; on a phone the text under them. */
 .ack-row{grid-template-columns:minmax(0,9em) minmax(0,1fr) auto}
-@container (max-width:28rem){
+@container (max-width:26rem){
   .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-lang{grid-area:1/1}.ack-row>.link-remove{grid-area:1/2}.ack-text{grid-area:2/1/auto/-1}
 }
 /* «What visitors see now» (assistants.js): a question's marks wrap inside the card on a narrow screen instead of running
