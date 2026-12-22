@@ -78,8 +78,9 @@ const PIPED = /^\s*\|/;
 /**
  * Tables as sentences, for text flattened to one line (quotes, previews), where their pipes would show: Markdown tables,
  * and the rows a web page's table is read into (each on a line of its own, starting with a pipe). A row under a header
- * gives «First cell (Header: cell; Header: cell).», a row without one its cells. A table goes on while its lines start
- * with a pipe as its first did, or, one without outer pipes, have its header's cells. Other lines as they are.
+ * gives «First cell (Header: cell; Header: cell).», a row without one its cells, an empty one before the last as «—».
+ * A table goes on while its lines start with a pipe as its first did, or, one without outer pipes, have its header's
+ * cells. Other lines as they are.
  */
 export function tablesAsText(text: string): string {
   const lines = text.split("\n");
@@ -99,7 +100,8 @@ export function tablesAsText(text: string): string {
     const end = (t: string) => (/[.!?:;)]$/.test(t) ? t : `${t}.`);
     const sentences = rows.slice(head ? 2 : 0).filter((r) => !SEPARATOR.test(r)).flatMap((r) => {
       const cells = cellsOf(r);
-      if (!head) return cells.some(Boolean) ? [end(cells.filter(Boolean).join("; "))] : [];
+      // Without a header, an empty cell keeps its place: «Martedì; —; 15-17» is the afternoon.
+      if (!head) return cells.some(Boolean) ? [end(cells.slice(0, cells.findLastIndex(Boolean) + 1).map((c) => c || "—").join("; "))] : [];
       const pairs = cells.slice(1).flatMap((c, k) => (c ? [head[k + 1] ? `${head[k + 1]}: ${c}` : c] : []));
       if (!cells[0]) return pairs.length ? [end(pairs.join("; "))] : [];
       return [pairs.length ? `${cells[0]} (${pairs.join("; ")}).` : end(cells[0])];

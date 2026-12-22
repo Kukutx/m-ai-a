@@ -1435,6 +1435,13 @@ describe("answer language", () => {
     const cell = chunkText(read.text, read.title).find((c) => c.content.includes("16,79"))!.content;
     expect(cell).toContain("| Carta d'identità | 16,79 €");
     expect(tablesAsText(cell).replace(/\s+/g, " ")).toBe("Documento; Costo. Carta d'identità; 16,79 €.");
+    // An empty cell keeps its place: the afternoon's hours do not read as the morning's.
+    const hours = extractPage(
+      "<main><h1>Orari</h1><h2>Sportello</h2><table><tr><th>Giorno</th><th>Mattina</th><th>Pomeriggio</th></tr><tr><td>Lunedì</td><td>9-12</td><td></td></tr><tr><td>Martedì</td><td></td><td>15-17</td></tr></table></main>",
+      "https://comune.example/orari",
+    );
+    const row = chunkText(hours.text, hours.title).find((c) => c.content.includes("15-17"))!.content;
+    expect(tablesAsText(row).replace(/\s+/g, " ")).toBe("Giorno; Mattina; Pomeriggio. Lunedì; 9-12. Martedì; —; 15-17.");
     const run = async (sources: ChatRequest["sources"]) => {
       let text = "";
       const req = { system: "", messages: [], question: "", sources, maxOutputTokens: 100, signal: new AbortController().signal, language: "it" };
