@@ -21,6 +21,6 @@ test("Needs attention has a line while nobody who answers requests has alerts on
   const line = page.locator('main li[data-kind="alerts"]');
   await expect(line).toContainText(/Nobody who answers requests has alerts on now|Ora nessuno di chi risponde alle richieste ha gli avvisi attivi/);
   await expectAccessible(page, { include: 'main li[data-kind="alerts"]' });
-  await line.getByRole("link").click();
-  await expect(page).toHaveURL(/\/team$/);
+  // The people's page is still the classic console's: it opens there, in a new tab.
+  await expect(line.getByRole("link")).toHaveAttribute("href", "/admin/#/team");
 });
