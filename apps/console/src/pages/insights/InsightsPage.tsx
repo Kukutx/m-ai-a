@@ -20,13 +20,14 @@ import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check } from "lucide-react";
+import { Check, FlaskConical, type LucideIcon } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
 import { api } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
+import { IconTip, TOUCH_ICON, useNarrow } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { SourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText } from "../../words";
@@ -244,9 +245,29 @@ type Open =
 
 /**
  * A row's action on a visitor's question: the button, named with its question; once done (the question added, its
- * answer saved), the same button (so the focus stays on it) says so and does nothing more.
+ * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: the row's secondary
+ * action, beside its main one: on a narrow screen (a phone) only the icon, with its words on hover and focus.
  */
-function AddButton({ label, done, question, onClick, className }: { label: string; done: string | null; question: string; onClick: () => void; className?: string }) {
+function AddButton({ label, done, question, onClick, className, icon: Icon }: { label: string; done: string | null; question: string; onClick: () => void; className?: string; icon?: LucideIcon }) {
+  const narrow = useNarrow();
+  if (Icon && narrow) {
+    const words = done ?? label;
+    return (
+      <IconTip name={words}>
+        <Button
+          type="button"
+          variant={done ? "ghost" : "outline"}
+          size="icon-sm"
+          aria-label={actionName(words, question)}
+          aria-disabled={done ? "true" : undefined}
+          onClick={done ? undefined : onClick}
+          className={cn("size-7", TOUCH_ICON, className)}
+        >
+          {done ? <Check aria-hidden="true" /> : <Icon aria-hidden="true" />}
+        </Button>
+      </IconTip>
+    );
+  }
   return done ? (
     <Button type="button" variant="ghost" size="sm" wrap aria-disabled="true" aria-label={actionName(done, question)} className={cn("max-w-full", className)}>
       <Check aria-hidden="true" />
@@ -304,7 +325,15 @@ function Quotes({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: 
                         onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
                       />
                     ) : null}
-                    {config ? <AddButton label={t("Add to a test set")} done={said(`suite:${text}`, t("Added to a test set"))} question={text} onClick={() => setOpen({ kind: "suite", question: text })} /> : null}
+                    {config ? (
+                      <AddButton
+                        label={t("Add to a test set")}
+                        done={said(`suite:${text}`, t("Added to a test set"))}
+                        question={text}
+                        icon={corrects ? FlaskConical : undefined}
+                        onClick={() => setOpen({ kind: "suite", question: text })}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </li>

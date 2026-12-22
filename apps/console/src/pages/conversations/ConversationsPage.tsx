@@ -30,6 +30,7 @@ import { ApiError, api, download } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
+import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { FilterField, SourceFilters, fromText, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
@@ -165,22 +166,27 @@ export function ConversationsPage() {
           {
             head: t("Actions"),
             corner: true,
-            cell: (c: AdminConversation) => (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"))}>
-                    <Ellipsis aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
-                    {t("Delete")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ),
+            cell: (c: AdminConversation) => {
+              const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
+              return (
+                <DropdownMenu>
+                  <IconTip name={more}>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={TOUCH_ICON}>
+                        <Ellipsis aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </IconTip>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setReading(c)}>{t("Open")}</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(c)}>
+                      {t("Delete")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            },
           },
         ]
       : []),

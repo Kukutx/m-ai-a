@@ -26,12 +26,13 @@ import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { AlertTriangle, Download, Plus, Search, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Download, Plus, Search, Upload } from "lucide-react";
 import { csvSemicolon, formats } from "../../../format";
 import { firstQuestion, NOT_TEXT, rowPlace, skipReason, VISITOR_WORDS } from "../../../knowledge/answers";
 import { api, ApiError, download } from "../../../session/api";
 import { useQueryKey } from "../../../session/session";
 import { changedMeanwhile, ErrorNotice, errorWords, LoadError } from "../../../shell/ErrorNotice";
+import { DELETE_WORD } from "../../../shell/IconTip";
 import { useUnsavedGuard } from "../../../shell/unsaved";
 import { dateTime, isOne, listOf } from "../../../words";
 import { FORM_STACK, HelpLine } from "../../../shell/form";
@@ -263,12 +264,12 @@ function AnswerList({
                   </span>
                 </div>
                 {write ? (
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-2">
                     <Button variant="outline" size="sm" data-focus={a.id} aria-label={t("Edit the answer to {0}", main)} onClick={() => onEdit(a)}>
                       {t("Edit")}
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={t("Delete the answer to {0}", main)} onClick={() => setDeleting(a)}>
-                      <Trash2 aria-hidden="true" />
+                    <Button variant="outline" size="sm" aria-label={t("Delete the answer to {0}", main)} className={DELETE_WORD} onClick={() => setDeleting(a)}>
+                      {t("Delete")}
                     </Button>
                   </div>
                 ) : null}

@@ -23,6 +23,7 @@ import { partialRead, listWords } from "../../knowledge/syncWords";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, LoadError, TechnicalDetails } from "../../shell/ErrorNotice";
+import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
 import { dateTime, sentences } from "../../words";
 import { AnswersDialog } from "./answers/AnswersDialog";
@@ -434,11 +435,13 @@ function RowActions({ source: s, show }: { source: KnowledgeSource; show: Show }
         ) : null}
         {menu.length ? (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", s.name)}>
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
+            <IconTip name={t("More actions for {0}", s.name)}>
+              <DropdownMenuTrigger asChild>
+                <Button ref={trigger} variant="ghost" size="icon-sm" aria-label={t("More actions for {0}", s.name)} className={TOUCH_ICON}>
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+            </IconTip>
             <DropdownMenuContent align="end">
               {menu.map((m, i) => (
                 <React.Fragment key={m.id}>

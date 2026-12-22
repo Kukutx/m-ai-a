@@ -13,12 +13,14 @@ import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
+import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { ExternalLink, Plus, Search, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Search } from "lucide-react";
 import { formats } from "../../format";
 import { api } from "../../session/api";
 import { useQueryKey } from "../../session/session";
 import { ErrorNotice, errorWords, LoadError } from "../../shell/ErrorNotice";
+import { DELETE_WORD } from "../../shell/IconTip";
 import { useUnsavedGuard } from "../../shell/unsaved";
 import { dateTime, isOne } from "../../words";
 import { FORM_STACK, FormRow } from "../../shell/form";
@@ -153,7 +155,7 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
               {shown.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("Documents")}>
                   {shown.map((d) => (
-                    <li key={d.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                    <li key={d.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         {d.url ? (
                           <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium break-words text-primary underline-offset-4 hover:underline" dir="auto">
@@ -171,8 +173,8 @@ export function DocumentsDialog({ source: s, onClose, onCloseAutoFocus }: { sour
                         </span>
                       </div>
                       {rights.edit ? (
-                        <Button variant="ghost" size="icon-sm" aria-label={t("Delete {0}", d.title)} onClick={() => setDeleting(d)}>
-                          <Trash2 aria-hidden="true" />
+                        <Button variant="outline" size="sm" aria-label={t("Delete {0}", d.title)} className={cn("self-start", DELETE_WORD)} onClick={() => setDeleting(d)}>
+                          {t("Delete")}
                         </Button>
                       ) : null}
                     </li>
