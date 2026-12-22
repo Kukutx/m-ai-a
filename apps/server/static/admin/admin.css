@@ -978,7 +978,7 @@ table.cv-list>tbody>tr:has(.cell-btn){cursor:pointer}
   table.stacked.cv-list :is(.cv-count,.cv-when){display:none}
   table.stacked.cv-list :is(.cv-count-words,.cv-when-short){display:inline}
   /* Large text: the channel on a line of its own, else the count and the date leave it none. */
-  @container (max-width:15rem){
+  @container (max-width:12.5rem){
     table.stacked.cv-list>tbody>tr:not([hidden]){grid-template-columns:max-content minmax(0,1fr)}
     table.stacked.cv-list>tbody>tr>td:nth-child(2){grid-column:1/-1}
     table.stacked.cv-list>tbody>tr>td:is(:nth-child(3),:nth-child(4)){grid-row:3}

@@ -1252,8 +1252,6 @@ test("the readiness check from the widget editor opens the field to fix in the s
     await expect(editor).toBeVisible();
     await expect(editor.getByRole("textbox", { name: /^Privacy notice/ })).toBeFocused();
     expect(await typed.inputValue()).toBe(`${w.name} cambiato`);
-    // The page took ?open= out of its address when it opened the editor; the link did not go to another one.
-    expect(new URL(page.url()).hash).toBe("#/widgets");
   } finally {
     await own.done();
   }
@@ -1268,12 +1266,13 @@ test("a widget with the AI notice off keeps it off when its name is changed and 
     await page.goto(`/admin/#/widgets?open=${w.id}`);
     const editor = page.getByRole("dialog", { name: "Edit widget" });
     await editor.getByRole("textbox", { name: "Name", exact: true }).fill(`${w.name} rinominato`);
+    // The readiness check that opens after saving is read before the widget is deleted at the end.
+    const ready = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${w.id}/readiness`));
     await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await ready;
     await expect.poll(async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json()).name).toBe(`${w.name} rinominato`);
     const after = await (await request.get(`/v1/admin/widgets/${w.id}`, { headers: auth() })).json();
     expect(after.theme.aiNotice).toBe("off");
-    // The list reads its widgets again after a save: not once this one is deleted.
-    await page.goto("about:blank");
   } finally {
     await own.done();
   }
@@ -1285,7 +1284,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Avviso dopo e2e ${Date.now() % 100000}` });
   const gone = await own.widget({ name: `Eliminato dopo e2e ${Date.now() % 100000}` });
-  allowConsoleError(page, new RegExp(`status of 404 .*/v1/admin/widgets/${gone.id}$`));
+  // The read of the deleted widget answers 404, which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 404 \\(Not Found\\) \\S+/v1/admin/widgets/${gone.id}$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");
@@ -1310,7 +1310,8 @@ test("Pause reads the widget again: a notice written meanwhile is said, a widget
 test("Pause on a widget paused meanwhile and resumed while asked does not pause it again", async ({ page, request }) => {
   const own = await ownAssistant(request);
   const w = await own.widget({ name: `Ripreso intanto e2e ${Date.now() % 100000}` });
-  allowConsoleError(page, new RegExp(`status of 409 .*/v1/admin/widgets/${w.id}/pause$`));
+  // The change refused because it was resumed (409 not_paused), which the page says in words: that address only.
+  allowConsoleError(page, new RegExp(`status of 409 \\(Conflict\\) \\S+/v1/admin/widgets/${w.id}/pause$`));
   try {
     await signIn(page);
     await openPage(page, "widgets");

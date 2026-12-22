@@ -12,6 +12,11 @@ dl.readout dt{font-weight:550;font-size:.8125rem}
 dl.readout dd{margin:0;overflow-wrap:anywhere}
 :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:24px}
 :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;margin-block:0;margin-inline:-18px 0}
+/* A text so large that a long last word leaves no room beside it: the «?» goes to the next line, inside the box. */
+@container (max-width:9rem){
+  :is(.fm-label,.fm-check-body,.fm-note-line):has(>.hint-more:not([hidden]))>span:first-child{padding-inline-end:0}
+  :is(.fm-label,.fm-check-body,.fm-note-line)>.hint-more{margin-inline:4px 0}
+}
 
 /* An address in a hint breaks after its punctuation, any other long word at the end of its line. */
 .hint{overflow-wrap:break-word}
@@ -232,13 +237,13 @@ form[data-dirty] .form-actions>.save-status{display:inline-flex}
   .link-row>.link-cell{grid-template-rows:subgrid;grid-row-end:span 3}
   .link-label{grid-area:1/1}.link-url{grid-area:1/2}.link-desc{grid-area:4/1}.link-icon{grid-area:4/2}.link-row>.link-remove{grid-area:1/3}
 }
-@container (max-width:25rem){
+@container (max-width:28rem){
   .link-row{grid-template-columns:minmax(0,1fr) auto}
   .link-label{grid-area:1/1}.link-row>.link-remove{grid-area:1/2}.link-url,.link-desc,.link-icon{grid-area:auto/1/auto/-1}
 }
 /* The acknowledgement's rows: the language, its text and the remove button side by side; on a phone the text under them. */
 .ack-row{grid-template-columns:minmax(0,9em) minmax(0,1fr) auto}
-@container (max-width:26rem){
+@container (max-width:28rem){
   .ack-row{grid-template-columns:minmax(0,1fr) auto}.ack-lang{grid-area:1/1}.ack-row>.link-remove{grid-area:1/2}.ack-text{grid-area:2/1/auto/-1}
 }
 /* «What visitors see now» (assistants.js): a question's marks wrap inside the card on a narrow screen instead of running
