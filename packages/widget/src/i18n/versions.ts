@@ -18,6 +18,7 @@ const THEME = [
   "keepAskYes",
   "keepAskNo",
   "keepAskReplaces",
+  "humanNotice",
 ] as const;
 
 /**

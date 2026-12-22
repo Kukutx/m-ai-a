@@ -1181,6 +1181,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       notice: text("notice", tx("Notice"), f.notice, { max: 200 }),
       noticeUrl: text("noticeUrl", tx("Notice link (optional)"), f.noticeUrl, { address: true }),
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
+      humanNotice: text("humanNotice", tx("Line while a person answers"), f.humanNotice, { max: 200, builtIn: BUILT_IN() }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
       keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
@@ -1221,6 +1222,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         row(fields.suggestionsTitle.el, fields.linksTitle.el),
         row(fields.notice.el, fields.noticeUrl.el),
         fields.privacyUrl.el,
+        fields.humanNotice.el,
         linkList.el,
         signIn,
         keepAsk,
@@ -1361,6 +1363,8 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     notice: h("input", { value: t.notice ?? "", maxlength: 200 }),
     noticeUrl: h("input", { type: "url", value: t.noticeUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/news") }),
     privacyUrl: h("input", { type: "url", value: t.privacyUrl ?? "", placeholder: tx("e.g. {0}", "https://www.example.com/privacy") }),
+    // Empty: the widget's built-in line in the visitor's language (the placeholder shows it in the console's).
+    humanNotice: h("input", { value: t.humanNotice ?? "", maxlength: 200, placeholder: tx("A person from the team is answering you, not the AI."), "data-placeholder": "default" }),
     links: linksEditor(t.links ?? []),
     privacyAck: privacyAckEditor(t.privacyAck),
     // A new widget speaks the installation's language (the API's default stays "auto").
@@ -1539,6 +1543,12 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     row(noticeField, field(tx("Notice link (optional)"), f.noticeUrl)),
     privacyNotice,
+    field(
+      tx("Line while a person answers (optional)"),
+      f.humanNotice,
+      tx("Under the input box while someone from the team handles the conversation. Empty: the built-in line."),
+      tx("For example which documents to send, or which office answers. The privacy notice link follows it. When the assistant answers again, its AI notice comes back."),
+    ),
     f.privacyAck.el,
     f.links.el,
   ], () => look.refresh());
@@ -1633,6 +1643,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             notice: textOrNull(f.notice),
             noticeUrl: textOrNull(f.noticeUrl),
             privacyUrl: textOrNull(f.privacyUrl),
+            humanNotice: textOrNull(f.humanNotice),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
             keepAskQuestion: textOrNull(f.keepAskQuestion),

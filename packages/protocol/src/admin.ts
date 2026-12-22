@@ -1363,6 +1363,12 @@ const ThemeExtras = {
   privacyUrl: WebUrl.nullable().optional(),
   /** Acknowledgement of that notice before the first question (1.0.43). Absent = off. */
   privacyAck: PrivacyAckSettings.optional(),
+  /**
+   * The line under the input box while a person of the team handles the conversation (1.0.55), instead of the built-in
+   * one in the visitor's language («A person from the team is answering you, not the AI.»), for example to say which
+   * documents to send. The privacy notice's link still follows it. Absent or null = the built-in line.
+   */
+  humanNotice: OneLine().max(200).nullable().optional(),
   /** Answer feedback as icons or as text buttons. */
   feedbackStyle: z.enum(["icons", "text"]).optional(),
   /** Author and time over each message. */
@@ -1523,6 +1529,8 @@ export const WidgetTextVersion = z
     privacyUrl: WebUrl.refine(linksWhole, LINKS_WHOLE),
     signInMessage: VisibleLine().min(1).max(200),
     signInUrl: WebUrl,
+    // The line while a person answers (1.0.55).
+    humanNotice: OneLine().min(1).max(200),
     // The question at the first close (1.0.55).
     keepAskQuestion: OneLine().min(1).max(140),
     keepAskText: OneLine().min(1).max(300),
@@ -2936,6 +2944,36 @@ export const AgentReplyRequest = z.object({
   /** As in AssignRequest; in a conversation an API key took over, the name it took over with. */
   displayName: VisibleLine().min(1).max(80).optional(),
 });
+/**
+ * A reply by e-mail to the address a visitor left with the leave-a-contact form (1.0.55): the text, as in a reply. It is
+ * sent in the organization's name and also kept in the conversation.
+ */
+export const MailReplyRequest = z.object({
+  content: z.string().trim().min(1).max(8000).refine(isStorableText, because(STORABLE_TEXT_HINT, "text_unstorable")),
+  /** The address the caller showed (`MailReplyState.to`): when the person left another one meanwhile, nothing is sent (409 `contact_changed`). */
+  to: z.string().trim().min(1).max(320),
+  /** One key per reply being written (the console's dialog): a repeat with the same key returns the first e-mail's message instead of sending again. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+});
+/** Whether a reply by e-mail can be sent in a conversation, and if not, why (the 409 reasons of the reply). */
+export const MailReplyState = z.object({
+  available: z.boolean(),
+  /**
+   * `mail_reply_off`: the organization does not reply by e-mail (settings, `mailReply`); `mail_not_configured`: this server
+   * sends no e-mail; `no_contact_email`: the person left no e-mail address.
+   */
+  reason: z.enum(["mail_reply_off", "mail_not_configured", "no_contact_email"]).nullable(),
+  /** The sender's name the e-mail carries: the organization's. */
+  from: z.string(),
+  /** The address it goes to, for those who reply to visitors (null for others, and when none was left). Left by the person, not verified. */
+  to: z.string().nullable(),
+  /**
+   * Where the person's answer goes: the office's public address (the group's contact e-mail, else the assistant's handoff
+   * e-mail). null: none is set, and the e-mail says that answers to it are not read.
+   */
+  replyTo: z.string().nullable(),
+});
+export type MailReplyState = z.infer<typeof MailReplyState>;
 export const ReleaseRequest = z.object({
   /** Mark the handoff as resolved (default) or put it back in the waiting queue. */
   resolve: z.boolean().default(true),
@@ -3686,6 +3724,11 @@ export const TenantSettings = z.object({
    * inbox, longest first. Nothing is closed by itself: the request may hold a contact to call back. Default 24.
    */
   inboxStaleHours: z.number().int().min(1).max(720).optional(),
+  /**
+   * Those who reply to visitors may reply by e-mail from the inbox to an address a person left (1.0.55), when this server
+   * sends e-mail (`SMTP_URL`). On by default; owners and admins change it.
+   */
+  mailReply: z.boolean().optional(),
 });
 export type TenantSettings = z.infer<typeof TenantSettings>;
 export const TenantSettingsPatch = TenantSettings.omit({ serverDefaults: true })

@@ -66,6 +66,7 @@ export async function settings(main) {
     "data-placeholder": "default",
   });
   const digest = h("input", { type: "checkbox", checked: !!st.weeklyDigest });
+  const mailReply = h("input", { type: "checkbox", checked: st.mailReply !== false });
   const msg = h("div");
   const dataForm = h(
     "form",
@@ -79,6 +80,7 @@ export async function settings(main) {
               ...(owner ? { retentionDays: retention.value ? Number(retention.value) : null } : {}),
               dailyTokenBudget: budget.value ? Number(budget.value) : null,
               weeklyDigest: digest.checked,
+              mailReply: mailReply.checked,
             });
             saved();
             msg.replaceChildren();
@@ -110,6 +112,12 @@ export async function settings(main) {
       tx("Weekly insights digest"),
       tx("Every week, sends the main questions to your webhooks."),
       tx("The week's questions by topic, with suggested articles, as in Insights. In a webhook, choose the event “{0}”.", tx("The weekly insights digest is ready")),
+    ),
+    check(
+      mailReply,
+      tx("Replies by e-mail"),
+      tx("Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name."),
+      tx("Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read."),
     ),
   );
   // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).

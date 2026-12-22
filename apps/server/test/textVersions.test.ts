@@ -567,6 +567,29 @@ describe.skipIf(!DB)("texts per language in the admin API and the public config 
     expect(plain).toMatchObject({ defaultLocale: null, mainLocale: "en", texts: {}, languages: { en: { name: "English", quotesNotice: expect.any(String) } } });
   });
 
+  it("keeps the widget's line while a person answers, per language, and sends it in the public config (1.0.55)", async () => {
+    const a = await admin("POST", "/assistants", { name: "Sportello" }, 201);
+    // Not set: absent, so the widget shows its built-in line in the visitor's language.
+    const plain = await widget(a.id, { defaultLocale: "it" });
+    expect(plain.theme.humanNotice ?? null).toBeNull();
+    expect((await config(plain.id)).theme).not.toHaveProperty("humanNotice");
+    const LINE = "Ti risponde l'Ufficio anagrafe: invia solo i documenti richiesti.";
+    const w = await widget(a.id, { defaultLocale: "it", theme: { humanNotice: `  ${LINE} ` }, texts: { en: { humanNotice: "The registry office answers: send only the documents asked for." } } });
+    expect(w.theme.humanNotice).toBe(LINE);
+    expect(w.texts.en.humanNotice).toBe("The registry office answers: send only the documents asked for.");
+    const c = await config(w.id);
+    expect(c.theme.humanNotice).toBe(LINE);
+    expect(c.texts.en).toEqual({ humanNotice: "The registry office answers: send only the documents asked for." });
+    // Kept on an unrelated save; null goes back to the built-in line.
+    expect((await admin("PATCH", `/widgets/${w.id}`, { name: "Renamed" })).theme.humanNotice).toBe(LINE);
+    expect((await admin("PATCH", `/widgets/${w.id}`, { theme: { humanNotice: null } })).theme.humanNotice).toBeNull();
+    // One line of at most 200 characters, in the main texts and in a version alike.
+    expect((await admin("PATCH", `/widgets/${w.id}`, { theme: { humanNotice: "uno\n  due" } })).theme.humanNotice).toBe("uno due");
+    expect((await admin("PATCH", `/widgets/${w.id}`, { theme: { humanNotice: "x".repeat(201) } }, 400)).error.details[0]).toMatchObject({ path: "theme.humanNotice", code: "too_big" });
+    expect((await admin("PATCH", `/widgets/${w.id}`, { texts: { en: { humanNotice: "x".repeat(201) } } }, 400)).error.details[0]).toMatchObject({ path: "texts.en.humanNotice", code: "too_big" });
+    expect((await admin("PATCH", `/widgets/${w.id}`, { texts: { en: { humanNotice: " " } } }, 400)).error.details[0].path).toBe("texts.en.humanNotice");
+  });
+
   it("shows an Italian assistant with an English version on an English widget in English, and its Italian texts under Italiano", async () => {
     const a = await admin("POST", "/assistants", {
       name: "Sportello", greeting: "Buongiorno!", suggestions: ["Orari?"], mainLanguage: "it",
@@ -630,7 +653,7 @@ describe.skipIf(!DB)("texts per language in the admin API and the public config 
     };
     const widgetVersion = {
       subtitle: line(80), intro: line(300), notice: line(200), noticeUrl: url(1), suggestionsTitle: line(60), linksTitle: line(60), launcherLabel: line(40),
-      teaser: line(140), privacyUrl: url(2), signInMessage: line(200), signInUrl: url(3),
+      teaser: line(140), privacyUrl: url(2), signInMessage: line(200), signInUrl: url(3), humanNotice: line(200),
       links: Array.from({ length: 6 }, (_, i) => ({ label: line(60), url: url(10 + i), description: line(140) })),
     };
     // 30 languages each, the most allowed: only supported versions besides the main one travel.
