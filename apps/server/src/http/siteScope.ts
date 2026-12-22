@@ -11,7 +11,7 @@ import type { AppEnv, Services } from "./env.js";
 
 /** `/v1/admin/conversations/<id>` and anything under it, except the list's own sub-paths. */
 const ONE = /^\/v1\/admin\/conversations\/([^/]+)(?:\/|$)/;
-const LIST_PATHS = new Set(["export", "counts"]);
+const LIST_PATHS = new Set(["export", "counts", "events"]);
 /** `/v1/admin/widgets/<id>` and anything under it: a site outside the scope is not there. */
 const WIDGET = /^\/v1\/admin\/widgets\/([^/]+)(?:\/|$)/;
 

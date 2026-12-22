@@ -55,7 +55,7 @@ function movePrefix(from: string, to: string): void {
 // and the MAiAConfig of then), so a remount does not load this file twice.
 (window.__mAiABoot = (current: unknown = document.currentScript) => {
   const w = window as unknown as Record<string, unknown>;
-  const own = (o: unknown, k: string): unknown => (o && Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
+  const own = (o: unknown, k: string): unknown => (o && ({}).hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
   // Page objects count only as plain objects: <a id="MAiAConfig" name="apiBase" href="…"> (DOM clobbering)
   // makes window.MAiAConfig an element, which must not configure anything.
   const plain = (x: unknown): x is object => !!x && Object.getPrototypeOf(x) === Object.prototype;
@@ -462,8 +462,9 @@ box-shadow:0 0 0 2px var(--ga-focus-halo,#fff),0 0 0 7px var(--ga-focus-halo,#ff
     // Destroyed before the page was ready: no host, no request.
     if (refused) return;
     (container ?? document.body).appendChild(host);
-    // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed.
-    fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config`, { credentials: "omit" })
+    // Prefetch public config (HTTP-cached) to theme the launcher and confirm the site is allowed. A design the page asks
+    // for is asked of the server too, which resolves its parts (the mascot's pictures, 1.0.55); the chat UI asks the same.
+    fetch(`${options.apiBase}/v1/widgets/${encodeURIComponent(options.widgetId)}/config${options.preset ? `?preset=${options.preset}` : ""}`, { credentials: "omit" })
       .then(async (res) => {
         if (!res.ok) {
           const err = new Error(`config ${res.status}`);
