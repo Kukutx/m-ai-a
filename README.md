@@ -221,3 +221,5 @@ Semantic versioning, currently `1.0.x`. Within 1.x the `/v1` protocol is backwar
 ## License
 
 [Apache-2.0](LICENSE)
+
+The M-AI-A name and mark (`icon.svg` in `apps/console/public/` and `apps/server/static/admin/`) are not covered by it: they belong to their owner, all rights reserved. A copy of the product under another name replaces both files.

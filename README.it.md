@@ -221,3 +221,5 @@ Versionamento semantico, attualmente `1.0.x`. In tutta la serie 1.x il protocoll
 ## Licenza
 
 [Apache-2.0](LICENSE)
+
+Il nome e il marchio M-AI-A (`icon.svg` in `apps/console/public/` e `apps/server/static/admin/`) ne sono esclusi: appartengono al loro titolare, tutti i diritti riservati. Chi distribuisce il prodotto con un altro nome sostituisce i due file.
