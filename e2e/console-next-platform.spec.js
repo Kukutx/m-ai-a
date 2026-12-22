@@ -708,9 +708,12 @@ test.describe("the customers on a phone, text at 125 %", () => {
     const filters = page.getByRole("button", { name: /^Filtri/ });
     const statusOnly = page.getByRole("radio", { name: "Solo stato" });
     await expect(statusOnly).toBeHidden();
+    // Cards or list too: it waits with the filters, and takes no row under the title.
+    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(0);
     await step(page, "phone-customers");
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(1);
     await statusOnly.click();
     await expect(page).toHaveURL(/management=status_only/);
     await expect(filters).toHaveAccessibleName("Filtri (1)");
