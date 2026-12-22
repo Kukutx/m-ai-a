@@ -6,7 +6,9 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-// The channels' page (and the widget editor it opens) is not needed here: only its names for a channel and its fields.
+// The signed-in person may confirm. Neither they nor the channels' page bring the other pages in: the widget editor loads
+// the widget's look from the built widget, which a browser test environment cannot resolve.
+vi.mock("../static/admin/lib/auth.js", () => ({ allowed: () => true }));
 vi.mock("../static/admin/views/channels.js", () => ({ channelName: (id: string) => id, fieldLabel: (id: string) => id }));
 
 let readinessPanel: (r: unknown, refresh: () => void) => HTMLElement;
@@ -19,6 +21,7 @@ const item = (over: Record<string, unknown>) => ({ severity: "advice", state: "t
 const retention = item({ id: "retention", severity: "blocking", reason: "forever", fix: { page: "settings", id: null } });
 const review = (over: Record<string, unknown> = {}) => item({ id: "privacy_review", manual: true, ...over });
 const panel = (items: unknown[]) => readinessPanel({ widgetId: "w1", ready: false, open: { blocking: 1, advice: 0 }, items }, () => {});
+const buttons = (el: Element) => [...el.querySelectorAll("button, a.btn")].map((b) => b.textContent);
 const checks = (el: Element) => [...el.querySelectorAll("[data-check]")].map((x) => x.getAttribute("data-check"));
 
 describe("classic console: readiness items for later", () => {
@@ -30,6 +33,7 @@ describe("classic console: readiness items for later", () => {
     const group = later!.closest('[role="group"]')!;
     expect(p.querySelector(`#${group.getAttribute("aria-labelledby")}`)!.textContent).toBe("When you sign the contract");
     expect(later!.querySelector(".badge")!.textContent).toBe("For later");
+    expect(buttons(later!)).toContain("Confirm…");
     expect(p.textContent).not.toContain("Advice to consider");
   });
 
@@ -39,6 +43,7 @@ describe("classic console: readiness items for later", () => {
     expect(later.querySelector(".badge")!.textContent).toBe("Confirmed");
     expect(later.textContent).toContain("Some of the chat's settings have changed since. Opinion 12");
     expect(later.textContent).not.toContain("confirm it again");
+    expect(buttons(later)).toEqual(["Withdraw"]);
   });
 
   it("keeps it among the things to do where the installation makes it blocking", () => {
