@@ -106,6 +106,39 @@ it("says first what is wrong, then what is switched off, then what waits, and in
   expect(said(search!)).toBe("Look for It did not answer.");
 });
 
+it("does not say again in what a row opens what its head says: the cell goes, or its mark where the cell says more", async () => {
+  const line = (...kids: any[]) => ui.h("div", {}, ...kids);
+  const table = await draw(
+    ["Name", "Channel", "Tools", "Status", "Steps", "Last run", ""],
+    tr(
+      td("Name", ui.h("strong", { text: "One" }), ui.h("div", { class: "small bad", text: "Not delivered: 2" })),
+      td("Channel", line("Telegram"), line(badge("ok", "on"))),
+      td("Tools", line("look_up", badge("warn", "runs without asking")), line("book")),
+      td("Status", badge("ok", "connected"), line("Checked yesterday")),
+      td("Steps", "3 steps"),
+      td("Last run", "never"),
+      actions(button("Edit")),
+    ),
+    tr(td("Name", ui.h("strong", { text: "Two" })), td("Channel", line("Telegram"), line("@office")), td("Tools", "runs ", badge("warn", "without asking")), td("Status", badge("warn", "waits"), line("Checked today")), td("Steps", ui.fmtDate(PAST)), td("Last run", "never"), actions(button("Edit"))),
+    tr(td("Name", ui.h("strong", { text: "Three" })), td("Channel", "—"), td("Tools", line("book")), td("Status", ui.h("div", { class: "bad" }, "It did not answer.", ui.h("details", {}, ui.h("summary", { text: "Technical details" }), "Error 502"))), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
+  );
+  const [one, two, three] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  /** What a row opens, as a person reads it: without what is hidden once it is said in the head. */
+  const opens = (row: HTMLTableRowElement) => {
+    const copy = row.cloneNode(true) as HTMLTableRowElement;
+    for (const x of copy.querySelectorAll(".row-said,.row-head")) x.remove();
+    return [...copy.cells].map((c) => c.textContent).filter(Boolean);
+  };
+  expect(said(one!)).toBe("One on runs without asking Telegram · 3 steps Not delivered: 2");
+  // The mark of a tool stays with its tool.
+  expect(opens(one!)).toEqual(["look_upruns without askingbook", "connectedChecked yesterday", "never", "Edit"]);
+  expect(said(two!)).toBe(`Two waits Telegram · ${ui.fmtDate(PAST).split(",")[0]}`);
+  expect(opens(two!)).toEqual(["@office", "runs without asking", "Checked today", ui.fmtDate(PAST), "never", "Edit"]);
+  // What is wrong stays where its technical details are.
+  expect(said(three!)).toBe("Three It did not answer.");
+  expect(opens(three!)).toEqual(["book", "It did not answer.Technical detailsError 502", "never", "Edit"]);
+});
+
 it("says one value where people look for it: a figure with its name, else the day", async () => {
   const table = await draw(
     ["Test set", "Assistant", "Questions", "Last run", "Score", ""],
@@ -122,7 +155,7 @@ it("says one value where people look for it: a figure with its name, else the da
   const log = await draw(["When", "Action", "What", ""], tr(ui.h("td", { text: ui.fmtDate(PAST) }), td("Action", badge("", "Signed in")), td("What", "Anna"), actions(button("Details"))));
   const [entry] = log.querySelectorAll<HTMLTableRowElement>("tbody tr");
   expect(said(entry!)).toBe(`Signed in Anna · ${ui.fmtDate(PAST).split(",")[0]}`);
-  expect(closed(entry!).length).toBe(3);
+  expect(closed(entry!)).toEqual(["", ""]);
 
   // «Until» says which time it is.
   const access = await draw(["Who and why", "Until", "In the console now", ""], tr(td("Who and why", ui.h("strong", { text: "Anna" })), td("Until", ui.fmtDate(PAST)), td("In the console now", "Yes"), actions(button("Revoke"))));

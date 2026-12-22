@@ -116,11 +116,11 @@ export function DataTable<T>({
   /** In a `fill` table, the room after a column: its share of what the content leaves. */
   const room = (c: Column<T>) => (spare && c !== beside.at(-1) ? "me-(--spare)" : undefined);
   const sizes = { ...(name ? { "--name": `${name}px` } : null), ...(spare ? { "--spare": `${spare}px` } : null) } as React.CSSProperties;
-  /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width, or at a few words where
-   *  there is less room (narrower than that, a column leaves the table instead). */
+  /** A cell's content: short ones on one line; the name and `stack` ones wrap at a reading width; where that leaves
+   *  a `stack` one less than 10rem, a column leaves the table instead. */
   const content = (c: Column<T>, r: T) => {
     if (short(c)) return <div className={cn("whitespace-nowrap", room(c))}>{c.cell(r)}</div>;
-    if (c !== first) return <div className={cn("min-w-28 @4xl/rows:min-w-40", fill ? "max-w-xl" : "max-w-96", room(c))}>{c.cell(r)}</div>;
+    if (c !== first) return <div className={cn("min-w-40", fill ? "max-w-xl" : "max-w-96", room(c))}>{c.cell(r)}</div>;
     return (
       <div data-slot="row-name" className={cn(name === null ? "w-max max-w-56" : fill ? "max-w-4xl" : "max-w-96", name && "min-w-(--name)", room(c))}>
         {c.cell(r)}

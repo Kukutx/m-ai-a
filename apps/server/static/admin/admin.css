@@ -1272,13 +1272,25 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
    it, and the whole head opens the rest in place. The head never moves: what opens is under it. */
 @media screen and (max-width:760px){
   table.stacked>tbody>tr:is(.row-fold,.row-plain){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-2);padding:0}
-  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td{grid-column:1/-1;min-width:0}
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td{grid-column:1/-1;min-width:0;padding-block:var(--space-1) 0}
   table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name{order:-1;padding:0}
   table.stacked>tbody>tr:is(.row-fold,.row-plain):has(>.row-beside:not(:empty))>td.row-name{grid-column:1}
   table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row.row-beside:last-child{order:-1;grid-area:1/2;align-self:start;padding:6px 0}
   table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row:not(.row-beside):has(>.row-act:only-child){grid-area:auto/1/auto/-1}
   table.stacked>tbody>tr>td.row-beside>*{margin:0}
   table.stacked>tbody>tr:is(.row-fold,.row-plain)>td.row-name[data-label]:not([data-label=""])::before{content:none}
+  /* What a row opens: a label stands by its value, away from the value above it. A line under the name may have one too
+     (data-label), said here only; its words of a wide screen (.said-wide) then go. */
+  table.stacked>tbody>tr:is(.row-fold,.row-plain)>td[data-label]:not([data-label=""],.row-name),.row-name>[data-label]{padding-top:var(--space-3)}
+  .row-name>[data-label]{color:var(--ink)}
+  .row-name>[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:var(--text-xs);font-weight:600}
+  .row-name>[data-label]:empty,.row-name>[data-label]>.said-wide{display:none}
+  /* Of the items of a list in a cell (a tool and its marks), each is apart from the next. */
+  tr.open>td>div:has(>.badge)+div{margin-top:var(--space-2)}
+  /* A mark on two lines has an ordinary corner, not a bubble's; one that says no state, alone in its cell, is a value. */
+  table.stacked td .badge{border-radius:min(var(--radius-pill),calc(.7em + 2px))}
+  tr.open>td:not(.row-name)>.badge:only-child:not(.ok,.warn,.bad){padding:0;border:0;background:none;color:inherit;font-size:inherit;font-weight:inherit}
+  tr.open>td .link-btn{margin-inline-start:-4px}
   table.stacked>tbody>tr .row-said,
   table.stacked>tbody>tr.row-fold:not(.open)>td:not(.row-name,.row-beside),
   table.stacked>tbody>tr.row-fold:not(.open)>td.row-name>:not(.row-head){display:none}
@@ -1301,7 +1313,10 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
   .row-head-facts{display:flex;min-width:0;max-width:100%;white-space:pre}
   .row-head-facts>*{flex:none}
   .row-head-facts>.row-head-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .row-head-trouble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:var(--text-xs)}
+  .row-head-trouble{font-size:var(--text-xs)}
+  tr.row-fold:not(.open) .row-head-trouble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+  /* Open, the head says its words whole: they are not said again below. */
+  tr.open .row-head-facts{display:block;white-space:normal;overflow-wrap:anywhere}
   .row-head-trouble.warn{color:var(--warn)}
   .row-head-link{display:block;padding:3px 0;font-size:var(--text-xs);overflow-wrap:anywhere}
 }
