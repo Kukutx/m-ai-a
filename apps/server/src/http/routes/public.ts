@@ -4,6 +4,7 @@ import {
   ACCESS_USERS,
   BRAND_ICON_FALLBACK,
   CreateSessionRequest,
+  EndIdentityRequest,
   ErrorCode,
   KEEP_DAYS_DEFAULT,
   PROTOCOL_VERSION,
@@ -13,8 +14,8 @@ import {
 } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { UserTokenError, verifyUserToken } from "../../auth/userToken.js";
-import { answerLanguagesOf, getAssistant, handoffOf, pauseOf, styleOf, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
-import { anyDestination, availabilityText, hoursStatus, type HoursState } from "../../runs/hours.js";
+import { answerLanguagesOf, getAssistant, getOwnedConversation, handoffOf, identityClosure, linkVisitor, operatorOnline, pauseOf, revokeIdentity, styleOf, tenantOperatorHours, themeOf, widgetLocaleOf, type WidgetRow } from "../../db/store.js";
+import { anyDestination, availabilityText, hoursStatus, withPresence, type HoursState } from "../../runs/hours.js";
 import { teamNow } from "../../runs/handoff.js";
 import { hoursForTeam, listTeams, teamsNow } from "../../inbox/teams.js";
 import { messages } from "../../i18n/messages.js";
@@ -24,7 +25,7 @@ import { launcherLookOf } from "../../lib/launcherLook.js";
 import { mascotLook, mascotPictures } from "../../lib/mascotLook.js";
 import { withoutFontDefaults } from "../../lib/themeFont.js";
 import { privacyAckOf } from "../../lib/privacyAck.js";
-import { ApiError, notFound, signInRequired } from "../../lib/errors.js";
+import { ApiError, conflictBecause, notFound, signInRequired } from "../../lib/errors.js";
 import { metrics } from "../../lib/metrics.js";
 import { anonymousWithoutOrigin } from "../../config.js";
 import { randomToken } from "../../lib/ids.js";
@@ -174,7 +175,7 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
             ]),
           )
         : local.languages;
-      const { keep, keepDays, ...features } = widget.features;
+      const { keep, keepDays, keepAsk, ...features } = widget.features;
       const body: PublicWidgetConfig = {
         widgetId: widget.id,
         assistant: {
@@ -203,8 +204,9 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
           ...(widget.features.attachmentsToPerson === true ? { attachmentsToPerson: true } : {}),
           helpCenter: widget.features.helpCenter === true,
           // Visitors may keep a conversation on their device (1.0.49), for this many days; absent while off, and with
-          // local storage (where it is stored but not offered, as the console shows it).
-          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT } : {}),
+          // local storage (where it is stored but not offered, as the console shows it); with it, the question at the
+          // first close (keepAsk, 1.0.55), absent while off.
+          ...(keep && widget.features.storage === "session" ? { keep, keepDays: keepDays ?? KEEP_DAYS_DEFAULT, ...(keepAsk === true ? { keepAsk } : {}) } : {}),
           // The leave-a-contact form (1.0.49): only when on, with handoff on (else the config is as before, byte for byte).
           ...(widget.features.contactForm === true && handoff.enabled ? { contactForm: true } : {}),
         },
@@ -274,7 +276,11 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
       description:
         "Exchanges an optional host-signed user token (HS256 JWT signed with the widget identity secret) for a " +
         "short-lived session token. Without a user token the visitor is anonymous and can only read `public` knowledge; " +
-        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`.",
+        "a widget for signed-in users only (`access: signed-in`) refuses that with 403 `sign_in_required`. An anonymous " +
+        "visitor id closed to one conversation (POST /v1/conversations/{id}/close-identity, 1.0.55) says so in `closedTo`; " +
+        "its sessions end with its days (`expiresAt`); past them, or once the visitor ended it (POST " +
+        "/v1/conversations/{id}/revoke-identity), it gets no session (409 `conflict`, `details.reason` `identity_ended`): " +
+        "start with a new id.",
       auth: "none",
       body: CreateSessionRequest,
       response: { status: 201, schema: Session },
@@ -320,9 +326,24 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         // Group changes on the host side take effect within an hour at most.
         maxExp = Math.floor(Date.now() / 1000) + USER_SESSION_MAX_SECONDS;
       } else {
+        // Each conversation may start under a new anonymous id (features.keepAsk), with fresh limits per visitor.
+        await s.limiter.hit(`sess:anon:${widget.id}:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_ANONYMOUS_SESSIONS_PER_HOUR_IP_WIDGET, 3600);
         subjectId = `anon:${body.anonymousId ?? randomToken(18)}`;
         subjectKind = "anonymous";
         access = [ACCESS_PUBLIC];
+      }
+      // An id closed to one conversation: only within its days, and never once the visitor deleted it from the device.
+      const closure = subjectKind === "anonymous" && body.anonymousId ? await identityClosure(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }) : null;
+      if (closure?.ended) throw conflictBecause("this visitor id has ended: start with a new one", "identity_ended");
+      // Its sessions end with its days too.
+      if (closure) maxExp = Math.min(maxExp ?? Number.MAX_SAFE_INTEGER, Math.floor(closure.until.getTime() / 1000));
+      // The id the tab held before, by its session: one visitor counted once (visitor_links). Anything else is ignored,
+      // and an id the visitor ended (Delete, or No to keeping) is never linked (linkVisitor, revokeIdentity).
+      if (subjectKind === "anonymous" && body.previousSession) {
+        const before = await s.sessions.verify(body.previousSession).catch(() => null);
+        if (before?.subjectKind === "anonymous" && before.tenantId === widget.tenant_id && before.widgetId === widget.id) {
+          await linkVisitor(s.sql, { tenantId: widget.tenant_id, widgetId: widget.id, subjectId }, before.subjectId);
+        }
       }
 
       const { token, expiresAt } = await s.sessions.sign(
@@ -343,9 +364,39 @@ export function publicRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCach
         token,
         expiresAt: expiresAt.toISOString(),
         subject: { id: subjectId, kind: subjectKind, name: subjectName },
+        ...(subjectKind === "anonymous" ? { closedTo: closure?.conversationId ?? null } : {}),
       };
       c.header("Cache-Control", "no-store");
       return c.json(res, 201);
+    },
+  );
+
+  route(
+    app,
+    {
+      method: "post",
+      path: "/v1/sessions/end",
+      tag: "Chat",
+      summary: "End an anonymous visitor id, as a page is left",
+      description:
+        "1.0.55: what POST /v1/conversations/{id}/revoke-identity does, for anonymous id `anonymousId` of the widget and " +
+        "its conversation `conversationId`, without a session: the id is the visitor's own secret. Takes a plain-text " +
+        "JSON body, so a page being left still sends it (`keepalive`, no preflight). The widget's origin is checked as " +
+        "for a session. 204 when ended, now or before; 404 when the id does not own the conversation.",
+      auth: "none",
+      body: EndIdentityRequest,
+      response: { status: 204, description: "Ended" },
+    },
+    async (c, { body }) => {
+      await s.limiter.hit(`sess:ip:${c.get("clientIp")}`, s.cfg.RATE_LIMIT_SESSIONS_PER_HOUR_IP, 3600);
+      const widget = await widgets.get(body.widgetId);
+      if (!widget) throw notFound("widget");
+      assertOrigin(c, widget);
+      if (!c.req.header("origin") && !anonymousWithoutOrigin(s.cfg)) throw new ApiError(ErrorCode.OriginNotAllowed, "an anonymous id is ended only from a web page (Origin header)");
+      const owner = { tenantId: widget.tenant_id, widgetId: widget.id, subjectId: `anon:${body.anonymousId}` };
+      if (!(await getOwnedConversation(s.sql, owner, body.conversationId))) throw notFound("conversation");
+      await revokeIdentity(s.sql, owner, body.conversationId);
+      return c.body(null, 204);
     },
   );
 }

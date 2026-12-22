@@ -148,7 +148,8 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await page.keyboard.type("Vorrei sapere lo stato della mia pratica.");
     await email.focus();
     await page.keyboard.press("Enter");
-    await expect(panel.locator(".ga-contact-sent")).toHaveText(THANKS);
+    // The thanks names where the answer goes (XC-26).
+    await expect(panel.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore risponderà a mario.rossi@example.com il prima possibile.");
     await expect(panel.locator(".ga-contact-sent")).toBeFocused();
     await expect(form).toHaveCount(0);
     // The request it made is left for the team (1.0.54): the thanks is the one state, no wait above the input.
@@ -412,7 +413,8 @@ test("a contact left in one tab: the other tab shows the thanks too, not an empt
     const form = a.getByRole("form", { name: "Lascia un recapito" });
     await form.getByRole("textbox", { name: "E-mail" }).fill("mario.rossi@example.com");
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(a.locator(".ga-contact-sent")).toHaveText(THANKS);
+    // The tab that sent it names where the answer goes; the other, which never had the contact, says it without.
+    await expect(a.locator(".ga-contact-sent")).toHaveText("Grazie: un operatore risponderà a mario.rossi@example.com il prima possibile.");
     await expect(b.locator(".ga-contact-sent")).toHaveText(THANKS);
     await expect(b.locator(".ga-contact-form")).toHaveCount(0);
     await expect(b.locator(".ga-wait")).toBeHidden();
