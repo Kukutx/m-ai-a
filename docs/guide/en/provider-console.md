@@ -17,7 +17,7 @@ shows only the pages your role may open; your name, e-mail and role are at the b
 
 | Role | Can |
 | --- | --- |
-| Platform owner | Everything, including operators, keys, provider settings and deleting a customer |
+| Provider administrator | Everything, including operators, keys, provider settings and deleting a customer |
 | Operations | Creates, labels and suspends customers; limits, recovery and support access; reads the platform log |
 | Support | Reads customers and their health; asks for and uses support access |
 | Billing | Reads customers, usage and billing exports |
@@ -63,7 +63,7 @@ Each button appears only if your role allows it.
 - **Suspend** (Settings, State): pick the reason, add a note if useful (the customer reads it in its audit log), and
   type the code from your authenticator app. Its sites stop answering at once, its people cannot sign in, its keys
   stop working. Its data is kept. **Reactivate** undoes it.
-- **Schedule deletion** (platform owners, a suspended customer only): type the customer's name exactly, the reason and
+- **Schedule deletion** (provider administrators, a suspended customer only): type the customer's name exactly, the reason and
   your code. The customer is deleted for good after at least 7 days; until then **Cancel the deletion** stops it. Its
   owners are told by e-mail both times.
 - **Daily ceiling** (Usage, **Change**): tokens a day for the whole organisation. Past it, until midnight UTC, its
@@ -125,10 +125,10 @@ Every action on a customer is also in that customer's own audit log, where the c
 ## Provider settings
 
 - **Vendor details**: who supplies and runs the service, shown to every customer and quoted in the documents for a
-  data protection officer or a tender. A platform owner changes them with **Edit**; every customer sees the change in
+  data protection officer or a tender. A provider administrator changes them with **Edit**; every customer sees the change in
   its audit log.
 - **Console sign-in: the floor**: the sign-in rules no customer can go below.
-- **Platform keys**: the keys scripts use to call the platform API (platform owners only).
+- **Platform keys**: the keys scripts use to call the platform API (provider administrators only).
 
 ## What you do not see
 

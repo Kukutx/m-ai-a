@@ -106,3 +106,52 @@ for (const [width, height] of [
     });
   }
 }
+
+/** Getting started with a step done and the last one to do, whatever this database holds. */
+async function someDone(page) {
+  await page.route(/\/v1\/admin\/(models|usage\?days=30)$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    if (Array.isArray(json)) json[0].deployments = [{ ...json[0].deployments[0], model: "example", available: true }];
+    else json.runs = 0;
+    await route.fulfill({ response, json });
+  });
+}
+
+for (const [locale, words] of [
+  ["it-IT", ["completato", "da fare"]],
+  ["en-GB", ["done", "to do"]],
+]) {
+  test.describe(`Getting started, ${locale}`, () => {
+    test.use({ locale });
+    for (const [width, height, text, beside] of [
+      [1366, 768, 1, true],
+      [1093, 614, 1.25, true],
+      [768, 1024, 1, true],
+      [390, 844, 1.25, false],
+    ]) {
+      test(`${width} px, text at ${text * 100} %: each step's state is ${beside ? "beside its title, the lists' distance away" : "above its title"}`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        if (text !== 1) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 16 * text, fixed: Math.round(13 * text) } });
+        await someDone(page);
+        await signIn(page);
+        await openFromMenu(page, "overview");
+        const steps = page.locator("main .setup-steps > li");
+        await expect(steps).toHaveCount(5);
+        for (const word of words) await expect(steps.getByText(word, { exact: true }).first()).toBeVisible();
+        const rows = await steps.evaluateAll((all) =>
+          all.map((li) => {
+            const [state, title] = [li.querySelector("[data-slot=badge]"), li.querySelector("strong, a")].map((el) => el.getBoundingClientRect());
+            return { across: title.left - state.right, below: title.top - state.bottom, left: title.left, cut: li.scrollWidth - li.clientWidth };
+          }),
+        );
+        const rem = 16 * text;
+        expect(new Set(rows.map((r) => Math.round(r.left))).size, "the titles start on one line").toBe(1);
+        expect(Math.max(...rows.map((r) => r.cut)), "nothing leaves its row").toBeLessThanOrEqual(0);
+        // The widest state is 0.75rem from the titles' column; the shorter ones leave a little more.
+        if (beside) expect(Math.min(...rows.map((r) => r.across))).toBeCloseTo(0.75 * rem, 0);
+        else expect(Math.min(...rows.map((r) => r.below)), "the title is under its state").toBeGreaterThanOrEqual(2);
+      });
+    }
+  });
+}

@@ -866,7 +866,7 @@
 "Use a recovery code": "Usa un codice di recupero",
 "This recovery code is wrong or was already used.": "Questo codice di recupero è errato o è già stato usato.",
 "Two-step verification": "Verifica in due passaggi",
-"Later (required from {0})": "Più tardi (obbligatorio dal {0})",
+"Later (due by {0})": "Più tardi (scadenza {0})",
 "Set up two-step verification": "Attiva la verifica in due passaggi",
 "Authenticator app": "App di autenticazione",
 "An app on your phone that shows a new 6-digit code every 30 seconds.": "Un'app sul telefono che mostra un nuovo codice di 6 cifre ogni 30 secondi.",

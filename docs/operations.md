@@ -708,7 +708,7 @@ curl -X POST "$PUBLIC_BASE_URL/v1/platform/operators" \
 
 They open the invitation (e-mailed, or `invitation.url` in the answer without
 e-mail), set a password and a second factor, and invite the others from then
-on; the token cannot invite once there is a platform owner. An address is an
+on; the token cannot invite once there is a provider administrator. An address is an
 operator's or a customer's person's, never both. Operators never reach a
 customer's `/v1/admin`: their own organization's console shows only My
 account, Team, Audit and Settings, and they act on customers through the

@@ -91,7 +91,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     return new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(op.secret) }).generate();
   };
   let made = 0;
-  /** A platform owner invited with the shared token (it invites the first one only, so the ones before are set aside), who signs in from the invitation. */
+  /** A provider administrator invited with the shared token (it invites the first one only, so the ones before are set aside), who signs in from the invitation. */
   const operator = async (page, request) => {
     const email = `operator-${Date.now()}-${++made}@provider.example.com`;
     await withTestDatabase((sql) => sql`UPDATE console_users SET disabled = true WHERE platform_role = 'platform_owner'`, platform.database);

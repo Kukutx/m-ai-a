@@ -60,6 +60,8 @@ export function SignInStep({
   methods,
   notice = null,
   error = null,
+  wrongPassword = false,
+  onPasswordTyped,
   keyError = null,
   busy = null,
   askTenant = false,
@@ -77,6 +79,9 @@ export function SignInStep({
   /** Why the sign-in shows again (the session ended, the code expired): a warning above the form, not an error. */
   notice?: string | null;
   error?: React.ReactNode;
+  /** The password was refused: its field is marked until it is typed in again (`onPasswordTyped`). */
+  wrongPassword?: boolean;
+  onPasswordTyped?: () => void;
   keyError?: React.ReactNode;
   /** Which form waits for the server: only its button spins. */
   busy?: "password" | "key" | null;
@@ -123,9 +128,18 @@ export function SignInStep({
           <FieldLabel variant="strong" htmlFor="signin-email">{t("E-mail")}</FieldLabel>
           <EmailInput id="signin-email" name="email" required autoFocus={!keyPage && !email} defaultValue={email} />
         </Field>
-        <Field>
+        <Field data-invalid={wrongPassword || undefined}>
           <FieldLabel variant="strong" htmlFor="signin-password">{t("Password")}</FieldLabel>
-          <PasswordInput id="signin-password" name="password" showName={t("Show password")} autoComplete="current-password" required autoFocus={!keyPage && !!email} />
+          <PasswordInput
+            id="signin-password"
+            name="password"
+            showName={t("Show password")}
+            autoComplete="current-password"
+            required
+            autoFocus={!keyPage && !!email}
+            aria-invalid={wrongPassword || undefined}
+            onChange={onPasswordTyped}
+          />
         </Field>
         {ways.forgotPassword ? (
           <div className="signin-forgot">
@@ -336,7 +350,7 @@ export function SetupStep({
           {postponable ? (
             <Button wrap variant="ghost" size="lg" className="mt-2 w-full" disabled={!!busy} onClick={onLater}>
               {busy === "later" ? <Spinner /> : null}
-              {t("Later (required from {0})", due ?? "")}
+              {t("Later (due by {0})", due ?? "")}
             </Button>
           ) : null}
         </>

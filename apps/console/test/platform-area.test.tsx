@@ -196,7 +196,7 @@ describe("an operator without an authenticator app", () => {
   it("with an account that has no password, says what to do instead of asking for one", async () => {
     server["GET /v1/admin/me/security"] = { ...SECURITY, password: false, sso: true };
     await open("/console/");
-    await screen.findByText(/Ask a platform owner for an account with a password/);
+    await screen.findByText(/Ask a provider administrator for an account with a password/);
     expect(screen.queryByLabelText("Password")).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });

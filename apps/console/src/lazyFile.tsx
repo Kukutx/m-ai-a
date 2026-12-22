@@ -74,7 +74,9 @@ export function lazyFile<P extends object>(load: () => Promise<React.ComponentTy
     );
   }
   function File(props: P) {
-    React.use(preload());
+    // A file that is there is drawn at once: React waits a moment also for a promise already settled, and what is on the
+    // screen would be hidden meanwhile, the console's frame included.
+    if (!found) React.use(preload());
     return found ? React.createElement(found, props) : <Missing />;
   }
   return Object.assign(File, { preload });

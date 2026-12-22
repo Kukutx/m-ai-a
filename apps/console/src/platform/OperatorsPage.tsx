@@ -46,7 +46,7 @@ export function OperatorsPage() {
                 <UserCog aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>{t("No operators yet")}</EmptyTitle>
-              <EmptyDescription>{t("The first platform owner is invited with the installation's platform token.")}</EmptyDescription>
+              <EmptyDescription>{t("The first provider administrator is invited with the installation's platform token.")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (

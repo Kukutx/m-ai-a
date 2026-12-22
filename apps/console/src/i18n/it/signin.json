@@ -114,7 +114,7 @@
   "Each code works once. Keep them somewhere safe: they are shown only now.": "Ogni codice vale una sola volta. Conservali in un posto sicuro: vengono mostrati solo ora.",
   "I have saved them": "Li ho salvati",
   "Last try: if the next code is wrong too, you will have to start the sign-in again.": "Ultimo tentativo: se anche il prossimo codice è errato, dovrai ricominciare l'accesso.",
-  "Later (required from {0})": "Più tardi (obbligatorio dal {0})",
+  "Later (due by {0})": "Più tardi (scadenza {0})",
   "Scan the QR code with your authenticator app, or type this key:": "Inquadra il codice QR con l'app di autenticazione, oppure digita questa chiave:",
   "The code is wrong. Check that your phone's time is correct.": "Il codice è errato. Controlla che l'ora del telefono sia giusta.",
   "This code was already used. Wait for the next code (at most 30 seconds).": "Questo codice è già stato usato. Attendi il codice successivo (al massimo 30 secondi).",
