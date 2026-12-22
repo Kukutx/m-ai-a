@@ -12,7 +12,7 @@ import { forModel, visitorTurns } from "./visitorText.js";
 import { addressOf, handoffShown, inTeamName, messages as texts, ownVersion, type VisitorLanguage } from "../i18n/messages.js";
 import { conversationAnswerLanguages, spokenLanguage } from "./runLanguage.js";
 import { endWait, startWait, type ConversationEvents } from "./handoffWaits.js";
-import { closedText, hoursStatus, movedText, passedOn, recordedText, withPresence, type HoursState } from "./hours.js";
+import { closedText, hoursStatus, movedText, recordedText, withPresence, type HoursState } from "./hours.js";
 import { conflictBecause, identityEnded } from "../lib/errors.js";
 import { contactsOfTeam, heldTeam, hoursForTeam, logTeamEvent, mayOffer, offeredTeams, presenceByTeam, proposedOn, teamState, type TeamRow } from "../inbox/teams.js";
 import { askCard, autoRoute, changeCard, handledBy, publicTeams, type AutoRoute, type CardWords } from "../inbox/autoTeam.js";
