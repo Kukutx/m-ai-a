@@ -1240,6 +1240,14 @@ body:has(dialog[open]) .toast-host{bottom:calc(var(--space-6) + 4.5rem)}
 .alerts-panel>p.alerts-device:empty{display:none}
 .alerts-panel>p.alerts-device.warn{color:var(--warn);background:var(--warn-soft);padding:var(--space-2) var(--space-3);border-radius:var(--radius-small)}
 
+/* ---------------------------------------------------------------- a row that scrolls sideways (1.0.56)
+   .edge-fade, set by lib/edgeFade.js: the side with more of the row fades out, so nothing is cut without showing that
+   the row goes on; what gets the focus stops clear of the fade. */
+.edge-fade{--edge-fade:40px;scroll-padding-inline:var(--edge-fade)}
+.edge-fade:is(.more-start,.more-end){--fade:linear-gradient(to right,transparent,#000 var(--fade-start,0px),#000 calc(100% - var(--fade-end,0px)),transparent);-webkit-mask-image:var(--fade);mask-image:var(--fade)}
+.edge-fade.more-start{--fade-start:var(--edge-fade)}
+.edge-fade.more-end{--fade-end:var(--edge-fade)}
+
 /* ---- The widget and assistant editors (views/widgets.js, views/assistants.js), 1.0.56 ----
    Repeating rows (the start-screen links, the acknowledgement's languages): each field in a cell with its own label and
    any error under it. The links stay one row each under column headings where the editor is 40rem and wider (GitHub's
