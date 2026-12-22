@@ -446,3 +446,39 @@ test("a set-password link shows the organization's name on each screen, and Sign
     await admin(request, "PATCH", "/settings", { brand: { name: null } });
   }
 });
+
+test("My account: a mistyped code while adding an authenticator app says so at the field, and the person stays signed in", async ({ page, request, baseURL }) => {
+  allowConsoleError(page, /status of 401 .*\/me\/totp\/confirm/);
+  const u = await invite(request, "agent");
+  const link = await (await admin(request, "POST", `/users/${u.id}/password-link`, { purpose: "invite", send: false })).json();
+  const token = new URL(link.url.replace("#/set-password", "set-password")).searchParams.get("token");
+  expect((await request.post("/auth/password-link", { headers: { origin: baseURL }, data: { token, password: PW } })).status()).toBe(200);
+  try {
+    await passwordSignIn(page, u.email);
+    await expect(title(page)).toBeVisible();
+    await page.evaluate(() => (location.hash = "#/account"));
+    await expect(title(page)).toHaveText("My account");
+    await page.locator("section.page:not(.pending)").getByRole("button", { name: "Set up", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Set up an authenticator app" });
+    await dlg.locator('input[autocomplete="current-password"]').fill(PW);
+    await dlg.getByRole("button", { name: "Continue" }).click();
+    const key = await dlg.locator(".totp-setup code.key").innerText();
+    const code = dlg.locator('input[name="code"]');
+
+    // Six digits the app does not show now, nor around now.
+    const near = [-3, -2, -1, 0, 1, 2, 3].map((d) => codeAt(key, stepNow() + d));
+    await code.fill(["000000", "111111", "222222", "333333", "444444", "555555", "666666", "777777"].find((c) => !near.includes(c)));
+    await dlg.getByRole("button", { name: "Confirm" }).click();
+    await expect(dlg.locator(".notice.error")).toHaveText("The code is wrong. Check that your phone's time is correct.");
+    await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
+    await expect(code).toBeFocused();
+
+    // The same set-up goes on with the right code.
+    await code.fill(codeAt(key, stepNow()));
+    await dlg.getByRole("button", { name: "Confirm" }).click();
+    await expect(dlg.getByText("Recovery codes", { exact: false }).first()).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Sign in again" })).toHaveCount(0);
+  } finally {
+    await admin(request, "DELETE", `/users/${u.id}`);
+  }
+});
