@@ -453,7 +453,7 @@ class App {
       announce: (text) => this.announce(text),
       banner: (text) => this.showBanner(text),
       syncHandoff: () => this.syncHandoff(),
-      asks: (id, failed) => this.tabs?.asks(id, failed),
+      asks: (id) => this.tabs?.asks(id),
       modeChanged: () => {
         if (!this.built) return;
         this.composer.syncPlaceholder();
@@ -1028,7 +1028,7 @@ class App {
     this.tabs = tabProbe(
       client.key("tabs"),
       () => (this.opened && !this.deciding && nav.view === "chat" && chat.messages.length > 0 && !chat.isHeld ? chat.conversationId : null),
-      (id, failed) => chat.human.heard(id, failed),
+      (id) => chat.human.heard(id),
     );
     // First, so the theme's sheets override its defaults. Constructed stylesheets also work under a strict CSP.
     setStyle(ctx.root, "base", STYLES, true);
@@ -2048,7 +2048,7 @@ class App {
     (this.keepLine = () => {
       const { contactGiven } = human;
       // Also while it is not known how another tab's request stands: No deletes nothing then.
-      const left = human.left || human.elsewhere === id;
+      const left = human.left || human.elsewhere;
       line.data = [
         own(theme?.keepAskText) ?? `${t.keepAskWho} ${t.keepAskOwn}`,
         client.replacesKept(id) && this.replacesText(),
@@ -2100,7 +2100,7 @@ class App {
       // As it is now (1.0.56), whatever the card said when it was drawn: another tab may have asked, or cancelled. The
       // conversation ends in no tab then, as the reply comes into it: it stays here too, with its request on screen.
       // Nothing is kept, and the server ends its id after the same days.
-      if (human.elsewhere === id || (this.personHere() && !human.requesting)) return client.endLater(id), go();
+      if (human.elsewhere || (this.personHere() && !human.requesting)) return client.endLater(id), go();
       // A person was asked for from here meanwhile, also in vain or still on its way: it stays, on screen after New conversation.
       if (human.began === began && chat.conversationId === id) this.clearChat();
       else client.endLater(id);

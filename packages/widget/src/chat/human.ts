@@ -22,14 +22,11 @@ export const HANDOFF_NOTE_MAX_MS = 24 * 3600_000;
 /** How long after the server's limit on a wait the widget asks the server, when no event said the wait ended (1.0.47). */
 export const EXPIRY_CHECK_MS = 6000;
 
-/** How long after another tab asked for a person the server is asked how that stands, when no word of it came (1.0.56). */
-export const TAB_ASK_MS = 15_000;
-
-/** While a request for a person is on its way, its tab says so again this often: silent, it was closed. */
+/** While a request for a person is on its way, its tab says so to the others again this often (1.0.56). */
 export const TAB_SAYS_MS = 3000;
 
-/** How long after a request failed in another tab the server is asked: longer than one more tab asking keeps silent. */
-export const TAB_FAILED_MS = 5000;
+/** How long after the last such word of another tab the server is asked how the conversation stands: more than two of them missed. */
+export const TAB_ASK_MS = 8000;
 
 /** The visitor's answers to offers of a person in this browser (1.0.47), by message id: the latest few. */
 const ANSWERS_KEPT = 20;
@@ -92,7 +89,7 @@ export function availability(env: { cfg?: PublicWidgetConfig | null; lang?: stri
   const a = env.cfg?.handoff?.enabled ? env.cfg.handoff.availability : undefined;
   const [lang, l] = language(env);
   const text = a && l?.availability?.trim();
-  const own = a?.open === false && lang !== env.lang && env.cfg!.handoff.returns?.find((r) => r.at === a.opensAt)?.texts[env.lang!];
+  const own = a?.open === false && env.cfg!.handoff!.returns?.find((r) => r.at === a.opensAt)?.texts[env.lang!];
   return a && text ? { open: a.open, text: own || text, lang: own ? env.lang : lang } : null;
 }
 
@@ -188,8 +185,8 @@ export class Human {
    * the conversation made before one began holds no more, also once it failed, was cancelled or ended.
    */
   began = 0;
-  /** The open conversation, while another tab asks for a person in it (1.0.56), until the server says here how that stands. */
-  elsewhere: unknown;
+  /** Another tab asks for a person in this conversation (1.0.56), until the server says here how that stands. */
+  elsewhere = false;
   private tabTimer?: number;
   /** Requests for a person on their way to the server. */
   private sending = 0;
@@ -199,23 +196,18 @@ export class Human {
     return this.sending > 0;
   }
 
-  /** A request for a person begins in conversation `id`: counted, and the other tabs hear it. */
-  private begin(id: string | null) {
-    this.began++;
-    this.d.view.asks(id);
-  }
-
-  /** Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting); said again to the other tabs until it is answered. */
+  /**
+   * Sends a request for a person in conversation `id` (`send`), counted from now (began, requesting). The other tabs hear
+   * it until it is answered; how it ended, also in vain, they read from the server.
+   */
   async sent<T>(id: string, send: () => Promise<T>): Promise<T> {
-    this.begin(id);
+    const say = () => this.d.view.asks(id);
+    this.began++;
     this.sending++;
-    const again = setInterval(() => this.d.view.asks(id), TAB_SAYS_MS);
+    say();
+    const again = setInterval(say, TAB_SAYS_MS);
     try {
       return await send();
-    } catch (err) {
-      // Whatever became of it, the others ask the server.
-      this.d.view.asks(id, true);
-      throw err;
     } finally {
       clearInterval(again);
       this.sending--;
@@ -223,20 +215,20 @@ export class Human {
   }
 
   /**
-   * Another tab asks for a person in conversation `id`, or could not (`failed`); one in another conversation changes
-   * nothing here. Whether a request is there is the server's to say: asked soon when it failed, unless one more tab
-   * asking says so meanwhile, else later when no word of it came (that tab was closed), again while it does not answer.
+   * Another tab asks for a person in conversation `id`; in another conversation, nothing changes here. Whether a request
+   * is there is the server's to say: asked once no tab says so any more and no word of it came (it failed, or that tab was
+   * closed), again while it does not answer.
    */
-  heard(id: unknown, failed?: boolean) {
+  heard(id: unknown) {
     if (id !== this.chat.conversationId) return;
-    this.elsewhere = id;
+    this.elsewhere = true;
     // An answer of the server still on its way is older than this.
     this.seen++;
     this.d.view.syncHandoff();
     clearTimeout(this.tabTimer);
     this.tabTimer = setTimeout(() => {
-      if (this.elsewhere === id && id === this.chat.conversationId && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
-    }, failed ? TAB_FAILED_MS : TAB_ASK_MS);
+      if (this.elsewhere && !this.chat.destroyed) this.reread().catch((err) => notTheirs(err) || this.heard(id));
+    }, TAB_ASK_MS);
   }
 
   /**
@@ -244,7 +236,8 @@ export class Human {
    * run event's availability). Passed on outside operator hours: the request is kept until the team is back.
    */
   asked(r?: Pick<HandoffResult, "expiresAt" | "available" | "opensAt">) {
-    this.begin(this.chat.conversationId);
+    this.began++;
+    this.d.view.asks(this.chat.conversationId);
     if (this.mode === "human") return;
     if (!this.waiting) this.contactGiven = this.away = false;
     if (r?.available !== undefined) this.away = r.available === false;
@@ -352,7 +345,7 @@ export class Human {
    * another tab, a check or a reload sees it too; `key` otherwise.
    */
   private updated(conv: Conversation, key?: string) {
-    this.elsewhere = null;
+    this.elsewhere = false;
     const ended = conv.handoffEnded;
     const assistant = conv.mode !== "human";
     // A move (1.0.55) is told once per move, by when it was made, in every tab and after a reload.
@@ -668,7 +661,7 @@ export class Human {
     this.waiting = false;
     this.lastEnded = null;
     this.waitingSince = this.expiresAt = this.askedAt = null;
-    this.contactGiven = this.away = false;
+    this.contactGiven = this.away = this.elsewhere = false;
     this.team = undefined;
     this.setMode("assistant", null, false);
   }

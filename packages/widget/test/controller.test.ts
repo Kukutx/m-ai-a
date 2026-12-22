@@ -199,13 +199,19 @@ describe("what another tab said of a conversation (1.0.56)", () => {
     const s = setup();
     await s.chat.load("conv_1");
     s.chat.human.heard("conv_1");
-    expect(s.chat.human.elsewhere).toBe("conv_1");
+    expect(s.chat.human.elsewhere).toBe(true);
     // The same one read again: not left.
     await s.chat.load("conv_1");
-    expect(s.chat.human.elsewhere).toBe("conv_1");
+    expect(s.chat.human.elsewhere).toBe(true);
     await s.chat.load("conv_2");
     await s.chat.load("conv_1");
-    expect(s.chat.human.elsewhere).toBeNull();
+    expect(s.chat.human.elsewhere).toBe(false);
+    // A new chat too; what is said of the one left is not about this one.
+    s.chat.human.heard("conv_1");
+    s.chat.reset();
+    expect(s.chat.human.elsewhere).toBe(false);
+    s.chat.human.heard("conv_1");
+    expect(s.chat.human.elsewhere).toBe(false);
     s.chat.destroy();
   });
 });

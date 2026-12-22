@@ -42,8 +42,8 @@ export interface ChatView {
   syncHandoff(): void;
   /** Assistant or person answering: placeholder, handoff button, attachments. */
   modeChanged(): void;
-  /** A person is asked for here in conversation `id` or the request `failed`: its other tabs hear it (1.0.56). */
-  asks(id: string | null, failed?: boolean): void;
+  /** A person is asked for here in conversation `id`: its other tabs hear it (1.0.56). */
+  asks(id: string | null): void;
   /**
    * The conversation held behind the question whether to continue (putAside) is held no longer: `continued` (loaded
    * again), else left (a new chat, a question that started a new one, another visitor). A loaded conversation's mode
@@ -403,7 +403,7 @@ export class ChatController {
       for (const u of this.imageUrls.values()) void u.then((x) => x && URL.revokeObjectURL(x));
       this.imageUrls.clear();
       // What another tab said was of the one left: the server says how this one stands.
-      this.human.elsewhere = null;
+      this.human.elsewhere = false;
     }
     this.conversationId = id;
     this.d.client.set("conversation", id);
