@@ -7,10 +7,10 @@
  * visitor chooses with a tap: nothing is assigned without their tap. What was proposed, chosen and moved later is logged
  * (team_events), so the share of right proposals is known.
  */
-import type { OperatorHours, Team, TeamContacts, TeamEvent, TeamHours, TeamLabel } from "@m-ai-a/protocol";
+import type { HandoffConfig, OperatorHours, Team, TeamContacts, TeamEvent, TeamHours, TeamLabel } from "@m-ai-a/protocol";
 import { TeamContacts as TeamContactsSchema, TeamHours as TeamHoursSchema } from "@m-ai-a/protocol";
 import type { Sql } from "../db/pool.js";
-import { ONLINE_WITHIN, operatorOnline, tenantOperatorHours } from "../db/store.js";
+import { handoffOf, ONLINE_WITHIN, operatorOnline, tenantOperatorHours, type AssistantRow } from "../db/store.js";
 import { eligible } from "./eligible.js";
 import { newId } from "../lib/ids.js";
 import { iso } from "../lib/time.js";
@@ -84,10 +84,24 @@ export async function heldTeam(tx: Tx, tenantId: string, id: string): Promise<Te
   return held ? getTeam(tx, tenantId, id) : null;
 }
 
-/** Whether the organization has any group: without one, every path is as before 1.0.55. */
-export async function hasTeams(sql: Tx, tenantId: string): Promise<boolean> {
-  const [r] = await sql<{ any: boolean }[]>`SELECT EXISTS (SELECT 1 FROM teams WHERE tenant_id = ${tenantId}) AS any`;
-  return r?.any ?? false;
+/**
+ * Whether an assistant with these handoff settings may offer group `id`: only while it asks first (the card shows groups
+ * only then), any group unless it is limited to some (`teamIds`, 1.0.56).
+ */
+export const mayOffer = (handoff: HandoffConfig, id: string): boolean => {
+  const { confirm, teamIds } = handoffOf(handoff);
+  return !!confirm && (!teamIds || teamIds.includes(id));
+};
+
+/**
+ * The groups an assistant offers, in the organization's order (1.0.56): the one list for the widget's settings, the card
+ * of a run and of a channel, and the model's choice; requestTeam (runs/handoff.ts) accepts the same with mayOffer. None:
+ * every path is as without groups, and a request goes to the general queue.
+ */
+export async function offeredTeams(sql: Tx, assistant: Pick<AssistantRow, "tenant_id" | "handoff">): Promise<TeamRow[]> {
+  const { confirm, teamIds } = handoffOf(assistant.handoff);
+  if (!confirm || teamIds?.length === 0) return [];
+  return (await listTeams(sql, assistant.tenant_id)).filter((t) => mayOffer(assistant.handoff, t.id));
 }
 
 /** The word the console uses for groups (`groups` unless the organization chose `offices`). */
