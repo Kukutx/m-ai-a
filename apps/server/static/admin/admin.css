@@ -775,13 +775,13 @@ a.kpi{color:inherit;text-decoration:none;transition:border-color .12s}
 .attention>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;row-gap:0;align-items:baseline}
 .attention>li>.badge{margin-top:0;justify-self:start}
 .attention>li>:not(.badge){grid-column:2}
-:is(details.fold,details.small:not(.fm-more))>summary{cursor:pointer;list-style:none}
+:is(details.fold,details.small:where(:not(.fm-more)))>summary{cursor:pointer;list-style:none}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary h2{display:inline;margin:0}
 /* What unfolds has one mark all over the console, the chevron of «Advanced settings» (form.css .fm-more). */
-:is(details.fold,.gaps-done,details.small:not(.fm-more))>summary::before{content:"";display:inline-block;width:7px;height:7px;margin:0 11px .15em 2px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
-:is(details.fold,.gaps-done,details.small:not(.fm-more))[open]>summary::before{margin-bottom:.3em;transform:rotate(45deg)}
-@media (prefers-reduced-motion:reduce){:is(details.fold,.gaps-done,details.small:not(.fm-more))>summary::before{transition:none}}
+:is(details.fold,.gaps-done,details.small:where(:not(.fm-more)))>summary::before{content:"";display:inline-block;width:7px;height:7px;margin:0 11px .15em 2px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+:is(details.fold,.gaps-done,details.small:where(:not(.fm-more)))[open]>summary::before{margin-bottom:.3em;transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){:is(details.fold,.gaps-done,details.small:where(:not(.fm-more)))>summary::before{transition:none}}
 details.fold[open]>summary{margin-bottom:12px}
 details.fold.box{border:1px solid var(--border);border-radius:var(--radius-control);padding:12px}
 .stack{display:grid;gap:14px}

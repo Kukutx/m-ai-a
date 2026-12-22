@@ -148,6 +148,8 @@ fieldset{min-width:0}
 .save-bar>.notice{margin:0}
 .save-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4)}
 .save-gap{flex:1 1 0}
+/* On a narrow card a second button takes the line above: the save stays at the end. */
+.save-row>.btn:last-child{margin-inline-start:auto}
 /* A page form's bar stays at the bottom of the window while the form has changes to save and goes on below it, and,
    just saved, while «Saved at …» is read or the focus is still in it. With nothing changed it rests at the end of its form, over
    no field (1.0.56); in a dialog it is the dialog's foot, always in view. A card around it scrolls sideways only for
