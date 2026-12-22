@@ -14,7 +14,7 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { decodeEntities } from "./connectors/jsonApi.js";
-import { DayCache, Spacing, SpacingBusy, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReadOptions, type LawReference } from "./lawTexts.js";
+import { DayCache, Spacing, SpacingBusy, type LawArticleRequest, type LawArticleText, type LawComma, type LawProvider, type LawRead, type LawReadFailure, type LawReadOptions, type LawReference, type SpacingTurn } from "./lawTexts.js";
 import { safeFetch } from "./safeFetch.js";
 
 export const NORMATTIVA_API = "https://api.normattiva.it/t/normattiva.api/bff-opendata/v1/api/v1";
@@ -534,9 +534,11 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   });
   let apiPausedUntil = 0;
   let robots: { at: number; text: string | null } | null = null;
-  // Asked once at a time: reads that need the same act, or robots.txt, while it is being asked wait for that answer.
+  // Asked once at a time in each queue (its lane and tenant): reads of that queue that need the same act, or robots.txt,
+  // while it is being asked wait for that answer. A read never waits for a request in another tenant's queue or lane.
   const findingActs = new Map<string, Promise<{ date: string; number: string; title: string } | LawReadFailure>>();
-  let readingRobots: Promise<void> | null = null;
+  const readingRobots = new Map<string, Promise<void>>();
+  const queueOf = (who: SpacingTurn | undefined) => `${who?.test ? "t" : "v"}:${who?.key ?? ""}`;
 
   /**
    * One request, in its turn in the queue (whose: `turn.who`); `turn.onRequest` hears it leave. Null, with nothing
@@ -558,15 +560,17 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
   }
 
   /**
-   * The act's date, number and title; a failure when it is not exactly one act. Asked once: a read that needs it while
-   * it is being asked waits for that answer (and asks again itself if the read that asked was stopped).
+   * The act's date, number and title; a failure when it is not exactly one act. Asked once per queue: a read of the same
+   * queue that needs it while it is being asked waits for that answer (and asks again itself if the read that asked was
+   * stopped).
    */
   async function findAct(kind: NormattivaKind, number: string, year: number, o: LawReadOptions) {
     const key = actKeyOf(kind, number, year);
+    const flight = `${queueOf(o.who)}|${key}`;
     for (;;) {
       const known = acts.get(key);
       if (known) return known;
-      const asked = findingActs.get(key);
+      const asked = findingActs.get(flight);
       if (!asked) break;
       try {
         return await until(asked, o.signal);
@@ -575,8 +579,8 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
         if (err instanceof SpacingBusy) throw err;
       }
     }
-    const asking = searchAct(kind, number, year, o).finally(() => findingActs.delete(key));
-    findingActs.set(key, asking);
+    const asking = searchAct(kind, number, year, o).finally(() => findingActs.delete(flight));
+    findingActs.set(flight, asking);
     return asking;
   }
 
@@ -613,13 +617,15 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
     return found;
   }
 
-  /** Whether robots.txt lets the article's page be read; robots.txt is asked once at a time, kept a day (10 minutes when it failed). */
+  /** Whether robots.txt lets the article's page be read; robots.txt is asked once at a time per queue, kept a day (10 minutes when it failed). */
   const pageAllowed = async (o: LawReadOptions): Promise<boolean> => {
     const stale = () => !robots || Date.now() - robots.at > DAY_MS || (robots.text === null && Date.now() - robots.at > 10 * 60_000);
+    const queue = queueOf(o.who);
     while (stale()) {
-      if (readingRobots) {
+      const asked = readingRobots.get(queue);
+      if (asked) {
         try {
-          await until(readingRobots, o.signal);
+          await until(asked, o.signal);
         } catch (err) {
           o.signal?.throwIfAborted();
           if (err instanceof SpacingBusy) throw err;
@@ -629,8 +635,8 @@ export function normattivaProvider(o: NormattivaOptions = {}): LawProvider {
       const reading = (async () => {
         const r = await call({ url: `${NORMATTIVA_SITE}/robots.txt`, method: "GET", maxBytes: 256 * 1024, signal: o.signal }, o);
         robots = { at: Date.now(), text: r.status === 200 ? r.body : r.status === 404 ? "" : null };
-      })().finally(() => (readingRobots = null));
-      readingRobots = reading;
+      })().finally(() => readingRobots.delete(queue));
+      readingRobots.set(queue, reading);
       await reading;
     }
     return robots!.text !== null && robotsAllow(robots!.text, "/uri-res/N2Ls");
