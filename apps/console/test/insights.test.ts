@@ -1,10 +1,12 @@
 // Insights' words and figures: the report's address, the bars of the top questions, how a topic went and its name,
-// the analysis line, and what a suggested question and a test case send.
+// the analysis shown and its line, the cards' columns, and what a suggested question and a test case send.
 import { describe, expect, it } from "vitest";
+import type { TopicReport } from "@m-ai-a/protocol";
 import { format, makeT } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
 import { formats } from "../src/format";
-import { barShare, insightsQuery, phrases, problemTone, reportLine, resolutionText, suggestionBody, topicName, topicProblems } from "../src/pages/insights/insightsText";
+import { columnsOf } from "../src/pages/insights/CardColumns";
+import { barShare, insightsQuery, phrases, problemTone, reportFor, reportLine, suggestionBody, topicName, topicProblems } from "../src/pages/insights/insightsText";
 
 const en = (text: string, ...args: unknown[]) => format(text, args);
 const it_ = makeT("it", CATALOGS);
@@ -31,28 +33,41 @@ describe("insights", () => {
   it("names a topic without a name by its place, and says its problems with their counts", () => {
     expect(topicName(en, { name: "Opening hours" }, 0)).toBe("Opening hours");
     expect(topicName(it_, { name: "" }, 2)).toBe("Gruppo 3");
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 2, downvoted: 0, handoffs: 1 })).toBe("2 without an answer, 1 to a person");
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 0, handoffs: 0 })).toBe("");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 2, downvoted: 0, handoffs: 1 }).join(", ")).toBe("2 without an answer, 1 to a person");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 0, handoffs: 0 }).join(", ")).toBe("");
     // Each count in its language's number, singular or plural, and written as the language writes numbers.
-    expect(topicProblems(it_, "it", formats("it"), { unanswered: 1, downvoted: 1, handoffs: 1 })).toBe("1 senza risposta, 1 valutata negativamente, 1 passata a un operatore");
-    expect(topicProblems(it_, "it", formats("it"), { unanswered: 12345, downvoted: 2, handoffs: 12345 })).toBe(
+    expect(topicProblems(it_, "it", formats("it"), { unanswered: 1, downvoted: 1, handoffs: 1 }).join(", ")).toBe("1 senza risposta, 1 valutata negativamente, 1 passata a un operatore");
+    expect(topicProblems(it_, "it", formats("it"), { unanswered: 12345, downvoted: 2, handoffs: 12345 }).join(", ")).toBe(
       "12.345 senza risposta, 2 valutate negativamente, 12.345 passate a un operatore",
     );
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 12345, handoffs: 0 })).toBe("12,345 rated down");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 12345, handoffs: 0 }).join(", ")).toBe("12,345 rated down");
   });
 
-  it("says how the conversations with an answer ended, each count in its number and written as the language writes it (Italian groups from five digits)", () => {
-    const one = { rate: 1, resolved: 1, engaged: 1, handedOff: 1, downvoted: 1, noKnowledge: 1 };
-    expect(resolutionText(it_, "it", formats("it"), one)).toBe(
-      "Risolte: 1 su 1 conversazione con una risposta. Non risolte: 1 passata a un operatore, 1 con una risposta valutata non utile, 1 in cui l'ultima domanda è rimasta senza risposta (una conversazione può rientrare in più casi).",
-    );
-    const many = { rate: 0.5, resolved: 12345, engaged: 23456, handedOff: 34567, downvoted: 0, noKnowledge: 12 };
-    expect(resolutionText(it_, "it", formats("it"), many)).toBe(
-      "Risolte: 12.345 su 23.456 conversazioni con una risposta. Non risolte: 34.567 passate a un operatore, 0 con una risposta valutata non utile, 12 in cui l'ultima domanda è rimasta senza risposta (una conversazione può rientrare in più casi).",
-    );
-    expect(resolutionText(en, "en", formats("en"), one)).toBe(
-      "Resolved: 1 of 1 conversation with an answer. Not resolved: 1 handed to a person, 1 with an answer rated not helpful, 1 whose last question went without an answer (a conversation can count in several).",
-    );
+  it("shows the analysis of the period chosen; without one, the newest of another, never one that has not completed", () => {
+    const report = (id: string, days: number, status: TopicReport["status"]) => ({ id, days, status }) as TopicReport;
+    const items = [report("running", 30, "running"), report("week", 7, "completed"), report("month", 30, "completed"), report("older", 30, "completed")];
+    expect(reportFor(items, 30)?.id).toBe("month");
+    expect(reportFor(items, 7)?.id).toBe("week");
+    expect(reportFor(items, 90)?.id).toBe("week");
+    expect(reportFor([report("failed", 30, "failed")], 30)).toBeUndefined();
+  });
+
+  it("puts each card under the shorter column, in the page's order, so neither column runs on beside an empty one", () => {
+    expect(columnsOf([300, 100, 200, 100, 100])).toEqual(["start", "end", "end", "start", "end"]);
+    expect(columnsOf([100, 100, 100])).toEqual(["start", "end", "start"]);
+    expect(columnsOf([])).toEqual([]);
+    // The columns end within the tallest card of each other.
+    const heights = [610, 860, 420, 130, 130, 90];
+    const tall = (side: string) => columnsOf(heights).reduce((sum, s, i) => sum + (s === side ? heights[i]! : 0), 0);
+    expect(Math.abs(tall("start") - tall("end"))).toBeLessThanOrEqual(130);
+    // Each card starts no higher than those before it: where a float may go.
+    const column = { start: 0, end: 0 };
+    let last = 0;
+    columnsOf(heights).forEach((side, i) => {
+      expect(column[side]).toBeGreaterThanOrEqual(last);
+      last = column[side];
+      column[side] += heights[i]!;
+    });
   });
 
   it("says the analysis in one line, the weekly one marked", () => {

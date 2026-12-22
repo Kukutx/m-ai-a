@@ -66,6 +66,18 @@ async function expectScreenOk(page, only) {
   expect(sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
 }
 
+/**
+ * The same with a window open, on a screen tall enough for all of it: in a lower one its content scrolls under its
+ * footer, and a tick box cut there to a line of pixels is measured as too near the one above it, wherever the scrolling
+ * happens to stop (the more assistants the database has, the lower they go).
+ */
+async function expectWindowOk(page) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ ...size, height: 2000 });
+  await expectScreenOk(page);
+  await page.setViewportSize(size);
+}
+
 /** Tab from the page's title through the page: every stop in the main area, on screen, with a visible focus ring. */
 async function keyboardWalk(page) {
   await page.getByRole("heading", { level: 1 }).focus();
@@ -414,8 +426,10 @@ test.describe("Conversations in the new console", () => {
       await signIn(page, `/console/conversations?q=${visitorId}`);
       await expect(table.getByRole("row")).toHaveCount(3);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue(visitorId);
-      const row = table.getByRole("row").filter({ hasText: `anonymous · anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
-      await expect(row.getByText("Handoff requested")).toBeVisible();
+      const row = table.getByRole("row").filter({ hasText: `anon:${visitorId}` }).filter({ hasNotText: `${visitorId}-gone` });
+      // Taken over: the list says by whom, not that a person is still asked for.
+      await expect(row.getByText("Handled by Maria Rossi")).toBeVisible();
+      await expect(row.getByText("Handoff requested")).toHaveCount(0);
       await expectScreenOk(page);
 
       // The transcript: who wrote what, the person of the team on the right, the visitor's photo and file.
@@ -423,8 +437,10 @@ test.describe("Conversations in the new console", () => {
       await title.click();
       const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messages" }) });
       await expect(transcript).toBeVisible();
-      await expect(transcript).toContainText(`anonymous · anon:${visitorId}`);
-      await expect(transcript).toContainText("Request for a person: waited");
+      await expect(transcript).toContainText(`· anon:${visitorId}`);
+      await expect(transcript).toContainText(/Request for a person: handled by Maria Rossi · waited /);
+      // Open, it is one click from the Inbox's view that holds it.
+      await expect(transcript.getByRole("link", { name: "Open in the Inbox" })).toHaveAttribute("href", `/admin/#/inbox?tab=active&c=${c.id}`);
       const messages = transcript.getByRole("list", { name: "Messages" }).locator(":scope > li");
       await expect(messages.filter({ hasText: "Here is the photo of the meter and my notes." })).toContainText("Visitor");
       await expect(messages.filter({ hasText: "Thank you, the reading is registered." })).toContainText("Maria Rossi");
@@ -466,17 +482,32 @@ test.describe("Conversations in the new console", () => {
       await expect(transcript).toBeHidden();
       await expect(title).toBeFocused();
 
+      // Closed by the team: the list and the conversation say so, and nothing leads to the Inbox any more.
+      expect((await request.post(`/v1/admin/conversations/${c.id}/release`, { headers: admin(), data: {} })).ok()).toBe(true);
+      await signIn(page, `/console/conversations?q=${visitorId}`);
+      await expect(row.getByText("Resolved request")).toBeVisible();
+      await expect(row.getByText(/Handoff requested|Handled by/)).toHaveCount(0);
+      await title.click();
+      await expect(transcript).toContainText(/Request for a person: Resolved/);
+      await expect(transcript.getByRole("link", { name: "Open in the Inbox" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(transcript).toBeHidden();
+
       // The last activity filters what is loaded, and says so; Clear filters empties the search and the address.
       await page.getByRole("combobox", { name: "Last activity" }).selectOption({ label: "Today" });
-      await expect(page.getByRole("status").filter({ hasText: "2 of 2 loaded conversations." })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "2 of 2 conversations" })).toBeVisible();
       await page.getByRole("button", { name: "Clear filters" }).click();
       await expect(page).toHaveURL(/\/console\/conversations$/);
       await expect(page.getByRole("searchbox", { name: "Search titles and visitors" })).toHaveValue("");
       await expect(page.getByRole("combobox", { name: "Last activity" })).toHaveValue("0");
 
-      // The export of the last 30 days: the server's spreadsheet, one row per message, and the JSON for developers.
+      // The export of a period, the list's to begin with (none here: 30 days): the server's spreadsheet, one row per
+      // message, and the JSON for developers.
       await page.getByRole("button", { name: "Export" }).click();
       const exporting = page.getByRole("dialog", { name: "Export" });
+      const exported = exporting.getByRole("combobox", { name: "Period" });
+      await expect(exported.locator("option:checked")).toHaveText("Last 30 days");
+      await expectScreenOk(page);
       const [csv] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
       expect(csv.suggestedFilename()).toMatch(/^conversations-\d{4}-\d{2}-\d{2}\.csv$/);
       const bytes = readFileSync(await csv.path());
@@ -486,9 +517,20 @@ test.describe("Conversations in the new console", () => {
       // Each text quoted; the reply of the person of the team by name.
       expect(lines.some((l) => l.startsWith(`"${c.id}",`) && l.includes(`"anon:${visitorId}","anonymous"`) && l.includes(`"team","Maria Rossi","Thank you, the reading is registered."`))).toBe(true);
       await expect(exporting).toBeHidden();
+      // The list's own period goes with it, and the server is asked for the one chosen in the window.
+      const listed = page.getByRole("combobox", { name: "Last activity" });
+      await listed.selectOption({ label: "Last 7 days" });
       await page.getByRole("button", { name: "Export" }).click();
+      await expect(exported.locator("option:checked")).toHaveText("Last 7 days");
+      await exported.selectOption({ label: "Last 365 days" });
       await exporting.getByRole("radio", { name: "NDJSON" }).click();
-      const [ndjson] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Download" }).click()]);
+      const [ndjson, asked365] = await Promise.all([
+        page.waitForEvent("download"),
+        page.waitForRequest((r) => r.url().includes("/v1/admin/conversations/export")),
+        exporting.getByRole("button", { name: "Download" }).click(),
+      ]);
+      expect(new URL(asked365.url()).searchParams.get("days")).toBe("365");
+      await listed.selectOption({ label: "Any time" });
       expect(ndjson.suggestedFilename()).toMatch(/\.ndjson$/);
       const conversations = readFileSync(await ndjson.path(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
       expect(conversations.find((x) => x.id === c.id)?.messages.length).toBeGreaterThanOrEqual(4);
@@ -507,7 +549,7 @@ test.describe("Conversations in the new console", () => {
       await expectScreenOk(page, '[role="menu"]');
       await menu.getByRole("menuitem", { name: "Open" }).click();
       await expect(transcript).toBeVisible();
-      await expect(transcript).toContainText(`anonymous · anon:${visitorId}-gone`);
+      await expect(transcript).toContainText(`· anon:${visitorId}-gone`);
       await page.keyboard.press("Escape");
       await expect(transcript).toBeHidden();
       await expect(more).toBeFocused();
@@ -620,7 +662,7 @@ test.describe("Conversations in the new console", () => {
     await expect(page.getByRole("heading", { name: "Conversazioni", level: 1 })).toBeVisible();
     const list = page.getByRole("list", { name: "Conversazioni" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
-    await expect(list).toContainText(`anonimo · anon:${visitorId}`);
+    await expect(list).toContainText(`anon:${visitorId}`);
     await expectScreenOk(page);
     await list.getByRole("button").first().click();
     const transcript = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Messaggi" }) });
@@ -668,8 +710,13 @@ test.describe("Insights in the new console", () => {
       await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Insights" })).toHaveAttribute("aria-current", "page");
       const figures = page.getByRole("region", { name: "The period's figures" });
-      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", "Resolved by the assistant", "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
+      await expect(figures.locator('[data-slot="card-description"]')).toHaveText(["Conversations", /^Resolved by the assistant/, "Questions", "Answered from knowledge", "Handoffs to people", "Satisfaction"]);
       await expect(figures).toContainText(/Helpful: \d+ · not helpful: [1-9]\d*/);
+      // How «Resolved» is counted, behind its «?».
+      const counted = figures.getByText(/^Resolved: the last question got an answer/);
+      await expect(counted).toBeHidden();
+      await figures.getByRole("button", { name: "More about Resolved by the assistant" }).click();
+      await expect(counted).toBeVisible();
       await expectScreenOk(page);
 
       // A knowledge gap becomes a case of a test set; Escape asks before the typed phrases go.
@@ -681,7 +728,7 @@ test.describe("Insights in the new console", () => {
       const suiteDialog = page.getByRole("dialog", { name: "Add to a test set" });
       await suiteDialog.getByRole("combobox", { name: "Test set" }).selectOption({ label: suiteName });
       await expect(suiteDialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
-      const must = suiteDialog.getByRole("textbox", { name: "In the answer (optional)", exact: true });
+      const must = suiteDialog.getByRole("textbox", { name: "Expected phrases in the answer (optional)", exact: true });
       await must.fill("Sunday\n\nopening hours");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Keep editing" }).click();
@@ -727,7 +774,7 @@ test.describe("Insights in the new console", () => {
       await suggest.getByRole("combobox", { name: "Assistant" }).selectOption(assistantId);
       const text = suggest.getByRole("textbox", { name: "Suggested question" });
       await expect(text).toHaveValue(question);
-      await expect(suggest.getByRole("status")).toHaveText("A visitor's words: rewrite them as the team would ask.");
+      await expect(suggest.getByRole("status")).toHaveText("These are a visitor's words: rewrite them as your team would say them.");
       const rewritten = `When does the swimming pool open on Sunday? ${tag}`;
       await text.fill(rewritten);
       await expect(suggest.getByRole("status")).toHaveText("");
@@ -757,13 +804,12 @@ test.describe("Insights in the new console", () => {
       await expectScreenOk(page);
 
       // Another period goes into the address, and the analysis follows it.
-      await page.getByRole("radio", { name: "30 days" }).click();
+      await page.getByRole("combobox", { name: "Period" }).selectOption({ label: "Last 30 days" });
       await expect(page).toHaveURL(/\/console\/insights\?days=30$/);
       await expect(topics.getByRole("button", { name: "Analyze the last 30 days" })).toBeVisible();
 
       const stops = await keyboardWalk(page);
-      // The period is one stop, the chosen one.
-      for (const name of ["30 days", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
+      for (const name of ["Period", "Added to a test set: ", "Correct this answer: ", "Added to suggested questions: ", "Analyze the last 30 days"]) expect(stops.some((s) => s.startsWith(name)), `${name} in ${JSON.stringify(stops)}`).toBe(true);
     } finally {
       await request.patch(assistantPath, { headers: admin(), data: { suggestions: before } });
       await request.delete(`/v1/admin/evals/${suite.id}`, { headers: admin() });
@@ -855,6 +901,8 @@ test.describe("Verified answers from Insights and Conversations", () => {
   const card = (page, title) => page.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: title, exact: true }) });
   /** A row's button by its name: the action and its question, cut to 80 characters. */
   const named = (action, question) => `${action}: ${question.length > 80 ? `${question.slice(0, 79).trimEnd()}…` : question}`;
+  /** The same once saved: when, then the question. */
+  const said = (words, question) => new RegExp(`^${words} .+: ${named("", question).slice(2).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
   /** Every verified answer of every answers source, as the API reads them back. */
   async function verifiedAnswers(request) {
     const sources = await (await request.get("/v1/admin/sources", { headers: admin() })).json();
@@ -873,7 +921,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     expect(saved.questionFromVisitor).toBe(true);
   }
   /** Insights with these gaps and rated answers, whatever the database holds. */
-  async function insightsWith(page, { gaps = [], downvoted = [] }) {
+  async function insightsWith(page, { gaps = [], downvoted = [], top, assistantIds }) {
     await page.route("**/v1/admin/insights?*", async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -883,15 +931,16 @@ test.describe("Verified answers from Insights and Conversations", () => {
         json: {
           ...body,
           quotesWithheld: false,
-          knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now })),
+          ...(top ? { topQuestions: top.map((question) => ({ question, count: 3 })) } : {}),
+          knowledgeGaps: gaps.map((question) => ({ question, count: 3, lastAskedAt: now, assistantIds })),
           downvoted: downvoted.map((d, i) => ({ conversationId: `conv_e2e_rated_${i}`, messageId: `msg_e2e_rated_${i}`, comment: null, createdAt: now, ...d })),
         },
       });
     });
   }
 
-  test("Insights: write a gap's answer, correct a rated one, and a save someone else's overtook; personal data stays out", async ({ page, request }) => {
-    test.setTimeout(150_000);
+  test("Insights: write a gap's answer, correct a rated one, and never go over one unseen or overtaken; personal data stays out", async ({ page, request, baseURL }) => {
+    test.setTimeout(180_000);
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.emulateMedia({ colorScheme: "light" });
     const tag = `ins${Date.now().toString(36)}`;
@@ -904,7 +953,17 @@ test.describe("Verified answers from Insights and Conversations", () => {
       sources.find((s) => s.type === "answers") ??
       (await (await request.post("/v1/admin/sources", { headers: admin(), data: { name: `Verified answers ${tag}`, type: "answers", url: null, access: ["public"], maxPages: 1 } })).json());
     const first = await (await request.put(`/v1/admin/sources/${answers.id}/answers`, { headers: admin(), data: { question: raced, answer: "At the town hall." } })).json();
-    await insightsWith(page, { gaps: [gapQuestion, raced], downvoted: [{ question: ratedQuestion, answer: "Book an appointment online [1] and bring a photo [2]." }] });
+    // The rated reply is a real one, so its correction is linked to it.
+    const c = await chat(request, baseURL, `e2e-correct-rated-${tag}`, ratedQuestion);
+    const { items } = await (await request.get(`/v1/conversations/${c.id}/messages`, { headers: { origin: baseURL, authorization: `Bearer ${c.token}` } })).json();
+    const { assistantId } = await (await request.get(`/v1/admin/widgets/${seed(preview.state).widgetId}`, { headers: admin() })).json();
+    const reworded = `Waste tax office ${tag}?`;
+    await insightsWith(page, {
+      gaps: [gapQuestion, raced, reworded],
+      // Asked in the site's assistant, which the window ticks: it reads the answers from the first save on.
+      assistantIds: [assistantId],
+      downvoted: [{ conversationId: c.id, messageId: items.findLast((m) => m.role === "assistant").id, assistantId, question: ratedQuestion, answer: "Book an appointment online [1] and bring a photo [2]." }],
+    });
 
     await signIn(page, "/console/insights?days=7");
     const gaps = card(page, "Knowledge gaps");
@@ -916,11 +975,11 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(gapQuestion);
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("");
     await dialog.getByRole("textbox", { name: "Answer" }).fill("Monday to Friday, 9 to 12.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     // Saved: the row says so on the same button, which keeps the focus and does nothing more.
-    const written = gapRow.getByRole("button", { name: named("Saved as a verified answer", gapQuestion), exact: true });
+    const written = gapRow.getByRole("button", { name: said("Answer written on", gapQuestion) });
     await expect(written).toBeFocused();
     await expect(written).toHaveAttribute("aria-disabled", "true");
     await written.click({ force: true });
@@ -933,7 +992,16 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("Book an appointment online and bring a photo.");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(ratedRow.getByRole("button", { name: named("Saved as a verified answer", ratedQuestion), exact: true })).toBeFocused();
+    await expect(ratedRow.getByRole("button", { name: said("Corrected on", ratedQuestion) })).toBeFocused();
+    // The answer itself is one click away, in its source's window; closed, the focus is back on the link.
+    const see = ratedRow.getByRole("button", { name: named("See the answer", ratedQuestion), exact: true });
+    await see.click();
+    const answersOf = page.getByRole("dialog").filter({ has: page.getByRole("textbox", { name: "Answer" }) });
+    await expect(answersOf.getByRole("textbox", { name: "Answer" })).toHaveValue("Book an appointment online and bring a photo.");
+    await expectWindowOk(page);
+    await page.keyboard.press("Escape");
+    await expect(answersOf).toBeHidden();
+    await expect(see).toBeFocused();
 
     const saved = await verifiedAnswers(request);
     expectMasked(saved.find((a) => a.question.includes(`registry office open ${tag}`)), tag);
@@ -944,7 +1012,9 @@ test.describe("Verified answers from Insights and Conversations", () => {
     // again, it saves over theirs with the person's own words.
     const racedRow = gaps.getByRole("listitem").filter({ hasText: raced });
     await racedRow.getByRole("button", { name: named("Write the answer", raced), exact: true }).click();
-    await dialog.getByRole("combobox", { name: "Save in" }).selectOption(answers.id);
+    // The question has an answer: the window opens on it, in the source that has it.
+    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("At the town hall.");
+    await expect(dialog.getByRole("combobox", { name: "Save in" })).toHaveValue(answers.id);
     await dialog.getByRole("textbox", { name: "Answer" }).fill("At the town hall, or online with pagoPA.");
     let overtaken = false;
     allowConsoleError(page, /status of 409 .*\/v1\/admin\/sources\/src_\w+\/answers/);
@@ -959,14 +1029,112 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Reload and keep my changes" })).toBeVisible();
     await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("At the town hall, or online with pagoPA.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Reload and keep my changes" }).click();
     await expect(dialog.getByText("Reloaded as saved by the other person, with your changes kept. Check them, then save.")).toBeVisible();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(racedRow.getByRole("button", { name: named("Saved as a verified answer", raced), exact: true })).toBeFocused();
-    const after = (await verifiedAnswers(request)).find((a) => a.id === first.id);
-    expect(after.answer).toBe("At the town hall, or online with pagoPA.");
+    await expect(racedRow.getByRole("button", { name: said("Answer written on", raced) })).toBeFocused();
+    const now = async () => (await verifiedAnswers(request)).find((a) => a.id === first.id).answer;
+    expect(await now()).toBe("At the town hall, or online with pagoPA.");
+
+    // Another wording typed in the window, whose answer it did not show: asked first, that answer in view.
+    const rewordedRow = gaps.getByRole("listitem").filter({ hasText: reworded });
+    await rewordedRow.getByRole("button", { name: named("Write the answer", reworded), exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Save in" }).selectOption(answers.id);
+    await expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("");
+    await dialog.getByRole("textbox", { name: "Question" }).fill(raced);
+    await dialog.getByRole("textbox", { name: "Answer" }).fill("Online only.");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const asked = dialog.getByRole("alert").filter({ hasText: "Replace the answer this question already has?" });
+    await expect(asked).toContainText("At the town hall, or online with pagoPA.");
+    await expectWindowOk(page);
+    expect(await now()).toBe("At the town hall, or online with pagoPA.");
+    await asked.getByRole("button", { name: "Replace" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await now()).toBe("Online only.");
+  });
+
+  for (const [name, size] of [["a laptop", { width: 1366, height: 768 }], ["a phone", { width: 390, height: 844 }]])
+    test(`${name}: with many assistants the keyboard brings every tick box clear of the window's pinned header and footer`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.route("**/v1/admin/assistants", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const res = await route.fetch();
+        const [one] = await res.json();
+        await route.fulfill({ response: res, json: Array.from({ length: 16 }, (_, i) => ({ ...one, id: `ast_e2e_${i}`, name: `Assistant ${i + 1}`, sourceIds: [] })) });
+      });
+      await insightsWith(page, { gaps: ["When is the registry office open?"] });
+      await signIn(page, "/console/insights?days=7");
+      await card(page, "Knowledge gaps").getByRole("button", { name: /^Write the answer/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
+      const boxes = dialog.getByRole("checkbox", { name: /^Assistant / });
+      await expect(boxes).toHaveCount(16);
+      await dialog.getByRole("textbox", { name: "Answer" }).focus();
+      // Down through all of them and back up: whole, with its focus ring, between the two.
+      const clear = () =>
+        dialog.evaluate((d) => {
+          const [box, head, foot] = [document.activeElement, d.querySelector("[data-slot=dialog-header]"), d.querySelector("[data-slot=dialog-footer]")].map((el) => el.getBoundingClientRect());
+          const pinned = (el) => getComputedStyle(d.querySelector(`[data-slot=dialog-${el}]`)).position === "sticky";
+          const [above, below] = [pinned("header") ? box.top - head.bottom : box.top, pinned("footer") ? foot.top - box.bottom : innerHeight - box.bottom];
+          return { id: document.activeElement.id, above: Math.round(above), below: Math.round(below) };
+        });
+      const seen = [];
+      for (const key of ["Tab", "Shift+Tab"]) {
+        for (let i = 0; i < 16; i++) {
+          if (key === "Tab" || i) await page.keyboard.press(key);
+          await expect(boxes.nth(key === "Tab" ? i : 15 - i)).toBeFocused();
+          seen.push(await clear());
+        }
+      }
+      expect(seen.filter((x) => x.above < 4 || x.below < 4), JSON.stringify(seen)).toEqual([]);
+      await expectWindowOk(page);
+    });
+
+  test("a phone, the text at 125 %: why a window's save failed is in sight above its pinned footer", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    const question = "Which documents do I need to renew a child's identity card, and who comes to the office with them?";
+    // The refusals below, each on purpose.
+    allowConsoleError(page, /status of 503 .*\/v1\/admin\/(conversations\/export\?|assistants\/[^/]+\/suggestions$|evals\/[^/]+\/cases$|sources(\/[^/]+\/answers)?$)/);
+    const down = (method) => (route) =>
+      route.request().method() === method ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "The database is not reachable." } } }) : route.fallback();
+    await page.route("**/v1/admin/conversations/export?*", down("GET"));
+    await page.route("**/v1/admin/assistants/*/suggestions", down("POST"));
+    await page.route("**/v1/admin/evals", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [{ id: "evs_e2e", name: "Opening hours", assistantId: null, cases: 2 }] } }) : route.fallback()));
+    await page.route("**/v1/admin/evals/*/cases", down("POST"));
+    await page.route("**/v1/admin/sources", down("POST"));
+    await page.route("**/v1/admin/sources/*/answers", down("PUT"));
+    await insightsWith(page, { gaps: [question], top: [question] });
+    const refused = async (name, press) => {
+      const dialog = page.getByRole("dialog", { name });
+      await dialog.getByRole("button", { name: press, exact: true }).click();
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      const room = await dialog.evaluate((d) => {
+        const [notice, head, foot] = ["[role=alert]", "[data-slot=dialog-header]", "[data-slot=dialog-footer]"].map((s) => d.querySelector(s).getBoundingClientRect());
+        const pinned = getComputedStyle(d.querySelector("[data-slot=dialog-header]")).position === "sticky";
+        return { above: Math.round(notice.top - (pinned ? head.bottom : 0)), below: Math.round(foot.top - notice.bottom) };
+      });
+      expect.soft(Math.min(room.above, room.below), `${name}: ${JSON.stringify(room)}`).toBeGreaterThanOrEqual(0);
+      return dialog;
+    };
+
+    await signIn(page, "/console/conversations");
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await refused("Export", "Download");
+
+    await signIn(page, "/console/insights?days=7");
+    await card(page, "Top questions").getByRole("button", { name: /^Add to suggested questions/ }).click();
+    await (await refused("Add to suggested questions", "Add")).getByRole("button", { name: "Cancel" }).click();
+    const gaps = card(page, "Knowledge gaps");
+    await gaps.getByRole("button", { name: /^Add to a test set/ }).click();
+    await (await refused("Add to a test set", "Add")).getByRole("button", { name: "Cancel" }).click();
+    await gaps.getByRole("button", { name: /^Write the answer/ }).click();
+    await page.getByRole("dialog").getByRole("textbox", { name: "Answer" }).fill("The child's old card and one parent.");
+    await refused("Save as verified answer", "Save");
   });
 
   test("Conversations: a reply's «Correct this answer» saves the visitor's question masked, the transcript stays", async ({ page, request, baseURL }) => {
@@ -987,13 +1155,13 @@ test.describe("Verified answers from Insights and Conversations", () => {
     const correct = transcript.getByRole("button", { name: named("Correct this answer", question), exact: true });
     await expect(correct).toHaveCount(1);
     await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(1);
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await correct.click();
     const dialog = page.getByRole("dialog", { name: "Save as verified answer" });
     await expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue(question);
     const answer = dialog.getByRole("textbox", { name: "Answer" });
     if (!(await answer.inputValue())) await answer.fill("An identity document and the new address.");
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     // Escape with changes asks first, and closes only this dialog: the transcript stays open behind it.
     await answer.fill("An identity document and the new address, at the registry office.");
     await page.keyboard.press("Escape");
@@ -1001,12 +1169,20 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
-    const saved = transcript.getByRole("button", { name: named("Saved as a verified answer", question), exact: true });
+    const saved = transcript.getByRole("button", { name: said("Corrected on", question) });
     await expect(saved).toBeFocused();
     await expect(saved).toHaveAttribute("aria-disabled", "true");
     const stored = (await verifiedAnswers(request)).find((a) => a.question.includes(`residence change ${tag}`));
     expectMasked(stored, tag);
     expect(stored.answer).toBe("An identity document and the new address, at the registry office.");
+    // Read again, the conversation says it to everyone, from what the server keeps, with the way to that answer.
+    await signIn(page, `/console/conversations?q=${visitorId}`);
+    await table.getByRole("row").nth(1).getByRole("button").first().click();
+    await expect(transcript.getByText(/^Corrected on /)).toBeVisible();
+    await expect(transcript.getByRole("button", { name: /^Correct this answer/ })).toHaveCount(0);
+    await transcript.getByRole("button", { name: /^See the answer: / }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox", { name: "Answer" })).toHaveValue("An identity document and the new address, at the registry office.");
+    await expectWindowOk(page);
   });
 
   test("a phone in Italian with larger text: the dialog over the full-screen transcript, scrolled, and the focus back", async ({ page, request, baseURL }) => {
@@ -1036,7 +1212,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     const save = dialog.getByRole("button", { name: "Salva", exact: true });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeInViewport();
-    await expectScreenOk(page);
+    await expectWindowOk(page);
     await dialog.getByRole("button", { name: "Annulla" }).click();
     await expect(dialog).toBeHidden();
     await expect(transcript).toBeVisible();
@@ -1046,7 +1222,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
     await dialog.getByRole("textbox", { name: /^Risposta/ }).fill("Dalla sezione Widget: copia il codice e incollalo nel sito.");
     await dialog.getByRole("button", { name: "Salva", exact: true }).click();
     await expect(dialog).toBeHidden();
-    const saved = transcript.getByRole("button", { name: /^Salvata come risposta verificata: / });
+    const saved = transcript.getByRole("button", { name: /^Corretta il .+: / });
     await expect(saved).toBeFocused();
     const inside = await saved.evaluate((b) => {
       const r = b.getBoundingClientRect();
@@ -1054,7 +1230,7 @@ test.describe("Verified answers from Insights and Conversations", () => {
       return r.left >= reply.left - 0.5 && r.right <= reply.right + 0.5;
     });
     expect(inside).toBe(true);
-    await expectScreenOk(page);
+    await expectWindowOk(page);
   });
 
   test("without knowledge:write (an analyst), none of these buttons shows", async ({ page, request, baseURL }) => {

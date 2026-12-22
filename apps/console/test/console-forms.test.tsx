@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminDefaults, ReadinessItem, WidgetReadiness } from "@m-ai-a/protocol";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
 import { CATALOGS } from "../src/i18n";
+import { VISITOR_WORDS } from "../src/knowledge/answers";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("../src/session/api", async (original) => ({ ...(await original<typeof import("../src/session/api")>()), api }));
@@ -65,9 +66,9 @@ describe("Insights: adding a question to a test set", () => {
     const set = (await within(dialog).findByRole("combobox", { name: "Test set" })) as HTMLSelectElement;
     expect(set.value).toBe("s2");
     expect(offPattern(dialog)).toEqual([]);
-    // Optional, said in a short label; the hint says what to write and how, once.
-    const must = within(dialog).getByRole("textbox", { name: "In the answer (optional)" });
-    expect(described(must)).toEqual(["Expected phrases, one per line."]);
+    // The label says what they are, optional; the hint only how to write them.
+    const must = within(dialog).getByRole("textbox", { name: "Expected phrases in the answer (optional)" });
+    expect(described(must)).toEqual(["One per line."]);
   });
 
   it("chooses the first test set when the page is not filtered", async () => {
@@ -93,13 +94,17 @@ describe("Insights: adding a question to the suggested ones", () => {
     expect(row).toBeTruthy();
     expect(within(row as HTMLElement).getByRole("combobox", { name: "Language" })).toBeTruthy();
     expect(offPattern(dialog)).toEqual([]);
-    // Under the field, read while writing: what saving masks, and the visitor's words while the text is theirs. The
-    // description above says only where the question goes.
+    // Under the field, read while writing: what saving masks; then, while the text is the visitor's, the warning every
+    // window that takes their question has (VisitorWords). The description above says only where the question goes.
     const field = within(dialog).getByRole("textbox", { name: "Suggested question" });
-    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. A visitor's words: rewrite them as the team would ask.");
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved.");
+    const warning = within(dialog).getByRole("status");
+    expect(warning.textContent).toBe(VISITOR_WORDS);
+    expect(warning.previousElementSibling!.contains(field)).toBe(true);
     expect(dialog.querySelector('[data-slot="dialog-description"]')!.textContent).toBe("The question shows on the chat's start screen, in the language chosen.");
     fireEvent.change(field, { target: { value: "Can I renew my identity card on the website?" } });
-    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved. ");
+    expect(described(field)).toContain("Email addresses and phone numbers are masked when saved.");
+    expect(warning.textContent).toBe("");
   });
 
   it("gives the assistant the whole row when it has no other language", async () => {
@@ -176,7 +181,7 @@ describe("Conversations: the filters", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // Folded on a narrow page only: wider, the container query shows the filters in the row and hides the button.
     expect(fold.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(fold.className).toContain("@lg/filters:flex");
+    expect(fold.className).toContain("@lg/filters:contents");
     expect(button.className).toContain("@lg/filters:hidden");
     await waitFor(() => expect(within(fold).getByRole("combobox", { name: "Site" })).toBeTruthy());
     expect(within(fold).getByRole("combobox", { name: "Assistant" })).toBeTruthy();

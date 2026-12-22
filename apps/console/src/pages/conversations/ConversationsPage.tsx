@@ -1,8 +1,8 @@
 /**
  * Conversations, as the classic console's (views/conversations.js): the list with its filters (words, site and
  * assistant in the address, so a filtered list can be shared and reloaded; the last activity among what is loaded),
- * each conversation's messages with the details of every answer (Transcript), the export of the last 30 days, and
- * deleting a conversation. An assistant's reply in the transcript has "Correct this answer", which saves the right
+ * each conversation's messages with the details of every answer (Transcript), the export of a period, and deleting a
+ * conversation. An assistant's reply in the transcript has "Correct this answer", which saves the right
  * answer as a verified answer (VerifyAnswerDialog, design §9.2), with exactly the classic console's rules (correction).
  */
 import * as React from "react";
@@ -14,7 +14,7 @@ import { Button } from "@m-ai-a/ui/components/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@m-ai-a/ui/components/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@m-ai-a/ui/components/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@m-ai-a/ui/components/empty";
-import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
+import { FieldDescription, FieldLegend, FieldSet } from "@m-ai-a/ui/components/field";
 import { Input } from "@m-ai-a/ui/components/input";
 import { InputGroup } from "@m-ai-a/ui/components/input-group";
 import { Label } from "@m-ai-a/ui/components/label";
@@ -23,18 +23,20 @@ import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { Spinner } from "@m-ai-a/ui/components/spinner";
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
-import { Download, Ellipsis, ListFilter, MessagesSquare, Search, Trash2, X } from "lucide-react";
+import { Download, Ellipsis, MessagesSquare, Search, Trash2 } from "lucide-react";
 import { csvSemicolon, formats } from "../../format";
+import { intoView } from "../../inView";
 import { cleanSearch, type PageSearch } from "../../period";
 import { ApiError, api, download } from "../../session/api";
 import { useQueryKey, useSession } from "../../session/session";
 import { DataTable, type Column } from "../../shell/DataTable";
 import { ErrorNotice, LoadError } from "../../shell/ErrorNotice";
+import { FORM_STACK, FormField } from "../../shell/form";
 import { IconTip, TOUCH_ICON } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
-import { FilterField, SourceFilters, fromText, useSources } from "../../sites";
+import { FilterBar, fromText, useSourceFilters, useSources } from "../../sites";
 import { dateTime, maskedText, sentences } from "../../words";
-import { ACTIVITY_PERIODS, SUBJECT_KINDS, activitySince, endedText, loadedText } from "./conversationText";
+import { ACTIVITY_PERIODS, EXPORT_PERIODS, activitySince, exportDays, loadedText, requestState, visitorKind } from "./conversationText";
 import { Transcript } from "./Transcript";
 
 export interface ConversationPage {
@@ -90,9 +92,6 @@ export function ConversationsPage() {
   const filters = { site: search.site ?? "", assistant: search.assistant ?? "", q: search.q ?? "" };
   const sources = useSources();
   const [days, setDays] = React.useState(0);
-  // The filters folded under «Filters» on a narrow page: open or not.
-  const [folded, setFolded] = React.useState(false);
-  const id = React.useId();
   const [reading, setReading] = React.useState<AdminConversation | null>(null);
   const [deleting, setDeleting] = React.useState<AdminConversation | null>(null);
   // What the last delete did, said under the filters (and to screen readers) until the list is filtered again.
@@ -115,24 +114,11 @@ export function ConversationsPage() {
   const since = activitySince(days);
   const shown = since ? loaded.filter((c) => Date.parse(c.updatedAt) >= since) : loaded;
   const filtered = Boolean(filters.site || filters.assistant || filters.q);
-  // How many of the folded filters are on (the search is in sight).
-  const on = [filters.site, filters.assistant, days].filter(Boolean).length;
-  // More than the period to filter by (a second site or assistant, or not known yet): they share a row of their own at
-  // middle width. The period alone keeps its own width beside the search, as GitHub's and Linear's single filter.
-  const shared = sources.loading || sources.widgets.length > 1 || sources.assistants.length > 1;
-  const filterButton = React.useRef<HTMLButtonElement>(null);
-  // The filters on, said under the search on a phone while folded: each a chip that takes it off (Material's input
-  // chips, GitHub's and Gmail's on a phone); the button gets the focus the removed chip had.
-  const period = ACTIVITY_PERIODS.find(([d]) => d === days);
-  const chips = [
-    filters.site && { key: "site", text: `${t("Site")}: ${sources.siteName.get(filters.site) ?? filters.site}`, off: () => go({ site: undefined }) },
-    filters.assistant && {
-      key: "assistant",
-      text: `${t("Assistant")}: ${sources.assistantName.get(filters.assistant) ?? filters.assistant}`,
-      off: () => go({ assistant: undefined }),
-    },
-    days && period && { key: "days", text: t(period[1]), off: () => setDays(0) },
-  ].filter((c): c is { key: string; text: string; off: () => void } => Boolean(c));
+  const sourceFilters = useSourceFilters(sources, filters.site, filters.assistant, go);
+  const toolbar = [
+    ...sourceFilters,
+    { key: "days", label: t("Last activity"), value: String(days), options: ACTIVITY_PERIODS.map(([d, label]) => [String(d), t(label)] as const), onChange: (d: string) => setDays(Number(d)) },
+  ];
 
   const forget = (id: string) => forgetConversation(queryClient, key, id);
 
@@ -142,16 +128,18 @@ export function ConversationsPage() {
       cell: (c) => (
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" onClick={() => setReading(c)}>
-              {/* A visitor's words: a long one (an address) breaks anywhere, so it never sets the table's width. */}
-              <span dir="auto" className="line-clamp-2 wrap-anywhere">
+            <Button wrap type="button" variant="link" size="inline" className="max-w-full text-left" title={c.title ? maskedText(t, c.title).slice(0, 500) : undefined} onClick={() => setReading(c)}>
+              {/* A visitor's words: cut to its lines, whole on hover; a long one (an address) breaks anywhere, so it
+                  never sets the table's width. */}
+              <span dir="auto" className="line-clamp-3 wrap-anywhere sm:line-clamp-2">
                 {c.title ? maskedText(t, c.title) : t("(untitled)")}
               </span>
             </Button>
-            {c.handoffRequestedAt ? <Badge variant={c.handoffEnded === "cancelled" ? "neutral" : "warning"}>{endedText(t, c) ?? t("Handoff requested")}</Badge> : null}
+            <RequestBadge conversation={c} />
           </div>
           <p className="truncate text-sm text-muted-foreground" dir="ltr" title={c.subjectId}>
-            {SUBJECT_KINDS[c.subjectKind] ? t(SUBJECT_KINDS[c.subjectKind]!) : c.subjectKind} · <span className="font-mono">{c.subjectId}</span>
+            {visitorKind(t, c) ? `${visitorKind(t, c)} · ` : null}
+            <span className="font-mono">{c.subjectId}</span>
           </p>
         </div>
       ),
@@ -169,10 +157,12 @@ export function ConversationsPage() {
             cell: (c: AdminConversation) => {
               const more = t("More actions for {0}", c.title ? maskedText(t, c.title) : t("(untitled)"));
               return (
+                // In the table the dots, not the button's box, start under the column's heading, on a touch screen too:
+                // no button stands before them there.
                 <DropdownMenu>
                   <IconTip name={more}>
                     <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={TOUCH_ICON}>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={more} className={`${TOUCH_ICON} @4xl/rows:-ms-2 pointer-coarse:@4xl/rows:-ms-2`}>
                         <Ellipsis aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -197,89 +187,17 @@ export function ConversationsPage() {
       <PageHeading
         title={t("Conversations")}
         description={t("What visitors and your assistants said, with the details of each answer.")}
-        actions={can("conversations:export") ? <ExportDialog /> : null}
+        actions={can("conversations:export") ? <ExportDialog listed={days} /> : null}
       />
       <div className="flex flex-col gap-4">
-        {/* By the page's own width (a container query, so the side menu and the text size count). Narrow (a phone):
-            the search, and beside it a filter button with how many are on, which folds out the site, the assistant and
-            the period, each with its name (GitHub's and Gmail's on a phone; the classic console's «Filters (n)»),
-            a step further from the search than from each other, so a name reads with its own field; folded, the
-            filters on are chips under the search. Middle (a tablet): the search across the first row, the filters
-            sharing the second in equal parts, so both rows end at the same edge; the period alone stays beside the
-            search. Wide: all in one row, the search taking the room left (GitHub's issue list). Under them, what is
-            shown and «Clear filters» while any is on, as GitHub's issue list says it above the list. */}
-        <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
-          <SearchField value={filters.q} onSearch={(q) => go({ q }, true)} />
-          <Button
-            ref={filterButton}
-            type="button"
-            // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
-            variant="outline"
-            size={on ? "default" : "icon"}
-            className={`${on ? "h-9" : "size-9"} @lg/filters:hidden`}
-            aria-label={on ? t("Filters ({0})", f.num(on)) : t("Filters")}
-            aria-expanded={folded}
-            aria-controls={`${id}-filters`}
-            onClick={() => setFolded((open) => !open)}
-          >
-            <ListFilter aria-hidden="true" />
-            {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
-            {on ? (
-              <Badge variant="tally" aria-hidden="true">
-                {f.num(on)}
-              </Badge>
-            ) : null}
-          </Button>
-          {!folded && chips.length ? (
-            <ul aria-label={t("Filters on")} className="flex basis-full flex-wrap gap-2 @lg/filters:hidden">
-              {chips.map((c) => (
-                <li key={c.key} className="max-w-full">
-                  <Button
-                    type="button"
-                    variant="field"
-                    size="sm"
-                    className="max-w-full"
-                    aria-label={t("Remove the filter «{0}»", c.text)}
-                    onClick={() => {
-                      c.off();
-                      filterButton.current?.focus();
-                    }}
-                  >
-                    <span dir="auto" className="min-w-0 truncate">
-                      {c.text}
-                    </span>
-                    <X aria-hidden="true" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <div
-            id={`${id}-filters`}
-            className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:flex @lg/filters:flex-row @lg/filters:flex-wrap @lg/filters:items-center @lg/filters:gap-x-3 @lg/filters:gap-y-2 ${shared ? "@4xl/filters:w-auto" : "@lg/filters:w-auto"}`}
-          >
-            <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={(change) => go(change)} folds />
-            <FilterField label={t("Last activity")}>
-              {(field) => (
-                <NativeSelect
-                  id={field}
-                  value={String(days)}
-                  onChange={(e) => setDays(Number(e.target.value))}
-                  className={
-                    shared
-                      ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0"
-                      : "w-full @lg/filters:w-auto @lg/filters:max-w-56"
-                  }
-                >
-                  {ACTIVITY_PERIODS.map(([d, label]) => (
-                    <NativeSelectOption key={d} value={String(d)}>
-                      {t(label)}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              )}
-            </FilterField>
-          </div>
+        {/* The search takes the first row on a tablet, the filters sharing the second; the period alone (one site, one
+            assistant) stays beside it, as GitHub's and Linear's single filter. Wide, all in one row, the search up to
+            48rem. Under them, what is shown and «Clear filters» while any is on, as GitHub's issue list says it. */}
+        <FilterBar
+          lead={<SearchField value={filters.q} onSearch={(q) => go({ q }, true)} own={sourceFilters.length > 0 || sources.loading} />}
+          filters={toolbar}
+          loading={sources.loading}
+        >
           {/* Its own line under the filters; with nothing to say and no filter on, it takes no room. On a touch screen
               «Clear filters» answers a finger in a 2.75rem band at the same look, so the line keeps a step clear of the
               fields above it (the toolbar's rows are 1rem apart on a phone; a little more on a tablet). */}
@@ -294,8 +212,8 @@ export function ConversationsPage() {
                 sentences(
                   lang,
                   deleted && t("Conversation deleted."),
-                  Boolean(days && list.data) && loadedText({ t, lang }, f, shown.length, loaded.length),
-                  Boolean(days && list.data) && list.hasNextPage && t("Use Load more to search older ones."),
+                  // How many of those loaded are in the period; none loaded: the list's own words say it, not «0 of 0».
+                  Boolean(days && loaded.length) && loadedText({ t, lang }, f, shown.length, loaded.length, list.hasNextPage),
                 ) || null
               )}
             </p>
@@ -316,7 +234,7 @@ export function ConversationsPage() {
               </Button>
             ) : null}
           </div>
-        </div>
+        </FilterBar>
 
         {list.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label={t("Loading")}>
@@ -368,8 +286,25 @@ export function ConversationsPage() {
   );
 }
 
-/** Words in titles and visitors: sent once typing pauses (half a second) or on Enter, as the classic console. */
-function SearchField({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+/** A request for a person beside the title: how it stands. A long name of who handles it is cut, whole on hover. */
+function RequestBadge({ conversation }: { conversation: AdminConversation }) {
+  const { t } = useI18n();
+  const request = requestState(t, conversation);
+  if (!request) return null;
+  return (
+    <Badge variant={request.tone} className="max-w-full" title={request.text}>
+      <span dir="auto" className="truncate">
+        {request.text}
+      </span>
+    </Badge>
+  );
+}
+
+/**
+ * Words in titles and visitors: sent once typing pauses (half a second) or on Enter, as the classic console. `own`: on
+ * a tablet the field has the toolbar's first row to itself, the filters sharing the second.
+ */
+function SearchField({ value, onSearch, own }: { value: string; onSearch: (q: string) => void; own: boolean }) {
   const { t } = useI18n();
   const [text, setText] = React.useState(value);
   const typed = React.useRef(text);
@@ -386,8 +321,8 @@ function SearchField({ value, onSearch }: { value: string; onSearch: (q: string)
   };
   return (
     // At least 10rem, so the filter button with its count stays beside it on a phone with a large text (a 14rem basis
-    // put the button on a row of its own); it takes the room left, which keeps its placeholder whole.
-    <InputGroup icon={<Search />} className="min-w-0 grow basis-40">
+    // put the button on a row of its own); it takes the room left, which keeps its placeholder whole, up to 48rem.
+    <InputGroup icon={<Search />} className={`min-w-0 grow-8 basis-40 ${own ? "@lg/filters:basis-full @4xl/filters:max-w-3xl @4xl/filters:basis-40" : "@4xl/filters:max-w-3xl"}`}>
       <Input
         type="search"
         value={text}
@@ -434,7 +369,11 @@ function DeleteDialog({ conversation, onClose, onDeleted }: { conversation: Admi
           <DialogTitle>{t("Delete this conversation permanently?")}</DialogTitle>
           <DialogDescription dir="auto">{conversation.title ? maskedText(t, conversation.title) : t("(untitled)")}</DialogDescription>
         </DialogHeader>
-        {failed ? <ErrorNotice error={failed} /> : null}
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice error={failed} />
+          </div>
+        ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={busy}>
@@ -456,10 +395,15 @@ const FORMATS = [
   ["ndjson", "NDJSON", msg("One JSON object per line, with every message: for developers and data requests.")],
 ] as const;
 
-/** The last 30 days, every message: one row per message (CSV, made by the server), or one JSON object per conversation. */
-function ExportDialog() {
+/**
+ * The conversations of a period, every message: one row per message (CSV, made by the server), or one JSON object per
+ * conversation. The period starts as the list's (`listed`, in days; see exportDays) each time the window opens; the
+ * site, the assistant and the search are not followed (the API has no such filters), which the window says.
+ */
+export function ExportDialog({ listed }: { listed: number }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
+  const [days, setDays] = React.useState(() => exportDays(listed));
   const [format, setFormat] = React.useState<"csv" | "ndjson">("csv");
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState<unknown>(null);
@@ -469,7 +413,7 @@ function ExportDialog() {
     setBusy(true);
     setFailed(null);
     try {
-      const query = new URLSearchParams({ days: "30", ...(format === "csv" ? { format: "csv", ...(csvSemicolon(lang) ? { separator: "semicolon" } : {}) } : {}) });
+      const query = new URLSearchParams({ days: String(days), ...(format === "csv" ? { format: "csv", ...(csvSemicolon(lang) ? { separator: "semicolon" } : {}) } : {}) });
       await download(`/v1/admin/conversations/export?${query}`, `conversations.${format}`);
       setOpen(false);
     } catch (err) {
@@ -486,7 +430,10 @@ function ExportDialog() {
       onOpenChange={(next) => {
         if (busy) return;
         setOpen(next);
-        if (next) setFailed(null);
+        if (next) {
+          setFailed(null);
+          setDays(exportDays(listed));
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -498,9 +445,20 @@ function ExportDialog() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Export")}</DialogTitle>
-          <DialogDescription>{t("Download the conversations of the last 30 days, with every message.")}</DialogDescription>
+          <DialogDescription>{t("The file has every site and assistant you can see, even when the list is filtered by site, assistant or search.")}</DialogDescription>
         </DialogHeader>
-        <FieldGroup>
+        <div className={FORM_STACK}>
+          <FormField id={`${id}-period`} label={t("Period")} hint={t("Conversations with activity in this period, with every message.")}>
+            {(p) => (
+              <NativeSelect {...p} value={String(days)} onChange={(e) => setDays(Number(e.target.value))} className="w-full">
+                {EXPORT_PERIODS.map((d) => (
+                  <NativeSelectOption key={d} value={String(d)}>
+                    {d === 1 ? t("Last 24 hours") : t("Last {0} days", d)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            )}
+          </FormField>
           <FieldSet>
             <FieldLegend variant="label">{t("Format")}</FieldLegend>
             <RadioGroup value={format} onValueChange={(v) => setFormat(v as "csv" | "ndjson")}>
@@ -517,8 +475,12 @@ function ExportDialog() {
               ))}
             </RadioGroup>
           </FieldSet>
-        </FieldGroup>
-        {failed ? <ErrorNotice title={t("The file could not be downloaded")} error={failed} /> : null}
+        </div>
+        {failed ? (
+          <div ref={intoView}>
+            <ErrorNotice title={t("The file could not be downloaded")} error={failed} />
+          </div>
+        ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={busy}>

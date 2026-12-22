@@ -1,15 +1,20 @@
 /**
  * Where a conversation comes from (1.0.51): its site (widget) and assistant by name, and the filters by site and
- * assistant of Conversations and Insights, as the classic console's lib/sites.js. People limited to some sites get only
- * those from the server; roles that cannot read the configuration get no names and no filters.
+ * assistant of Conversations and Insights, as the classic console's lib/sites.js, in the toolbar the two pages share.
+ * People limited to some sites get only those from the server; roles that cannot read the configuration get no names
+ * and no filters.
  */
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Assistant, Widget } from "@m-ai-a/protocol";
+import { Badge } from "@m-ai-a/ui/components/badge";
+import { Button } from "@m-ai-a/ui/components/button";
 import { Label } from "@m-ai-a/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { useI18n } from "@m-ai-a/ui/i18n";
+import { ListFilter, X } from "lucide-react";
+import { formats } from "./format";
 import { api } from "./session/api";
 import { useQueryKey, useSession } from "./session/session";
 
@@ -43,85 +48,166 @@ export function useSources(): Sources {
 export const fromText = (src: Sources, c: { widgetId: string; assistantId: string }): string =>
   [src.siteName.get(c.widgetId), src.assistantName.get(c.assistantId)].filter(Boolean).join(" · ");
 
+/** A filter of a toolbar: a select whose first choice is «all» (no filter). */
+export interface SelectFilter {
+  key: string;
+  label: string;
+  value: string;
+  /** Its choices, «all» first. */
+  options: readonly (readonly [value: string, text: string])[];
+  onChange: (value: string) => void;
+  /** Its words on a chip, when the choice alone does not say what it filters. */
+  chip?: (text: string) => string;
+}
+
+/** The choice in words. */
+const chosen = (f: SelectFilter): string => f.options.find(([value]) => value === f.value)?.[1] ?? f.value;
+const isOn = (f: SelectFilter): boolean => f.value !== f.options[0]?.[0];
+
+/** «All», then each by name; one on that is not among them (a deleted site in a shared address) by its id. */
+const choices = (all: string, list: readonly { id: string; name: string }[], on: string): (readonly [string, string])[] => [
+  ["", all],
+  ...list.map((x) => [x.id, x.name] as const),
+  ...(on && !list.some((x) => x.id === on) ? [[on, on] as const] : []),
+];
+
 /**
- * A filter of a toolbar that folds its filters under «Filters» on a narrow page (the toolbar is `@container/filters`):
- * in the open panel its name is above it, as GitHub's and Gmail's filter panels on a phone; in the toolbar's row, where
- * each select shows what it holds, the name is for screen readers only.
+ * The site and assistant filters, each only when there is more than one to choose from, or one is on (from a shared
+ * address): a page never says «all» while it is filtered, and the filter can be taken off.
  */
-export function FilterField({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
+export function useSourceFilters(sources: Sources, site: string, assistant: string, onChange: (change: { site?: string; assistant?: string }) => void): SelectFilter[] {
+  const { t } = useI18n();
+  const filters: SelectFilter[] = [];
+  if (sources.loading) return filters;
+  if (sources.widgets.length > 1 || site)
+    filters.push({
+      key: "site",
+      label: t("Site"),
+      value: site,
+      options: choices(t("All sites"), sources.widgets, site),
+      onChange: (id) => onChange({ site: id }),
+      chip: (name) => `${t("Site")}: ${name}`,
+    });
+  if (sources.assistants.length > 1 || assistant)
+    filters.push({
+      key: "assistant",
+      label: t("Assistant"),
+      value: assistant,
+      options: choices(t("All assistants"), sources.assistants, assistant),
+      onChange: (id) => onChange({ assistant: id }),
+      chip: (name) => `${t("Assistant")}: ${name}`,
+    });
+  return filters;
+}
+
+/**
+ * The widths of a toolbar's selects, one for all of them. `row`: beside another one, equal parts of the row at middle
+ * width and one width up to 16rem on a wide page; `alone`: the toolbar's only select keeps its own width.
+ */
+export const SELECT_WIDTH = {
+  row: "@lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:grow @lg/filters:basis-0 @4xl/filters:max-w-64 @4xl/filters:basis-56",
+  alone: "@lg/filters:w-56 @lg/filters:grow-0 @lg/filters:basis-auto",
+} as const;
+
+/**
+ * The toolbar of a page's filters, by the page's own width (a container query, so the side menu and the text size
+ * count). `lead`: the field always in sight (Conversations' search, Insights' period). Narrow (a phone): the lead, and
+ * beside it a filter button with how many are on, which folds out the filters, each with its name above it (GitHub's
+ * and Gmail's filter panels), a step further from the lead than from each other, so a name reads with its own field;
+ * folded, the filters on are chips under the lead, each taking its filter off (Material's input chips). Middle (a
+ * tablet) and wide: every select in the row at one width, its name for screen readers only, since each shows what it
+ * holds. A long name is cut in the field and whole in the list and in the field's tooltip. `loading`: places kept for
+ * the site and the assistant while they are read, so the row does not jump. `children`: what is shown, under them.
+ */
+export function FilterBar({ lead, filters, loading, children }: { lead: React.ReactNode; filters: readonly SelectFilter[]; loading: boolean; children?: React.ReactNode }) {
+  const { t, lang } = useI18n();
+  const [folded, setFolded] = React.useState(false);
+  const button = React.useRef<HTMLButtonElement>(null);
   const id = React.useId();
+  const num = (n: number) => formats(lang).num(n);
+  const on = filters.filter(isOn);
+  const width = `w-full ${filters.length > 1 || loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`;
   return (
-    <div className="flex flex-col gap-1.5 @lg/filters:contents">
-      <Label htmlFor={id} className="@lg/filters:sr-only">
-        {label}
-      </Label>
-      {children(id)}
+    <div className="@container/filters flex flex-wrap items-center gap-x-3 gap-y-4 @lg/filters:gap-y-2">
+      {lead}
+      {filters.length || loading ? (
+        <>
+          <Button
+            ref={button}
+            type="button"
+            // Open, it is on the accent tone (the outline button's open state: a selected icon button in Material 3).
+            variant="outline"
+            size={on.length ? "default" : "icon"}
+            className={`${on.length ? "h-9" : "size-9"} @lg/filters:hidden`}
+            aria-label={on.length ? t("Filters ({0})", num(on.length)) : t("Filters")}
+            aria-expanded={folded}
+            aria-controls={`${id}-filters`}
+            onClick={() => setFolded((open) => !open)}
+          >
+            <ListFilter aria-hidden="true" />
+            {/* How many are on, beside the icon and inside the button (GitHub's «Filters 2»): information, not an alarm. */}
+            {on.length ? (
+              <Badge variant="tally" aria-hidden="true">
+                {num(on.length)}
+              </Badge>
+            ) : null}
+          </Button>
+          {!folded && on.length ? (
+            <ul aria-label={t("Filters on")} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
+              {on.map((f) => {
+                const text = f.chip ? f.chip(chosen(f)) : chosen(f);
+                return (
+                  <li key={f.key} className="max-w-full">
+                    <Button
+                      type="button"
+                      variant="field"
+                      size="sm"
+                      className="max-w-full"
+                      aria-label={t("Remove the filter «{0}»", text)}
+                      onClick={() => {
+                        f.onChange(f.options[0]![0]);
+                        // The chip goes: the focus goes to the filter button, not to the page's start.
+                        button.current?.focus();
+                      }}
+                    >
+                      <span dir="auto" className="min-w-0 truncate">
+                        {text}
+                      </span>
+                      <X aria-hidden="true" />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          <div id={`${id}-filters`} className={`${folded ? "flex" : "hidden"} w-full flex-col gap-3 @lg/filters:contents`}>
+            {loading ? [0, 1].map((i) => <Skeleton key={i} aria-hidden="true" className={`h-9 ${width}`} />) : null}
+            {filters.map((f) => (
+              <FilterSelect key={f.key} filter={f} className={width} />
+            ))}
+          </div>
+        </>
+      ) : null}
+      {children}
     </div>
   );
 }
 
-/**
- * The site and assistant filters, each only when there is more than one to choose from; a place kept for them while
- * they load, so the row does not jump. A long name is cut in the field, as wide as the classic one, and whole in the
- * list and in the field's tooltip. `folds`: in a toolbar that folds them (FilterField): each with its name, across the
- * open panel; at middle width they share the filters' row in equal parts, across it (at least 10rem each, so a long
- * name never pushes the row wider); wide, each as wide as it needs up to the classic one's width.
- */
-export function SourceFilters({
-  sources,
-  site,
-  assistant,
-  onChange,
-  folds = false,
-}: {
-  sources: Sources;
-  site: string;
-  assistant: string;
-  onChange: (change: { site?: string; assistant?: string }) => void;
-  folds?: boolean;
-}) {
-  const { t } = useI18n();
-  if (sources.loading) return folds ? <Skeleton aria-hidden="true" className="h-9 w-full @lg/filters:w-56" /> : <Skeleton aria-hidden="true" className="h-9 w-full sm:w-56" />;
-  const named = (label: string, select: (name: { id?: string; "aria-label"?: string }) => React.ReactNode) =>
-    folds ? <FilterField label={label}>{(id) => select({ id })}</FilterField> : select({ "aria-label": label });
+/** One filter: its name above it in a phone's open panel, for screen readers only in the toolbar's row. */
+function FilterSelect({ filter: f, className }: { filter: SelectFilter; className: string }) {
+  const id = React.useId();
   return (
-    <>
-      {sources.widgets.length > 1
-        ? named(t("Site"), (name) => (
-            <NativeSelect
-              {...name}
-              title={sources.siteName.get(site) ?? t("All sites")}
-              value={site}
-              onChange={(e) => onChange({ site: e.target.value })}
-              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
-            >
-              <NativeSelectOption value="">{t("All sites")}</NativeSelectOption>
-              {sources.widgets.map((w) => (
-                <NativeSelectOption key={w.id} value={w.id}>
-                  {w.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          ))
-        : null}
-      {sources.assistants.length > 1
-        ? named(t("Assistant"), (name) => (
-            <NativeSelect
-              {...name}
-              title={sources.assistantName.get(assistant) ?? t("All assistants")}
-              value={assistant}
-              onChange={(e) => onChange({ assistant: e.target.value })}
-              className={folds ? "w-full @lg/filters:w-auto @lg/filters:min-w-40 @lg/filters:basis-0 @lg/filters:grow @4xl/filters:max-w-56 @4xl/filters:basis-auto @4xl/filters:grow-0" : "w-full sm:w-auto sm:max-w-56"}
-            >
-              <NativeSelectOption value="">{t("All assistants")}</NativeSelectOption>
-              {sources.assistants.map((a) => (
-                <NativeSelectOption key={a.id} value={a.id}>
-                  {a.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          ))
-        : null}
-    </>
+    <div className="flex flex-col gap-1.5 @lg/filters:contents">
+      <Label htmlFor={id} className="@lg/filters:sr-only">
+        {f.label}
+      </Label>
+      <NativeSelect id={id} title={chosen(f)} value={f.value} onChange={(e) => f.onChange(e.target.value)} className={className}>
+        {f.options.map(([value, text]) => (
+          <NativeSelectOption key={value} value={value}>
+            {text}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
   );
 }

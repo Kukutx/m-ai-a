@@ -5,22 +5,23 @@
  * questions (topicsCard), the tools called and what the guardrails blocked. From GET /insights and /insights/topics.
  * The topics come right under the figures, as on the classic page; each list shows its first five rows, the rest one
  * click away. A gap gets "Write the answer" and a rated answer "Correct this answer": both open the verified-answer
- * dialog here (VerifyAnswerDialog, design §9.2), with the visitor's words saved masked.
+ * dialog here (VerifyAnswerDialog, design §9.2), with the visitor's words saved masked and what the answer is written
+ * for, so the gap goes to «Answered» and the rating says when it was corrected, to everyone who reads the page.
  */
 import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { Insights } from "@m-ai-a/protocol";
+import type { AnswerWritten, Insights, VerifiedAnswerInput } from "@m-ai-a/protocol";
 import { Badge } from "@m-ai-a/ui/components/badge";
 import { Button } from "@m-ai-a/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@m-ai-a/ui/components/card";
 import { ProgressRing } from "@m-ai-a/ui/components/chart";
+import { FieldHelp } from "@m-ai-a/ui/components/field";
+import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-select";
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
-import { Spinner } from "@m-ai-a/ui/components/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@m-ai-a/ui/components/toggle-group";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, FlaskConical, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, FlaskConical, type LucideIcon, MessageSquarePlus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
@@ -29,14 +30,16 @@ import { useQueryKey, useSession } from "../../session/session";
 import { LoadError } from "../../shell/ErrorNotice";
 import { IconTip, TOUCH_ICON, useNarrow } from "../../shell/IconTip";
 import { PageHeading } from "../../shell/PageHeading";
-import { SourceFilters, useSources } from "../../sites";
+import { FilterBar, SELECT_WIDTH, useSourceFilters, useSources } from "../../sites";
 import { actionName, dateTime, isOne, maskedText } from "../../words";
 import { GUARDRAIL_LABELS } from "../conversations/conversationText";
 import { VerifyAnswerDialog } from "../knowledge/answers/VerifyAnswerDialog";
+import { SeeAnswer, WrittenMark } from "../knowledge/answers/WrittenMark";
+import { CardColumns } from "./CardColumns";
 import { AddSuggestionDialog, AddToTestSetDialog } from "./dialogs";
 import { ShowAll, useFirstRows } from "./firstRows";
 import { withAnswerText } from "../overview/figures";
-import { barShare, insightsQuery, resolutionText } from "./insightsText";
+import { barShare, insightsQuery } from "./insightsText";
 import { Topics } from "./Topics";
 import { TileGrid } from "../../shell/TileGrid";
 
@@ -50,6 +53,7 @@ export function InsightsPage() {
   const key = useQueryKey();
   const { state } = useSession();
   const sources = useSources();
+  const sourceFilters = useSourceFilters(sources, filters.site, filters.assistant, (change) => go(change));
   // Another period or site keeps the figures shown until its own arrive, so the page does not jump.
   const insights = useQuery({
     queryKey: key("insights", days, filters),
@@ -65,48 +69,41 @@ export function InsightsPage() {
     <>
       <PageHeading title={t("Insights")} description={t("What visitors ask, what your knowledge could not answer, and how the answers went.")} />
       <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={String(days)}
-            onValueChange={(v) => {
-              // A second click on the chosen period would clear it: the period stays.
-              if (v) go({ days: Number(v) as Period });
-            }}
-            aria-label={t("Period")}
-          >
-            {PERIODS.map((d) => (
-              <ToggleGroupItem key={d} value={String(d)}>
-                {t("{0} days", d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <SourceFilters sources={sources} site={filters.site} assistant={filters.assistant} onChange={go} />
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            {insights.isPlaceholderData ? (
-              <>
-                <Spinner aria-hidden="true" />
-                {t("Updating…")}
-              </>
-            ) : null}
-          </p>
-        </div>
+        {/* The period always in sight, the site and the assistant as Conversations' filters. */}
+        <FilterBar
+          lead={
+            <NativeSelect
+              aria-label={t("Period")}
+              value={String(days)}
+              onChange={(e) => go({ days: Number(e.target.value) as Period })}
+              className={`min-w-0 grow basis-40 ${sourceFilters.length || sources.loading ? SELECT_WIDTH.row : SELECT_WIDTH.alone}`}
+            >
+              {PERIODS.map((d) => (
+                <NativeSelectOption key={d} value={String(d)}>
+                  {t("Last {0} days", d)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          }
+          filters={sourceFilters}
+          loading={sources.loading}
+        />
+        {/* While another period or site is read, the figures shown are dimmed and stay where they are; said to screen
+            readers. */}
+        <p className="sr-only" role="status">
+          {insights.isPlaceholderData ? t("Updating…") : null}
+        </p>
 
         {insights.isPending ? (
           <Loading />
         ) : insights.isError && !insights.data ? (
           <LoadError title={t("The insights could not be loaded")} error={insights.error} retry={() => void insights.refetch()} />
         ) : (
-          <>
+          <div aria-busy={insights.isPlaceholderData} className="flex flex-col gap-6 transition-opacity aria-busy:opacity-60">
             <Figures ins={insights.data} f={f} />
             {someSites ? <p className="text-muted-foreground">{t("The topics of the questions cover every site: people with access to every site see them.")}</p> : <Topics days={days} />}
-            {insights.data.quotesWithheld ? <Withheld ins={insights.data} f={f} /> : <Quotes ins={insights.data} f={f} assistant={filters.assistant || undefined} />}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <Tools ins={insights.data} f={f} />
-              <Guardrails ins={insights.data} f={f} />
-            </div>
-          </>
+            <Lists ins={insights.data} f={f} assistant={filters.assistant || undefined} />
+          </div>
         )}
       </div>
     </>
@@ -122,34 +119,71 @@ function Loading() {
           <Skeleton key={i} className="h-28 w-full" />
         ))}
       </TileGrid>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <Skeleton className="h-40 w-full" />
+      <CardColumns by={null}>
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-64 w-full" />
-      </div>
+      </CardColumns>
     </div>
   );
 }
 
-/** One figure of the period: its name, the value, a ring for a share, and a line that explains it. */
-function Figure({ title, value, ring, detail }: { title: string; value: string; ring?: number | null; detail?: string }) {
+/**
+ * One figure of the period: its name, the value, a ring for a share, and a line that explains it. `help`: how it is
+ * counted, behind «?» after the name (as every «?» of the console, it opens in place).
+ */
+function Figure({ title, value, ring, detail, help }: { title: string; value: string; ring?: number | null; detail?: string; help?: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = React.useState(false);
+  const id = React.useId();
   // The tile is the grid's cell, stretched to its row's height; the card fills it, as Overview's and Usage's.
   return (
     <div className="@container/figure">
       <Card size="sm" className="h-full">
         <CardHeader>
           {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name at every width (as the classic tiles' icons), one line tall, so the name's
-              next lines take the tile's whole width on a narrow tile. */}
-          <CardDescription>
-            {ring !== undefined ? (
-              <span className="float-end ms-2 flex">
+              at the top right by the name (as the classic tiles' icons), one line tall, so the name's next lines take
+              the tile's whole width. None at 0 or with nothing to share: an empty ring reads as a radio button. In a
+              tile where a long word leaves no room beside it (a phone with large text) the ring goes by the value, and
+              the «?», after the name elsewhere, to the top right. */}
+          <CardDescription className="relative">
+            {ring ? (
+              <span className="float-end ms-2 flex narrow-figure:hidden">
                 <ProgressRing value={ring} className="size-5" />
               </span>
             ) : null}
-            {title}
+            {/* The «?»'s place at the top right, kept free of the name. */}
+            {help ? <span aria-hidden="true" className="float-end ms-2 hidden size-5 narrow-figure:block" /> : null}
+            <span className={help ? "pe-6.5 narrow-figure:pe-0" : undefined}>{title}</span>
+            {help ? (
+              <span className="-ms-5 narrow-figure:absolute narrow-figure:end-0 narrow-figure:top-0 narrow-figure:ms-0 narrow-figure:flex">
+                <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} />
+              </span>
+            ) : null}
           </CardDescription>
-          <CardTitle variant="figure">{value}</CardTitle>
-          {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle variant="figure">{value}</CardTitle>
+            {ring ? (
+              <span className="hidden narrow-figure:flex">
+                <ProgressRing value={ring} className="size-5" />
+              </span>
+            ) : null}
+          </div>
+          {/* Two counts («Utili: 13 · non utili: 3») break between them, never before a number. */}
+          {detail ? (
+            <p className="text-sm text-muted-foreground">
+              {detail.split(" · ").map((part, i, all) => (
+                <React.Fragment key={i}>
+                  <span className="inline-block">{i < all.length - 1 ? `${part} ·` : part}</span>{" "}
+                </React.Fragment>
+              ))}
+            </p>
+          ) : null}
+          {help ? (
+            <p id={id} hidden={!open} className="text-sm text-muted-foreground">
+              {help}
+            </p>
+          ) : null}
         </CardHeader>
       </Card>
     </div>
@@ -162,31 +196,41 @@ function Figures({ ins, f }: { ins: Insights; f: Formats }) {
   const answered = ins.questions ? (ins.questions - ins.unanswered) / ins.questions : null;
   const r = ins.resolution;
   return (
-    <div className="flex flex-col gap-3">
-      <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
-        <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
-        {r ? <Figure title={t("Resolved by the assistant")} value={pct(r.rate)} ring={r.rate} detail={withAnswerText({ t, lang }, f, r.resolved, r.engaged)} /> : null}
-        <Figure title={t("Questions")} value={f.num(ins.questions)} />
-        <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
-        <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={t("{0} of conversations", f.share(ins.handoffs, ins.conversations))} />
-        <Figure title={t("Satisfaction")} value={pct(ins.satisfaction)} ring={ins.satisfaction} detail={t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown))} />
-      </TileGrid>
-      {r?.engaged ? (
-        <p className="max-w-prose text-sm text-muted-foreground">{resolutionText(t, lang, f, r)}</p>
+    <TileGrid as="section" least={2} aria-label={t("The period's figures")}>
+      <Figure title={t("Conversations")} value={f.num(ins.conversations)} />
+      {r ? (
+        <Figure
+          title={t("Resolved by the assistant")}
+          value={pct(r.rate)}
+          ring={r.rate}
+          // Nothing to share out: the dash says it, not «0 of 0».
+          detail={r.engaged ? withAnswerText({ t, lang }, f, r.resolved, r.engaged) : undefined}
+          help={t("Resolved: the last question got an answer, nobody asked for a person and no answer was rated not helpful.")}
+        />
       ) : null}
-    </div>
+      <Figure title={t("Questions")} value={f.num(ins.questions)} />
+      <Figure title={t("Answered from knowledge")} value={pct(answered)} ring={answered} />
+      <Figure title={t("Handoffs to people")} value={f.num(ins.handoffs)} detail={ins.conversations ? t("{0} of conversations", f.share(ins.handoffs, ins.conversations)) : undefined} />
+      <Figure
+        title={t("Satisfaction")}
+        value={pct(ins.satisfaction)}
+        ring={ins.satisfaction}
+        detail={ins.feedbackUp + ins.feedbackDown ? t("Helpful: {0} · not helpful: {1}", f.num(ins.feedbackUp), f.num(ins.feedbackDown)) : undefined}
+      />
+    </TileGrid>
   );
 }
 
 /**
  * A card of rows: its title, a line about it, the rows or a sentence when there are none. A long list shows its first
- * rows and offers the rest ("Show all (21)"); the lists of visitors' questions name feminine things in Italian.
+ * rows and offers the rest ("Show all (21)"); the lists of visitors' questions name feminine things in Italian. `rows`:
+ * how the rows share their columns, by the list's own width (`@container/list`). `foot`: what follows the rows.
  */
-function ListCard({ title, hint, empty, children }: { title: string; hint?: string; empty: string; children: React.ReactNode[] }) {
+function ListCard({ title, hint, empty, rows = "", foot, children }: { title: string; hint?: string; empty: string; rows?: string; foot?: React.ReactNode; children: React.ReactNode[] }) {
   const { t, lang } = useI18n();
   const list = useFirstRows(children);
   return (
-    <Card className="h-full">
+    <Card>
       <CardHeader>
         <CardTitle role="heading" aria-level={2}>
           {title}
@@ -194,18 +238,51 @@ function ListCard({ title, hint, empty, children }: { title: string; hint?: stri
         {hint ? <CardDescription>{hint}</CardDescription> : null}
       </CardHeader>
       <CardContent>
-        <div className="flex flex-col items-start gap-4">
+        <div className="@container/list flex flex-col items-start gap-4">
           {children.length ? (
-            <ul id={list.id} className="flex w-full flex-col divide-y">
+            <ul id={list.id} className={cn("flex w-full flex-col divide-y", rows)}>
               {list.rows}
             </ul>
           ) : (
             <p className="text-muted-foreground">{empty}</p>
           )}
           <ShowAll list={list} label={t("Show all ({0})", formats(lang).num(children.length))} />
+          {foot}
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Rows drawn as bars (the top questions, the tools, the guardrails), as Plausible's and Fathom's lists: the name as wide
+ * as the longest, then the bar with the room left, then the figures, lined up by the list's own columns, so a wide
+ * screen leaves no gap between a name and its bar. Narrower than that: the questions with their bar and figures under
+ * them, the short names on one line with their figures and no bar.
+ */
+const BARS = {
+  questions: {
+    list: "@4xl/list:grid @4xl/list:gap-x-3 @4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
+    /** With a button at the end. */
+    action: "@4xl/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
+    row: "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 @4xl/list:col-span-full @4xl/list:grid @4xl/list:grid-cols-subgrid",
+    bar: "min-w-24 flex-1",
+  },
+  names: {
+    list: "@lg/list:grid @lg/list:gap-x-4 @lg/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto]",
+    /** With two figures (the calls and the errors). */
+    two: "@lg/list:grid-cols-[minmax(0,max-content)_minmax(20%,1fr)_auto_auto]",
+    row: "flex flex-wrap items-center gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0 @lg/list:col-span-full @lg/list:grid @lg/list:grid-cols-subgrid",
+    bar: "hidden @lg/list:block",
+  },
+} as const;
+
+/** A row's bar against the longest of its list; the figure beside it says it in words. */
+function Bar({ share, className }: { share: number; className: string }) {
+  return (
+    <span aria-hidden="true" className={cn("h-2 overflow-hidden rounded-full bg-track", className)}>
+      <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${share}%` } as React.CSSProperties} />
+    </span>
   );
 }
 
@@ -224,10 +301,10 @@ function Times({ count, f }: { count: number; f: Formats }) {
  * A visitor's question: up to three lines, all of it on hover; when it was last asked under it. A long word (an address)
  * breaks anywhere, so it never sets the card's width.
  */
-function Asked({ text, at }: { text: string; at?: string }) {
+function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?: string; className?: string }) {
   const { lang } = useI18n();
   return (
-    <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+    <div className={cn("flex min-w-0 flex-col gap-0.5", className)}>
       <p dir="auto" className="line-clamp-3 wrap-anywhere" title={text.slice(0, 1000)}>
         {text}
       </p>
@@ -236,17 +313,53 @@ function Asked({ text, at }: { text: string; at?: string }) {
   );
 }
 
+/** What can be done with a question, under it until the list is wide enough to leave the question most of the row. */
+const UNDER = "basis-full @3xl/list:basis-auto";
+
+/**
+ * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
+ * console's «Answered»): each with when its answer was written. Asked again without an answer, a gap is open again.
+ */
+function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) {
+  const { t, lang } = useI18n();
+  const [open, setOpen] = React.useState(false);
+  const id = React.useId();
+  return (
+    <div className="flex w-full flex-col items-start gap-4">
+      <Button type="button" variant="link" size="inline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)}>
+        <ChevronRight aria-hidden="true" className={cn("transition-transform", open && "rotate-90")} />
+        {t("Answered ({0})", f.num(gaps.length))}
+      </Button>
+      <div id={id} hidden={!open} className="w-full">
+        <ul className="flex flex-col divide-y">
+          {gaps.map((q, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+              <Asked text={maskedText(t, q.question)} />
+              <Times count={q.count} f={f} />
+              <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${UNDER}`}>
+                <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+                <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 type Open =
   | { kind: "suite"; question: string }
   | { kind: "suggestion"; question: string }
   /** A verified answer for a gap (the question only) or a rated answer (with the reply as a starting point). */
-  | { kind: "verify"; row: string; question: string; answer: string }
+  | { kind: "verify"; row: string; question: string; answer: string; origin: VerifiedAnswerInput["origin"]; assistantId?: string | null; askedIn?: readonly string[] }
   | null;
 
 /**
  * A row's action on a visitor's question: the button, named with its question; once done (the question added, its
- * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: the row's secondary
- * action, beside its main one: on a narrow screen (a phone) only the icon, with its words on hover and focus.
+ * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: an action beside
+ * something else of its row (the main one, the bar and the count): on a narrow screen (a phone) only the icon, with its
+ * words on hover and focus.
  */
 function AddButton({ label, done, question, onClick, className, icon: Icon }: { label: string; done: string | null; question: string; onClick: () => void; className?: string; icon?: LucideIcon }) {
   const narrow = useNarrow();
@@ -281,54 +394,75 @@ function AddButton({ label, done, question, onClick, className, icon: Icon }: { 
 }
 
 /**
- * The lists that quote what visitors wrote, with what can be done with each question here. `assistant`: the one the
- * page is filtered by, which the dialogs choose first.
+ * The lists under the figures: those that quote what visitors wrote (or why they are not shown), with what can be done
+ * with each question here, then the tools and the guardrails. `assistant`: the one the page is filtered by, which the
+ * dialogs choose first.
  */
-function Quotes({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: string }) {
+function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: string }) {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const [open, setOpen] = React.useState<Open>(null);
-  // What was done in this visit, by row and action: each row says so, so nobody does it twice.
-  const [done, setDone] = React.useState<ReadonlySet<string>>(new Set());
+  // What was done in this visit, by row and action, in words (with the verified answer saved): each row says so, so
+  // nobody does it twice.
+  const [done, setDone] = React.useState<ReadonlyMap<string, { words: string; written?: AnswerWritten }>>(new Map());
   const config = can("config:write");
   const corrects = can("knowledge:write");
   const most = Math.max(0, ...ins.topQuestions.map((q) => q.count));
+  // The gaps still open, those a verified answer was saved for since, and how many open ones the server does not list
+  // (asked less often).
+  const gaps = ins.knowledgeGaps.filter((q) => !q.answer);
+  const answered = ins.knowledgeGaps.filter((q) => q.answer);
+  const unlisted = Math.max(0, (ins.knowledgeGapsOpen ?? 0) - gaps.length);
+  const still = unlisted ? t("Gaps still open, asked less often: {0}.", f.num(unlisted)) : null;
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
-  const said = (row: string, words: string) => (done.has(row) ? words : null);
-  const mark = (row: string) => setDone((was) => new Set(was).add(row));
-  return (
-    <>
-      {/* One column of the page's width (grid-cols-1, not a column as wide as its content), so a long word in a
-          visitor's question (an address) wraps in its card instead of widening the page past the screen. */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+  const said = (row: string) => done.get(row)?.words ?? null;
+  const mark = (row: string, words: string, written?: AnswerWritten) => setDone((was) => new Map(was).set(row, { words, ...(written ? { written } : {}) }));
+  const see = (written: AnswerWritten | undefined, question: string) => (written ? <SeeAnswer written={written} question={question} /> : null);
+  // A saved answer counts for its gap or reply once every assistant concerned reads it: then it is said as the server
+  // will say it, else only that it is saved.
+  const savedWords = (rated: boolean, written: AnswerWritten, inUse: boolean | null) =>
+    !inUse ? t("Saved as a verified answer") : rated ? t("Corrected on {0}", dateTime(lang, written.at)) : t("Answer written on {0}", dateTime(lang, written.at));
+  // What visitors wrote, for the roles that can read it; else why it is not shown.
+  const quotes = ins.quotesWithheld
+    ? [<Withheld key="withheld" ins={ins} f={f} />]
+    : [
         <ListCard
+          key="gaps"
           title={t("Knowledge gaps")}
           hint={t("Questions without an answer: nothing relevant was found, or the assistant searched again and could cite nothing. Writing or fixing these docs improves answers the most.")}
-          empty={t("No gaps in this period.")}
+          empty={still ?? (answered.length ? t("Every gap of this period has an answer.") : t("No gaps in this period."))}
+          foot={
+            <>
+              {still && gaps.length ? <p className="text-muted-foreground">{still}</p> : null}
+              {answered.length ? <Answered gaps={answered} f={f} /> : null}
+            </>
+          }
         >
-          {ins.knowledgeGaps.map((q, i) => {
+          {gaps.map((q, i) => {
             // A copy of a visitor's words: shown masked as on screen, and masked again by the server when saved.
             const text = maskedText(t, q.question);
             return (
               <li key={i} className={row}>
                 <Asked text={text} at={q.lastAskedAt} />
                 <Times count={q.count} f={f} />
-                {/* One group, so the actions wrap together and a saved one does not move the question. */}
+                {/* One group, so the actions wrap together and a saved one does not move the question; an icon on a second
+                    line is as clear of the first, for a finger, as beside it. */}
                 {corrects || config ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div className={`flex flex-wrap items-center gap-x-2 gap-y-3 ${UNDER}`}>
                     {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
                     {corrects ? (
                       <AddButton
                         label={t("Write the answer")}
-                        done={said(`gap:${text}`, t("Saved as a verified answer"))}
+                        done={said(`gap:${text}`)}
                         question={text}
-                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "" })}
+                        onClick={() => setOpen({ kind: "verify", row: `gap:${text}`, question: text, answer: "", origin: q.gapKey ? { gapKey: q.gapKey } : undefined, askedIn: q.assistantIds ?? [] })}
                       />
                     ) : null}
+                    {see(done.get(`gap:${text}`)?.written, text)}
                     {config ? (
                       <AddButton
                         label={t("Add to a test set")}
-                        done={said(`suite:${text}`, t("Added to a test set"))}
+                        done={said(`suite:${text}`)}
                         question={text}
                         icon={corrects ? FlaskConical : undefined}
                         onClick={() => setOpen({ kind: "suite", question: text })}
@@ -339,8 +473,8 @@ function Quotes({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: 
               </li>
             );
           })}
-        </ListCard>
-        <ListCard title={t("Answers rated not helpful")} empty={t("No negative ratings in this period.")}>
+        </ListCard>,
+        <ListCard key="rated" title={t("Answers rated not helpful")} empty={t("No negative ratings in this period.")}>
           {ins.downvoted.map((d) => {
             const asked = d.question ? maskedText(t, d.question) : null;
             return (
@@ -357,58 +491,83 @@ function Quotes({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: 
                   </p>
                 ) : null}
                 <p className="text-sm text-muted-foreground">{dateTime(lang, d.createdAt)}</p>
-                {/* The reply without its citation marks as the starting point, as in the classic console. */}
-                {asked && corrects ? (
-                  <AddButton
-                    label={t("Correct this answer")}
-                    done={said(`rated:${d.messageId}`, t("Saved as a verified answer"))}
-                    question={asked}
-                    className="mt-1"
-                    onClick={() => setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer) })}
-                  />
+                {/* Corrected since: said to everyone. Else the reply without its citation marks as the starting point,
+                    as in the classic console. */}
+                {d.corrected || (asked && corrects) ? (
+                  <div className="mt-1 flex max-w-full flex-wrap items-center gap-2">
+                    {d.corrected ? (
+                      <WrittenMark>{t("Corrected on {0}", dateTime(lang, d.corrected.at))}</WrittenMark>
+                    ) : asked ? (
+                      <AddButton
+                        label={t("Correct this answer")}
+                        done={said(`rated:${d.messageId}`)}
+                        question={asked}
+                        onClick={() =>
+                          setOpen({ kind: "verify", row: `rated:${d.messageId}`, question: asked, answer: withoutCitations(d.answer), origin: { messageId: d.messageId }, assistantId: d.assistantId ?? null })
+                        }
+                      />
+                    ) : null}
+                    {see(d.corrected ?? done.get(`rated:${d.messageId}`)?.written, asked ?? "")}
+                  </div>
                 ) : null}
               </li>
             );
           })}
-        </ListCard>
-      </div>
-      <ListCard title={t("Top questions")} empty={t("No questions yet.")}>
-        {ins.topQuestions.map((q, i) => {
-          const text = maskedText(t, q.question);
-          return (
-            <li key={i} className={row}>
-              <Asked text={text} />
-              {/* The bar compares with the most asked question; the count says it in words. */}
-              <span aria-hidden="true" className="hidden h-2 w-1/4 shrink-0 overflow-hidden rounded-full bg-track md:block">
-                <span className="block h-full w-(--bar) rounded-full bg-primary bg-(image:--button-fill)" style={{ "--bar": `${barShare(q.count, most)}%` } as React.CSSProperties} />
-              </span>
-              <Times count={q.count} f={f} />
-              {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
-              {config ? (
-                <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`, t("Added to suggested questions"))} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
-              ) : null}
-            </li>
-          );
-        })}
-      </ListCard>
-      {ins.searches?.count ? (
-        <ListCard
-          title={t("Searches without results ({0} of {1} searches)", f.num(ins.searches.withoutResults), f.num(ins.searches.count))}
-          hint={t("Queries typed in a search box using the search API that matched no knowledge.")}
-          empty={t("Every search found something.")}
-        >
-          {ins.searches.gaps.map((q, i) => (
-            <li key={i} className={row}>
-              <Asked text={maskedText(t, q.question)} at={q.lastAskedAt} />
-              <Times count={q.count} f={f} />
-            </li>
-          ))}
-        </ListCard>
+        </ListCard>,
+        <ListCard key="top" title={t("Top questions")} empty={t("No questions yet.")} rows={cn(BARS.questions.list, config && BARS.questions.action)}>
+          {ins.topQuestions.map((q, i) => {
+            const text = maskedText(t, q.question);
+            return (
+              <li key={i} className={BARS.questions.row}>
+                <Asked text={text} className="basis-full" />
+                <Bar share={barShare(q.count, most)} className={BARS.questions.bar} />
+                <Times count={q.count} f={f} />
+                {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
+                {config ? (
+                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`)} question={text} icon={MessageSquarePlus} onClick={() => setOpen({ kind: "suggestion", question: text })} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ListCard>,
+        ins.searches?.count ? (
+          <ListCard
+            key="searches"
+            title={t("Searches without results ({0} of {1} searches)", f.num(ins.searches.withoutResults), f.num(ins.searches.count))}
+            hint={t("Queries typed in a search box using the search API that matched no knowledge.")}
+            empty={t("Every search found something.")}
+          >
+            {ins.searches.gaps.map((q, i) => (
+              <li key={i} className={row}>
+                <Asked text={maskedText(t, q.question)} at={q.lastAskedAt} />
+                <Times count={q.count} f={f} />
+              </li>
+            ))}
+          </ListCard>
+        ) : null,
+      ];
+  return (
+    <>
+      <CardColumns by={ins}>
+        {quotes}
+        <Tools ins={ins} f={f} />
+        <Guardrails ins={ins} f={f} />
+      </CardColumns>
+      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} assistant={assistant} onAdded={() => mark(`suite:${open.question}`, t("Added to a test set"))} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} assistant={assistant} onAdded={() => mark(`suggestion:${open.question}`, t("Added to suggested questions"))} onClose={() => setOpen(null)} /> : null}
+      {/* The assistants concerned (the one that gave the reply, those the question was asked in) are ticked beforehand. */}
+      {open?.kind === "verify" ? (
+        <VerifyAnswerDialog
+          question={open.question}
+          answer={open.answer}
+          assistantId={open.assistantId ?? null}
+          askedIn={open.askedIn ?? []}
+          origin={open.origin}
+          fromVisitor
+          onSaved={(written, { inUse }) => mark(open.row, savedWords(open.row.startsWith("rated:"), written, inUse), written)}
+          onClose={() => setOpen(null)}
+        />
       ) : null}
-      {open?.kind === "suite" ? <AddToTestSetDialog question={open.question} assistant={assistant} onAdded={() => mark(`suite:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "suggestion" ? <AddSuggestionDialog question={open.question} assistant={assistant} onAdded={() => mark(`suggestion:${open.question}`)} onClose={() => setOpen(null)} /> : null}
-      {/* The rated answers carry no assistant (GET /insights), so none is ticked beforehand, as in the classic console. */}
-      {open?.kind === "verify" ? <VerifyAnswerDialog question={open.question} answer={open.answer} fromVisitor onSaved={() => mark(open.row)} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -435,13 +594,23 @@ function Withheld({ ins, f }: { ins: Insights; f: Formats }) {
 
 function Tools({ ins, f }: { ins: Insights; f: Formats }) {
   const { t, lang } = useI18n();
+  const most = Math.max(0, ...ins.tools.map((x) => x.calls));
   return (
-    <ListCard title={t("Tools")} empty={t("No tool calls in this period.")}>
+    <ListCard title={t("Tools")} hint={t("The tools your assistants called to answer, with the calls that failed.")} empty={t("No tool calls in this period.")} rows={cn(BARS.names.list, BARS.names.two)}>
       {ins.tools.map((x) => (
-        <li key={x.name} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
-          <code className="min-w-0 flex-1 basis-40 font-mono text-sm break-all">{x.name}</code>
-          <span className="text-sm">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>
-          <span className={x.errors ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+        <li key={x.name} className={BARS.names.row}>
+          <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">
+            {/* A long name goes to a new line after one of its underscores. */}
+            {x.name.split(/(?<=_)/).map((part, i) => (
+              <React.Fragment key={i}>
+                {i ? <wbr /> : null}
+                {part}
+              </React.Fragment>
+            ))}
+          </code>
+          <Bar share={barShare(x.calls, most)} className={BARS.names.bar} />
+          <span className="text-sm tabular-nums @lg/list:text-right">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>
+          <span className={cn("text-sm tabular-nums @lg/list:text-right", x.errors ? "text-destructive" : "text-muted-foreground")}>
             {isOne(lang, x.errors) ? t("{0} error", f.num(x.errors)) : t("{0} errors", f.num(x.errors))}
           </span>
         </li>
@@ -452,12 +621,16 @@ function Tools({ ins, f }: { ins: Insights; f: Formats }) {
 
 function Guardrails({ ins, f }: { ins: Insights; f: Formats }) {
   const { t } = useI18n();
+  const most = Math.max(0, ...ins.guardrails.map((g) => g.count));
   return (
-    <ListCard title={t("Guardrails")} hint={t("Questions refused and answers replaced by the assistants' guardrails.")} empty={t("Nothing was blocked in this period.")}>
+    <ListCard title={t("Guardrails")} hint={t("Questions refused and answers replaced by the assistants' guardrails.")} empty={t("Nothing was blocked in this period.")} rows={BARS.names.list}>
       {ins.guardrails.map((g) => (
-        <li key={g.kind} className="flex items-baseline justify-between gap-4 py-3 first:pt-0 last:pb-0">
-          <span>{GUARDRAIL_LABELS[g.kind] ? t(GUARDRAIL_LABELS[g.kind]!) : g.kind}</span>
-          <span className="text-sm text-muted-foreground tabular-nums">{f.num(g.count)}×</span>
+        <li key={g.kind} className={BARS.names.row}>
+          <span className="min-w-0 flex-1 basis-40">{GUARDRAIL_LABELS[g.kind] ? t(GUARDRAIL_LABELS[g.kind]!) : g.kind}</span>
+          <Bar share={barShare(g.count, most)} className={BARS.names.bar} />
+          <Badge variant="neutral" className="shrink-0">
+            {f.num(g.count)}×
+          </Badge>
         </li>
       ))}
     </ListCard>

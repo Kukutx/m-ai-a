@@ -110,11 +110,15 @@ describe("Conversations: the folded filters", () => {
     show(<ConversationsPage />, "/console/conversations", "it");
     const button = await screen.findByRole("button", { name: "Filtri" });
     const fold = document.getElementById(button.getAttribute("aria-controls")!)!;
-    await waitFor(() => expect(within(fold).queryByRole("combobox", { name: "Sito" })).toBeNull());
-    const period = within(fold).getByRole("combobox", { name: "Ultima attività" }).closest('[data-slot="native-select-wrapper"]')!;
-    // No share of a row: no grow, no zero basis; the panel beside the search from middle width.
-    expect(period.className).not.toMatch(/@lg\/filters:(grow|basis-0)/);
-    expect(fold.className).toContain("@lg/filters:w-auto");
+    const wrapper = () => within(fold).getByRole("combobox", { name: "Ultima attività" }).closest('[data-slot="native-select-wrapper"]')!;
+    // The site's and the assistant's places go once they are read.
+    await waitFor(() => expect(wrapper().className).toContain("@lg/filters:w-56"));
+    expect(within(fold).queryByRole("combobox", { name: "Sito" })).toBeNull();
+    const period = wrapper();
+    // No share of a row: no grow, no zero basis; from middle width it is one of the toolbar's own items, beside the search.
+    expect(period.className.split(/\s+/)).not.toContain("@lg/filters:grow");
+    expect(period.className).not.toContain("@lg/filters:basis-0");
+    expect(fold.className).toContain("@lg/filters:contents");
   });
 
   it("has no counter when none is on, and its name says «Filtri» alone", async () => {
@@ -240,7 +244,8 @@ describe("Insights: the dialogs' words", () => {
     expect(description()).toBe("La domanda compare nella schermata iniziale della chat.");
     // What saving masks, under the field where it is read while writing; «email» whole, never broken at a hyphen.
     const hint = dialog.querySelector(`[id="${within(dialog).getByRole("textbox", { name: "Domanda suggerita" }).id}-hint"]`);
-    expect(hint?.textContent).toMatch(/^E-mail e numeri di telefono vengono mascherati al salvataggio\. /);
+    expect(hint?.textContent).toBe("E-mail e numeri di telefono vengono mascherati al salvataggio.");
+    expect(within(dialog).getByRole("status").textContent).toBe("Sono parole di un visitatore: riscrivile come le direbbe il tuo team.");
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita.")).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/questa lingua/);
     fireEvent.change(within(dialog).getByRole("combobox", { name: "Assistente" }), { target: { value: "a2" } });
@@ -249,10 +254,10 @@ describe("Insights: the dialogs' words", () => {
     expect(within(dialog).getByText("Ancora nessuna domanda suggerita in questa lingua.")).toBeTruthy();
   });
 
-  it("names the phrases a test case checks as the answer's, in a short label with the explanation in the hint", async () => {
+  it("names the phrases a test case checks as the answer's, the hint only how to write them", async () => {
     api.mockResolvedValue({ items: [{ id: "s1", name: "Frequent questions", assistantId: "a1" }] });
     show(<AddToTestSetDialog question="When is the office open?" onClose={() => {}} />, "/console/insights", "it");
-    const must = await screen.findByRole("textbox", { name: "Nella risposta (facoltativo)" });
-    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Frasi attese, una per riga.");
+    const must = await screen.findByRole("textbox", { name: "Frasi attese nella risposta (facoltativo)" });
+    expect(document.getElementById(must.getAttribute("aria-describedby")!)!.textContent).toBe("Una per riga.");
   });
 });
