@@ -89,16 +89,28 @@ const heading = (name: string) => screen.findByRole("heading", { level: 1, name 
 
 describe("where an operator's addresses lead", () => {
   it.each([
-    ["/console/", "/console/platform", "Customers"],
-    ["/console/overview", "/console/platform", "Customers"],
-    ["/console/team", "/console/platform/operators", "Operators"],
-  ])("%s leads to %s", async (from, to, title) => {
+    ["/console/", "operations", "/console/platform", "Customers"],
+    ["/console/overview", "operations", "/console/platform", "Customers"],
+    ["/console/team", "operations", "/console/platform/operators", "Operators"],
+    // A page this platform role may not open: the customers, not a refusal.
+    ["/console/log", "viewer", "/console/platform", "Customers"],
+  ] as const)("%s, as %s, leads to %s", async (from, role, to, title) => {
+    server["GET /v1/platform/me"] = platformMe(role);
     await open(from);
     await heading(title);
     expect(at()).toBe(to);
     // The provider's menu, not the organisation's own pages.
     expect(screen.getByRole("link", { name: "Customers" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Activity log" })).toBeNull();
+  });
+
+  it("My account stays a page of this console that leads to the classic one, and the menu goes on from it", async () => {
+    await open("/console/account");
+    await heading("My account");
+    expect(at()).toBe("/console/account");
+    fireEvent.click(screen.getByRole("link", { name: "Operators" }));
+    await heading("Operators");
+    expect(at()).toBe("/console/platform/operators");
   });
 
   it("an address that is nowhere says so in the provider's frame", async () => {

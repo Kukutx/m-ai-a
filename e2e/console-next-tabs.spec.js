@@ -140,7 +140,7 @@ test.describe("the provider's console (CONSOLE_PREVIEW=platform)", () => {
     await page.reload();
     await expect(person(page)).toBeVisible();
     const second = await context.newPage();
-    await second.goto("/console/platform/customers");
+    await second.goto("/console/platform");
     await expect(second.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
     await signOut(second);
     for (const p of [second, page]) await expect(signInField(p)).toBeVisible();
