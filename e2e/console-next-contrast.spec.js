@@ -85,27 +85,32 @@ const png = async (target, options) => (await target.screenshot({ animations: "d
 /**
  * The share of a control's worst side along which the screen shows a line that is not there after `undo`: 0 for a ring or
  * a border missing, or cut off, on a side; for a whole one 1, or a little less where round corners take the ends of a
- * side.
+ * side. The line stands out from what is outside it, and a `ring` from what is inside it too: one in the page's colour at
+ * the edge of a fill only makes the fill look smaller.
  */
-async function sidesShown(page, blank, control, undo) {
-  const box = await control.evaluate(async (el) => {
-    el.scrollIntoView({ block: "center" });
+async function sidesShown(page, blank, control, undo, { ring = false, scroll = true } = {}) {
+  const box = await control.evaluate(async (el, scroll) => {
+    if (scroll) el.scrollIntoView({ block: "center" });
     // A box that opens grows and slides into its place.
     await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
-  });
+  }, scroll);
   const clip = { x: Math.floor(box.x) - 8, y: Math.floor(box.y) - 8, width: Math.ceil(box.width) + 17, height: Math.ceil(box.height) + 17 };
   const shown = await png(page, { clip });
   await control.evaluate(undo);
   return blank.evaluate(
-    async ([a, b, box]) => {
+    async ([a, b, box, ring]) => {
       const { picture, apart } = globalThis;
       const [p, q] = [await picture(a), await picture(b)];
-      // From 6 px outside each edge to 3 px inside it.
+      // From 6 px outside each edge to 10 px inside it.
+      const depths = Array.from({ length: 17 }, (_, i) => i - 6);
       const side = (length, at) => {
         let shown = 0;
-        for (let k = 0; k < length; k++) if (Array.from({ length: 10 }, (_, d) => at(k, d - 6)).some(([x, y]) => apart(p.at(x, y), q.at(x, y)))) shown++;
+        for (let k = 0; k < length; k++) {
+          const [now, then] = [p, q].map((picture) => depths.map((d) => picture.at(...at(k, d))));
+          if (now.some((tone, i) => apart(tone, then[i]) && now.slice(0, i).some((t) => apart(t, tone)) && (!ring || now.slice(i + 1).some((t) => apart(t, tone))))) shown++;
+        }
         return shown / length;
       };
       const [right, bottom] = [box.x + box.width - 1, box.y + box.height - 1];
@@ -116,15 +121,15 @@ async function sidesShown(page, blank, control, undo) {
         side(Math.floor(box.height), (k, d) => [right - d, box.y + k]),
       );
     },
-    [shown, await png(page, { clip }), { ...box, x: box.x - clip.x, y: box.y - clip.y }],
+    [shown, await png(page, { clip }), { ...box, x: box.x - clip.x, y: box.y - clip.y }, ring],
   );
 }
 
-/** A ring drawn inside a side menu's entry, 32 px tall, has its round corners inside too: 26 px of each short side. */
-const WHOLE = 0.75;
+/** A ring drawn inside a side menu's entry, 32 px tall, has its round corners inside too: about 26 px of each short side. */
+const WHOLE = 0.7;
 
 /** The ring of the focused control. The focus is taken away to compare, and Tab goes on from there. */
-const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur());
+const ringShown = async (page, blank) => sidesShown(page, blank, await page.evaluateHandle(() => document.activeElement), (el) => el.blur(), { ring: true });
 
 /**
  * What is drawn along the middle of a mark or a bar, or along a chart's line: the share of it that stands out from the
@@ -337,10 +342,14 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
       ["the tooltip", panel.getByRole("button", { name: "Tooltip", exact: true }), panel.locator('[data-slot="tooltip-content"]')],
       ["the day's box", panel.getByRole("group", { name: /^TrendChart/ }), panel.locator('[data-slot="trend-chart"] div[aria-hidden="true"]')],
     ]) {
-      await opener.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      // A scroll closes a tooltip, and is announced at the next frame.
+      await opener.evaluate(async (el) => {
+        el.scrollIntoView({ block: "center" });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
       await opener.focus();
       await expect(box).toBeVisible();
-      const shown = await sidesShown(page, blank, box, (el) => (el.style.visibility = "hidden"));
+      const shown = await sidesShown(page, blank, box, (el) => (el.style.visibility = "hidden"), { scroll: false });
       if (shown < 0.6) wrong.push(`${name}, ${where}: ${shown.toFixed(2)} of its worst side`);
     }
   expect(wrong).toEqual([]);

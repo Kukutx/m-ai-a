@@ -80,9 +80,10 @@
     outline: var(--focus-width) solid Highlight;
     outline-offset: var(--focus-offset);
   }
-  /* Fills go too. A button that is not plain text has a border there, whatever its variant. */
+  /* Fills go too. A button that is not plain text has a border there, whatever its variant, in the colour the browser
+     gives it. */
   :is(button, a)[data-variant][data-size]:not([data-variant="ghost"], [data-variant="link"], [data-variant="quiet"], [data-slot="toggle-group-item"]) {
-    border: var(--control-border) solid ButtonText;
+    border-width: var(--control-border);
   }
   /* What is on, pressed, chosen or open is filled with the highlight colour, and what is not is empty: light against
      dark, so it reads without telling colours apart. A switch also has its knob on one side or the other, a ring when
@@ -113,8 +114,10 @@
       color: inherit;
     }
   }
+  /* Its ring runs inside the fill: at the edge it would only make the fill look smaller. */
   [data-sidebar][data-active="true"]:focus {
     outline-color: HighlightText;
+    outline-offset: calc(var(--focus-width) * -2);
   }
   /* A radio's dot is drawn in the brand's colour, which may be close to the contrast theme's ground. */
   [data-slot="radio-group-indicator"] svg {
@@ -147,7 +150,7 @@
     background-color: CanvasText;
   }
   /* A tooltip and the box of a chart's day lie over the page: an edge sets them off. The tooltip's arrow is a square on
-     its corner: the edge goes round the half that points out. */
+     its corner: only the half that points out shows, with its own edge. */
   [data-slot="tooltip-content"],
   [data-slot="trend-chart"] div[aria-hidden="true"] {
     border: 1px solid CanvasText;
@@ -155,8 +158,10 @@
   [data-slot="tooltip-content"] > span > svg {
     border: solid CanvasText;
     border-width: 0 1px 1px 0;
+    border-radius: 0;
     background: Canvas;
     fill: Canvas;
+    clip-path: polygon(100% 15%, 100% 100%, 15% 100%);
   }
 }
 /* Inside menus and lists that clip their overflow (a contrast theme outlines the side menu's entries too, and an item
