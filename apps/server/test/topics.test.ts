@@ -331,14 +331,15 @@ describe.skipIf(!DB)("topics (postgres)", () => {
         });
         return isOpen;
       };
-      const left = analyze(r.as(1), pausing(claimAndStart, true));
+      // Expected from the start: its failure may come before the answer to the other's commit.
+      const left = expect(analyze(r.as(1), pausing(claimAndStart, true))).rejects.toThrow("analysis failed");
       try {
         await waitsForLock("UPDATE topic_reports SET status = $1");
       } finally {
         commit();
         await next;
       }
-      await expect(left).rejects.toThrow("analysis failed");
+      await left;
       expect(await report(r.id)).toMatchObject({ status: "running", error: null });
       await analyze(r.as(2));
       expect(await report(r.id)).toMatchObject({ status: "completed", error: null });
