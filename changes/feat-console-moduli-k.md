@@ -21,6 +21,14 @@
   hairline once something is scrolled under it, and its close button sits on the title's line, where it covered long
   titles in the corner; a window keeps 16 px at each side of a 768 px screen, and the readiness list scrolls with its
   window instead of inside a box of its own.
+- **The new console (preview): windows on a phone, at large text and on a touch screen.** On a phone every window
+  with a form or a list takes the whole screen («Documenti», «Risposte» and «Prova la ricerca» too); a confirmation
+  and the upload stay cards in the middle. From 640 px up the buttons sit as far below a form as its groups sit from
+  each other. At 200 % text Knowledge fits a phone's screen: its header buttons wrap their words, its figures stand
+  one under the other and a hint breaks a long address, where the page and the windows over it were wider than the
+  screen and «Annulla» fell below it. A file field's own button looks like a button in every theme. A window without
+  fields opens on its first button, not on its close button. On a touch screen a row's icon keeps its larger area
+  clear of the button beside it, and tick boxes sit on their text's first line.
 
 ### Fixes
 
