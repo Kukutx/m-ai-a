@@ -180,6 +180,9 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-head-lines.open .ib-head-why{display:block;white-space:normal;overflow-wrap:anywhere}
 .ib-head-lines.open .ib-head-why>span{overflow:visible}
 .ib-head-all{font-size:.78125rem;white-space:nowrap}
+/* «Show all» keeps its room while it is not needed: showing it must not make the lines narrower, or the reason wraps, is
+   whole again, the button goes, and the head jumps back and forth on every frame. */
+.ib-head-lines:has(.ib-head-why)+.ib-head-all[hidden]{display:block!important;visibility:hidden}
 .ib-contact{font-size:.78125rem;margin-top:4px;padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 9%,var(--panel));overflow-wrap:anywhere}
 /* The buttons side by side beside the title as long as the title keeps 12em; narrower, they stack, down to the widest
    button; narrower still, they go under the title. The room left goes to the title only once the buttons and the name
@@ -465,3 +468,8 @@ main:has(>.page.ib-page)>.update-slot:empty{padding-bottom:0}
 .ib-presence-hint[hidden]{display:none}
 @media (max-width:900px){.ib-presence{flex:1 1 100%}.ib-presence-switch{min-height:44px}}
 .ib-presence-hint.error{color:var(--danger)}
+/* What «away» means, over the rows above while the switch is pointed at or has the focus: pressing it moves nothing. */
+.ib-presence{position:relative}
+.ib-presence-hint:not(.error){position:absolute;inset-inline:0;bottom:calc(100% + 4px);z-index:7;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--panel);color:var(--fg);box-shadow:var(--shadow-lg);visibility:hidden;pointer-events:none}
+.ib-presence-switch:is(:hover,:focus-within)+.ib-presence-hint:not(.error){visibility:visible}
+.ib-presence-switch input{border:0;padding:0}
