@@ -198,7 +198,7 @@ test("what a row opens reads as pairs: a label by its value, a long name and its
       h("td", { "data-label": "Name" }, h("strong", { text: "The portal of the online services, the payments and the appointments of every office of the town" }), h("div", { class: "small muted", "data-label": "Assistant", text: "Front office" })),
       h("td", { "data-label": "Channel" }, line("The messaging service that people of the town use most on their phones"), line(chip("ok", "on"))),
       h("td", { "data-label": "Scope" }, chip("", "Every setting of the organization, its people and its data")),
-      h("td", { "data-label": "Tools" }, line(h("code", { text: "look_up" }), chip("warn", "answers without asking the person who writes first")), line(h("code", { text: "book" }))),
+      h("td", { "data-label": "Tools" }, line(h("code", { text: "look_up" }), chip("warn", "answers without asking the person who writes first")), line(h("code", { text: "book" }), chip("ok", "new"))),
       h("td", { "data-label": "Status" }, h("button", { class: "link-btn", type: "button", text: "Show all" })),
       h("td", { class: "row" }, h("button", { class: "btn", type: "button", text: "Edit" })),
     )));
@@ -234,6 +234,7 @@ test("what a row opens reads as pairs: a label by its value, a long name and its
       above: label(tools).top - value(scope).bottom,
       below: value(tools).top - label(tools).bottom,
       items: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+      apart: second.lastChild.getBoundingClientRect().left - second.firstChild.getBoundingClientRect().right,
       scope: { lines: new Set(rects(scope).map((x) => Math.round(x.top))).size, ground: getComputedStyle(scope.firstElementChild).backgroundColor },
       mark: { tall: mark.getBoundingClientRect().height, corner: parseFloat(getComputedStyle(mark).borderTopLeftRadius) },
       edges: [scope, status].map((td) => Math.round(value(td).left - td.getBoundingClientRect().left)),
@@ -243,6 +244,7 @@ test("what a row opens reads as pairs: a label by its value, a long name and its
   expect(seen.hidden).toBe("none");
   expect(seen.above).toBeGreaterThan(seen.below + 6);
   expect(seen.items).toBeGreaterThanOrEqual(8);
+  expect(seen.apart).toBeGreaterThanOrEqual(4);
   expect(seen.scope).toEqual({ lines: 2, ground: "rgba(0, 0, 0, 0)" });
   expect(seen.mark.tall).toBeGreaterThan(seen.mark.corner * 3);
   expect(seen.edges).toEqual([0, 0]);

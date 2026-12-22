@@ -120,9 +120,10 @@ it("does not say again in what a row opens what its head says: the cell goes, or
       actions(button("Edit")),
     ),
     tr(td("Name", ui.h("strong", { text: "Two" })), td("Channel", line("Telegram"), line("@office")), td("Tools", "runs ", badge("warn", "without asking")), td("Status", badge("ok", "ready"), line("Checked today")), td("Steps", ui.fmtDate(PAST)), td("Last run", "never"), actions(button("Edit"))),
+    tr(td("Name", ui.h("strong", { text: "Telegram" })), td("Channel", line("Telegram")), td("Tools", line("book")), td("Status", badge("ok", "ready")), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
     tr(td("Name", ui.h("strong", { text: "Three" })), td("Channel", "—"), td("Tools", line("book")), td("Status", ui.h("div", { class: "bad" }, "It did not answer.", ui.h("details", {}, ui.h("summary", { text: "Technical details" }), "Error 502"))), td("Steps", "—"), td("Last run", "never"), actions(button("Edit"))),
   );
-  const [one, two, three] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  const [one, two, named, three] = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
   /** What a row opens, as a person reads it: without what is hidden once it is said in the head. */
   const opens = (row: HTMLTableRowElement) => {
     const copy = row.cloneNode(true) as HTMLTableRowElement;
@@ -135,6 +136,9 @@ it("does not say again in what a row opens what its head says: the cell goes, or
   expect(said(two!)).toBe(`Two ready without asking Telegram · ${ui.fmtDate(PAST).split(",")[0]}`);
   // So does one in a sentence.
   expect(opens(two!)).toEqual(["@office", "runs without asking", "Checked today", ui.fmtDate(PAST), "never", "Edit"]);
+  // A row called as its channel says it once.
+  expect(said(named!)).toBe("Telegram ready");
+  expect(opens(named!)).toEqual(["book", "never", "Edit"]);
   // What is wrong stays where its technical details are.
   expect(said(three!)).toBe("Three It did not answer.");
   expect(opens(three!)).toEqual(["book", "It did not answer.Technical detailsError 502", "never", "Edit"]);
