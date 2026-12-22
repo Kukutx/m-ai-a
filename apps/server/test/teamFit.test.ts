@@ -122,6 +122,8 @@ describe("what makes a group fit", () => {
       ["Vorrei parlare con l'ufficio personale", "e"],
     ] as const)
       expect(fit(named, said), said).toMatchObject({ team, by: "name", topic: null });
+    // Whatever is denied, also only that something works.
+    for (const said of ["Non riesco a parlare con l'ufficio tributi", "Non ho capito, vorrei parlare con l'ufficio tributi"]) expect(fit(named, said), said).toMatchObject({ ...ASKED, likely: ["t"] });
     for (const said of ["Tasse comunali: vorrei una persona", "Vorrei affittare un locale, con chi parlo?", "C'è un lampione rotto davanti alla scuola, vorrei un operatore", "Vorrei parlare con il personale", "Vorrei parlare dei tributi", "Vorrei parlare con la scuola media"])
       expect(fit(named, said), said).toMatchObject(ASKED);
     expect(fit(named, "Tasse comunali: vorrei una persona").likely).toEqual(["t"]);
@@ -207,12 +209,12 @@ describe("what makes a group fit", () => {
   });
 
   it("a topic that is itself a word of denial is read before the denials, which still deny", () => {
-    const two = [g("b", ["PAS", "nulla osta", "CILA"]), g("f", ["NIE", "NDA", "dopo scuola", "不用品"]), g("t", ["TARI"])];
+    const two = [g("b", ["PAS", "nulla osta", "CILA"]), g("f", ["NIE", "NDA", "dopo scuola", "不要品"]), g("t", ["TARI"])];
     for (const said of ["Vorrei parlare con qualcuno per la PAS", "Mi serve il nulla osta, vorrei un operatore", "NULLA-OSTA, UN OPERATORE PER FAVORE"]) expect(fit(two, said), said).toMatchObject({ team: "b", by: "topic" });
-    for (const said of ["Necesito el NIE, quiero hablar con una persona", "I need to sign an NDA, can I talk to someone?", "Vorrei iscrivere mio figlio al dopo scuola, un operatore", "不用品の回収について担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ team: "f", by: "topic" });
+    for (const said of ["Necesito el NIE, quiero hablar con una persona", "I need to sign an NDA, can I talk to someone?", "Vorrei iscrivere mio figlio al dopo scuola, un operatore", "不要品の回収について担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ team: "f", by: "topic" });
     // What rules them out, and the same word where it is only a word of the visitor's language.
     for (const said of ["Non è per la PAS, vorrei un operatore", "nn mi serve il nulla osta, un operatore", "Ce n'est PAS pour ça, je veux parler à quelqu'un", "je ne veux pas ça, une personne svp"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["b"] });
-    for (const said of ["Das war nie so, ich will einen Menschen sprechen", "不用品ではなく、担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["f"] });
+    for (const said of ["Das war nie so, ich will einen Menschen sprechen", "不要品ではなく、担当者と話したい"]) expect(fit(two, said), said).toMatchObject({ ...ASKED, likely: ["f"] });
     expect(fit(two, "Nulla per la TARI, vorrei un operatore")).toMatchObject({ ...ASKED, likely: ["t"] });
   });
 
