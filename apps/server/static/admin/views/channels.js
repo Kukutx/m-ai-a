@@ -673,7 +673,8 @@ export function settingRows(adapter, c, write) {
     const shown = settingField(label, input, savedMark ? [savedMark, ...[hint].flat()] : hint, needed, needed ? label : optionalText(f, label));
     if (f.onlyWith) only.push([shown, f.onlyWith]);
     // Needed by another setting's value: named as required or optional as that setting stands (see needs).
-    if (f.neededWith && shown.firstChild?.nodeType === Node.TEXT_NODE) depends.push([f, input, shown.firstChild, label]);
+    // (Its label's own text node, 3: no global Node where tests build the rows without a browser.)
+    if (f.neededWith && shown.firstChild?.nodeType === 3) depends.push([f, input, shown.firstChild, label]);
     return [shown, moved];
   };
   // A field used only with one choice of another (a header for one way of checking calls) shows only with it.

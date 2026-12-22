@@ -776,14 +776,17 @@ function reveal(el) {
   for (let d = el.closest?.("details"); d; d = d.parentElement?.closest("details")) d.open = true;
   el.focus();
   // The focus scrolls a control half in sight by the least, or not at all: its message in sight, then the control's top,
-  // from its name when they fit together (see shownPart).
-  const scroller = scrollerOf(el);
-  // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
-  const foot = el.closest("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
-  const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
-  const { name, said } = shownPart(el, (scroller ? scroller.clientHeight : innerHeight) - covered - 16);
-  said?.scrollIntoView({ block: "nearest" });
-  (name ?? el).scrollIntoView({ block: "nearest" });
+  // from its name when they fit together (see shownPart). Where nothing is laid out (tests without a browser), the focus
+  // is all.
+  if (typeof getComputedStyle === "function" && el.getBoundingClientRect) {
+    const scroller = scrollerOf(el);
+    // The view less a sticky bar at the form's foot (a page's save bar, a dialog's actions).
+    const foot = el.closest?.("form")?.querySelector(".save-bar, .form-actions, .sf-foot");
+    const covered = foot && getComputedStyle(foot).position === "sticky" && !foot.contains(el) ? foot.getBoundingClientRect().height : 0;
+    const { name, said } = shownPart(el, (scroller ? scroller.clientHeight : (globalThis.innerHeight ?? 0)) - covered - 16);
+    said?.scrollIntoView?.({ block: "nearest" });
+    (name ?? el).scrollIntoView?.({ block: "nearest" });
+  }
   // Once the caller has put the error notice in place (a footer grows with it): the control clear of the footer.
   nextFrame(() => clearOfFooter(el, ".sf-foot, .form-actions"));
 }
@@ -800,7 +803,7 @@ function shownPart(el, view) {
   const message = said?.getBoundingClientRect();
   const top = Math.min(own.top, message?.top ?? own.top);
   const bottom = Math.max(own.bottom, message?.bottom ?? own.bottom);
-  const label = el.closest(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest("fieldset.field")?.querySelector(":scope>legend") ?? null;
+  const label = el.closest?.(".fm-field")?.querySelector(".fm-label") ?? el.labels?.[0] ?? el.closest?.("fieldset.field")?.querySelector(":scope>legend") ?? null;
   const at = label?.getBoundingClientRect();
   const name = at?.height && bottom - Math.min(at.top, top) <= view ? label : null;
   return { name, said, top: name ? Math.min(at.top, top) : top };
