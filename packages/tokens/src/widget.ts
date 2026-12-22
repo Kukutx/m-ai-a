@@ -12,7 +12,7 @@ export const widgetLight: Readonly<Record<string, string>> = {
   // colour
   "--ga-accent": DEFAULT_ACCENT,
   "--ga-accent-text": "#fff",
-  "--ga-accent-link": "#1d4ed8",
+  "--ga-accent-link": "#0a797f",
   "--ga-accent-ui": "var(--ga-accent)",
   "--ga-focus": "var(--ga-accent-link)",
   "--ga-bg": "#ffffff",
