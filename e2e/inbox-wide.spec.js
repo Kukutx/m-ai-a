@@ -1094,6 +1094,86 @@ test("on a phone a channel conversation's refresh does not move the page after i
   }
 });
 
+test("«Prendi in carico» with the conversation read from its start: the greeting it writes comes before the page is drawn again, and the place read stays", async ({ page }) => {
+  const cid = await withMessages(await oneRequest(made.widgets[0], 249 * MIN, "Carta d'identità da prendere in carico, letta dall'inizio"), Array.from({ length: 14 }, (_, i) => (i % 2 ? A : Q)));
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signInAs(page, "owner", { lang: "it" });
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+    await shown.locator(".ib-thread").evaluate((t) => (t.scrollTop = 0));
+    await page.waitForTimeout(200);
+    // A slow connection: the page drawn again starts with this read, while the one on screen hears of the greeting at once.
+    await page.route("**/v1/admin/conversations/counts*", async (route) => {
+      await new Promise((r) => setTimeout(r, 5000));
+      await route.continue().catch(() => {});
+    });
+    await shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    const mine = page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`);
+    await expect(mine.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
+    expect(await mine.locator(".ib-thread").evaluate((t) => Math.round(t.scrollTop))).toBeLessThanOrEqual(1);
+  } finally {
+    await drop([cid]);
+  }
+});
+
+test("what is news with the conversation read from its start: a message of the person during one's own «Prendi in carico», and the reply one sends, on a slow connection too", async ({ page }) => {
+  test.setTimeout(120_000);
+  const ids = [];
+  const open = async (title) => {
+    const cid = await withMessages(await oneRequest(made.widgets[0], 248 * MIN, title), Array.from({ length: 14 }, (_, i) => (i % 2 ? A : Q)));
+    ids.push(cid);
+    await page.goto("about:blank");
+    const shown = await inboxAt(page, `#/inbox?tab=waiting&c=${cid}`);
+    await expect(shown.locator(".ib-thread .ib-msg")).toHaveCount(14);
+    await shown.locator(".ib-thread").evaluate((t) => (t.scrollTop = 0));
+    await page.waitForTimeout(200);
+    return { cid, shown, after: page.locator(`section.page:not(.pending):not([aria-busy])[data-route="#/inbox?tab=waiting&c=${cid}"]`) };
+  };
+  const later = (ms) => new Promise((go) => setTimeout(go, ms));
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signInAs(page, "owner", { lang: "it" });
+    // The person writes while the take-over is on its way: read together with its greeting.
+    const one = await open("Carta d'identità, scrive ancora durante la presa in carico");
+    await page.route("**/v1/admin/conversations/counts*", async (route) => (await later(4000), route.continue().catch(() => {})));
+    await page.route(`**/v1/admin/conversations/${one.cid}/assign`, async (route) => {
+      await withTestDatabase(async (sql) => {
+        const [c] = await sql`SELECT tenant_id FROM conversations WHERE id = ${one.cid}`;
+        await sql`INSERT INTO messages ${sql({ id: id("msg"), tenant_id: c.tenant_id, conversation_id: one.cid, role: "user", content: "Aggiungo che mio figlio torna sabato.", status: "complete", created_at: new Date() })}`;
+      });
+      await route.continue();
+    });
+    await one.shown.locator(".ib-head-top .ib-buttons").getByRole("button", { name: "Prendi in carico" }).click();
+    await expect(one.after.locator(".ib-head-top .ib-main")).toHaveText("Segna come risolta", { timeout: 15_000 });
+    await expect(one.after.locator(".ib-msg", { hasText: "torna sabato" })).toBeInViewport({ ratio: 1 });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    // A reply to a request nobody has taken: heard on the page on screen before the next one is drawn, or only by the next.
+    for (const slow of ["the page", "the messages"]) {
+      const { cid, shown, after } = await open(`Carta d'identità, risposta con ${slow === "the page" ? "la pagina" : "i messaggi"} in ritardo`);
+      let held = false;
+      if (slow === "the page") await page.route("**/v1/admin/conversations/counts*", async (route) => (await later(4000), route.continue().catch(() => {})));
+      await page.route(`**/v1/admin/conversations/${cid}/reply`, async (route) => {
+        if (slow === "the messages")
+          await page.route(`**/v1/admin/conversations/${cid}/messages*`, async (r) => {
+            if (!held) await ((held = true), later(4000));
+            await r.continue().catch(() => {});
+          });
+        await route.continue();
+      });
+      await shown.locator(".ib-input").fill("Basta la fototessera.");
+      await shown.locator(".ib-thread").evaluate((t) => (t.scrollTop = 0));
+      await page.waitForTimeout(100);
+      await shown.getByRole("button", { name: "Invia" }).click();
+      await expect(after.locator(".ib-head-top .ib-main"), slow).toHaveText("Segna come risolta", { timeout: 15_000 });
+      await expect(after.locator(".ib-msg", { hasText: "Basta la fototessera." }), slow).toBeInViewport({ ratio: 1 });
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await drop(ids);
+  }
+});
+
 test("typing while «Prendi in carico» takes a moment: the text, the cursor and the place read stay, nothing asks about leaving, and leaving the request still asks; on a phone at 20 px and on a laptop", async ({ page }) => {
   test.setTimeout(120_000);
   const ids = [];

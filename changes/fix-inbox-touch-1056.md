@@ -52,6 +52,9 @@
 - **The keyboard's focus stays on a view of the Inbox when the list updates.** It was lost every 8 seconds.
 - **A request opened by its address is in its place at once.** With a slow answer the Inbox stood 68 px lower, under
   «Loading…», and jumped up when the messages came.
+- **Taking over a request leaves the conversation where it was being read.** On a slow connection the greeting that a
+  take-over sends moved it to its end. A new message of the person, and the reply one sends, are still brought in sight,
+  the reply now also when it was sent from further up and the page was drawn again before it was read.
 - **No word of the column of views is broken in two** with larger text in the browser.
 - **On a touch screen the «?» of a help text answers on 44 × 44 px** (it was 42 × 34) and takes no tap from the field,
   button or link beside it: its circle looks as before. Between two fields with the text at 100 %, where they leave less
@@ -87,6 +90,8 @@
   telefono stanno in fondo allo schermo. Così il secondo clic cade sulla richiesta giusta.
 - **Una richiesta aperta da un collegamento o da un avviso è subito al suo posto**: prima, con la rete lenta, il riquadro
   compariva più in basso e poi saliva.
+- **Prendere in carico una richiesta non sposta più la conversazione che si sta leggendo**: con la rete lenta il saluto
+  automatico la portava in fondo. I nuovi messaggi della persona e la risposta inviata restano sempre in vista.
 - **Le risposte rapide si aprono in un solo passo e «Mostra tutto» resta sotto il puntatore.**
 - **L'interruttore Disponibile è disegnato al centro e premerlo non sposta più nulla.** Mostra sempre lo stato salvato:
   conta l'ultima pressione anche se la prima si sta ancora salvando, e se il salvataggio non riesce torna com'era.

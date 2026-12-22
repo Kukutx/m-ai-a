@@ -1615,6 +1615,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       slots.clear();
       let day = null;
       const out = [];
+      const had = new Set([...thread.querySelectorAll(".ib-msg")].map((el) => el.dataset.id));
       msgs.items.forEach((m, i) => {
         if (dayOf(m.createdAt) !== day) {
           day = dayOf(m.createdAt);
@@ -1646,8 +1647,13 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
       thread.replaceChildren(...out);
       eventsKey = null;
       // A new message: the newest in sight. The first drawing is placed once the page shows (the open rule), except a
-      // thread that scrolls by itself (a wider screen), placed at once as before.
-      if (first ? scroller() === thread : live()) toNewest();
+      // thread that scrolls by itself (a wider screen), placed at once as before. The greeting one's own take-over writes
+      // is not news (1.0.56): the place read stays, for the page that takes this one's place too (redraw).
+      const greeted = (ownActs || ownChange) && !wrote && msgs.items.every((m) => had.has(m.id) || (m.author && m.author.name === visitorName()));
+      if (first ? scroller() === thread : live()) {
+        if (greeted) toAnchor();
+        else toNewest();
+      }
       chanUntil = Date.now() + 15_000;
     }
     seen.mark(readPosition(state, msgs.items));
@@ -1703,6 +1709,16 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
     } finally {
       ownActs--;
     }
+  };
+  // A reply of one's own, from its sending until it is drawn: the newest in sight, wherever the conversation was read.
+  let wrote = false;
+  /** Sent, on a request drawn again with what it changed: the page that takes this one's place opens at the reply too. */
+  const redrawAtReply = () => {
+    toNewest();
+    anchor = { newest: true };
+    checkWaitingNow();
+    wantFocus("reply");
+    redraw();
   };
   const human = state?.mode === "human";
   /**
@@ -1998,6 +2014,7 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
             input.dispatchEvent(new Event("input", { bubbles: true }));
             draftNote.replaceChildren();
             const routeAtSend = pane.closest(".page")?.dataset.route;
+            wrote = true;
             try {
               try {
                 await api("POST", `/conversations/${id}/reply`, { content });
@@ -2006,21 +2023,17 @@ async function conversationPane(pane, id, conv, canReply, ctx) {
                 if (err.status !== 409) throw err;
                 if (!(await takeFromOther(err))) throw Object.assign(new Error(""), { declined: true });
                 await api("POST", `/conversations/${id}/reply`, { content });
-                checkWaitingNow();
-                wantFocus("reply");
-                return redraw();
+                return redrawAtReply();
               }
-              if (!human) {
-                checkWaitingNow();
-                wantFocus("reply");
-                return redraw();
-              }
+              if (!human) return redrawAtReply();
               // Sent: read with the other reads (an event's), and a read that fails does not give the sent text back.
               await refresh();
+              wrote = false;
               // Sent: the focus back in the reply box for the next one, unless the person moved it meanwhile.
               const active = document.activeElement;
               if (input.isConnected && (!active || active === document.body || form.contains(active))) input.focus({ preventScroll: true });
             } catch (err) {
+              wrote = false;
               // Give the text back to this conversation's composer, or the one that replaced it during a
               // refresh of the same route; if that conversation is no longer open, show it in the message.
               const composer = input.isConnected

@@ -379,10 +379,15 @@ for (const [width, height] of [...NARROW, [390, 844]]) {
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     await expect(button).toBeFocused();
-    // A double click: where the panel covers its button the second press lands on a view, and chooses none.
+    // A double click, at a hand's pace (the panel is placed by then): where the panel covers its button the second press
+    // lands on a view, and chooses none.
     const middle = [before.x + before.width / 3, before.y + before.height / 2];
-    await page.mouse.dblclick(...middle);
-    await page.waitForTimeout(300);
+    await page.mouse.move(...middle);
+    for (const clickCount of [1, 2]) {
+      await page.mouse.down({ clickCount });
+      await page.mouse.up({ clickCount });
+      await page.waitForTimeout(200);
+    }
     await expect(page).toHaveURL(/#\/inbox\?tab=waiting$/);
     if (height === 614) {
       await expect(panel).toBeVisible();
