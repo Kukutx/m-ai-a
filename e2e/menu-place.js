@@ -272,18 +272,20 @@ export async function expectHelpAtEnd(bar, { label }) {
 }
 
 /**
- * From page to page nothing moves in the menu and in the frame's band: the places and sizes of the first and last entry, of
- * Help, the account card and the logos, read at every frame from before each page is asked for until it is drawn.
+ * From page to page nothing moves in the menu and in the frame's band: the places and sizes of the menu, of each entry, of
+ * Help, the account card and the logos, read at every frame from before each page is asked for until it is drawn. The
+ * frame's footer, which comes after a page however long it is, is as wide and as tall under each.
  * `pages`: [name, open], where open() ends once the page is drawn whole.
  */
 export async function expectNothingMoves(page, where, pages, { label }) {
   const start = () =>
     page.evaluate((at) => {
       const places = () => {
-        const entries = [...document.querySelectorAll(at.entries)];
-        return [entries[0], entries.at(-1), ...document.querySelectorAll([at.help, at.card, ".cf-band", ".cf-band img"].join())]
-          .map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 4) / 4).join(); })
-          .join(" | ");
+        const place = (el) => {
+          const r = el.getBoundingClientRect();
+          return [r.left, el.matches(".cf-foot") ? "" : r.top, r.width, r.height].map((n) => n && Math.round(n * 4) / 4).join();
+        };
+        return [...document.querySelectorAll([at.side, at.entries, at.help, at.card, ".cf-band", ".cf-band img", ".cf-foot"].join())].map(place).join(" | ");
       };
       const watch = (window.menuWatch = { on: true, seen: new Set() });
       const run = () => {
@@ -294,6 +296,8 @@ export async function expectNothingMoves(page, where, pages, { label }) {
       run();
     }, where);
   const stop = () => page.evaluate(() => { window.menuWatch.on = false; return [...window.menuWatch.seen]; });
+  // The footer says the server's version once it has read it.
+  if (await page.locator(".cf-foot").count()) await expect(page.locator(".cf-version")).toBeVisible();
   // As painted: the window may have just changed its size.
   await page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
   await start();

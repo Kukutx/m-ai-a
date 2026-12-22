@@ -1374,7 +1374,7 @@ tbody tr td{transition:background-color .1s}
 }
 
 /* Touch screens (1.0.54): what a finger presses is at least 44 px tall, as the Inbox's controls already are (inbox.css);
-   with a mouse the console looks as before. The «?» keeps its small circle and gets a larger target around it, and the
+   with a mouse the console looks as before. The «?» keeps its small circle in a target of 44 × 44 px (1.0.56), and the
    bar above the page keeps its height with the taller menu button. */
 @media (pointer:coarse){
   .btn,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.sf-tab,.account>.who,label.check{min-height:44px}
@@ -1382,7 +1382,12 @@ tbody tr td{transition:background-color .1s}
   .row-menu-item{min-height:44px}
   input[type=checkbox],input[type=radio]{width:20px;height:20px}
   .hint-more{position:relative}
-  .hint-more::after{content:"";position:absolute;inset:-9px -13px}
+  .hint-more::after{content:"";position:absolute;inset:-14px}
+  /* Beside a field's name its target grows upwards, under a field downwards: the field keeps every tap on it. With small
+     text two fields leave less than 44 px between them, and the target ends where the field above does. */
+  .label-line>.hint-more::after{inset:max(-21px,8.5px - 1.625rem) -14px -7px}
+  .hint-line>.hint-more::after{inset:-7px -14px -21px}
+  .help-block>.hint-line>.hint-more::after{inset:-14px}
   .mobilebar{padding-block:2px}
 }
 

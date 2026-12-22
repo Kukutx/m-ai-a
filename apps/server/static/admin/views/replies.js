@@ -123,18 +123,25 @@ export function quickReplies(input, vars) {
     select(0);
     return shown.length;
   };
-  const show = (slash, query = slash ? (slashQuery() ?? "") : "") => {
+  // Shown once its list is drawn (1.0.56), at the height it keeps: the first time the replies are asked for before.
+  const show = async (slash, query = slash ? (slashQuery() ?? "") : "") => {
     open = true;
     fromSlash = slash;
-    picker.hidden = false;
-    search.hidden = slash;
     button.setAttribute("aria-expanded", "true");
     input.setAttribute("aria-controls", list.id);
+    const n = await draw(query);
+    // Closed meanwhile, or asked for the other way.
+    if (!open || fromSlash !== slash) return n;
+    search.hidden = slash;
+    // Within the conversation, whose edge would cut it in a low window.
+    const pane = picker.closest(".ib-pane");
+    if (pane) picker.style.setProperty("--qr-room", `${Math.max(160, Math.floor(picker.parentElement.getBoundingClientRect().top - Math.max(0, pane.getBoundingClientRect().top) - 2))}px`);
+    picker.hidden = false;
     if (!slash) {
       search.value = "";
       search.focus();
     }
-    return draw(query);
+    return n;
   };
   const hide = (focus = true) => {
     if (!open) return;
@@ -187,6 +194,8 @@ export function quickReplies(input, vars) {
     return true;
   };
   button.addEventListener("click", () => (open && !fromSlash ? hide() : show(false)));
+  // Asked for as the button is reached, so the list is there when it is pressed.
+  for (const on of ["pointerenter", "focus"]) button.addEventListener(on, () => void load().catch(() => {}));
   search.addEventListener("input", () => draw(search.value));
   search.addEventListener("keydown", keys);
   input.addEventListener("keydown", (e) => fromSlash && keys(e));

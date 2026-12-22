@@ -77,19 +77,20 @@ main{padding-top:calc(var(--main-pad-top) - var(--space-3))}
   .page:not(.ib-page)>.page-head{animation:page-head-line linear both;animation-timeline:scroll(root);animation-range:0 var(--space-6)}
   @keyframes page-head-line{to{box-shadow:0 1px 0 var(--border),0 10px 12px -12px color-mix(in srgb,var(--ink) 30%,transparent)}}
 }
-/* The Inbox does not scroll as a page: its height (inbox.css: the window less 44 px, 40 px up to 1100 px) counts main's
-   padding in pixels, the same at every text size. */
-main:has(>.page.ib-page){padding-top:var(--main-pad-top)}
+/* The Inbox does not scroll as a page: its height (inbox.css) counts main's padding in pixels (--ib-top), the same at every
+   text size. While it is drawn, hidden, the page before it keeps its own padding, and does not move. */
+main:has(>.page.ib-page:not(.pending)){padding-top:var(--main-pad-top)}
 @media (min-width:901px){
-  main:has(>.page.ib-page){--ib-top:28px;padding-top:var(--ib-top)}
+  main{--ib-top:28px}
+  main:has(>.page.ib-page:not(.pending)){padding-top:var(--ib-top)}
   /* It stays where it is while a menu taller than the window goes by with the page: its part of the page is as tall as the
      menu's column, and it is held in it at its own place. In the frame the footer, after the box, then moves it up. */
-  .layout>div:has(>main>.page.ib-page){display:flex;flex-direction:column}
-  .layout>div>main:has(>.page.ib-page){flex:1 0 auto}
+  .layout>div:has(>main>.page.ib-page:not(.pending)){display:flex;flex-direction:column}
+  .layout>div>main:has(>.page.ib-page:not(.pending)){flex:1 0 auto}
   .page.ib-page:not(.pending){position:sticky;top:calc(var(--ib-top) + var(--cf-top,0px) + var(--update-h,0px))}
 }
-@media (min-width:901px) and (max-width:1100px){main:has(>.page.ib-page){--ib-top:24px}}
-.ib-page>.page-head{position:static;padding:0;background:none}
+@media (min-width:901px) and (max-width:1100px){main{--ib-top:24px}}
+.ib-page>.page-head{position:static;z-index:auto;padding:0;background:none}
 /* What the keyboard reaches is scrolled clear of the header; on a phone or a tablet the bar at the top (admin.css) is
    the one that stays, and the page's title scrolls with the page. */
 @media (min-width:901px){html{scroll-padding-top:calc(var(--space-10) * 2)}}
@@ -295,17 +296,6 @@ dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
   .ib-head-top>.ib-actions{flex:1 0 100%;max-width:none;align-items:flex-start;margin-inline-start:8px}
   .ib-head-top .ib-buttons{justify-content:flex-start}
 }
-/* A phone: the views in one row that scrolls sideways, so the first request shows near the top; the alerts, the
-   unanswered setting and the quick replies after the list. */
-@media (max-width:900px){
-  .ib:not(.has-open){display:flex;flex-direction:column;gap:var(--space-2)}
-  .ib:not(.has-open)>.ib-rail{display:contents}
-  .ib-rail>.ib-views{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * var(--main-pad-x));padding:2px var(--main-pad-x)}
-  .ib-rail>.ib-views::-webkit-scrollbar{display:none}
-  .ib-rail>.ib-views>.ib-view{flex:none}
-  .ib:not(.has-open)>.ib-rail>.ib-rail-foot{order:1;display:flex;flex-wrap:wrap;gap:2px var(--space-2);padding-top:var(--space-1)}
-}
-
 /* ---------------------------------------------------------------- every screen */
 /* The bar at the top of a phone or a tablet is solid: the text scrolling under it does not show through. */
 @media (max-width:900px){.mobilebar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
