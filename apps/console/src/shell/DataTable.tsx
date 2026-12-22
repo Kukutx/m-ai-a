@@ -67,7 +67,7 @@ interface Least {
  * and in a `fill` table the room to add after each column (px), measured again when the box, the rows, the columns or the
  * fonts loaded change.
  */
-function useRoom(rows: readonly unknown[], columns: number, most: number, fill: boolean) {
+function useRoom(rows: readonly unknown[], keys: string, columns: number, most: number, fill: boolean) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const [fonts, setFonts] = React.useState(0);
@@ -79,13 +79,17 @@ function useRoom(rows: readonly unknown[], columns: number, most: number, fill: 
   const [tight, setTight] = React.useState(fill);
   // null: not measured yet, the table is drawn as wide as its content.
   const [spare, setSpare] = React.useState<number | null>(null);
-  const [measured, setMeasured] = React.useState({ width, fonts, rows, columns });
+  const [measured, setMeasured] = React.useState({ width, fonts, rows, keys, columns });
   if (measured.width !== width || measured.fonts !== fonts || measured.rows !== rows || measured.columns !== columns) {
-    setMeasured({ width, fonts, rows, columns });
-    setUnder(0);
+    setMeasured({ width, fonts, rows, keys, columns });
     setLeast(null);
-    setTight(fill);
     setSpare(null);
+    // The same rows read again (a sync under way): the columns under them stay there, so what is open or has the focus in
+    // one is not drawn anew.
+    if (measured.width !== width || measured.fonts !== fonts || measured.keys !== keys || measured.columns !== columns) {
+      setUnder(0);
+      setTight(fill);
+    }
   }
   // The box is as wide as its place on the page whatever it holds (container-type: inline-size), so what is decided here
   // never changes the width it is decided from.
@@ -146,7 +150,7 @@ export function DataTable<T>({
   const facts = rest.filter((c) => !c.corner);
   // The first to leave the table: what is not worth a glance, then the wide ones, each from the last.
   const leaving = [...facts].reverse().sort((a, b) => Number(Boolean(a.glance || a.wide)) - Number(Boolean(b.glance || b.wide)) || Number(Boolean(b.stack)) - Number(Boolean(a.stack)));
-  const { box, under, measured, name, spare } = useRoom(rows, columns.length, leaving.length, fill);
+  const { box, under, measured, name, spare } = useRoom(rows, rows.map(rowKey).join("\n"), columns.length, leaving.length, fill);
   if (!first) return null;
   const moved = new Set(leaving.slice(0, under));
   const beside = columns.filter((c) => !moved.has(c));

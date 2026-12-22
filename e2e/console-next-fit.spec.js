@@ -1,7 +1,8 @@
 // The new console's tables fit their columns as Linear's, GitHub's and Polaris' tables, and the classic console's `fit`
 // tables: a short column (a figure, a date, a badge) is as wide as its heading or its widest value, each on one line, and
 // the name column takes the rest, so a wide screen does not spread a few columns across it, and no table scrolls
-// sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations' and Settings' tables.
+// sideways at the narrowest width that shows it (shell/DataTable.tsx). Usage's, Conversations', Knowledge's, Insights'
+// topics' and Settings' tables.
 // A table of short names is as wide as its content, with the room after its card, so a name stays near its values on
 // a wide screen (Polaris' IndexTable, GitHub); one of long titles (Conversations) takes the whole width, its spare room
 // shared among its columns on a very wide screen. On a tablet it is a table too, the columns that do not fit in a line
@@ -52,8 +53,37 @@ async function withConversations(page, waiting = 2) {
   await page.route(/\/v1\/admin\/conversations\?/, (route) => route.fulfill({ json: { items, nextCursor: null } }));
 }
 
+/** Knowledge's sources in every state, answered in the browser: up to date, failed, a list to accept, read in part, never read. */
+async function withSources(page) {
+  const at = (days) => new Date(Date.UTC(2026, 10, 28, 9, 41) - days * 86_400_000).toISOString();
+  const source = (id, over) => ({ id: `src_fit_${id}`, name: "Opening hours", type: "website", description: null, url: "https://www.example.org/", access: ["public"], status: "succeeded", lastError: null, syncError: null, documentCount: 138, maxPages: 500, syncIntervalHours: 24, config: null, feed: null, shorterList: null, syncNotes: [], lastIngestedAt: at(id), revision: 1, createdAt: at(90), ...over });
+  const list = { id: "list_fit", items: 12, lastComplete: 61, held: true, toRemove: 49, titles: ["Resolution 1", "Resolution 2", "Resolution 3"], listedBy: "sitemap" };
+  const failed = { status: "failed", lastError: "fetch failed: getaddrinfo ENOTFOUND forms.example.org", syncError: { code: "site_unreachable", params: { url: "https://forms.example.org", reason: "not_found" } } };
+  const items = [
+    source(0, {}),
+    source(1, { name: "https://forms.example.org/registry/forms-and-documents/index.html", url: "https://forms.example.org/registry/forms-and-documents/index.html", ...failed }),
+    source(2, { name: "Resolutions", type: "sitemap", syncIntervalHours: 168, shorterList: list }),
+    source(3, { name: "Garden waste", syncNotes: [{ code: "page_limit", params: { limit: 500 } }], access: ["signed-in"] }),
+    source(4, { name: "Answers of the registry office", type: "answers", url: null, syncIntervalHours: null, documentCount: 12 }),
+    source(5, { name: "Events", type: "url", documentCount: 0, lastIngestedAt: null, ...failed }),
+  ];
+  await page.route(/\/v1\/admin\/sources(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: items }) : route.fallback()));
+}
+
+/** Insights' topics: a long name with its examples and an article, a short one with neither. */
+async function withTopics(page) {
+  const at = new Date(Date.UTC(2026, 10, 28, 9, 41)).toISOString();
+  const topic = (name, over) => ({ name, questions: 17, conversations: 15, unanswered: 3, downvoted: 2, handoffs: 1, problemRate: 0.4, examples: ["When are this month's events?", "Is the calendar up to date?"], relatedDocuments: [{ id: "doc_fit", title: "Calendar of events" }], suggestion: null, ...over });
+  const topics = [
+    topic("Events and demonstrations", { suggestion: { action: "create", title: "A guide to the events", outline: ["Where the calendar is", "What each event says", "How to filter by period"] } }),
+    topic("Opening hours", { problemRate: 0, unanswered: 0, downvoted: 0, handoffs: 0, examples: [], relatedDocuments: [] }),
+  ];
+  const report = { id: "rep_fit", assistantId: null, days: 30, from: at, to: at, status: "completed", trigger: "manual", method: "model", questionCount: 34, topics, summary: null, error: null, createdAt: at, completedAt: at };
+  await page.route("**/v1/admin/insights/topics", (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [report] } }) : route.fallback()));
+}
+
 // Columns of several parts (DataTable's `stack`) share the room with the name instead of fitting their values.
-const STACKED = ["Site", "Scope", "Problems", "Suggested article", "Models (in the order they take over)"];
+const STACKED = ["Site", "Status", "Scope", "Problems", "Suggested article", "Models (in the order they take over)"];
 
 /**
  * The columns after the first that are wider than their heading or their widest value, short columns whose heading
@@ -113,11 +143,13 @@ for (const [width, height, text] of [
     if (text !== 1)
       await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: Math.round(16 * text), fixed: Math.round(13 * text) } });
     await withConversations(page);
+    await withSources(page);
+    await withTopics(page);
     await signIn(page);
     let tables = 0;
     let under = 0;
     const out = [];
-    for (const id of ["usage", "conversations", "settings"]) {
+    for (const id of ["usage", "conversations", "knowledge", "insights", "settings"]) {
       await openFromMenu(page, id);
       const seen = await loose(page);
       tables += seen.tables;
@@ -126,20 +158,15 @@ for (const [width, height, text] of [
     }
     expect(out).toEqual([]);
     // The pages' lists are tables at each of these widths, never tall cards (Usage has none before the first answers).
-    expect(tables, "tables were measured").toBeGreaterThan(1);
+    expect(tables, "tables were measured").toBeGreaterThan(3);
     // On a tablet the conversations' columns do not all fit: those left out are in a line under each row.
     if (width === 768) expect(under, "lines under a row").toBeGreaterThan(0);
   });
 }
 
-test("390 px, text at 125 %: a conversation is three lines at most, with its site's whole name", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
-  // The longest title, with a mark beside it on a wider screen.
-  await withConversations(page, 1);
-  await signIn(page);
-  await openFromMenu(page, "conversations");
-  const rows = await page.getByRole("list", { name: /^(Conversations|Conversazioni)$/ }).locator(":scope > li").evaluateAll((items) =>
+/** The rows of a list on a phone: how many lines each takes, and what of it is cut (a title's button aside). */
+const closed = (page, name) =>
+  page.getByRole("list", { name }).locator(":scope > li").evaluateAll((items) =>
     items.map((li) => {
       const lines = [];
       const texts = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
@@ -158,10 +185,57 @@ test("390 px, text at 125 %: a conversation is three lines at most, with its sit
       return { lines: lines.length, cut: cut.map((el) => el.textContent) };
     }),
   );
+
+test("390 px, text at 125 %: a conversation is three lines at most, with its site's whole name", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  // The longest title, with a mark beside it on a wider screen.
+  await withConversations(page, 1);
+  await signIn(page);
+  await openFromMenu(page, "conversations");
+  const rows = await closed(page, /^(Conversations|Conversazioni)$/);
   expect(rows.length).toBe(6);
   expect(rows.filter((r) => r.lines > 3 || r.cut.length)).toEqual([]);
   // How many messages it has is said where it is opened.
   await expect(page.locator("main li").filter({ visible: true }).filter({ hasText: /Messages|Messaggi/ })).toHaveCount(0);
+});
+
+test("390 px, text at 125 %: a source and a topic say their name, state and one value; a tap opens the rest, each by its label", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await withSources(page);
+  await withTopics(page);
+  await page.addInitScript(() => localStorage.setItem("m-ai-a-console-lang", "en"));
+  await signIn(page);
+  await openFromMenu(page, "knowledge");
+  const sources = await closed(page, "Knowledge sources");
+  expect(sources.length).toBe(6);
+  // An address as a name takes the lines it needs; the others one, and their values one or two.
+  expect(sources.filter((r, i) => i !== 1 && r.lines > 3)).toEqual([]);
+  const row = (text) => page.getByRole("list", { name: "Knowledge sources" }).getByRole("listitem").filter({ hasText: text });
+  const failed = row("https://forms.example.org/registry");
+  await expect(failed.getByText("update failed")).toBeVisible();
+  // Beside a failure the date says what it is; a source never read has none.
+  expect((await failed.getByText("Last update:").boundingBox()).width).toBeGreaterThan(40);
+  await expect(row("Events").getByText("Last update:")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Knowledge sources" }).getByRole("button", { name: /^(Sync|Answers|Documents|More actions for .*)$/ })).toHaveCount(0);
+  await failed.locator("button[aria-expanded]").first().click();
+  for (const label of ["Status", "Documents", "Last update", "Frequency"]) await expect(failed.locator("dt").filter({ hasText: new RegExp(`^${label}$`) })).toBeVisible();
+  await expect(failed.getByText("The address does not exist", { exact: false })).toBeVisible();
+  // The state is said once, and what can be done is in the row.
+  await expect(failed.getByText("update failed")).toHaveCount(1);
+  await expect(failed.getByRole("button", { name: "Sync" })).toBeVisible();
+  await expect(failed.getByRole("button", { name: /^More actions for / })).toBeVisible();
+
+  await openFromMenu(page, "insights");
+  const topics = await closed(page, "Topics");
+  expect(topics.length).toBe(2);
+  expect(topics.filter((r) => r.lines > 3)).toEqual([]);
+  const topic = page.getByRole("list", { name: "Topics" }).getByRole("listitem").filter({ hasText: "Events and demonstrations" });
+  await topic.locator("button[aria-expanded]").first().click();
+  await expect(topic.locator("dt").filter({ hasText: /^Suggested article$/ })).toBeVisible();
+  await expect(topic.getByText("Where the calendar is")).toBeVisible();
+  expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 /**
