@@ -3276,5 +3276,9 @@
 "Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name.": "Chi risponde ai visitatori può rispondere per e-mail a chi ha lasciato un indirizzo, a nome dell'organizzazione.",
 "Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read.": "Solo se questo server invia e-mail. Le risposte arrivano all'e-mail dell'ufficio del gruppo o dell'assistente; se manca, l'e-mail dice che le risposte non vengono lette.",
 "Mascot": "Mascotte",
-"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "Mascotte: un personaggio come immagine del pulsante, il suo marchio nell'intestazione e accanto alle risposte, il personaggio sopra il saluto. Le immagini sono quelle qui sotto, altrimenti quelle fornite da questa installazione."
+"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "Mascotte: un personaggio come immagine del pulsante, il suo marchio nell'intestazione e accanto alle risposte, il personaggio sopra il saluto. Le immagini sono quelle qui sotto, altrimenti quelle fornite da questa installazione.",
+"The same text went to this address a few minutes ago; it is in the conversation.": "Lo stesso testo è già stato inviato a questo indirizzo pochi minuti fa; è nella conversazione.",
+"The mail server did not confirm the e-mail: it may have gone out. It is kept in the conversation; check before sending it again.": "Il server di posta non ha confermato l'e-mail: potrebbe essere partita. Resta nella conversazione; controlla prima di inviarla di nuovo.",
+"E-mail to {0}, not confirmed by the mail server": "E-mail a {0}, non confermata dal server di posta",
+"E-mail not confirmed by the mail server": "E-mail non confermata dal server di posta"
 }

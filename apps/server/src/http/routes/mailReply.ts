@@ -7,13 +7,16 @@
  * else the assistant's handoff e-mail); with none, never to MAIL_FROM (one address for every organization on the server):
  * the footer says answers are not read and to go back to the website, and the console says so before sending. Nothing
  * else of the visitor's goes into it. The reply is also kept in the conversation as the person's message, marked as sent
- * by e-mail and to which address (message_authors.via, via_address, 101); the request stays as it is.
+ * by e-mail and to which address (message_authors.via 101, via_address 105); the request stays as it is.
  *
- * One transaction holds the conversation's row from the checks to the send: the address the caller saw is compared with
- * the one stored (409 `contact_changed`), a colleague who took the request over meanwhile is seen (`already_handled`), two
- * tabs or a retry with the same key send one e-mail (the second gets the first's message), and the limits count only
- * e-mails the mail server took (counted in the transaction, which a refused send rolls back). The mail server's waits are
- * bounded (lib/mail.ts), and other writers of the conversation wait for them at most that long.
+ * No transaction is open while the mail server has the e-mail. A short one, under the conversation's row lock, compares the
+ * address the caller saw with the one stored (409 `contact_changed`), sees a colleague who took the request over
+ * (`already_handled`), returns the first e-mail's message for a repeat of the same key (a retry from the same dialog), refuses
+ * the same text to the same address by the same person within MAIL_REPLY_REPEAT_MINUTES (`already_sent`: another tab or
+ * dialog), counts the limits (every try counts) and keeps the reply as being sent (via_state 'sending'). Then the e-mail is
+ * sent (at most SEND_DEADLINE_MS, lib/mail.ts). Sent: the mark is cleared. Refused by the mail server: the reply is removed
+ * and the caller may try again. No answer (a timeout, a lost connection): it may have gone out, so the reply stays, marked
+ * uncertain (202), and the console says to check before sending again.
  *
  * Audited as `conversations.reply-email` with the length of the text and whether answers reach the office: the address is
  * the visitor's and the text is kept in the conversation, under its retention, not in the audit log.
@@ -26,6 +29,7 @@ import { getAssistant, getMessage, insertMessage, toMessage, type ConversationRo
 import { operatorName, storedConversationLanguage } from "../../runs/handoff.js";
 import { mailReplyMail } from "../../runs/mailReplyTexts.js";
 import { ApiError, conflictBecause, notFound } from "../../lib/errors.js";
+import { mailOutcome } from "../../lib/mail.js";
 import { metrics } from "../../lib/metrics.js";
 import { param, route } from "../define.js";
 import type { AppEnv, Services } from "../env.js";
@@ -33,6 +37,8 @@ import { handledBy } from "./inbox.js";
 
 /** E-mails per conversation an hour, per person an hour, and per organization a day (only those the mail server took). */
 export const MAIL_REPLY_LIMITS = { conversationPerHour: 10, personPerHour: 30, organisationPerDay: 200 };
+/** The same text to the same address by the same person within these minutes is not sent again (409 `already_sent`). */
+export const MAIL_REPLY_REPEAT_MINUTES = 10;
 
 type Row = ConversationRow & { organisation: string; mail_reply: boolean };
 type Tx = Sql | TransactionSql<{}>;
@@ -90,24 +96,27 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
         "public address (`replyTo` of the GET); with none, the footer says answers are not read. " +
         "The text is also kept in the conversation as a reply with `via: \"email\"` (201, the message), as conversation reads show it. The request is not taken over and stays as it is. " +
         "With `key` (one per reply being written), a repeat returns the first e-mail's message (200) and sends nothing. " +
+        `The same text to the same address by the same person within ${MAIL_REPLY_REPEAT_MINUTES} minutes is refused (409 \`already_sent\`, \`messageId\` in the details). ` +
+        "202 when the mail server did not confirm it (a timeout, a lost connection): it may have gone out, the message is kept with `viaUncertain`; check before sending again. " +
         "409: `mail_reply_off` (the organization does not reply by e-mail), `mail_not_configured` (this server sends no e-mail), `no_contact_email` (no address left), " +
         "`contact_changed` (the person left another address meanwhile: `to` in the details; nothing sent), `already_handled` (someone else is handling it). " +
-        `429 past ${MAIL_REPLY_LIMITS.conversationPerHour} e-mails per conversation an hour, ${MAIL_REPLY_LIMITS.personPerHour} per person an hour or ` +
-        `${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day (only e-mails the mail server took count). ` +
-        "503 `mail_failed` when the mail server did not take it: nothing is kept, try again.",
+        `429 past ${MAIL_REPLY_LIMITS.conversationPerHour} tries per conversation an hour, ${MAIL_REPLY_LIMITS.personPerHour} per person an hour or ` +
+        `${MAIL_REPLY_LIMITS.organisationPerDay} per organization a day (every try counts). ` +
+        "503 `mail_failed` when the mail server refused it: nothing is kept, try again.",
       auth: "admin", body: MailReplyRequest, response: { status: 201, schema: Message },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const sent = await sql.begin(async (tx) => {
+      // A short transaction: the checks under the conversation's row lock, the limits, and the reply kept as being sent.
+      const kept = await sql.begin(async (tx) => {
         const conv = await conversation(tx, c.get("tenantId"), param(c, "id"), true);
         if (body.key) {
-          // A repeat (a second tab, a retry): the first e-mail's message, nothing sent again.
-          const [first] = await tx<{ message_id: string; via_address: string | null }[]>`
-            SELECT message_id, via_address FROM message_authors
+          // A repeat (a retry from the same dialog): the first e-mail's message, nothing sent again.
+          const [first] = await tx<{ message_id: string; via_address: string | null; via_state: string | null }[]>`
+            SELECT message_id, via_address, via_state FROM message_authors
             WHERE conversation_id = ${conv.id} AND author_id = ${actor.id} AND request_key = ${body.key}`;
           const row = first && (await getMessage(tx, conv.tenant_id, first.message_id));
-          if (row) return { conv, row: { ...row, via: "email" as const }, to: first.via_address ?? "", replyTo: null, repeat: true };
+          if (row) return { repeat: true as const, conv, row, to: first.via_address ?? "", uncertain: first.via_state !== null };
         }
         const why = reasonOf(conv);
         if (why === "mail_reply_off") throw conflictBecause("this organization does not reply by e-mail: an owner or admin can turn it on in the settings", why);
@@ -119,7 +128,14 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
         if (conv.mode === "human" && !handledBy(conv, actor, name)) {
           throw conflictBecause(`${conv.assignee_name ?? "someone else"} is already handling this conversation`, "already_handled", { assignee: conv.assignee_name });
         }
-        // Counted with this transaction: an e-mail the mail server refused does not count.
+        // The same text to the same address by the same person a few minutes ago (another tab or dialog): not again.
+        const [same] = await tx<{ id: string }[]>`
+          SELECT m.id FROM message_authors a JOIN messages m ON m.id = a.message_id AND m.tenant_id = a.tenant_id
+          WHERE a.conversation_id = ${conv.id} AND a.author_id = ${actor.id} AND a.via = 'email' AND lower(a.via_address) = ${to.toLowerCase()}
+            AND m.content = ${body.content} AND m.created_at > now() - make_interval(mins => ${MAIL_REPLY_REPEAT_MINUTES})
+          LIMIT 1`;
+        if (same) throw conflictBecause("the same text went to this address a few minutes ago: it is in the conversation", "already_sent", { messageId: same.id });
+        // Every try counts, and the counters' rows are held only by this short transaction.
         await s.limiter.hit(`mail-reply:conversation:${conv.id}`, MAIL_REPLY_LIMITS.conversationPerHour, 3600, tx);
         await s.limiter.hit(`mail-reply:person:${actor.id}`, MAIL_REPLY_LIMITS.personPerHour, 3600, tx);
         await s.limiter.hit(`mail-reply:organisation:${conv.tenant_id}`, MAIL_REPLY_LIMITS.organisationPerDay, 86_400, tx);
@@ -127,22 +143,37 @@ export function mailReplyRoutes(app: Hono<AppEnv>, s: Services): void {
         const replyTo = await officeAddress(tx, conv);
         const mail = mailReplyMail({ organisation: conv.organisation, content: body.content, answered: replyTo !== null }, language);
         const m = await insertMessage(tx, { tenantId: conv.tenant_id, conversationId: conv.id, role: "assistant", content: body.content, status: "complete", authorName: name, authorId: actor.id });
-        // Marked as sent by e-mail and to which address (101), so the Inbox does not show it as a message the visitor read in the chat.
-        await tx`UPDATE message_authors SET via = 'email', via_address = ${to}, request_key = ${body.key ?? null} WHERE message_id = ${m.id}`;
+        // Marked as sent by e-mail and to which address, being sent (105), so the Inbox does not show it as a message the visitor read in the chat.
+        await tx`UPDATE message_authors SET via = 'email', via_address = ${to}, request_key = ${body.key ?? null}, via_state = 'sending' WHERE message_id = ${m.id}`;
         await tx`UPDATE conversations SET updated_at = now() WHERE id = ${conv.id}`;
-        try {
-          await s.mailer.send({ to, subject: mail.subject, text: mail.text, fromName: conv.organisation, ...(replyTo ? { replyTo } : {}) });
-        } catch (err) {
-          metrics.mailFailed.inc({ kind: "reply" });
-          s.log.warn({ kind: "reply", err: (err as Error).message?.slice(0, 300) }, "an e-mail could not be sent");
-          throw new ApiError(ErrorCode.Busy, "the mail server did not take the e-mail: try again in a few minutes", { reason: "mail_failed" }, undefined, 503);
-        }
-        return { conv, row: { ...m, via: "email" as const }, to, replyTo, repeat: false };
+        return { repeat: false as const, conv, row: m, to, replyTo, mail, uncertain: false };
       });
-      const message = toMessage(sent.row);
-      if (sent.repeat) return c.json({ ...message, viaAddress: sent.to }, 200);
-      c.set("auditChanges", { characters: body.content.length, replyTo: sent.replyTo !== null });
-      await s.bus.appendConversation(sent.conv.id, "message.created", { message });
-      return c.json({ ...message, viaAddress: sent.to }, 201);
+      if (kept.repeat) {
+        const message = toMessage({ ...kept.row, via: "email" });
+        return c.json({ ...message, viaAddress: kept.to, ...(kept.uncertain ? { viaUncertain: true as const } : {}) }, 200);
+      }
+      const { conv, row, to, replyTo, mail } = kept;
+      // Outside any transaction: a slow mail server holds no row and no connection of the pool.
+      let outcome: "sent" | "refused" | "uncertain" = "sent";
+      try {
+        await s.mailer.send({ to, subject: mail.subject, text: mail.text, fromName: conv.organisation, ...(replyTo ? { replyTo } : {}) });
+      } catch (err) {
+        outcome = mailOutcome(err);
+        metrics.mailFailed.inc({ kind: "reply" });
+        s.log.warn({ kind: "reply", outcome, err: (err as Error).message?.slice(0, 300) }, "an e-mail could not be sent");
+      }
+      if (outcome === "refused") {
+        await sql.begin(async (tx) => {
+          await tx`DELETE FROM message_authors WHERE message_id = ${row.id} AND tenant_id = ${conv.tenant_id}`;
+          await tx`DELETE FROM messages WHERE id = ${row.id} AND tenant_id = ${conv.tenant_id}`;
+        });
+        throw new ApiError(ErrorCode.Busy, "the mail server refused the e-mail: nothing was kept, try again in a few minutes", { reason: "mail_failed" }, undefined, 503);
+      }
+      await sql`UPDATE message_authors SET via_state = ${outcome === "sent" ? null : "uncertain"} WHERE message_id = ${row.id} AND tenant_id = ${conv.tenant_id}`;
+      const message = toMessage({ ...row, via: "email" });
+      c.set("auditChanges", { characters: body.content.length, replyTo: replyTo !== null, ...(outcome === "uncertain" ? { uncertain: true } : {}) });
+      await s.bus.appendConversation(conv.id, "message.created", { message });
+      if (outcome === "uncertain") return c.json({ ...message, viaAddress: to, viaUncertain: true as const }, 202);
+      return c.json({ ...message, viaAddress: to }, 201);
     });
 }

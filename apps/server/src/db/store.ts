@@ -394,6 +394,8 @@ export interface MessageRow {
   via?: "email" | null;
   /** With `via`: the address it went to (only the console shows it, to those who reply to visitors). */
   via_address?: string | null;
+  /** With `via`: 'sending' while the mail server has it, 'uncertain' when it did not confirm it (105); null once sent. */
+  via_state?: string | null;
   created_at: Date;
 }
 
@@ -1240,7 +1242,8 @@ export async function listMessages(
   // newest first for paging, returned oldest-first to the caller; the cursor is a message of this conversation
   const rows = await sql<MessageRow[]>`
     SELECT *, ${proposalMark(sql)}, (SELECT a.via FROM message_authors a WHERE a.message_id = messages.id) AS via,
-      (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address FROM messages
+      (SELECT a.via_address FROM message_authors a WHERE a.message_id = messages.id) AS via_address,
+      (SELECT a.via_state FROM message_authors a WHERE a.message_id = messages.id) AS via_state FROM messages
     WHERE tenant_id = ${tenantId} AND conversation_id = ${conversationId}
       ${before ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND tenant_id = ${tenantId} AND conversation_id = ${conversationId})` : sql``}
     ORDER BY created_at DESC, id DESC

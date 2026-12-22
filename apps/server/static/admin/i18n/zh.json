@@ -3276,5 +3276,9 @@
 "Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name.": "负责回复访客的人可以以组织名义，通过电子邮件回复留下地址的人。",
 "Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read.": "仅在此服务器可发送邮件时可用。对方的回复会发送到组或助手的办公室邮箱；如未设置，邮件会说明回复无人阅读。",
 "Mascot": "吉祥物",
-"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。"
+"Mascot: a character as the button's picture, its mark in the header and beside the answers, the character above the greeting. The pictures are those below, else the ones this installation provides.": "吉祥物：按钮上显示角色形象，标题栏和回答旁显示其标志，问候语上方显示角色。图片使用下方填写的，未填写时使用本安装提供的。",
+"The same text went to this address a few minutes ago; it is in the conversation.": "几分钟前已向此地址发送过相同的内容，它已在对话中。",
+"The mail server did not confirm the e-mail: it may have gone out. It is kept in the conversation; check before sending it again.": "邮件服务器没有确认这封邮件：它可能已经发出。它保留在对话中；再次发送前请先确认。",
+"E-mail to {0}, not confirmed by the mail server": "发往 {0} 的邮件，邮件服务器未确认",
+"E-mail not confirmed by the mail server": "邮件服务器未确认此邮件"
 }

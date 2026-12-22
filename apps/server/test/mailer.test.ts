@@ -5,7 +5,7 @@
  */
 import { createTransport } from "nodemailer";
 import { describe, expect, it } from "vitest";
-import { createMailer, type MailMessage } from "../src/lib/mail.js";
+import { createMailer, mailOutcome, SMTP_TIMEOUTS, type MailMessage } from "../src/lib/mail.js";
 
 const MAIL_FROM = "Assistant console <no-reply@example.com>";
 
@@ -56,5 +56,34 @@ describe("createMailer", () => {
     const mailer = createMailer({ SMTP_URL: undefined, MAIL_FROM: undefined } as never);
     expect(mailer.configured).toBe(false);
     await expect(mailer.send(base)).rejects.toThrow(/not set up/);
+  });
+
+  it("gives the SMTP transport its timeouts", () => {
+    const made: Record<string, unknown>[] = [];
+    createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM }, undefined, {
+      createTransport: (o) => {
+        made.push(o);
+        return { sendMail: async () => ({}) } as never;
+      },
+    });
+    expect(made).toEqual([{ url: "smtp://mail.example.com:25", ...SMTP_TIMEOUTS }]);
+    expect(SMTP_TIMEOUTS).toMatchObject({ connectionTimeout: expect.any(Number), greetingTimeout: expect.any(Number), socketTimeout: expect.any(Number) });
+  });
+
+  it("gives up on a send past the deadline, its outcome uncertain", async () => {
+    const never = { sendMail: () => new Promise(() => {}) };
+    const mailer = createMailer({ SMTP_URL: "smtp://mail.example.com:25", MAIL_FROM }, never as never, { deadlineMs: 50 });
+    const err = await mailer.send(base).then(() => null, (e: unknown) => e);
+    expect(err).toMatchObject({ code: "EDEADLINE" });
+    expect(mailOutcome(err)).toBe("uncertain");
+  });
+
+  it("tells a refusal from an uncertain outcome", () => {
+    expect(mailOutcome(Object.assign(new Error("550"), { responseCode: 550, code: "EENVELOPE" }))).toBe("refused");
+    expect(mailOutcome(Object.assign(new Error("451"), { responseCode: 451, code: "EMESSAGE" }))).toBe("refused");
+    expect(mailOutcome(Object.assign(new Error("refused"), { code: "ESOCKET", syscall: "connect" }))).toBe("refused");
+    expect(mailOutcome(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", timeoutType: "SOCKET_TIMEOUT" }))).toBe("uncertain");
+    expect(mailOutcome(Object.assign(new Error("closed"), { code: "ECONNECTION" }))).toBe("uncertain");
+    expect(mailOutcome(new Error("anything else"))).toBe("uncertain");
   });
 });

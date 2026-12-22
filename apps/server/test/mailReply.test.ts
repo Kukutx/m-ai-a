@@ -5,10 +5,12 @@
  * the office's address (the group's, else the assistant's), or a footer saying they are not read (never to MAIL_FROM);
  * refused with the organization's setting off, without mail on the server, without an address left, when the person left
  * another address meanwhile, to someone else's request, to a role that does not reply, to another organization, past the
- * limits of a conversation, a person and the organization (only e-mails the mail server took count); one e-mail for two
- * tabs or a retry with the same key; nothing kept when the mail server refuses. Needs TEST_DATABASE_URL for the API part (the schema is dropped and
- * recreated); skipped otherwise.
+ * limits of a conversation, a person and the organization (every try counts); one e-mail for a retry of the same dialog
+ * (same key), none for the same text again from another tab; nothing kept when the mail server refuses, kept and marked
+ * uncertain when it does not answer (never sent twice); a slow mail server holds back no other reply. Needs
+ * TEST_DATABASE_URL for the API part (the schema is dropped and recreated); skipped otherwise.
  */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { generateAdminKey } from "../src/auth/adminKey.js";
 import { createLoginCode, createUser, redeemLoginCode } from "../src/auth/console.js";
@@ -20,7 +22,7 @@ import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { MAIL_REPLY_LIMITS } from "../src/http/routes/mailReply.js";
 import { LANGUAGES } from "../src/i18n/languages/index.js";
-import { fromAddress } from "../src/lib/mail.js";
+import { fromAddress, type MailMessage } from "../src/lib/mail.js";
 import { newId } from "../src/lib/ids.js";
 import { createLogger } from "../src/lib/log.js";
 import { ModelRegistry } from "../src/models/registry.js";
@@ -58,6 +60,18 @@ describe("reply by e-mail: texts (no database)", () => {
         "Se non è stata lasciata alcuna richiesta, questa e-mail può essere ignorata.\n",
     );
     expect(mailReplyMail({ organisation: "Office", content: "Hi", answered: true }, "en").subject).toBe("Office: reply to your request");
+    // Italian impersonal: neither Lei nor tu.
+    const it = MAIL_REPLY_TEXTS.it;
+    const all = [it.subject("X"), it.footer("X"), it.notYours, it.noReplies].join(" ");
+    expect(all).not.toMatch(/\b(Sua|Suo|Lei|ha lasciato|può ignorare|torni|tua|tuo|hai|torna)\b/);
+  });
+
+  it("leaves migration 101 as first committed; what came later is in 105", () => {
+    const m101 = readFileSync(new URL("../migrations/101_reply_email_via.sql", import.meta.url), "utf8");
+    expect(m101).toContain("ADD COLUMN IF NOT EXISTS via text");
+    expect(m101).not.toMatch(/via_address|request_key|mail_reply/);
+    const m105 = readFileSync(new URL("../migrations/105_reply_email_state.sql", import.meta.url), "utf8");
+    for (const c of ["via_address", "request_key", "via_state", "mail_reply"]) expect(m105).toContain(c);
   });
 
   it("takes the address of MAIL_FROM for the organization's name", () => {
@@ -172,6 +186,20 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     }
   });
 
+  /** The mail server fails with `err` (after taking the message when `took`) while `run` runs. */
+  const failing = async (err: Error, took: boolean, run: () => Promise<void>) => {
+    const send = mail.send;
+    mail.send = async (m: MailMessage) => {
+      if (took) mail.sent.push(m);
+      throw err;
+    };
+    try {
+      await run();
+    } finally {
+      mail.send = send;
+    }
+  };
+
   beforeEach(async () => {
     mail.sent = [];
     mail.fail = false;
@@ -280,15 +308,16 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(mail.sent).toHaveLength(1);
   });
 
-  it("keeps and counts nothing when the mail server refuses, and stops past the limit of a conversation", async () => {
+  it("keeps nothing when the mail server refuses (the try counts), and stops past the limit of a conversation", async () => {
     const conv = await visitor();
-    mail.fail = true;
-    expect(JSON.stringify(await reply(conv, "Testo", 503))).toContain("mail_failed");
+    await failing(Object.assign(new Error("550 mailbox unavailable"), { responseCode: 550, code: "EENVELOPE" }), false, async () => {
+      expect(JSON.stringify(await reply(conv, "Testo", 503))).toContain("mail_failed");
+    });
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(0);
-    mail.fail = false;
-    for (let i = 0; i < MAIL_REPLY_LIMITS.conversationPerHour; i++) await reply(conv, `Testo ${i}`, 201);
+    expect(await sql`SELECT 1 FROM message_authors WHERE conversation_id = ${conv}`).toHaveLength(0);
+    for (let i = 1; i < MAIL_REPLY_LIMITS.conversationPerHour; i++) await reply(conv, `Testo ${i}`, 201);
     expect(JSON.stringify(await reply(conv, "Uno di troppo", 429))).toContain("rate_limited");
-    expect(mail.sent).toHaveLength(MAIL_REPLY_LIMITS.conversationPerHour);
+    expect(mail.sent).toHaveLength(MAIL_REPLY_LIMITS.conversationPerHour - 1);
     // Another conversation is not held back by this one.
     await reply(await visitor(), "Testo", 201);
   });
@@ -312,7 +341,7 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     }
   });
 
-  it("sends one e-mail for two tabs or a retry with the same key", async () => {
+  it("sends one e-mail for a retry of the same dialog (same key), also while the first is being sent", async () => {
     const conv = await visitor();
     mail.holding = true;
     const first = reply(conv, "Buongiorno.", 201, agentToken, { key: "dialog-key-0001" });
@@ -328,6 +357,48 @@ describe.skipIf(!DB)("reply by e-mail (postgres)", () => {
     expect(await sql`SELECT 1 FROM messages WHERE conversation_id = ${conv} AND role = 'assistant'`).toHaveLength(1);
     // Another reply (a new key) is another e-mail.
     await reply(conv, "Ancora.", 201, agentToken, { key: "dialog-key-0002" });
+    expect(mail.sent).toHaveLength(2);
+  });
+
+  it("holds back no other reply of the organization while the mail server is slow", async () => {
+    const [one, two] = [await visitor(), await visitor()];
+    mail.holding = true;
+    const first = reply(one, "Primo.", 201, agentToken, { key: "slow-key-0001" });
+    await new Promise((r) => setTimeout(r, 300));
+    mail.holding = false; // the first stays held; the next sends go through
+    const second = await Promise.race([reply(two, "Secondo.", 201, otherAgentToken), new Promise((r) => setTimeout(() => r("stalled"), 3000))]);
+    expect(second).not.toBe("stalled");
+    // The held one is kept as being sent: a reader sees it may not have gone out.
+    const thread = await admin("GET", `/conversations/${one}/messages`, undefined, 200);
+    expect(thread.items.find((m: { content: string }) => m.content === "Primo.")).toMatchObject({ via: "email", viaUncertain: true });
+    mail.release();
+    expect(await first).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL });
+    const after = await admin("GET", `/conversations/${one}/messages`, undefined, 200);
+    expect(after.items.find((m: { content: string }) => m.content === "Primo.").viaUncertain).toBeUndefined();
+    expect(mail.sent).toHaveLength(2);
+  });
+
+  it("keeps an e-mail the mail server did not confirm, marked, and never sends it twice", async () => {
+    const conv = await visitor();
+    await failing(Object.assign(new Error("Timeout"), { code: "ETIMEDOUT", command: "CONN" }), true, async () => {
+      const first = await reply(conv, "Il documento è pronto.", 202, agentToken, { key: "late-key-0001" });
+      expect(first).toMatchObject({ via: "email", viaAddress: VISITOR_MAIL, viaUncertain: true });
+      // A retry of the same dialog: the kept message, nothing sent.
+      const again = await reply(conv, "Il documento è pronto.", 200, agentToken, { key: "late-key-0001" });
+      expect(again).toMatchObject({ id: first.id, viaUncertain: true });
+    });
+    expect(mail.sent).toHaveLength(1);
+    const thread = await admin("GET", `/conversations/${conv}/messages`, undefined, 200, agentToken);
+    expect(thread.items.filter((m: { via?: string }) => m.via === "email")).toMatchObject([{ viaUncertain: true }]);
+  });
+
+  it("does not send the same text to the same address again from another tab", async () => {
+    const conv = await visitor();
+    const a = await reply(conv, "Buongiorno.", 201, agentToken, { key: "tab-a-key-0001" });
+    const b = await reply(conv, "Buongiorno.", 409, agentToken, { key: "tab-b-key-0001" });
+    expect(JSON.stringify(b)).toContain("already_sent");
+    expect(JSON.stringify(b)).toContain(a.id);
+    await reply(conv, "Buongiorno, ancora.", 201, agentToken, { key: "tab-b-key-0002" });
     expect(mail.sent).toHaveLength(2);
   });
 });

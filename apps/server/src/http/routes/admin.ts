@@ -1136,7 +1136,11 @@ export function adminRoutes(app: Hono<AppEnv>, s: Services, widgets: WidgetCache
       // The address a reply went to by e-mail, as the visitor's contact: only for those who reply to visitors.
       const contact = can(c.get("actor").role, "conversations:reply");
       return c.json({
-        items: items.map((r) => ({ ...toMessage(r), ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}) })),
+        items: items.map((r) => ({
+          ...toMessage(r),
+          ...(contact && r.via === "email" && r.via_address ? { viaAddress: r.via_address } : {}),
+          ...(r.via === "email" && r.via_state ? { viaUncertain: true as const } : {}),
+        })),
         nextCursor: hasMore ? (items[0]?.id ?? null) : null,
       });
     });

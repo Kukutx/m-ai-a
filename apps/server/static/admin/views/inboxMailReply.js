@@ -3,7 +3,8 @@
 // person's language, with a line saying it answers the request they left on the site, and is kept in the conversation.
 // A tool of the reply box (inbox.js), shown only when an address was left; off, it says why. The dialog says where the
 // person's answers go (or that they are not read), and that the address is not verified. In the thread, such a reply says
-// it went by e-mail and to whom (mailReplyMark), so the next person does not take it for one the visitor read in the chat.
+// it went by e-mail and to whom (mailReplyMark), so the next person does not take it for one the visitor read in the chat,
+// or that the mail server did not confirm it (it may have gone out: nothing sends it again).
 import { tx } from "../lib/i18n.js";
 import { announce, api, busySubmit, errorNotice, field, formActions, guardUnsaved, h, icon, modal, notice } from "../lib/ui.js";
 
@@ -13,6 +14,7 @@ const REASONS = () => ({
   mail_not_configured: tx("This server does not send e-mail. Ask whoever runs the server to set up e-mail; until then, call or write to the person yourself."),
   no_contact_email: tx("The person left no e-mail address."),
   mail_failed: tx("The mail server did not take the e-mail. Try again in a few minutes."),
+  already_sent: tx("The same text went to this address a few minutes ago; it is in the conversation."),
 });
 
 /**
@@ -115,7 +117,9 @@ function openDialog(path, shown, status, input) {
             input.dispatchEvent(new Event("input", { bubbles: true }));
           }
           dlg.close();
-          announce(tx("Sent by e-mail to {0}.", sent?.viaAddress ?? to));
+          // 202: the mail server did not confirm it; it may have gone out, so it is kept, marked, and not sent again.
+          if (sent?.viaUncertain) announce(tx("The mail server did not confirm the e-mail: it may have gone out. It is kept in the conversation; check before sending it again."));
+          else announce(tx("Sent by e-mail to {0}.", sent?.viaAddress ?? to));
         }),
     },
     // Where it goes, that the address is the person's own, where answers go: read together, so set close.
@@ -146,6 +150,11 @@ export const mailReplyMark = (m) =>
         "span",
         { class: "ib-msg-via", style: "display:inline-flex;align-items:center;gap:4px" },
         icon("mail"),
-        h("span", { dir: "auto", text: m.viaAddress ? tx("Sent by e-mail to {0}", m.viaAddress) : tx("Sent by e-mail") }),
+        h("span", {
+          dir: "auto",
+          text: m.viaUncertain
+            ? m.viaAddress ? tx("E-mail to {0}, not confirmed by the mail server", m.viaAddress) : tx("E-mail not confirmed by the mail server")
+            : m.viaAddress ? tx("Sent by e-mail to {0}", m.viaAddress) : tx("Sent by e-mail"),
+        }),
       )
     : null;

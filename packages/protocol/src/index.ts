@@ -537,6 +537,8 @@ export const Message = z.object({
   via: z.literal("email").optional(),
   /** With `via`, in the console for those who reply to visitors: the address it went to. */
   viaAddress: z.string().optional(),
+  /** With `via`, in the console: the mail server did not confirm it (or it is being sent), so it may not have gone out. */
+  viaUncertain: z.literal(true).optional(),
   /**
    * The run that writes (or wrote) this assistant answer (1.0.42; absent on replies by a person and on
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
