@@ -33,14 +33,14 @@ describe("insights", () => {
   it("names a topic without a name by its place, and says its problems with their counts", () => {
     expect(topicName(en, { name: "Opening hours" }, 0)).toBe("Opening hours");
     expect(topicName(it_, { name: "" }, 2)).toBe("Gruppo 3");
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 2, downvoted: 0, handoffs: 1 })).toBe("2 without an answer, 1 to a person");
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 0, handoffs: 0 })).toBe("");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 2, downvoted: 0, handoffs: 1 }).join(", ")).toBe("2 without an answer, 1 to a person");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 0, handoffs: 0 }).join(", ")).toBe("");
     // Each count in its language's number, singular or plural, and written as the language writes numbers.
-    expect(topicProblems(it_, "it", formats("it"), { unanswered: 1, downvoted: 1, handoffs: 1 })).toBe("1 senza risposta, 1 valutata negativamente, 1 passata a un operatore");
-    expect(topicProblems(it_, "it", formats("it"), { unanswered: 12345, downvoted: 2, handoffs: 12345 })).toBe(
+    expect(topicProblems(it_, "it", formats("it"), { unanswered: 1, downvoted: 1, handoffs: 1 }).join(", ")).toBe("1 senza risposta, 1 valutata negativamente, 1 passata a un operatore");
+    expect(topicProblems(it_, "it", formats("it"), { unanswered: 12345, downvoted: 2, handoffs: 12345 }).join(", ")).toBe(
       "12.345 senza risposta, 2 valutate negativamente, 12.345 passate a un operatore",
     );
-    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 12345, handoffs: 0 })).toBe("12,345 rated down");
+    expect(topicProblems(en, "en", formats("en"), { unanswered: 0, downvoted: 12345, handoffs: 0 }).join(", ")).toBe("12,345 rated down");
   });
 
   it("shows the analysis of the period chosen; without one, the newest of another, never one that has not completed", () => {

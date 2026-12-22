@@ -46,7 +46,7 @@ async function filled(page, { rated = 3 } = {}) {
       json: {
         ...body,
         quotesWithheld: undefined,
-        knowledgeGaps: list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })),
+        knowledgeGaps: [...list(7, (i) => ({ question: ask(i), count: 9 - i, lastAskedAt: now })), ...list(4, (i) => ({ question: ask(i + 2), count: 4 - i, lastAskedAt: now, answer: { sourceId: "s", answerId: `a${i}`, at: now } }))],
         topQuestions: list(8, (i) => ({ question: ask(i), count: 24 - 3 * i })),
         downvoted: list(rated, (i) => ({ conversationId: `c${i}`, messageId: `m${i}`, question: ask(i), answer: "La biblioteca è aperta dal lunedì al venerdì, dalle 9 alle 18.", comment: i ? null : "Non è quello che ho chiesto", createdAt: now })),
         tools: [{ name: "search_events", calls: 41, errors: 2 }, { name: "book_appointment", calls: 7, errors: 0 }],
@@ -149,6 +149,15 @@ for (const [name, use] of [
       }
       await expect(page.getByRole("button", { name: /^Filtri/ })).toBeHidden();
     });
+
+    test("a gap's question has most of its row, its buttons beside it only where there is room for both", async ({ page }) => {
+      await filled(page);
+      await openInsights(page);
+      const rows = card(page, "Lacune nei contenuti").getByRole("listitem");
+      const shares = await rows.evaluateAll((all) => all.map((row) => row.querySelector("p").parentElement.getBoundingClientRect().width / row.getBoundingClientRect().width));
+      expect(shares.length).toBeGreaterThan(0);
+      for (const s of shares) expect(s, JSON.stringify(shares)).toBeGreaterThan(0.8);
+    });
   });
 }
 
@@ -171,10 +180,42 @@ test.describe("Insights on a phone, the text at 125 %", () => {
     await site.selectOption({ index: 1 });
     await page.getByRole("button", { name: "Filtri (1)" }).click();
     // Folded, the site chosen is a chip that takes it off, and the button has the focus back.
-    await page.getByRole("button", { name: /^Rimuovi il filtro «Sito: / }).click();
+    const chip = page.getByRole("button", { name: /^Rimuovi il filtro «Sito: / });
+    const { x, width } = await chip.boundingBox();
+    expect(x + width, "a long name is cut inside the chip, its × in sight").toBeLessThanOrEqual(b.x + b.width + 0.5);
+    await chip.click();
     await expect(page.getByRole("button", { name: "Filtri", exact: true })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     expect(await frames(page)).toBe(1);
+  });
+
+  test("the figures inside their tiles, at one size; a question with its count beside it; a frequent one's action an icon on the bar's line", async ({ page }) => {
+    await filled(page);
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+    await openInsights(page);
+    const tiles = await page.locator("main .tile-grid [data-slot=card]").evaluateAll((all) =>
+      all.map((c) => {
+        const range = document.createRange();
+        range.selectNodeContents(c);
+        const rects = [...range.getClientRects(), ...[...c.querySelectorAll("button, svg")].map((x) => x.getBoundingClientRect())].filter((r) => r.width > 0);
+        return { name: c.querySelector("[data-slot=card-description]").textContent, over: Math.round(Math.max(...rects.map((r) => r.right)) - c.getBoundingClientRect().right), size: getComputedStyle(c.querySelector("[data-slot=card-title]")).fontSize };
+      }),
+    );
+    expect(tiles.length).toBe(6);
+    expect(tiles.filter((x) => x.over > -8), "words or icons on a tile's edge").toEqual([]);
+    expect([...new Set(tiles.map((x) => x.size))], JSON.stringify(tiles)).toHaveLength(1);
+
+    // How far a row's count is from the middle of what it stands beside.
+    const off = (title, by) => card(page, title).getByRole("listitem").evaluateAll((all, by) => all.map((row) => {
+      const [a, b] = ["[data-slot=badge]", by].map((s) => row.querySelector(s).getBoundingClientRect()).map((r) => r.top + r.height / 2);
+      return Math.round(Math.abs(a - b));
+    }), by);
+    for (const [title, by] of [["Lacune nei contenuti", "p:first-child"], ["Ricerche senza risultati (9 su 60 ricerche)", "p:first-child"], ["Domande più frequenti", "button"]]) {
+      const found = await off(title, by);
+      expect(found.length, title).toBeGreaterThan(0);
+      expect(Math.max(...found), `${title}: ${JSON.stringify(found)}`).toBeLessThanOrEqual(by === "button" ? 2 : 20);
+    }
+    await expect(card(page, "Domande più frequenti").getByRole("button", { name: /^Aggiungi alle domande suggerite: / }).first()).toHaveText("");
   });
 });
 
@@ -261,8 +302,10 @@ for (const [width, height] of [
     expect(await top()).toBe(before);
     expect(await broken()).toEqual([]);
     expect(await frames(page, 20)).toBe(1);
-    // A list shown whole keeps every card on its side.
+    // A list shown whole, or the answered gaps opened, keeps every card on its side.
     await card(page, "Lacune nei contenuti").getByRole("button", { name: "Mostra tutte (7)" }).click();
+    await card(page, "Lacune nei contenuti").getByRole("button", { name: "Risolte (4)" }).click();
+    await expect(card(page, "Lacune nei contenuti").getByRole("button", { name: /^Vedi la risposta/ })).toHaveCount(4);
     const after = await page.locator('main [data-slot="card"]:not([data-size="sm"])').evaluateAll((all) => all.map((c) => Math.round(c.getBoundingClientRect().x)));
     expect(after).toEqual(cards.map((c) => Math.round(c.x)));
     expect(await frames(page, 20)).toBe(1);

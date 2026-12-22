@@ -43,5 +43,9 @@
   empty radio button); an anonymous visitor is said to be so once; a title takes three lines on a phone; the count of
   the filtered list reads «2 conversazioni su 2»; a test case's phrases are «Frasi attese nella risposta (facoltativo)»;
   the warning on a visitor's words is the same in every window.
+- **The new console (preview): Insights and the filters on a phone and a tablet.** With large text a figure's name, its
+  «?» and its ring no longer run past the tile, and the figures of a row have one size; a question has the width of its
+  row, with its count beside it and its buttons under it; «Aggiungi alle domande suggerite» is an icon on a phone; a
+  filter with a long name is cut inside its chip, whose × stays in sight.
 
 ## Per i clienti

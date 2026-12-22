@@ -153,7 +153,7 @@ export function FilterBar({ lead, filters, loading, children }: { lead: React.Re
             ) : null}
           </Button>
           {!folded && on.length ? (
-            <ul aria-label={t("Filters on")} className="flex basis-full flex-wrap gap-2 @lg/filters:hidden">
+            <ul aria-label={t("Filters on")} className="flex min-w-0 basis-full flex-wrap gap-2 @lg/filters:hidden">
               {on.map((f) => {
                 const text = f.chip ? f.chip(chosen(f)) : chosen(f);
                 return (

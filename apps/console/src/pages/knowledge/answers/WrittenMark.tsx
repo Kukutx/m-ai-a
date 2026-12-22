@@ -28,9 +28,9 @@ export function WrittenMark({ children, className }: { children: React.ReactNode
 
 /**
  * «See the answer»: the answers of its source, opened on that one. Deleted meanwhile, or in that window, it says so in
- * place of the link. `question`: names the link among others alike. `size`: as the buttons beside it.
+ * place of the link. `question`: names the link among others alike. `className`: its text, as the mark beside it.
  */
-export function SeeAnswer({ written, question, size }: { written: AnswerWritten; question: string; size: "xs" | "sm" }) {
+export function SeeAnswer({ written, question, className = "text-sm" }: { written: AnswerWritten; question: string; className?: string }) {
   const { t, lang } = useI18n();
   const { can } = useSession();
   const key = useQueryKey();
@@ -51,11 +51,11 @@ export function SeeAnswer({ written, question, size }: { written: AnswerWritten;
   return (
     <>
       {gone ? (
-        <span ref={said} tabIndex={-1} role="status" className="text-sm text-muted-foreground">
+        <span ref={said} tabIndex={-1} role="status" className={cn("text-muted-foreground", className)}>
           {t("This answer was deleted meanwhile.")}
         </span>
       ) : (
-        <Button ref={link} type="button" variant="link" size={size} wrap className="max-w-full" aria-busy={find.isPending} aria-label={actionName(t("See the answer"), question)} onClick={() => find.isPending || find.mutate()}>
+        <Button ref={link} type="button" variant="link" size="inline" wrap className={cn("max-w-full", className)} aria-busy={find.isPending} aria-label={actionName(t("See the answer"), question)} onClick={() => find.isPending || find.mutate()}>
           {find.isPending ? <Spinner aria-hidden="true" /> : null}
           {t("See the answer")}
         </Button>

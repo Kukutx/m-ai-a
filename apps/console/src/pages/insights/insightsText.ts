@@ -22,14 +22,13 @@ export const problemTone = (rate: number): "attention" | "warning" | "success" =
 export const topicName = (t: I18n["t"], topic: Pick<QuestionTopic, "name">, i: number): string => topic.name || t("Group {0}", i + 1);
 
 /** What went wrong in a topic's questions, each kind with its count, in the language's singular or plural. */
-export function topicProblems(t: I18n["t"], lang: Lang, f: Formats, topic: Pick<QuestionTopic, "unanswered" | "downvoted" | "handoffs">): string {
+export function topicProblems(t: I18n["t"], lang: Lang, f: Formats, topic: Pick<QuestionTopic, "unanswered" | "downvoted" | "handoffs">): string[] {
   return [
     topic.unanswered && t("{0} without an answer", f.num(topic.unanswered)),
     topic.downvoted && (isOne(lang, topic.downvoted) ? t("1 rated down") : t("{0} rated down", f.num(topic.downvoted))),
     topic.handoffs && (isOne(lang, topic.handoffs) ? t("1 to a person") : t("{0} to a person", f.num(topic.handoffs))),
   ]
-    .filter(Boolean)
-    .join(", ");
+    .filter((part) => typeof part === "string");
 }
 
 const METHODS = { model: msg("by the AI model"), keywords: msg("by shared words") } as const;

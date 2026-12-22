@@ -21,7 +21,7 @@ import { NativeSelect, NativeSelectOption } from "@m-ai-a/ui/components/native-s
 import { Skeleton } from "@m-ai-a/ui/components/skeleton";
 import { cn } from "@m-ai-a/ui/lib/utils";
 import { useI18n } from "@m-ai-a/ui/i18n";
-import { Check, ChevronRight, FlaskConical, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, FlaskConical, type LucideIcon, MessageSquarePlus } from "lucide-react";
 import { formats, type Formats } from "../../format";
 import { withoutCitations } from "../../knowledge/answers";
 import { DEFAULT_PERIOD, PERIODS, cleanSearch, type PageSearch, type Period } from "../../period";
@@ -142,19 +142,32 @@ function Figure({ title, value, ring, detail, help }: { title: string; value: st
       <Card size="sm" className="h-full">
         <CardHeader>
           {/* As tall as the longest name of its row (TileGrid), so the values line up. The ring repeats the share: small,
-              at the top right by the name at every width (as the classic tiles' icons), one line tall, so the name's
-              next lines take the tile's whole width on a narrow tile. None at 0 or with nothing to share: an empty ring
-              reads as a radio button. */}
-          <CardDescription>
+              at the top right by the name (as the classic tiles' icons), one line tall, so the name's next lines take
+              the tile's whole width. None at 0 or with nothing to share: an empty ring reads as a radio button. In a
+              tile where a long word leaves no room beside it (a phone with large text) the ring goes by the value, and
+              the «?», after the name elsewhere, to the top right. */}
+          <CardDescription className="relative">
             {ring ? (
-              <span className="float-end ms-2 flex">
+              <span className="float-end ms-2 hidden @[9.5rem]/figure:flex">
                 <ProgressRing value={ring} className="size-5" />
               </span>
             ) : null}
-            <span className={help ? "pe-6.5" : undefined}>{title}</span>
-            {help ? <FieldHelp label={t("More about {0}", title)} aria-expanded={open} aria-controls={id} onClick={() => setOpen((was) => !was)} className="-ms-5" /> : null}
+            {help ? <span aria-hidden="true" className="float-end ms-2 size-5 @[9.5rem]/figure:hidden" /> : null}
+            <span className={help ? "@[9.5rem]/figure:pe-6.5" : undefined}>{title}</span>
+            {help ? (
+              <FieldHelp
+                label={t("More about {0}", title)}
+                aria-expanded={open}
+                aria-controls={id}
+                onClick={() => setOpen((was) => !was)}
+                className="absolute end-0 top-0 @[9.5rem]/figure:relative @[9.5rem]/figure:-ms-5"
+              />
+            ) : null}
           </CardDescription>
-          <CardTitle variant="figure">{value}</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle variant="figure">{value}</CardTitle>
+            {ring ? <ProgressRing value={ring} className="size-5 @[9.5rem]/figure:hidden" /> : null}
+          </div>
           {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
           {help ? (
             <p id={id} hidden={!open} className="text-sm text-muted-foreground">
@@ -272,7 +285,7 @@ function Times({ count, f }: { count: number; f: Formats }) {
  * A visitor's question: up to three lines, all of it on hover; when it was last asked under it. A long word (an address)
  * breaks anywhere, so it never sets the card's width.
  */
-function Asked({ text, at, className = "flex-1 basis-56" }: { text: string; at?: string; className?: string }) {
+function Asked({ text, at, className = "flex-1 basis-40" }: { text: string; at?: string; className?: string }) {
   const { lang } = useI18n();
   return (
     <div className={cn("flex min-w-0 flex-col gap-0.5", className)}>
@@ -283,6 +296,9 @@ function Asked({ text, at, className = "flex-1 basis-56" }: { text: string; at?:
     </div>
   );
 }
+
+/** What can be done with a question, under it until the list is wide enough to leave the question most of the row. */
+const UNDER = "basis-full @3xl/list:basis-auto";
 
 /**
  * The gaps a verified answer was saved for since they were last asked, folded under the open ones (as the classic
@@ -304,8 +320,10 @@ function Answered({ gaps, f }: { gaps: Insights["knowledgeGaps"]; f: Formats }) 
             <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
               <Asked text={maskedText(t, q.question)} />
               <Times count={q.count} f={f} />
-              <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
-              <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} size="sm" />
+              <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${UNDER}`}>
+                <WrittenMark>{t("Answer written on {0}", dateTime(lang, q.answer!.at))}</WrittenMark>
+                <SeeAnswer written={q.answer!} question={maskedText(t, q.question)} />
+              </div>
             </li>
           ))}
         </ul>
@@ -331,8 +349,9 @@ const TOUCH_LAST =
 
 /**
  * A row's action on a visitor's question: the button, named with its question; once done (the question added, its
- * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: the row's secondary
- * action, beside its main one: on a narrow screen (a phone) only the icon, with its words on hover and focus.
+ * answer saved), the same button (so the focus stays on it) says so and does nothing more. `icon`: an action beside
+ * something else of its row (the main one, the bar and the count): on a narrow screen (a phone) only the icon, with its
+ * words on hover and focus.
  */
 function AddButton({ label, done, question, onClick, className, icon: Icon }: { label: string; done: string | null; question: string; onClick: () => void; className?: string; icon?: LucideIcon }) {
   const narrow = useNarrow();
@@ -390,7 +409,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
   const row = "flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0";
   const said = (row: string) => done.get(row)?.words ?? null;
   const mark = (row: string, words: string, written?: AnswerWritten) => setDone((was) => new Map(was).set(row, { words, ...(written ? { written } : {}) }));
-  const see = (written: AnswerWritten | undefined, question: string) => (written ? <SeeAnswer written={written} question={question} size="sm" /> : null);
+  const see = (written: AnswerWritten | undefined, question: string) => (written ? <SeeAnswer written={written} question={question} /> : null);
   // A saved answer counts for its gap or reply once every assistant concerned reads it: then it is said as the server
   // will say it, else only that it is saved.
   const savedWords = (rated: boolean, written: AnswerWritten, inUse: boolean | null) =>
@@ -420,7 +439,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 <Times count={q.count} f={f} />
                 {/* One group, so the actions wrap together and a saved one does not move the question. */}
                 {corrects || config ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className={`flex flex-wrap items-center gap-2 ${UNDER}`}>
                     {/* Copies of a visitor's words: saved as such (fromVisitor), so the server masks them again. */}
                     {corrects ? (
                       <AddButton
@@ -496,7 +515,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
                 <Times count={q.count} f={f} />
                 {/* Shown to visitors only once a person adds it, masked, and rewrites it if needed. */}
                 {config ? (
-                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`)} question={text} onClick={() => setOpen({ kind: "suggestion", question: text })} />
+                  <AddButton label={t("Add to suggested questions")} done={said(`suggestion:${text}`)} question={text} icon={MessageSquarePlus} onClick={() => setOpen({ kind: "suggestion", question: text })} />
                 ) : null}
               </li>
             );
@@ -571,7 +590,15 @@ function Tools({ ins, f }: { ins: Insights; f: Formats }) {
     <ListCard title={t("Tools")} hint={t("The tools your assistants called to answer, with the calls that failed.")} empty={t("No tool calls in this period.")} rows={cn(BARS.names.list, BARS.names.two)}>
       {ins.tools.map((x) => (
         <li key={x.name} className={BARS.names.row}>
-          <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">{x.name}</code>
+          <code className="min-w-0 flex-1 basis-40 font-mono text-sm wrap-anywhere">
+            {/* A long name goes to a new line after one of its underscores. */}
+            {x.name.split(/(?<=_)/).map((part, i) => (
+              <React.Fragment key={i}>
+                {i ? <wbr /> : null}
+                {part}
+              </React.Fragment>
+            ))}
+          </code>
           <Bar share={barShare(x.calls, most)} className={BARS.names.bar} />
           <span className="text-sm tabular-nums @lg/list:text-right">{isOne(lang, x.calls) ? t("{0} call", f.num(x.calls)) : t("{0} calls", f.num(x.calls))}</span>
           <span className={cn("text-sm tabular-nums @lg/list:text-right", x.errors ? "text-destructive" : "text-muted-foreground")}>

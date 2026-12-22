@@ -200,7 +200,14 @@ function Report({ report: r, days }: { report: TopicReport; days: number }) {
                 cell: ({ topic }) => (
                   <div className={`flex flex-col items-start gap-1 ${SHARE.problems}`}>
                     <Badge variant={problemTone(topic.problemRate)}>{pct(topic.problemRate)}</Badge>
-                    {topicProblems(t, lang, f, topic) ? <p className="text-sm text-muted-foreground">{topicProblems(t, lang, f, topic)}</p> : null}
+                    {/* In a narrow column each kind starts its own line: a number never ends one, away from its word. */}
+                    <p className="text-sm text-muted-foreground empty:hidden">
+                      {topicProblems(t, lang, f, topic).map((part, i, all) => (
+                        <React.Fragment key={i}>
+                          <span className="inline-block">{i < all.length - 1 ? `${part},` : part}</span>{" "}
+                        </React.Fragment>
+                      ))}
+                    </p>
                   </div>
                 ),
               },

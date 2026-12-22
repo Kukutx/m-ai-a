@@ -194,7 +194,7 @@ function MessageItem({
           {t("Correct this answer")}
         </Button>
       ) : null}
-      {written ? <SeeAnswer key="see" written={written} question={question} size="xs" /> : null}
+      {written ? <SeeAnswer key="see" written={written} question={question} className="text-xs" /> : null}
     </>
   );
   return (
