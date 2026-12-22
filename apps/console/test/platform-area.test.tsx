@@ -4,7 +4,7 @@
 // set-up comes first and goes on to the customers; the card at the foot names the person and their platform role.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLATFORM_ROLE_PERMISSIONS, type PlatformRole } from "@m-ai-a/protocol";
 import { I18nProvider } from "@m-ai-a/ui/i18n";
@@ -26,7 +26,7 @@ vi.mock("../src/session/session", async (original) => ({
   useQueryKey: () => (...parts: unknown[]) => ["ten_platform", "operator:usr_op", ...parts],
 }));
 const { ApiError } = await import("../src/session/api");
-const { router } = await import("../src/router");
+const { router: app } = await import("../src/router");
 // The area's files load when an operator opens it; read once here, so no test waits for them.
 beforeAll(async () => {
   await Promise.all([import("../src/platform/PlatformLayout"), import("../src/platform/CustomersPage"), import("../src/platform/OperatorsPage")]);
@@ -65,8 +65,10 @@ afterEach(() => {
   signOut.mockClear();
 });
 
+/** The console's routes at `path`, in a router of its own. */
+let router: typeof app;
 async function open(path: string) {
-  router.update({ ...router.options, history: createMemoryHistory({ initialEntries: [path] }) });
+  router = createRouter({ ...app.options, history: createMemoryHistory({ initialEntries: [path] }) }) as typeof app;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     render(
