@@ -13,7 +13,7 @@
   another image. Servers already installed get the new script by running `install.sh` again.
 - **A backup that fails for a parameter in `DATABASE_URL` names it.** `ssl=true`, which only the server's own driver
   reads, stopped every backup with a message about versions; the last line of the log now says which parameter to
-  change (`sslmode=require` in its place).
+  change (`sslmode=…` in its place, `deploy/single-server/README.md`, "Moving later").
 - **Tests that failed now and then on a busy machine.** Two console tests met the Inbox count that the console reads on
   its own in the moment a session or an organization had just ended, and two channel tests revoked a bot's token before
   the answer already on its way had gone out.
