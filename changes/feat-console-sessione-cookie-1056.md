@@ -16,6 +16,7 @@
 
 ### Fixes
 
+- **Operators can change their own sign-in.** In the classic console, **My account** told the provider's staff that they were signed in with an admin key, their menu did not have it, and after a session that ended they were asked for a key. It was so since 1.0.55. They now change their password and second factor, make new recovery codes and end their other sessions there; **My account** of the provider's console opens that page, and says before the click that it may ask to sign in again. An admin key, which has no account, reads the same sentence as before.
 - **The new console stays signed in.** With `CONSOLE_PREVIEW=platform` or `true`, reloading the page, opening a new tab or following a link in a new one signed the person out. The new console now keeps the session in a cookie its page cannot read (`docs/access.md`, "The console session in the browser").
 
 ## Per i clienti

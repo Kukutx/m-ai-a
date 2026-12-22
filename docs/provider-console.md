@@ -23,9 +23,10 @@ opens only for an operator with two-step verification: one without it sets up th
 in, on the same page (the password again, the QR code, a code, the recovery codes), and goes on to **Customers**. An
 account without a password, or whose only second factor is a passkey, is told what to do instead. The card at the foot
 of the menu names the operator and their platform role; **My account** in its menu opens the page in the classic
-console, in a new tab. Anyone else who opens the address sees
-"Page not found": the server refuses every `/v1/platform/` call to a customer's session (403) whatever the page
-does. The section's code is downloaded only when an operator opens it.
+console, in a new tab: with `CONSOLE_PREVIEW=platform` the operator signs in there once more (the menu says it may ask),
+then changes their password, authenticator app, passkeys and recovery codes, or ends their other sessions. Anyone
+else who opens the address sees "Page not found": the server refuses every `/v1/platform/` call to a customer's
+session (403) whatever the page does. The section's code is downloaded only when an operator opens it.
 
 ## Pages and roles
 
