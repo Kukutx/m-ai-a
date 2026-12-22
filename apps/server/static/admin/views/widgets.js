@@ -3,8 +3,9 @@ import { currentBrand, shadeForWhite } from "../lib/brand.js";
 import { contrast } from "../lib/tokens.js";
 import { LANG, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
+import { address, api, busySubmit, confirmAction, copyButton, deleteItem, errorNotice, fmtDate, guardUnsaved, h, hashParam, headRow, lines, markField, MAX_TOKEN_BUDGET, modal, namesSelect, notice, opener, ownerNote, readItem, readOnly, rowMenu, safely, savedMeanwhile, showError, THEMES, helpLine, ask } from "../lib/ui.js";
 import { advanced, check as tick, field, narrow, note, row, unit } from "../lib/form.js";
+import { clock, toast } from "../lib/saving.js";
 import { noticeAfterResume, onlyIn, pausedExtras, pauseText, readinessBox, showReadinessIfOpen, sentences } from "../lib/readiness.js";
 import { route } from "../lib/nav.js";
 import { siteOrigin } from "../lib/addresses.js";
@@ -1114,6 +1115,29 @@ function widgetLook(f, t, assistantsList, mascot = null) {
   };
 }
 
+/**
+ * The texts of the question at the first close (1.0.55), in the widget's language, folded: most keep the built-in ones.
+ * Their versions in other languages are under the texts for visitors.
+ */
+function keepAskTexts(f) {
+  const fold = h(
+    "details",
+    { class: "fm-more" },
+    h("summary", {}, h("span", { text: tx("Texts of the question") })),
+    h(
+      "div",
+      { class: "fm-more-body" },
+      field(tx("Question"), f.keepAskQuestion, tx("{n} stands for the days kept.")),
+      field(tx("Line under the question"), f.keepAskText, tx("Keep the advice to choose Yes only on one's own device.")),
+      row(field(tx("Yes button"), f.keepAskYes), field(tx("No button"), f.keepAskNo)),
+      field(tx("Line when it replaces the conversation kept before"), f.keepAskReplaces),
+      h("span", { class: "hint", text: tx("Empty: the built-in texts, in the visitor's language. The line on the server's own keeping and the privacy notice's link always follow. Other languages: under Texts for visitors.") }),
+    ),
+  );
+  fold.addEventListener("invalid", () => (fold.open = true), true);
+  return fold;
+}
+
 /** What the hint of a version's field says when the main text is empty and visitors read a built-in one. */
 const BUILT_IN = () => tx("Main text: the built-in one, in the visitor's language.");
 
@@ -1141,6 +1165,10 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       });
     };
     const signedIn = () => f.access.value === "signed-in";
+    // The question at the first close (1.0.55): its texts matter only while visitors are asked.
+    const asks = () => f.storage.value === "session" && f.keep.checked && f.keepAsk.checked;
+    const askText = (key, label, max, area = false) =>
+      text(key, label, f[key], { max, area, builtIn: BUILT_IN(), counts: () => asks() && !!f[key].value.trim() });
     const fields = {
       launcherLabel: text("launcherLabel", tx("Button text"), f.launcherLabel, { max: 40 }),
       teaser: text("teaser", tx("Hint message"), f.teaser, { max: 140 }),
@@ -1153,6 +1181,11 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       privacyUrl: text("privacyUrl", tx("Privacy notice (optional)"), f.privacyUrl, { address: true }),
       signInUrl: text("signInUrl", tx("Sign-in page address"), f.signInUrl, { address: true }),
       signInMessage: text("signInMessage", tx("Message for visitors who are not signed in"), f.signInMessage, { max: 200, builtIn: BUILT_IN(), counts: () => signedIn() && !!f.signInMessage.value.trim() }),
+      keepAskQuestion: askText("keepAskQuestion", tx("Question"), 140),
+      keepAskText: askText("keepAskText", tx("Line under the question"), 300, true),
+      keepAskYes: askText("keepAskYes", tx("Yes button"), 40),
+      keepAskNo: askText("keepAskNo", tx("No button"), 40),
+      keepAskReplaces: askText("keepAskReplaces", tx("Line when it replaces the conversation kept before"), 140),
     };
     // Links: the version's list replaces the main one; empty, the main links are shown.
     const linkHint = h("span", {});
@@ -1169,6 +1202,15 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
       },
     };
     const signIn = row(fields.signInUrl.el, fields.signInMessage.el);
+    const keepAsk = h(
+      "fieldset",
+      { class: "fm-group" },
+      h("legend", { text: tx("Question at the first close") }),
+      fields.keepAskQuestion.el,
+      fields.keepAskText.el,
+      row(fields.keepAskYes.el, fields.keepAskNo.el),
+      fields.keepAskReplaces.el,
+    );
     return {
       el: [
         row(fields.launcherLabel.el, fields.teaser.el),
@@ -1179,6 +1221,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         fields.privacyUrl.el,
         linkList.el,
         signIn,
+        keepAsk,
       ],
       missing: () => Object.values(fields).filter((x) => x.missing()).length,
       onScreen: () => showsWidgetTexts(versionValue(s, fields)),
@@ -1186,6 +1229,7 @@ function widgetTexts(f, w, assistantsList, main, onSelect = null) {
         for (const x of Object.values(fields)) x.refresh(lang);
         // As in the main texts: the sign-in texts matter only for a widget for signed-in people.
         signIn.hidden = !signedIn();
+        keepAsk.hidden = !asks();
       },
       value: () => versionValue(s, fields),
     };
@@ -1226,7 +1270,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   const shared = settings ? (settings.dailyTokenBudget ?? settings.serverDefaults?.dailyTokenBudget ?? null) : undefined;
   const f = {
     name: h("input", { value: w?.name ?? "", required: true, maxlength: 100 }),
-    assistantId: h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name }))),
+    assistantId: namesSelect(h("select", {}, assistantsList.map((a) => h("option", { value: a.id, text: a.name })))),
     // Not marked optional: it may be saved empty, but the chat then shows nowhere (a warning under it says so).
     origins: h("textarea", { value: (w?.allowedOrigins ?? [location.origin]).join("\n"), rows: 3, "data-optional-unmarked": "empty: the chat shows on no site" }),
     access: choice([["everyone", tx("All visitors")], ["signed-in", tx("Only people signed in to the site")]], w?.access ?? "everyone"),
@@ -1334,12 +1378,31 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     storage: choice([["local", tx("In the browser")], ["session", tx("Only in the open tab")]], w?.features.storage ?? "local"),
     keep: h("input", { type: "checkbox", checked: w?.features.keep === true }),
     keepDays: h("input", { type: "number", min: 1, max: 30, step: 1, value: w?.features.keepDays ?? 7, required: true }),
+    keepAsk: h("input", { type: "checkbox", checked: w?.features.keepAsk === true }),
+    // Its texts (1.0.55); empty: the built-in ones, in the visitor's language (the placeholders).
+    keepAskQuestion: h("input", { value: t.keepAskQuestion ?? "", maxlength: 140, placeholder: tx("Keep this conversation on this device for {n} days?") }),
+    keepAskText: h("textarea", { value: t.keepAskText ?? "", maxlength: 300, rows: 2, placeholder: tx("Anyone using this browser can open it. Choose “Yes” only on your own device, not on a public computer.") }),
+    keepAskYes: h("input", { value: t.keepAskYes ?? "", maxlength: 40, placeholder: tx("Yes, keep it") }),
+    keepAskNo: h("input", { value: t.keepAskNo ?? "", maxlength: 40, placeholder: tx("No") }),
+    keepAskReplaces: h("input", { value: t.keepAskReplaces ?? "", maxlength: 140, placeholder: tx("It replaces the conversation kept here before.") }),
     voice: h("input", { type: "checkbox", checked: w ? w.features.voice : false }),
     attachments: h("input", { type: "checkbox", checked: w ? w.features.attachments : false }),
     attachmentsToPerson: h("input", { type: "checkbox", checked: w?.features.attachmentsToPerson === true }),
     helpCenter: h("input", { type: "checkbox", checked: w ? w.features.helpCenter : false }),
     contactForm: h("input", { type: "checkbox", checked: w ? w.features.contactForm === true : false }),
+    // Larger text and answers read aloud (1.0.55): until saved, they follow the style (on with Institutional).
+    largerText: h("input", { type: "checkbox", checked: w?.features.largerText ?? w?.theme.preset === "institutional" }),
+    readAloud: h("input", { type: "checkbox", checked: w?.features.readAloud ?? w?.theme.preset === "institutional" }),
   };
+  // Not saved yet and not changed here: they follow the style chosen in this window, and a save leaves them unsaved, so
+  // on the site they keep following the style it shows (its data-preset, else this one).
+  const aidChanged = { largerText: false, readAloud: false };
+  for (const k of ["largerText", "readAloud"]) {
+    if (w?.features[k] !== undefined) continue;
+    f[k].addEventListener("change", () => (aidChanged[k] = true));
+    f.preset.addEventListener("change", () => aidChanged[k] || (f[k].checked = f.preset.value === "institutional"));
+  }
+  const aidValue = (k) => (w?.features[k] !== undefined || aidChanged[k] ? f[k].checked : undefined);
   // An assistant the list lacks (chosen since it was read): offered by its id, so a save keeps it, not the first one.
   if (w && !assistantsList.some((a) => a.id === w.assistantId)) f.assistantId.append(h("option", { value: w.assistantId, text: w.assistantId }));
   f.assistantId.value = w?.assistantId ?? assistantsList[0]?.id;
@@ -1410,14 +1473,35 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
     ),
     narrow(keepDaysField),
   );
+  // The question at the first close (1.0.55): only with keeping on. With "Ask whether to continue" too, a visitor who
+  // closed without choosing is asked a second time at the next open: said under it, not refused.
+  const askTwice = note(tx("With \"Ask whether to continue\" under \"When the chat is opened again\", a visitor who closed without choosing is asked again at the next open."));
+  const askTexts = keepAskTexts(f);
+  const keepAskBox = h(
+    "div",
+    { style: "display:grid;gap:var(--space-4);min-width:0" },
+    tick(
+      f.keepAsk,
+      tx("Ask when the chat is closed"),
+      tx("After a question and its answer, the first close or New conversation asks whether to keep it on this device."),
+      tx("For visitors on their own devices. Yes keeps it for the days above; No deletes it from this device only, as Delete conversation does, and the server keeps it for the retention period in Settings. Never asked while a person is asked for or answers, nor to signed-in visitors. A tab or browser closed asks nothing. Each conversation is kept on its own, one at a time: History shows the one kept last, and each conversation comes from a visitor of its own in the inbox."),
+    ),
+    askTwice,
+    askTexts,
+  );
+  keepBox.append(keepAskBox);
   const syncKeep = () => {
     keepBox.hidden = f.storage.value !== "session";
-    keepDaysField.hidden = !f.keep.checked;
+    keepDaysField.hidden = keepAskBox.hidden = !f.keep.checked;
+    askTexts.hidden = !f.keepAsk.checked;
+    askTwice.hidden = !f.keepAsk.checked || f.resumeConversation.value !== "ask";
     // A hidden field never blocks saving.
     f.keepDays.disabled = keepBox.hidden || keepDaysField.hidden;
   };
   f.storage.addEventListener("change", syncKeep);
   f.keep.addEventListener("change", syncKeep);
+  f.keepAsk.addEventListener("change", syncKeep);
+  f.resumeConversation.addEventListener("change", syncKeep);
   syncKeep();
   // The privacy notice address is optional until visitors are asked to confirm they have read it.
   const privacyNotice = field(tx("Privacy notice (optional)"), f.privacyUrl, tx("Linked at the bottom of the chat as \"Privacy notice\"."));
@@ -1430,7 +1514,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
   syncPrivacyNotice();
   // Each control is named after its place in the API, so a refused value is marked where it is.
   const PATHS = { origins: "allowedOrigins", locale: "defaultLocale", budget: "dailyTokenBudget", accent: "theme.accentColor", storage: "features.storage" };
-  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "contactForm"];
+  const FEATURES = ["feedback", "sources", "history", "voice", "attachments", "attachmentsToPerson", "helpCenter", "keep", "keepDays", "keepAsk", "contactForm", "largerText", "readAloud"];
   const TOP = ["name", "assistantId", "access", "signInUrl", "signInMessage"];
   for (const [k, el] of Object.entries(f)) {
     if (el instanceof HTMLElement) el.name = PATHS[k] ?? (TOP.includes(k) ? k : FEATURES.includes(k) ? `features.${k}` : `theme.${k}`);
@@ -1549,6 +1633,11 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             privacyUrl: textOrNull(f.privacyUrl),
             privacyAck: f.privacyAck.value(),
             links: f.links.value(),
+            keepAskQuestion: textOrNull(f.keepAskQuestion),
+            keepAskText: textOrNull(f.keepAskText),
+            keepAskYes: textOrNull(f.keepAskYes),
+            keepAskNo: textOrNull(f.keepAskNo),
+            keepAskReplaces: textOrNull(f.keepAskReplaces),
           },
           defaultLocale: f.locale.value || null,
           texts: versionTexts(texts.bar.versions()),
@@ -1565,11 +1654,14 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
             keep: f.keep.checked,
             // Hidden: what was saved stays (a value typed there never blocks saving); empty: the default.
             keepDays: f.keepDays.disabled ? w?.features.keepDays : f.keepDays.value === "" ? undefined : Number(f.keepDays.value),
+            keepAsk: f.keepAsk.checked,
             voice: f.voice.checked,
             attachments: f.attachments.checked,
             attachmentsToPerson: f.attachmentsToPerson.checked,
             helpCenter: f.helpCenter.checked,
             contactForm: f.contactForm.checked,
+            largerText: aidValue("largerText"),
+            readAloud: aidValue("readAloud"),
           },
         };
         if (JSON.stringify(body.texts) === openedTexts) delete body.texts;
@@ -1583,6 +1675,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
           if (!r) return;
           dlg.close();
           done();
+          if (w) toast(tx("Widget “{0}” saved at {1}.", r.name ?? w.name, clock()));
           if (!w) {
             // Nothing signs with the new identity secret yet: closing without copying it asks nothing (Rotate secret
             // makes another), so the readiness check's buttons lead on at once. The focus goes to the next step.
@@ -1607,7 +1700,7 @@ function widgetForm(w, assistantsList, done, settings = null, section = null) {
       }),
     },
     cats.el,
-    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null),
+    sectionFoot(notes, msg, canWrite ? h("button", { class: "btn primary", type: "submit", text: w ? tx("Save") : tx("Create") }) : null, null, { create: !w }),
   );
   // Tab names, counts and the notes follow the form.
   const sync = () => {
@@ -1842,6 +1935,17 @@ function widgetSections(f, w, { look, texts, signIn, fontStackField, keepBox, te
           tick(f.history, tx("Conversation history")),
           tick(f.helpCenter, tx("Help center tabs"), tx("Home, Messages and Help tabs at the bottom of the chat."), tx("Help lists the knowledge as articles visitors can browse, search and read.")),
           narrow(field(tx("Start screen headings"), f.sections, tx("Headings over the suggested questions and over the links."))),
+        ),
+        group(
+          tx("Reading aids"),
+          tx("On to begin with for the Institutional style."),
+          tick(f.largerText, tx("Larger text (A+)"), tx("Visitors choose the text size in the chat's menu."), tx("Normal, large or extra large, kept on their device for their next visits.")),
+          tick(
+            f.readAloud,
+            tx("Read answers aloud"),
+            tx("A speaker button under each answer reads it with a voice of the visitor's device."),
+            tx("The text is not sent anywhere. Where the device has no voice for the chat's language, the button does not show."),
+          ),
         ),
         advanced(
           group(

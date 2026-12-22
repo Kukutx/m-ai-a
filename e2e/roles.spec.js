@@ -114,7 +114,8 @@ test("an admin is not offered the owner-only controls, and an owner is", async (
     await openPage(owner, "team");
     const ownerSso = owner.locator("form", { has: owner.locator('input[name="issuer"]') });
     await expect(ownerSso.locator('input[name="clientId"]')).not.toHaveAttribute("readonly", "");
-    await expect(ownerSso.getByRole("button", { name: "Save" })).toBeVisible();
+    // Its save button: «No changes» until something is changed (lib/saving.js).
+    await expect(ownerSso.locator('.save-bar button[type="submit"]')).toBeVisible();
     await expect(ownerSso.getByRole("button", { name: "Remove single sign-on" })).toBeVisible();
   } finally {
     await withTestDatabase((sql) => sql`DELETE FROM sso_configs`);

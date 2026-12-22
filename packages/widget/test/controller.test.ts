@@ -1,7 +1,7 @@
 // The conversation logic without a DOM (Node environment): a scripted client and a recording view.
 import type { Conversation, ConversationEvent, Message, PublicWidgetConfig, RunEvent } from "@m-ai-a/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatController, type ChatDeps, type ChatView } from "../src/chat/controller.js";
+import { ChatController, THINKING_SAID_MS, type ChatDeps, type ChatView } from "../src/chat/controller.js";
 import { EXPIRY_CHECK_MS, HANDOFF_NOTE_MAX_MS } from "../src/chat/human.js";
 import { ApiError, type Client } from "../src/client.js";
 import { STRINGS, type Strings } from "../src/i18n/index.js";
@@ -120,6 +120,7 @@ function setup(o: Setup = {}) {
     set: (k: string, v: string | null, w?: string) => void (v === null ? at(w).delete(k) : at(w).set(k, v)),
     sweep: vi.fn(),
     unkeep: vi.fn(),
+    gone: vi.fn(),
     newIdempotencyKey: () => "key_1",
     now: () => Date.now(),
     canStart: vi.fn(async () => true),
@@ -244,6 +245,17 @@ describe("asking", () => {
     const [, , context, key, tools, attachments] = s.client.createRun.mock.calls[0]!;
     expect(context).toEqual({ locale: navigator.language, timeZone: expect.any(String) });
     expect([key, tools, attachments]).toEqual(["key_1", undefined, []]);
+  });
+
+  it("a long answer: only its first sentence is read out with «Answer ready»; the whole text stays in the conversation (XC-21)", async () => {
+    const long = "The registry office is open Monday to Friday from 9 to 12. On Thursday it is also open from 15 to 17. Bring an identity document.";
+    const events = ANSWER.map((e) =>
+      e.type === "message.delta" ? ev("message.delta", { messageId: "msg_a", text: long }) : e.type === "message.completed" ? ev("message.completed", { message: msg({ id: "msg_a", role: "assistant", content: long }) }) : e,
+    );
+    const s = setup({ events });
+    await s.chat.send("When is the registry open?");
+    expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The registry office is open Monday to Friday from 9 to 12.`);
+    expect(s.chat.messages[1]!.content).toBe(long);
   });
 
   it("sends the host's context, and leaves the answer text out of the event when asked", async () => {
@@ -903,6 +915,68 @@ describe("after the answer, while the follow-up questions come", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("a page shown again from the back/forward cache loads the conversation stored for the site, as a reload would (E13)", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      pg.hide();
+      // Meanwhile the visitor went on in the same conversation on another page of the site.
+      const later = [msg({ id: "msg_u", role: "user", content: "Q1" }), msg({ id: "msg_a", role: "assistant", content: TEXT }), msg({ id: "msg_u2", role: "user", content: "Q2" }), msg({ id: "msg_b", role: "assistant", content: "Bring an identity document." })];
+      s.client.listMessages.mockResolvedValueOnce({ items: later, nextCursor: null });
+      pg.show();
+      await vi.waitFor(() => expect(s.chat.messages.map((m) => m.content)).toEqual(["Q1", TEXT, "Q2", "Bring an identity document."]));
+      expect(s.client.listMessages).toHaveBeenCalledExactlyOnceWith("conv_1");
+      // Another conversation started there: that one, the one this site now has.
+      pg.hide();
+      s.store.set("conversation", "conv_2");
+      pg.show();
+      await vi.waitFor(() => expect(s.client.listMessages).toHaveBeenLastCalledWith("conv_2"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again: the start screen stays; a conversation deleted or left for a new one on another page is gone, as after a reload", async () => {
+    const pg = page();
+    try {
+      const s = setup({ stored: "conv_1" });
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+      expect(s.view.cleared).not.toHaveBeenCalled();
+      await s.chat.send("Q1");
+      pg.hide();
+      s.store.delete("conversation"); // deleted on another page of the site
+      pg.show();
+      expect(s.chat.conversationId).toBeNull();
+      expect(s.chat.messages).toEqual([]);
+      expect(s.view.cleared).toHaveBeenCalledExactlyOnceWith(false);
+      expect(s.client.listMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shown again with the browser's storage blocked (nothing stored, ever): the conversation on screen stays", async () => {
+    const pg = page();
+    try {
+      const s = setup();
+      await s.chat.send("Q1");
+      s.store.clear(); // what a blocked storage reads
+      pg.hide();
+      pg.show();
+      await Promise.resolve();
+      expect(s.chat.conversationId).toBe("conv_1");
+      expect(s.chat.messages).toHaveLength(2);
+      expect(s.view.cleared).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("page tools and approvals", () => {
@@ -993,8 +1067,18 @@ describe("loading and leaving a conversation", () => {
     expect(s.store.has("conversation")).toBe(false);
     expect(s.view.cleared).toHaveBeenCalledWith(false);
     expect(s.view.refreshHistory).toHaveBeenCalledOnce();
-    // Kept on this device (1.0.49): forgotten there too.
-    expect(s.client.unkeep).toHaveBeenCalledWith("conv_old");
+    // Kept on this device (1.0.49), or the start screen's way back to it (1.0.55): forgotten there too.
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    // Opened by the visitor: said.
+    expect(s.view.banner).toHaveBeenCalledWith(T.conversationGone);
+  });
+
+  it("a conversation found gone while the chat restores it is not announced", async () => {
+    const s = setup({ stored: "conv_old" });
+    s.client.listMessages.mockRejectedValueOnce(new ApiError(404, "not_found", "gone"));
+    await s.chat.load("conv_old", () => true);
+    expect(s.client.gone).toHaveBeenCalledWith("conv_old");
+    expect(s.view.banner).not.toHaveBeenCalled();
   });
 
   it("restores the handoff state: still waiting for a person, followed", async () => {
@@ -1683,6 +1767,21 @@ describe("an answer still being written when the conversation loads (e.g. after 
       expect(s.chat.messages[1]).toMatchObject({ status: "complete", content: TEXT, phase: null, citations: CITATIONS });
       expect(s.view.announce).toHaveBeenCalledWith(`${T.answerReady}. The office is open Monday to Friday.`);
       expect(s.chat.running).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checked now and then until written: it takes the language it is written in (read aloud with its voice)", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, writing()], nextCursor: null });
+      await s.chat.load("conv_1");
+      expect(s.chat.messages[1]!.lang).toBeUndefined();
+      s.client.listMessages.mockResolvedValueOnce({ items: [question, { ...written, lang: "en" } as Message], nextCursor: null });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(s.chat.messages[1]).toMatchObject({ status: "complete", lang: "en" });
     } finally {
       vi.useRealTimers();
     }
@@ -2883,5 +2982,53 @@ describe("the limit on a wait for a person (1.0.47)", () => {
     expect(s.chat.messages.filter((m) => m.content === T.handoffCancelled)).toHaveLength(1);
     expect(busy(s)).toEqual([]);
     expect(s.client.getConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe("while the answer is prepared (1.0.55)", () => {
+  it("says once that it is being prepared when no words came after a moment", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ events: [ev("retrieval.completed", { sources: CITATIONS })], hold: true });
+      void s.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(THINKING_SAID_MS - 100);
+      expect(s.view.announce).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(s.view.announce.mock.calls).toEqual([[T.thinking]]);
+      // Once only: the answer's own announcement follows when it is complete.
+      await vi.advanceTimersByTimeAsync(10 * THINKING_SAID_MS);
+      expect(s.view.announce).toHaveBeenCalledOnce();
+      for (const e of ANSWER.slice(1)) s.stream.push(e);
+      s.stream.end();
+      await vi.waitFor(() => expect(s.chat.running).toBeNull());
+      expect(s.view.announce.mock.lastCall).toEqual([`${T.answerReady}. The office is open Monday to Friday.`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing when words came in time, a step waits for the visitor, or the answer ended", async () => {
+    vi.useFakeTimers();
+    try {
+      const words = setup({ events: [ev("message.started", { messageId: "msg_a" }), ev("message.delta", { messageId: "msg_a", text: "The" })], hold: true });
+      void words.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(words.view.announce).not.toHaveBeenCalled();
+      words.chat.disconnect();
+
+      const step = setup({ events: [ev("tool.input_required", { callId: "call_1", name: "book", title: "Book a visit", kind: "confirmation", input: {}, timeoutMs: 120_000 })], hold: true });
+      void step.chat.send("Q");
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(step.view.announce.mock.calls).toEqual([[`${T.approvalNeeded} Book a visit`]]);
+      step.chat.disconnect();
+
+      const done = setup();
+      await done.chat.send("Q");
+      done.view.announce.mockClear();
+      await vi.advanceTimersByTimeAsync(2 * THINKING_SAID_MS);
+      expect(done.view.announce).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

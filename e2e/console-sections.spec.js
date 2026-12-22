@@ -15,7 +15,7 @@ async function api(request, method, path, data) {
 
 test.describe.configure({ mode: "serial" });
 
-test("the widget editor: every setting is in a category, and a save without changes keeps the widget as it was", async ({ page, request }) => {
+test("the widget editor: every setting is in a category; nothing changed sends nothing, and a save of one change keeps the rest as it was", async ({ page, request }) => {
   const { widgetId } = seed();
   const before = await api(request, "GET", `/widgets/${widgetId}`);
   await signIn(page);
@@ -35,9 +35,22 @@ test("the widget editor: every setting is in a category, and a save without chan
   await page.keyboard.press("ArrowDown");
   await expect(category(dialog, "Appearance")).toBeFocused();
   await expect(dialog.locator('[name="theme.accentColor"]')).toBeVisible();
-  await dialog.getByRole("button", { name: "Save" }).click();
+  // Nothing changed: the button says so, and a press sends nothing (lib/saving.js).
+  const save = dialog.locator('.sf-foot button[type="submit"]');
+  await expect(save).toHaveText("No changes");
+  // Marked unavailable (aria-disabled), which Playwright will not click unless forced; a person can.
+  await save.click({ force: true });
+  await expect(page.locator(".toast-text")).toHaveText("No changes to save.");
+  await expect(dialog).toBeVisible();
+  // One change saved: every other setting is as it was.
+  await category(dialog, "General").click();
+  await dialog.getByRole("textbox", { name: /^Name\b/ }).fill(`${before.name} e2e`);
+  await expect(save).toHaveText("Save");
+  await save.click();
   await expect(dialog).toHaveCount(0);
   const after = await api(request, "GET", `/widgets/${widgetId}`);
+  await api(request, "PATCH", `/widgets/${widgetId}`, { name: before.name });
+  expect(after.name).toBe(`${before.name} e2e`);
   // An empty field is saved as null (cleared) and a feature not set yet as its default, as before the categories: the
   // same widget either way.
   const set = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
@@ -54,7 +67,7 @@ test("the widget editor saves a change in each category, and says what is not sa
     await openPage(page, "widgets");
     await page.locator(`tr[data-widget="${widgetId}"]`).getByRole("button", { name: "Edit" }).click();
     const dialog = page.getByRole("dialog", { name: `Edit ${before.name}` });
-    const unsaved = dialog.getByRole("status").filter({ hasText: "Changes not saved yet" });
+    const unsaved = dialog.getByRole("status").filter({ hasText: "Unsaved changes" });
     await expect(unsaved).toBeHidden();
 
     await category(dialog, "Appearance").click();

@@ -48,7 +48,20 @@ import {
 import { bindingOf, closeQuestion, recordQuestion, runCallId, takeAnswer, type CallBinding } from "./inputs.js";
 import type { RunEventBus, SendRunEvent } from "./events.js";
 import { listMcpServers, mcpRunTools } from "../mcp/servers.js";
-import { answerLanguage, handoffForeign, handoffMessage, languageOf, localizedDefault, messages, ownVersion, statedLanguage, visitorLanguage, type FailureCode, type Messages } from "../i18n/messages.js";
+import {
+  answerLanguage,
+  handoffForeign,
+  handoffMessage,
+  languageOf,
+  localizedDefault,
+  messages,
+  ownVersion,
+  statedLanguage,
+  textLanguage,
+  visitorLanguage,
+  type FailureCode,
+  type Messages,
+} from "../i18n/messages.js";
 import { helperTotals, newTimings, timedReranker, timeInto, withRunTimings, type RunTimings } from "./timings.js";
 import { maskSecrets } from "../lib/secrets.js";
 import { addUsageOfDeletedRun } from "../lib/usageLedger.js";
@@ -83,6 +96,8 @@ export interface RunJob {
    * declined at once instead of waiting for an answer that cannot come; the stored answer's tool list marks it `declined`.
    */
   textOnly?: boolean | undefined;
+  /** The asker's keys of the limits (ask.ts): a request for a person the assistant makes counts against them too. */
+  limits?: { subject: string; address: string } | undefined;
 }
 
 export interface ExecutorOptions {
@@ -100,6 +115,11 @@ export interface ExecutorOptions {
   officialReader?: OfficialPageReader;
   /** How long the visitor has to answer a question (confirm an action, run a page tool); unset = 2 minutes. */
   inputTimeoutMs?: number;
+  /**
+   * Counts a request for a person the assistant makes without asking first against the limits of the person button's
+   * (per visitor and per address, chat.ts): false once one is reached. Unset: not limited.
+   */
+  handoffAllowed?: (asker: { widgetId: string; subject: string; address: string }) => Promise<boolean>;
 }
 
 /** A place for one run, taken before the run is stored and released when it ends. */
@@ -173,6 +193,23 @@ const INPUT_POLL_MS = 400;
 /** For the model: an action or MCP tool changed by the organization during the run is not performed. */
 const CHANGED_MEANWHILE =
   "This action was changed by the organization during this conversation, so it was not performed. Tell the user, and ask how else you can help.";
+
+/**
+ * The language an answer is written in (Message.lang, 1.0.55): for a model's answer the question's own language when it
+ * shows one (the model is told to answer in it), else `language`, the server's; `language` for the server's own texts
+ * (no model asked, or the quoting mode's "nothing found", which cites nothing); none for quotes from the sources (`cited`),
+ * which stay in the sources' language.
+ */
+export function answerTextLanguage(
+  mode: "quotes" | "model" | null,
+  cited: boolean,
+  question: string,
+  language: string,
+  ...locales: (string | null | undefined)[]
+): string | null {
+  if (mode === "quotes") return cited ? null : language;
+  return mode === "model" ? (textLanguage(question, ...locales) ?? language) : language;
+}
 
 /** The run.failed text for a run whose executor was lost, in the run's language. */
 export function lostRunMessage(question: string | null, locale: string | null | undefined, defaultLocale: string | null | undefined): string {
@@ -605,14 +642,22 @@ export class RunExecutor {
         const card = messages(spoken.language).handoffCard;
         await send("handoff.proposed", { messageId: assistantMsg.id, question: card.question, line: card.line, yes: card.yes, no: card.no, lang: spoken.language });
       };
+      /** Whether this answer may make a new request for a person (the person button's limits), decided once. */
+      let allowed: Promise<boolean> | undefined;
+      const newRequestAllowed = () =>
+        (allowed ??= job.limits && this.opts.handoffAllowed ? this.opts.handoffAllowed({ widgetId: job.widgetId, ...job.limits }) : Promise.resolve(true));
       const onHandoff = async (reason: string): Promise<string> => {
         const asked = { tenantId: job.tenantId, conversationId: job.conversationId, assistant: a, reason: reason || null, trigger: "assistant" as const, subject: job.subject, context: job.context ?? null, language: spoken };
         // Asking first, nothing reaches the team before «Sì»: an open request on the locked conversation (the visitor
         // waits now, also when they pressed the person button while this answer was written) is only reminded. Without
         // one (none, or it ended meanwhile: cancelled, at the limit, closed) the visitor is offered a person instead.
-        const r = askFirst
-          ? await requestHandoff({ sql, models, log: this.log, bus: this.bus }, { ...asked, onlyOpen: true })
-          : await requestHandoff({ sql, models, log: this.log, bus: this.bus }, asked);
+        // Without asking first, an open request is reminded as when asking first; only a new one counts against the
+        // person button's limits, once per answer. Past them the visitor is offered a person instead, and their «Sì»
+        // meets the same limits.
+        const deps = { sql, models, log: this.log, bus: this.bus };
+        const r =
+          (await requestHandoff(deps, { ...asked, onlyOpen: true })) ??
+          (!askFirst && (await newRequestAllowed()) ? await requestHandoff(deps, asked) : null);
         if (!r) {
           await propose(reason || null);
           return proposalResult(answerIn);
@@ -720,7 +765,7 @@ export class RunExecutor {
       const turn =
         a.source_ids.length && !termHit
           ? await timeInto(timings, "retrievalMs", () =>
-              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log }),
+              turnPassages((q) => retrieveWith(searchModels.searchFor(a.model_alias), q), (q) => retrieveWith({ embeddings: null }, q), { query, question: visitor.question, history, log: this.log, forModel: models.hasLanguageModel(a.model_alias) }),
             )
           : null;
       const sources: SourcePassage[] = turn?.sources ?? [];
@@ -1078,13 +1123,14 @@ export class RunExecutor {
         otherMaterial: used.otherMaterial || !!files?.length || attached.length > 0 || !!memory?.length,
         courtesy: onlyCourtesy(visitor.question),
       });
-      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly });
-      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
-      answered = true;
-      const answer = toMessage(finished);
       // How answers are written now, for the client: null when no model was asked (refused before), also while only
       // quotes answer (e.g. the daily budget used up).
       const answerMode = !deploymentId ? null : job.extractiveOnly || builtin ? "quotes" : "model";
+      const lang = answerTextLanguage(answerMode, citations.length > 0, job.userMessage.content, language, job.context?.locale, job.locale);
+      const finished = await finishMessage(sql, job.tenantId, assistantMsg.id, text, citations, "complete", mode, offer.proposal && { ...offer.proposal, only: proposalOnly }, lang);
+      // From here the conversation takes new questions (see the run_active check); this run only adds suggestions.
+      answered = true;
+      const answer = toMessage(finished);
       await send("message.completed", { message: answer, answerMode });
 
       // Paused while the answer was written: it stays complete, and no model is asked for follow-up questions.
