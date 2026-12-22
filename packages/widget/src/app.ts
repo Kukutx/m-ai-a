@@ -221,7 +221,7 @@ class App {
 
   constructor(private readonly ctx: MountContext) {
     const o = ctx.options;
-    const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage));
+    const client = (this.client = new Client(o.apiBase, o.widgetId, this.asked(), o.storage, o.preset));
     this.langs = new StringsStore(`${HOME ?? `${o.apiBase}/widget/`}i18n/`);
     // The language the loader chose with the settings, its texts fetched meanwhile; else the page's, until the settings arrive.
     const [first, data] = ctx.strings ?? [chooseLanguage(o.locale, undefined, null, ships)];
