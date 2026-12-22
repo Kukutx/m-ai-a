@@ -386,6 +386,22 @@ describe.skipIf(!DB)("e-mail reminders (postgres)", () => {
     expect(t.mail.to(fine.email)).toHaveLength(1);
   });
 
+  it("stops a round only after three refusals in a row: one sent in between starts the count again", async () => {
+    // One site and one request each, oldest first, so the round goes: refused, sent, refused, refused, sent.
+    const sites = [siteA, siteB];
+    for (const name of ["Third site", "Fourth site", "Fifth site"]) sites.push((await t.admin("POST", "/widgets", { assistantId, name })).body.widget.id);
+    const people = [];
+    for (const [i, site] of sites.entries()) {
+      const u = await remindedPerson();
+      await t.sql`UPDATE console_users SET widget_scope = ${[site]} WHERE id = ${u.id}`;
+      await waiting(50 - i * 10, site);
+      people.push(u);
+    }
+    const server = refusing(new Set([people[0]!.email, people[2]!.email, people[3]!.email]));
+    expect(await roundWith(server.mailer)).toBe(2);
+    expect(t.mail.sent.map((m) => m.to)).toEqual([people[1]!.email, people[4]!.email]);
+  });
+
   it("holds a refused address back for longer after each refusal, at most an hour", async () => {
     const bad = await remindedPerson();
     const good = await remindedPerson();
