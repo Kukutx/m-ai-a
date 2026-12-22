@@ -52,7 +52,7 @@ export async function actions(main) {
                     "td",
                     { class: "row" },
                     // Icons on a small screen, words on a large one (rowAction); Delete keeps its word.
-                    rowAction(write ? "edit" : "document", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write ? rowAction("play", tx("Test"), { onclick: () => actionTest(x) }) : null,
                     write
                       ? h("button", {

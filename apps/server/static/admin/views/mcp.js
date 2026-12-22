@@ -96,7 +96,7 @@ export async function mcpServers(main) {
                     { class: "row" },
                     // Icons on a small screen, words on a large one (rowAction); Remove keeps its word.
                     rowAction("tools", tx("Tools"), { onclick: opener((e, signal) => mcpTools(x, signal), forms) }),
-                    rowAction(write ? "edit" : "document", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
+                    rowAction(write ? "edit" : "view", write ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     write
                       ? rowAction("refresh", tx("Refresh"), {
                           onclick: safely(async () => {

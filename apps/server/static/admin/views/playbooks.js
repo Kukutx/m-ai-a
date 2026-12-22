@@ -74,7 +74,7 @@ export async function playbooks(main) {
                     "td",
                     { class: "row" },
                     // An icon on a small screen, a word on a large one (rowAction); Delete keeps its word.
-                    rowAction(canWrite ? "edit" : "document", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
+                    rowAction(canWrite ? "edit" : "view", canWrite ? tx("Edit") : tx("View"), { onclick: edit(x) }),
                     canWrite
                       ? h("button", {
                           class: "btn danger",
