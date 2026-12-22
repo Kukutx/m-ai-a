@@ -80,8 +80,8 @@ Outside `lib/form.js`: `toast(text, { tone, action })` and `clock()` in `lib/sav
 In a list, `rowAction(icon, text, props)` in `lib/ui.js` draws one action of a row: its word from 1440 px of window (90rem),
 its icon below, named by its word on hover, on keyboard focus and to screen readers. The names of the icons are `ICONS`'
 in the same file. What deletes or revokes keeps its word (a `btn danger`, or an item of `rowMenu`), and every row of a
-list shows the same actions in the same places. More than one action in a `td.row` is one line at every width with a
-table (admin.css), the other columns wrapping first. A row outside a table marks the group of its actions `row-acts`: they
+list shows the same actions in the same places. Actions of `rowAction` in one `td.row` stay on one line in
+a card of 46rem or more (admin.css), the other columns wrapping first; in a narrower one they may wrap. A row outside a table marks the group of its actions `row-acts`: they
 look the same there. `cardColumns(main)` in `lib/columns.js` lays a page of cards out in
 two or three columns that end together on a wide screen; Settings uses it.
 
