@@ -346,13 +346,11 @@ describe.skipIf(!DB)("channel adapters (postgres, provider stand-ins)", () => {
         expect((await said(3)).slice(2)).toEqual([words.eraseKept]);
         // The No may have been typed after the press that arrives now.
         expect((await pressYes(mine()[1]!)).status).toBe(200);
-        expect((await said(4)).slice(2)).toEqual([words.eraseKept, words.eraseKept]);
+        expect((await said(4)).slice(2)).toEqual([words.eraseKept, `${words.eraseKept}\n\n${words.eraseConfirm}`]);
         expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(1);
         // Asked again, the Yes erases.
-        await update(text(chat, "cancella i miei dati"));
-        await said(5);
-        await pressYes(mine()[4]!);
-        expect((await said(6)).at(-1)).toBe(words.erased);
+        await pressYes(mine()[3]!);
+        expect((await said(5)).at(-1)).toBe(words.erased);
         expect(await sql`SELECT 1 FROM channel_threads WHERE widget_id = ${widgetId} AND address = ${String(chat)}`).toHaveLength(0);
       } finally {
         await settings(false);
