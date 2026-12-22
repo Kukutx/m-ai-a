@@ -1083,27 +1083,53 @@ describe.skipIf(!DB)("tool outcomes in a run (postgres)", () => {
       }
     });
 
-    it("runs a page tool again that was done: its result is on the page only. One whose outcome is unknown, once the visitor allows it", async () => {
+    describe("a page tool", () => {
       const clientTools = [{ name: "open_form", description: "Opens the form", parameters: { type: "object", properties: { orderId: { type: "string" } } } }];
-      const page = async (v: { token: string }, runId: string, nth: number, output: string, isError = false) => {
-        const asked = await waitEvent(runId, "tool.input_required", nth);
+      /** The page's answer to the run's only question, which is never the card. */
+      const page = async (v: { token: string }, runId: string, output: string, isError = false) => {
+        const asked = await waitEvent(runId, "tool.input_required");
         expect(asked).toMatchObject({ kind: "client", name: "open_form" });
         await json(req("POST", `/v1/runs/${runId}/tool-results`, { token: v.token, body: { callId: asked.callId, output, isError } }), 204);
       };
-      const v = await visitor();
-      model.end = "down";
-      const first = await ask(v, "one form", { clientTools });
-      await page(v, first, 0, "opened");
-      await waitEvent(first, "run.failed");
-      const again = await ask(v, "one form", { clientTools });
-      await page(v, again, 0, "timed out", true);
-      expect(await completed(again)).toContain("Outcome unknown");
-      const allowed = await ask(v, "one form", { clientTools });
-      expect(await decide(v, allowed, true)).toMatchObject({ name: "open_form", note: MAYBE });
-      await page(v, allowed, 1, "opened");
-      expect(await completed(allowed)).toBe("Done: opened");
-      expect(await steps(allowed)).toEqual([{ name: "open_form", isError: false }, { name: "open_form", isError: false }]);
-      expect(await journal(allowed)).toEqual([{ name: "open_form", isError: false, outcome: "done" }]);
+      /** What the widget answers for a page that was left while its tool ran. */
+      const LEFT = "The page that asked for this tool was closed or reloaded: whether the tool ran is unknown.";
+
+      it("that was done runs again on the same question: its result is on the page only", async () => {
+        const v = await visitor();
+        model.end = "down";
+        const first = await ask(v, "one form", { clientTools });
+        await page(v, first, "opened");
+        await waitEvent(first, "run.failed");
+        const again = await ask(v, "one form", { clientTools });
+        await page(v, again, "opened");
+        expect(await completed(again)).toBe("Done: opened");
+        expect(await journal(again)).toEqual([{ name: "open_form", isError: false, outcome: "done" }]);
+      });
+
+      it("that leaves the page, so that its outcome is never known, runs each time it is asked for, without the card", async () => {
+        const v = await visitor();
+        for (const words of ["one form", "one form, please", "one form once more", "one form once more"]) {
+          const runId = await ask(v, words, { clientTools });
+          await page(v, runId, LEFT, true);
+          expect(await completed(runId), words).toContain("Outcome unknown");
+          expect(await cards(runId), words).toBe(1);
+          expect(await steps(runId), words).toEqual([{ name: "open_form", isError: true, outcome: "unknown" }]);
+        }
+      });
+
+      it("whose outcome is unknown is held on the same question until a model has told the visitor", async () => {
+        const v = await visitor();
+        model.end = "down";
+        const first = await ask(v, "one form", { clientTools });
+        await page(v, first, LEFT, true);
+        await waitEvent(first, "run.failed");
+        const again = await ask(v, "one form", { clientTools });
+        expect(await completed(again)).toContain(`Done: ${HELD.unknown}`);
+        expect(await cards(again)).toBe(0);
+        const told = await ask(v, "one form", { clientTools });
+        await page(v, told, "opened");
+        expect(await completed(told)).toBe("Done: opened");
+      });
     });
   });
 

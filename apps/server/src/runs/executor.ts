@@ -1770,18 +1770,20 @@ export class RunExecutor {
       return { content: HELD[outcome], isError: outcome === "unknown", outcome };
     }
     // The same tool with other details may be the same thing in other words (a note the model writes anew), or another
-    // thing asked for with it: the person says which, also where the tool does not ask.
-    const used = (tool.kind === "action" || tool.kind === "mcp") && !tool.reads ? effects.before.tools.get(call.name) : undefined;
+    // thing asked for with it: the person says which, also where the tool does not ask. Not for a page tool: what it did
+    // is on the person's own page, and one that loads another page never has a known outcome, so it would ask for ever.
+    const writes = (tool.kind === "action" || tool.kind === "mcp") && !tool.reads;
+    const used = writes ? effects.before.tools.get(call.name) : undefined;
     if (used?.held && job.textOnly) {
       metrics.tools.inc({ tool: tool.kind, status: "error" });
       return { content: HELD.other, isError: true, outcome: "not_done" };
     }
     // Asked for again, but the one before may have been done: the person allows it knowing that. Where no card can be
     // shown (a channel) their words are the answer.
-    const mayBeDone = acts && !tool.reads && (keys.some((k) => effects.before.asked.has(k)) || !!used?.unknown);
+    const mayBeDone = writes && (keys.some((k) => effects.before.asked.has(k)) || !!used?.unknown);
     const asks = tool.confirm || (!job.textOnly && (!!used || mayBeDone));
     // Tool-call ids come from the model provider; namespaced for the public API, and unique in the run whatever it sent.
-    let callId = runCallId(call.id, callIds);
+    const callId = runCallId(call.id, callIds);
     // Paused: no tool starts (a search, an action, a page tool), and nobody is asked to confirm one.
     await this.endIfPaused(job);
 
@@ -1799,9 +1801,8 @@ export class RunExecutor {
         outcome: "not_done",
       };
     }
-    // A page tool that asks first runs in the page once it is allowed, as a call of its own (clients know each by its id).
-    const questions = [...(asks ? (["confirmation"] as const) : []), ...(tool.kind === "client" ? (["client"] as const) : [])];
-    for (const kind of questions) {
+    if (tool.kind === "client" || asks) {
+      const kind = tool.kind === "client" ? "client" : "confirmation";
       const metricTool = tool.kind === "action" || tool.kind === "mcp" ? tool.kind : call.name;
       // Changed, turned off or detached since the run started: not offered (and not performed: checked again below).
       if (tool.stillCurrent && !(await tool.stillCurrent())) {
@@ -1864,12 +1865,9 @@ export class RunExecutor {
         metrics.tools.inc({ tool: metricTool, status: "error" });
         return { content: CHANGED_MEANWHILE, isError: true, outcome: "not_done" };
       }
-      if (tool.kind === "client") {
-        await send("tool.completed", { callId, name: call.name, isError: false });
-        callId = runCallId(call.id, callIds);
-      }
+    } else {
+      await send("tool.started", { callId, name: call.name, title: tool.title });
     }
-    if (!questions.length) await send("tool.started", { callId, name: call.name, title: tool.title });
     // Journaled before it is sent: an answer cut short during the call keeps it, as unknown (a read did nothing).
     if (acts && !tool.reads) await effects.journal({ callId, name: call.name, title: tool.title, args });
     let out: { content: string; isError: boolean; unknown?: true };
