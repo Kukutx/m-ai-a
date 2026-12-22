@@ -8,6 +8,7 @@ import { quickStart } from "./quickstart.js";
 import { firstRunCard } from "./installationSettings.js";
 import { listWords, partialRead } from "./knowledge.js";
 import { updateCard } from "../lib/updates.js";
+import { connectProblem } from "./mcp.js";
 
 export async function overview(main) {
   const days = [7, 30, 90].includes(Number(hashParam("days"))) ? Number(hashParam("days")) : 7;
@@ -232,8 +233,10 @@ function attentionCard(a, days, notReady = [], toApprove = []) {
     a.nobodyAlerted
       ? item("!", tx("With the console closed, nobody gets alerts of new requests"), "#/team", tx("Those who answer can turn them on from their computer; or check the office e-mail in Operator hours."))
       : null,
-    ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", x.error)),
-    ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", x.error)),
+    // In the person's words, as the pages they lead to and «Health and forecast» say it; the server's own text (English,
+    // for whoever runs the server) is on those pages under «Technical details», never here.
+    ...a.failedSources.map((x) => item("!", tx("Knowledge sync failed: {0}", x.name), "#/knowledge", tx("Open Knowledge and sync it again; if it fails again, check that the site or API is reachable."))),
+    ...a.failedMcpServers.map((x) => item("!", tx("MCP server not reachable: {0}", x.name), "#/mcp", connectProblem({ lastError: x.error, lastErrorCode: x.code, lastErrorStatus: x.status }).why)),
     // New or changed tools are off until an Owner or Admin approves them as listed now.
     ...toApprove.map((x) =>
       item(
