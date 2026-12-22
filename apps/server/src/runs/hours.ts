@@ -6,7 +6,7 @@
  */
 import { clockMinutes, textInLanguage, type AddressForm, type OperatorHours, type OperatorHoursStatus } from "@m-ai-a/protocol";
 import { availableUntilText, whenKind, whenText } from "../i18n/phrases.js";
-import { messages } from "../i18n/messages.js";
+import { inTeamName, messages } from "../i18n/messages.js";
 
 /** How far ahead an opening is looked for. */
 export const LOOKAHEAD_DAYS = 400;
@@ -197,7 +197,29 @@ export function closedText(
   return { message: `${m.handoffUnavailable}${back}`, ...(language ? { lang: language } : {}) };
 }
 
-/** What a visitor reads when a request is recorded outside hours (message mode): passed on, and when the team is back; null without an opening ahead. */
-export function recordedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date, address?: AddressForm): string | null {
-  return s.opensAt ? messages(language, address).handoffRecorded.replace("{when}", whenText(language, s.opensAt, now, h.timeZone)) : null;
+/**
+ * What a visitor reads when a request is recorded outside hours (message mode): passed on, and when the team is back; null
+ * without an opening ahead. `team` (1.0.56): the group they chose, named; `h` and `s` are then its own hours.
+ */
+export function recordedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date, address?: AddressForm, team?: string): string | null {
+  if (!s.opensAt) return null;
+  const m = messages(language, address);
+  const when = whenText(language, s.opensAt, now, h.timeZone);
+  return team ? inTeamName(m.handoffTo.back.replace("{when}", when), team) : m.handoffRecorded.replace("{when}", when);
+}
+
+/**
+ * What a visitor reads when a person moved their request to a group nobody of which can answer now (1.0.56): where it
+ * went (`team`, its name; none: the team) and, by the hours `h` that hold for it, when someone is back; without an opening
+ * ahead (within the hours with nobody online), only that the answer comes when someone is there.
+ */
+export function movedText(h: OperatorHours, s: HoursState, language: string | null | undefined, now: Date, address?: AddressForm, team?: string): string {
+  const m = messages(language, address).channel;
+  const text = s.opensAt
+    ? (team ? m.movedBack : m.movedQueueBack).replace("{when}", whenText(language, s.opensAt, now, h.timeZone))
+    : team
+      ? m.movedSoon
+      : m.movedQueueSoon;
+  // The name last, as it is: one with "{when}" or "$&" in it stays so.
+  return team ? text.replace("{team}", () => team) : text;
 }

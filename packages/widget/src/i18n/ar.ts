@@ -67,6 +67,7 @@ export default {
   valueYes: "نعم",
   valueNo: "لا",
   declined: "غير مسموح بها",
+  unsure: "النتيجة غير مؤكدة",
   approved: "مسموح بها",
   related: "أسئلة ذات صلة",
   handoffFailed: "تعذّر التواصل مع أحد الموظفين. يرجى المحاولة مرة أخرى.",
@@ -190,6 +191,7 @@ export default {
   handoffMeanwhile: "في هذه الأثناء يمكنك الكتابة إلى المساعد: سيظهر رد الموظف هنا.",
   handoffWaitingFor: "في انتظار موظف منذ {n} د",
   requestLeft: "تم ترك الطلب للفريق",
+  requestLeftTo: "تم ترك الطلب لدى: {team}",
   writeNeed: "اكتب هنا ما تحتاج إليه…",
   cancelRequest: "إلغاء الطلب",
   handoffCancelled: "تم إلغاء طلبك.",
@@ -231,5 +233,7 @@ export default {
   keepAskNo: "لا",
   keepAskOwn: "اختر «نعم» على جهازك الخاص فقط، وليس على حاسوب عام.",
   keepAskReplaces: "تحل محل المحادثة المحفوظة هنا سابقًا.",
+  keepAskLeft: "يبقى الطلب قائمًا في كل الأحوال.",
+  keepAskTab: "إذا لم تُحفظ المحادثة، فلن يمكن قراءة الرد إلا ما دامت علامة التبويب هذه مفتوحة.",
   conversationGone: "لم تعد هذه المحادثة متاحة.",
 } satisfies Strings;
