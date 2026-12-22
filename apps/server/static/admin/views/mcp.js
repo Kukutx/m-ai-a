@@ -3,6 +3,7 @@ import { allowed } from "../lib/auth.js";
 import { brandSlug } from "../lib/brand.js";
 import { plural, tx } from "../lib/i18n.js";
 import { address, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, explainPattern, fmtDate, fmtDuration, fmtNumber, guardUnsaved, h, hashParam, headRow, modal, opener, parseJson, readItem, readOnly, safely, savedMeanwhile, technicalDetails, helpLine, formActions, ask } from "../lib/ui.js";
+import { clock, toast } from "../lib/saving.js";
 import { route } from "../lib/nav.js";
 import { advanced, check, field, row } from "../lib/form.js";
 import { sentences } from "../lib/readiness.js";
@@ -44,7 +45,7 @@ export async function mcpServers(main) {
       list.length
         ? h(
             "table",
-            {},
+            { class: "stacked" },
             headRow(tx("Server"), tx("Tools"), tx("Status"), ""),
             h(
               "tbody",
@@ -56,7 +57,7 @@ export async function mcpServers(main) {
                   h("td", {}, h("strong", { dir: "auto", text: x.title }), h("div", {}, h("code", { text: x.name })), h("div", { class: "small muted mono" }, address(x.url))),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Tools") },
                     x.tools.length
                       ? x.tools.map((t) => {
                           const off = x.allowedTools && !x.allowedTools.includes(t.name);
@@ -76,7 +77,7 @@ export async function mcpServers(main) {
                   ),
                   h(
                     "td",
-                    { class: "small" },
+                    { class: "small", "data-label": tx("Status") },
                     x.headersUnreadable
                       ? h("div", { class: "bad", text: tx("Headers not readable: enter them again.") })
                       : x.lastError
@@ -194,6 +195,7 @@ function mcpForm(x) {
             }
             dlg.close();
             route();
+            toast(tx("Saved at {0}", clock()));
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }

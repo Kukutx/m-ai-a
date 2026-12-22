@@ -1,15 +1,16 @@
 // ------------------------------------------------------------------ settings
 import { LANG, plural, tx } from "../lib/i18n.js";
 import { utcMidnightClock } from "../lib/words.js";
-import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, notice, safely, formActions, ask } from "../lib/ui.js";
+import { accessChooser, accessLabel, announce, api, busySubmit, confirmAction, deleteItem, errorNotice, fmtDate, fmtNumber, guardUnsaved, h, headRow, MAX_TOKEN_BUDGET, modal, safely, formActions, ask } from "../lib/ui.js";
 import { render } from "../lib/nav.js";
 import { isOwner, me } from "../lib/auth.js";
 import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
-import { appearanceCard } from "./appearanceSettings.js";
+import { appearanceCards } from "./appearanceSettings.js";
 import { installation } from "../lib/languages.js";
-import { check, field, row, setHint } from "../lib/form.js";
+import { check, field, row, saveBar, setHint } from "../lib/form.js";
+import { toast } from "../lib/saving.js";
 
 /** What a key may do, by its scope; the first is the form's default, so the narrower one. */
 const SCOPES = () => ({ mcp: tx("AI tools (MCP)"), admin: tx("Full admin access") });
@@ -82,7 +83,8 @@ export async function settings(main) {
               mailReply: mailReply.checked,
             });
             saved();
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            bar.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, dataForm));
           }
@@ -117,15 +119,16 @@ export async function settings(main) {
       tx("Those who reply to visitors can answer by e-mail a person who left an address, in the organization's name."),
       tx("Only when this server sends e-mail. Answers to it go to the office e-mail of the group or of the assistant; without one, the e-mail says answers are not read."),
     ),
-    msg,
-    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  // The save's state and Save, in view at the bottom while the form is longer than the window (lib/saving.js).
+  const bar = saveBar(dataForm, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  dataForm.append(bar.el);
   const saved = guardUnsaved(dataForm);
 
   main.append(
     h("div", { class: "card set-data" }, h("h2", { text: tx("Data and usage") }), dataForm),
     brandCard(st.brand),
-    appearanceCard(theme, signInPage),
+    ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
     keysCard(keys),
     eraseCard(),
@@ -175,7 +178,7 @@ function keysCard(keys) {
                     if (!(await confirmAction(ask(tx("Revoke \"{0}\"?"), k.name), tx("Revoke")))) return;
                     await deleteItem(`/keys/${k.id}`);
                     await reload();
-                    announce(tx("Key revoked."));
+                    toast(tx("Key revoked."));
                   }),
                 }),
           ),
