@@ -9,7 +9,7 @@ import { tx } from "./lib/i18n.js";
 import { cancelRefresh, registerShell } from "./lib/nav.js";
 import { GROUPS, VIEWS } from "./lib/pages.js";
 import { mountHelp } from "./lib/help.js";
-import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
+import { KEY, app, brand, drawFrame, errorText, field, h, icon, inSavedForm, langSelect, markUnsaved, mayLeave, notice, roleName, serverBusy, signedInHere, skipLink, supportLine, themeSelect } from "./lib/ui.js";
 import { consoleVersion, updateSlot, watchVersion } from "./lib/update.js";
 import { stopWaiting, watchWaiting } from "./lib/waiting.js";
 import { resumeAlerts } from "./lib/alerts.js";
@@ -100,7 +100,9 @@ async function route() {
       current.querySelector(".content")?.prepend(line);
       return;
     }
-    content.replaceChildren(notice(errorText(err), true));
+    // A server still busy after the console asked again by itself: the person asks when they like, as if opening the page.
+    const again = () => ((shownView = null), route());
+    content.replaceChildren(notice(errorText(err), true), serverBusy(err) ? h("button", { class: "btn", type: "button", text: tx("Try again"), onclick: again }) : "");
   }
   clearTimeout(slow);
   loading.remove();

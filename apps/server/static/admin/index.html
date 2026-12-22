@@ -6,6 +6,69 @@
 <meta name="referrer" content="no-referrer">
 <title>Admin console</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
+<script>
+// Asks again for a script or a stylesheet of this page that did not come (a server too busy for every request, 503 or
+// 508; a connection lost): three times, a little later each time. It is written in the page because a busy server can
+// refuse any file. Until everything is there nothing half drawn shows; from the second refusal the page says why, with a
+// button. The build makes it small (scripts/bundleConsole.mjs) and the server allows it by its hash (consolePage.ts).
+(() => {
+  const WAITS_MS = [800, 2500, 6000];
+  const TEXTS = {
+    en: ["The server is very busy and the page did not load completely.", "Try again"],
+    it: ["Il server è molto occupato e la pagina non si è caricata del tutto.", "Riprova"],
+    zh: ["服务器繁忙，页面没有完全加载。", "重试"],
+  };
+  const root = document.documentElement;
+  let missing = 0;
+  let box = null;
+  const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const say = () => {
+    if (box) return;
+    // The console's own choice of language (lib/i18n.js).
+    const lang = [kept("m-ai-a-admin-lang"), ...navigator.languages, kept("m-ai-a-admin-install-lang")].map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => TEXTS[l]) ?? "en";
+    const [text, label] = TEXTS[lang];
+    box = document.createElement("div");
+    box.lang = lang;
+    box.setAttribute("role", "alert");
+    // Its own look: the stylesheet may be what is missing.
+    box.style.cssText = `visibility:visible;position:fixed;inset:0;z-index:99;display:grid;grid-template-columns:minmax(0,26rem);place-content:center;justify-items:center;gap:1rem;padding:1rem;text-align:center;font:1rem/1.5 system-ui,sans-serif;color-scheme:${root.dataset.theme ?? "light dark"};background:Canvas;color:CanvasText`;
+    const again = document.createElement("button");
+    again.type = "button";
+    again.textContent = label;
+    again.style.cssText = "font:inherit;padding:.5rem 1.25rem;cursor:pointer";
+    // The page is asked for first: while the server still refuses it, this message stays instead of the host's error page.
+    again.onclick = () => {
+      again.disabled = true;
+      fetch("", { cache: "no-cache" }).then((r) => r.ok && location.reload()).catch(() => {}).finally(() => (again.disabled = false));
+    };
+    box.append(text, again);
+    root.append(box);
+  };
+  // These events do not bubble: caught on their way down. Only the page's own tags, not what a page loads later.
+  document.addEventListener("error", ({ target: t }) => {
+    if (!t.matches?.('link[rel=stylesheet][href^="./"],script[type=module][src^="./"]')) return;
+    const n = t.tries ?? 0;
+    if (n) say();
+    else {
+      missing++;
+      root.style.visibility = "hidden";
+    }
+    if (n < WAITS_MS.length) setTimeout(() => {
+      const next = document.createElement(t.localName);
+      for (const { name, value } of t.attributes) next.setAttribute(name, value);
+      // A module that failed stays failed at its address for as long as the page is open.
+      if (t.src) next.setAttribute("src", `${t.getAttribute("src").split("?")[0]}?${n + 1}`);
+      next.tries = n + 1;
+      t.replaceWith(next);
+    }, WAITS_MS[n] * (0.75 + Math.random() / 2));
+  }, true);
+  document.addEventListener("load", ({ target: t }) => {
+    if (!t.tries || --missing) return;
+    root.style.visibility = "";
+    box?.remove();
+  }, true);
+})();
+</script>
 <link rel="stylesheet" href="./fonts/fonts.css">
 <link rel="stylesheet" href="./admin.css">
 <link rel="stylesheet" href="./inbox.css">

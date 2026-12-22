@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { CONSOLE_CSP, createApp } from "../src/http/app.js";
+import { allowInlineScripts } from "../src/http/consolePage.js";
 import type { AppEnv } from "../src/http/env.js";
 import { PREVIEW_PICTURE_CSP, PREVIEW_PICTURE_PATH, previewPicture } from "../src/http/previewPicture.js";
 import { createLogger } from "../src/lib/log.js";
@@ -137,7 +138,7 @@ describe("the frame in the server", () => {
     expect(r.headers.get("content-security-policy")).toBe(PREVIEW_PICTURE_CSP);
     expect((await server.request(PREVIEW_PICTURE_PATH)).status).toBe(400);
     const page = await server.request("/admin/");
-    expect(page.headers.get("content-security-policy")).toBe(CONSOLE_CSP);
+    expect(page.headers.get("content-security-policy")).toBe(allowInlineScripts(CONSOLE_CSP, await page.text()));
     expect(CONSOLE_CSP).toContain("img-src 'self' data: blob:;");
     expect(CONSOLE_CSP).not.toMatch(/img-src[^;]*https:/);
   });

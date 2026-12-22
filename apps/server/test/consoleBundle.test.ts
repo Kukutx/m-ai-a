@@ -1,44 +1,90 @@
 /**
- * The classic console as the built server gives it: scripts/bundleConsole.mjs makes one stylesheet and one script from
- * the page's own list of files, and consoleBundle.ts serves them compressed and cached for good. A read of the console
- * refused by a busy host is asked again (lib/busy.js).
+ * The classic console as the built server gives it: scripts/bundleConsole.mjs makes one stylesheet, one script and the
+ * translations from the console's sources, and consoleBundle.ts serves them compressed and cached for good, to a page
+ * that holds what must not be refused by a busy host (its retry and theme.js, allowed by their hashes). A read of the
+ * console refused by such a host is asked again (lib/busy.js); what saves never is.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { Hono } from "hono";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { serveConsoleBundle } from "../src/http/consoleBundle.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../src/config.js";
+import { CONSOLE_CSP, createApp } from "../src/http/app.js";
+import { resolveConsoleBundle, serveConsoleBundle } from "../src/http/consoleBundle.js";
+import { allowInlineScripts } from "../src/http/consolePage.js";
 import { acceptedEncoding } from "../src/http/static.js";
+import { createLogger } from "../src/lib/log.js";
+import { ModelRegistry } from "../src/models/registry.js";
+import { createServices, type Services } from "../src/services.js";
 // @ts-expect-error: a module of the console, plain JavaScript.
 import { fetchRead } from "../static/admin/lib/busy.js";
+// @ts-expect-error: a module of the console, plain JavaScript.
+import { requestAs } from "../static/admin/lib/session.js";
+
+// The server of these tests finds the bundle made here, as a built one finds its own.
+const built = vi.hoisted(() => ({ dir: "" }));
+vi.mock("../src/http/consoleBundle.js", async (original) => {
+  const real = await original<typeof import("../src/http/consoleBundle.js")>();
+  return { ...real, resolveConsoleBundle: (on: boolean, log: { warn(msg: string): void }, dir = built.dir) => real.resolveConsoleBundle(on, log, dir) };
+});
 
 const SERVER = join(import.meta.dirname, "..");
 const SOURCE = join(SERVER, "static", "admin");
-const dir = mkdtempSync(join(tmpdir(), "console-bundle-"));
+const temp = mkdtempSync(join(tmpdir(), "console-bundle-"));
+const dir = join(temp, "dist", "admin");
+const bundle = (...args: string[]) => execFileSync(process.execPath, [join(SERVER, "scripts", "bundleConsole.mjs"), ...args], { stdio: "pipe" });
 const read = (file: string) => readFileSync(join(dir, file), "utf8");
+/** What stands between each `<script>` of a page and its end. */
+const inlineScripts = (html: string) => html.split("<script>").slice(1).map((rest) => rest.slice(0, rest.indexOf("</script")));
 let page = "";
 let css = "";
 let js = "";
 
 beforeAll(() => {
-  execFileSync(process.execPath, [join(SERVER, "scripts", "bundleConsole.mjs"), dir], { stdio: "pipe" });
+  bundle(dir);
+  built.dir = dir;
   page = read("index.html");
   css = /href="\.\/(console\.[0-9a-f]{10}\.css)"/.exec(page)?.[1] ?? "";
   js = /<script type="module" src="\.\/(console\.[0-9a-f]{10}\.js)">/.exec(page)?.[1] ?? "";
 }, 60_000);
 
 describe("the console's bundle", () => {
-  it("leaves the page three files to ask for, theme.js still before the first paint", () => {
-    const files = [...page.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map((m) => m[1]);
-    expect(files).toEqual(["icon.svg", css, expect.stringMatching(/^theme\.[0-9a-f]{10}\.js$/), js]);
-    expect(page).toMatch(/<script src="\.\/theme\.[0-9a-f]{10}\.js"><\/script>\n<script type="module"/);
+  it("leaves the page two files to ask for: its retry is written in it before them, theme.js between them", () => {
+    const tags = page.split("\n").filter((line) => /^<(?:link|script)/.test(line)).map((line) => /(?:href|src)="\.\/([^"]+)"/.exec(line)?.[1] ?? line);
+    expect(tags).toEqual(["icon.svg", expect.stringContaining('addEventListener("error"'), css, expect.stringContaining("m-ai-a-admin-theme"), js]);
     // The rest of the page is the source's.
-    const rest = (html: string) => html.replace(/<link rel="stylesheet"[^>]*>\n?|<script\b[^>]*><\/script>/g, "");
-    expect(rest(page)).toBe(rest(readFileSync(join(SOURCE, "index.html"), "utf8")));
+    const source = readFileSync(join(SOURCE, "index.html"), "utf8").split("\n");
+    const rest = [...source.slice(0, source.indexOf("<script>")), ...source.slice(source.indexOf("</script>") + 1)].filter((line) => !/^<(?:link rel="stylesheet"|script)/.test(line));
+    expect(page.split("\n").filter((line) => !/^<(?:link rel="stylesheet"|script)/.test(line))).toEqual(rest);
   });
+
+  it("holds the translations under the names the script asks for", () => {
+    const names = JSON.parse(/\{it:"[^}]*\}/.exec(read(js))![0].replace(/(\w+):/g, '"$1":')) as Record<string, string>;
+    expect(Object.keys(names).sort()).toEqual(["it", "zh"]);
+    for (const [lang, file] of Object.entries(names)) {
+      expect(file).toMatch(/\.[0-9a-f]{10}\.json$/);
+      expect(JSON.parse(read(file))).toEqual(JSON.parse(readFileSync(join(SOURCE, "i18n", `${lang}.json`), "utf8")));
+    }
+  });
+
+  it("takes a classic script whatever its name, and stops at a tag it does not understand", () => {
+    const source = join(temp, "admin");
+    cpSync(SOURCE, source, { recursive: true });
+    const html = readFileSync(join(SOURCE, "index.html"), "utf8");
+    const theme = '<script src="./theme.js"></script>';
+    writeFileSync(join(source, "Early-2.js"), "window.early = 2;\n");
+    writeFileSync(join(source, "index.html"), html.replace(theme, `${theme}\n<script src="./Early-2.js"></script>`));
+    bundle(join(temp, "named"), source);
+    expect(inlineScripts(readFileSync(join(temp, "named", "index.html"), "utf8")).at(-1)).toBe("window.early=2;");
+    for (const tag of ['<script defer src="./Early-2.js"></script>', '<link href="./help.css" rel="stylesheet">']) {
+      writeFileSync(join(source, "index.html"), html.replace(theme, `${theme}\n${tag}`));
+      expect(() => bundle(join(temp, "stopped"), source), tag).toThrow(/are understood/);
+    }
+  }, 60_000);
 
   it("holds the rules of every stylesheet of the page, with the fonts at the server's address", () => {
     const text = read(css);
@@ -56,8 +102,8 @@ describe("the console's bundle", () => {
   });
 
   it("writes a brotli and a gzip form of each file, with the same content", () => {
-    const files = readdirSync(dir).filter((f) => /\.(?:js|css)$/.test(f));
-    expect(files).toHaveLength(3);
+    const files = readdirSync(dir).filter((f) => /\.(?:js|css|json)$/.test(f));
+    expect(files).toHaveLength(4);
     for (const f of files) {
       expect(brotliDecompressSync(readFileSync(join(dir, `${f}.br`))).toString("utf8"), f).toBe(read(f));
       expect(gunzipSync(readFileSync(join(dir, `${f}.gz`))).toString("utf8"), f).toBe(read(f));
@@ -67,8 +113,10 @@ describe("the console's bundle", () => {
 
 describe("serving the bundle", () => {
   const app = new Hono();
-  const serve = serveConsoleBundle(dir, { "content-security-policy": "default-src 'self'" });
-  app.get("/admin/*", async (c) => (await serve(c, c.req.path.slice("/admin/".length))) ?? c.text("not the bundle", 404));
+  beforeAll(() => {
+    const serve = serveConsoleBundle(dir, { "content-security-policy": "default-src 'self'" });
+    app.get("/admin/*", async (c) => (await serve(c, c.req.path.slice("/admin/".length))) ?? c.text("not the bundle", 404));
+  });
   const get = (path: string, accept?: string) => app.request(`/admin/${path}`, { headers: accept ? { "accept-encoding": accept } : {} });
 
   it("gives a file for good, in the form the browser takes", async () => {
@@ -90,10 +138,66 @@ describe("serving the bundle", () => {
       expect((await get(path)).status, path).toBe(404);
   });
 
+  it("gives every file the build wrote", async () => {
+    const files = readdirSync(dir).filter((f) => /\.(?:js|css|json)$/.test(f));
+    for (const f of files) expect((await get(f, "br")).headers.get("content-encoding"), f).toBe("br");
+  });
+
   it("reads Accept-Encoding", () => {
     expect(acceptedEncoding("BR")).toBe("br");
     expect(acceptedEncoding("br;q=0.0")).toBeNull();
     expect(acceptedEncoding("")).toBeNull();
+  });
+});
+
+describe("the server's page", () => {
+  const services: Services[] = [];
+  const server = (env: Record<string, string>) => {
+    const db = process.env.TEST_DATABASE_URL;
+    if (!db) throw new Error("TEST_DATABASE_URL must be set (nothing in it is read)");
+    const cfg = loadConfig({ SECRET_KEY: "x".repeat(32), LOG_LEVEL: "silent", DATABASE_URL: db, PUBLIC_BASE_URL: "https://console.example.com", ...env });
+    const s = createServices(cfg, { log: createLogger("silent"), models: new ModelRegistry({ deployments: [{ id: "extractive", provider: "builtin-extractive" }], aliases: { standard: ["extractive"] } }) });
+    services.push(s);
+    return createApp(s);
+  };
+  afterAll(async () => {
+    for (const s of services) await s.sql.end({ timeout: 1 });
+  });
+
+  it("is the bundle's, and with CONSOLE_BUNDLE=false the sources', whose files are then the only ones", async () => {
+    const [on, off] = [server({}), server({ CONSOLE_BUNDLE: "false" })];
+    expect(await (await on.request("/admin/")).text()).toContain(`src="./${js}"`);
+    expect((await on.request(`/admin/${js}`)).status).toBe(200);
+    const sources = await (await off.request("/admin/")).text();
+    expect(sources).toContain('src="./admin.js"');
+    expect(sources).toContain('src="./theme.js"');
+    expect((await off.request(`/admin/${js}`)).status).toBe(404);
+    // Both serve the source files: a tab opened before an upgrade may still ask for one.
+    for (const app of [on, off]) for (const file of ["admin.js", "i18n/it.json"]) expect((await app.request(`/admin/${file}`)).status, file).toBe(200);
+  });
+
+  it("allows the scripts written in it by their hashes, and no other", async () => {
+    for (const env of [{}, { CONSOLE_BUNDLE: "false" }]) {
+      const res = await server(env as Record<string, string>).request("/admin/");
+      const scripts = inlineScripts(await res.text());
+      expect(scripts.length).toBe("CONSOLE_BUNDLE" in env ? 1 : 2);
+      const hashes = scripts.map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
+      expect(res.headers.get("content-security-policy")).toBe(CONSOLE_CSP.replace("script-src 'self'", `script-src 'self' ${hashes.join(" ")}`));
+    }
+    expect(CONSOLE_CSP).toContain("script-src 'self';");
+    // Hashed as browsers read it, also where the file has the line ends of another system.
+    expect(allowInlineScripts(CONSOLE_CSP, "<script>a\r\nb</script>")).toBe(allowInlineScripts(CONSOLE_CSP, "<script>a\nb</script>"));
+  });
+
+  it("says once that the bundle is missing, but when it is off or the server runs from its sources", () => {
+    const log = { warn: vi.fn() };
+    expect(resolveConsoleBundle(true, log)).toBe(dir);
+    expect(resolveConsoleBundle(false, log)).toBeNull();
+    expect(resolveConsoleBundle(false, log, join(temp, "none", "admin"))).toBeNull();
+    expect(resolveConsoleBundle(true, log, join(SERVER, "src", "admin"))).toBeNull();
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(resolveConsoleBundle(true, log, join(temp, "none", "admin"))).toBeNull();
+    expect(log.warn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -144,6 +248,29 @@ describe("a read refused by a busy host", () => {
     await vi.runAllTimersAsync();
     await failed;
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a request of whoever is signed in, refused by a busy host", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const send = async (method: string | undefined, status: number) => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async () => (fetch.mock.calls.length > 1 ? Response.json({ done: true }) : new Response("<html>Resource Limit Is Reached</html>", { status, headers: { "content-type": "text/html" } })));
+    vi.stubGlobal("fetch", fetch);
+    const answer = requestAs("/v1/admin/x", { ...(method ? { method } : {}), body: method && method !== "GET" ? "{}" : undefined }, (r: Response) => r.json());
+    await vi.runAllTimersAsync();
+    return { status: (await answer).res.status, sent: fetch.mock.calls.length };
+  };
+
+  it("is never sent twice when it saves or changes something", async () => {
+    for (const status of [503, 508]) for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(await send(method, status), `${method} ${status}`).toEqual({ status, sent: 1 });
+  });
+
+  it("is sent again when it only reads", async () => {
+    for (const status of [503, 508]) for (const method of ["GET", undefined]) expect(await send(method, status), `${method} ${status}`).toEqual({ status: 200, sent: 2 });
   });
 });
 

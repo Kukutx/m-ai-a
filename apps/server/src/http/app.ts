@@ -54,7 +54,7 @@ import { newConsoleRoutes, resolveNewConsoleDir } from "./newConsole.js";
 import { PREVIEW_PICTURE_PATH, previewPicture } from "./previewPicture.js";
 import { platformConsoleOnly } from "../platform/consoleGate.js";
 import { resolveConsoleBundle, serveConsoleBundle } from "./consoleBundle.js";
-import { themedPage } from "./consolePage.js";
+import { allowInlineScripts, themedPage } from "./consolePage.js";
 import { pageTheme } from "../lib/consoleTheme.js";
 import { serveDir, widgetCacheControl } from "./static.js";
 import { demoSitesPayload, findDemoGallery, type InstalledSite, withInstalled } from "../templates/gallery.js";
@@ -109,7 +109,7 @@ export function resolveWidgetDir(configured: string | undefined): string {
 }
 export const CONSOLE_DIR = join(here, "..", "..", "static");
 
-/** The classic console's page rule. */
+/** The classic console's rule. Its page adds the hashes of the scripts written in it (consolePage.ts allowInlineScripts). */
 export const CONSOLE_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** The consoles' frame stylesheet of @m-ai-a/tokens (one for both consoles), or null without the package. */
@@ -311,10 +311,12 @@ export function createApp(s: Services): Hono<AppEnv> {
   if (s.cfg.SERVE_CONSOLE) {
     const serveConsole = serveDir({ root: CONSOLE_DIR, cacheControl: () => "no-cache", headers: { "content-security-policy": CONSOLE_CSP } });
     // The built server gives the console in a few files (consoleBundle.ts), unless CONSOLE_BUNDLE is off.
-    const bundleDir = s.cfg.CONSOLE_BUNDLE ? resolveConsoleBundle() : null;
+    const bundleDir = resolveConsoleBundle(s.cfg.CONSOLE_BUNDLE, s.log);
     const serveBundle = bundleDir ? serveConsoleBundle(bundleDir, { "content-security-policy": CONSOLE_CSP }) : null;
     // The console's page carries the installation's theme (consolePage.ts).
-    const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), { "content-security-policy": CONSOLE_CSP });
+    const consolePage = themedPage(bundleDir ? join(bundleDir, "index.html") : join(CONSOLE_DIR, "admin", "index.html"), () => pageTheme(s.sql), (html) => ({
+      "content-security-policy": allowInlineScripts(CONSOLE_CSP, html),
+    }));
     // The fonts a theme names, from the tokens package: a browser downloads one only when the theme's stack uses it.
     const fontsDir = resolveFontsDir();
     if (!fontsDir) s.log.warn("the fonts of @m-ai-a/tokens were not found (/admin/fonts/ answers 404)");

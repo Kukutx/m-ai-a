@@ -58,7 +58,8 @@ export const LANG = await (async () => {
   const brand = await Promise.race([brandRequest, new Promise((r) => setTimeout(r, BRAND_WAIT_MS, null))]);
   return consoleLanguage(brand?.language) ?? "en";
 })();
-const CATALOG = LANG === "en" ? {} : await fetchRead(`./i18n/${LANG}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+// The build names each translation by its content and writes the names here (scripts/bundleConsole.mjs).
+const CATALOG = LANG === "en" ? {} : await fetchRead(`./${import.meta.catalogs?.[LANG] ?? `i18n/${LANG}.json`}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 document.documentElement.lang = LANG;
 /** Translate an English UI text; {0}, {1}… are replaced by the arguments. */
 export function tx(text, ...args) {
