@@ -324,14 +324,15 @@ async function onlyOneAlerted(page, context, baseURL) {
   const id = await signInAs(page, "admin");
   await (await turnOn(page)).getByRole("button", { name: "Close" }).first().click();
   const hold = { registered: false, register: null, reads: 0 };
+  // Tried again when the server just closed the connection kept from the request before.
   await page.route(/\/v1\/admin\/overview\?/, async (route) => {
-    const [response, nobodyAlerted] = [await route.fetch(), !hold.registered];
+    const [response, nobodyAlerted] = [await route.fetch({ maxRetries: 2 }), !hold.registered];
     const o = await response.json();
     await route.fulfill({ response, json: { ...o, attention: { ...o.attention, nobodyAlerted } } });
     hold.reads++;
   });
   await page.route(/\/v1\/admin\/users$/, async (route) => {
-    const [response, alertsOn] = [await route.fetch(), hold.registered];
+    const [response, alertsOn] = [await route.fetch({ maxRetries: 2 }), hold.registered];
     await route.fulfill({ response, json: (await response.json()).map((u) => (u.id === id ? { ...u, alertsOn } : u)) });
   });
   await page.route("**/v1/admin/me/alerts/device", (route) => {
@@ -339,7 +340,7 @@ async function onlyOneAlerted(page, context, baseURL) {
     hold.register = async (works) => {
       hold.register = null;
       if (!works) return route.fulfill({ status: 503, json: { error: { code: "busy", message: "busy" } } });
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       hold.registered = response.ok();
       return route.fulfill({ response });
     };
