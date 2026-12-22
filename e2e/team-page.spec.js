@@ -1,5 +1,6 @@
 // Team (1.0.56): in the platform organization an operator's platform role is said, not offered as a menu the server would
-// refuse, nor with a limit to some sites, which the server never applies to an operator; and single sign-on's example of an issuer address is read whole on a phone with larger text.
+// refuse, nor with a limit to some sites, which the server never applies to an operator; their account card says it too.
+// Single sign-on's example of an issuer address is read whole on a phone with larger text.
 import { expect, openPage, signIn, test } from "./helpers.js";
 
 const shown = (page) => page.locator("section.page:not(.pending)");
@@ -35,6 +36,22 @@ test("an operator's platform role is read, not chosen, and has no sites; a custo
   }
   await expect(rows.last().locator('td[data-label="Ruolo"] select')).toHaveValue("viewer");
   await expect(rows.last().locator('td[data-label="Ruolo"] button')).toHaveText("Tutti i siti");
+});
+
+test("an operator's account card says their platform role alone", async ({ page }) => {
+  let organization;
+  await page.route(/\/v1\/admin\/me$/, async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    organization = me.tenantName;
+    await route.fulfill({ response: res, json: { ...me, type: "operator", name: "Olga Neri", email: "olga@example.org", role: "viewer", platformRole: "platform_owner", tenantNameFromSetup: false } });
+  });
+  await signIn(page, { lang: "it" });
+  const card = page.locator(".account>summary");
+  await expect(card.locator(".role")).toHaveText("Amministratore del fornitore");
+  expect(organization).toBeTruthy();
+  await expect(card).not.toContainText(organization);
+  await expect(card).not.toHaveAttribute("title", new RegExp(organization));
 });
 
 test.describe("on a phone with larger text", () => {
