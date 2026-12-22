@@ -186,14 +186,15 @@ export interface Part {
 
 /**
  * The messages to send for these parts, in order: whole paragraphs together while they fit in `max` units once
- * converted; a paragraph too long for one message is cut at a line, then a sentence, then a word. Each piece is
- * converted on its own, so its markup is always whole.
+ * converted (and in `maxBytes` UTF-8 bytes, where the provider counts bytes); a paragraph too long for one message is
+ * cut at a line, then a sentence, then a word. Each piece is converted on its own, so its markup is always whole.
  */
-export function composeForChannel(parts: Part[], max: number): string[] {
+export function composeForChannel(parts: Part[], max: number, maxBytes: number | null = null): string[] {
   const pieces: string[] = [];
   let current = "";
+  const within = (x: string) => unitLength(x) <= max && (maxBytes === null || Buffer.byteLength(x, "utf8") <= maxBytes);
   const pushLong = (src: string, convert: Part["convert"]) => {
-    const fits = (x: string) => unitLength(convert(x)) <= max;
+    const fits = (x: string) => within(convert(x));
     let rest = src;
     while (rest && !fits(rest)) {
       // The longest cut that fits once converted (conversion can lengthen: escaped characters, links).
@@ -215,12 +216,12 @@ export function composeForChannel(parts: Part[], max: number): string[] {
       const converted = part.convert(src);
       if (!converted.trim()) continue;
       const joined = current ? `${current}\n\n${converted}` : converted;
-      if (unitLength(joined) <= max) {
+      if (within(joined)) {
         current = joined;
         continue;
       }
       if (current) pieces.push(current);
-      current = unitLength(converted) <= max ? converted : pushLong(src, part.convert);
+      current = within(converted) ? converted : pushLong(src, part.convert);
     }
   }
   if (current.trim()) pieces.push(current);

@@ -275,6 +275,17 @@ export const PublicWidgetConfig = z.object({
      * outside operator hours; sent with POST /v1/conversations/{id}/handoff/contact. Absent or false: no form.
      */
     contactForm: z.boolean().optional(),
+    /**
+     * Larger text (1.0.55): the chat's menu offers a larger text size, which the widget keeps on the visitor's device.
+     * As saved; absent while not saved: offered with the institutional design in use (the embed's `data-preset`, else
+     * `theme.preset`), not with the others.
+     */
+    largerText: z.boolean().optional(),
+    /**
+     * Answers read aloud (1.0.55): a speaker button under each answer, read by a voice installed on the device (the
+     * browser's speech synthesis; nothing is sent anywhere). As saved; absent while not saved: as `largerText`.
+     */
+    readAloud: z.boolean().optional(),
   }),
   /**
    * `signed-in`: only users the site signs in may use the assistant (anonymous sessions get 403
@@ -479,6 +490,14 @@ export const Message = z.object({
    * older answers). While `status` is `streaming`, follow it with GET /v1/runs/{runId}/events.
    */
   runId: Id.optional(),
+  /**
+   * The language an assistant answer is written in (1.0.55), stored with it: the language the model was asked to write
+   * in, or the server's own texts' language for an answer of the server's texts (the quoting mode's "nothing found"
+   * included). A client reads the answer aloud with a voice of that language and marks it so for screen readers. Absent
+   * on an answer that quotes the sources (they are in the sources' language), on replies by a person, on older answers
+   * and from older servers.
+   */
+  lang: z.string().optional(),
   createdAt: Timestamp,
 });
 export type Message = z.infer<typeof Message>;
