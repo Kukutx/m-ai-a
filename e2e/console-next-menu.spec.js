@@ -3,7 +3,7 @@
 // open now.
 import AxeBuilder from "@axe-core/playwright";
 import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
-import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
+import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
 const origin = `http://localhost:${preview.port}`;
@@ -103,6 +103,19 @@ for (const [role, name] of [["agent", "Operatore"], ["admin", "Amministratore"],
     await expectSameCardAway(page, APP, { role: name, set });
   });
 }
+
+test("Tab while the page still moves: the entry with the focus is whole in sight once the page rests", async ({ playwright, request }) => {
+  test.slow();
+  await setFrame(request, false);
+  const browser = await playwright.chromium.launch({ args: ["--enable-smooth-scrolling"] });
+  try {
+    const page = await browser.newPage();
+    await signIn(page);
+    await expectFocusWhileMoving(page, APP);
+  } finally {
+    await browser.close();
+  }
+});
 
 test("both consoles have one menu: the same pages, in the same places, with the same icons and colours", async ({ page, request }) => {
   await setFrame(request, false);

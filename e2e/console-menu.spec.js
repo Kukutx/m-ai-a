@@ -3,7 +3,7 @@
 // first entry is at the top. Nothing in it scrolls by itself, however short the window is. The account card grows with a
 // long name or role.
 import { expect, expectAccessible, seed, signIn, signInAs, test, title } from "./helpers.js";
-import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, watchBack } from "./menu-place.js";
+import { CLASSIC, asPersonAnswering, expectCardWhole, expectFocusInSight, expectFocusWhileMoving, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, watchBack } from "./menu-place.js";
 
 const admin = (request, path, data) => request.fetch(`/v1/admin${path}`, { method: "PATCH", headers: { authorization: `Bearer ${seed().adminKey}` }, data });
 async function setFrame(request, enabled) {
@@ -36,6 +36,19 @@ for (const frame of [true, false]) {
     await expectAccessible(page, { include: ".side" });
   });
 }
+
+test("Tab while the page still moves: the entry with the focus is whole in sight once the page rests", async ({ playwright, request, baseURL }) => {
+  test.slow();
+  await setFrame(request, false);
+  const browser = await playwright.chromium.launch({ args: ["--enable-smooth-scrolling"] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    await signIn(page);
+    await expectFocusWhileMoving(page, CLASSIC);
+  } finally {
+    await browser.close();
+  }
+});
 
 test("a page opened from far down in the menu starts at its top, and the menu with it", async ({ page, request }) => {
   await setFrame(request, true);
