@@ -9,6 +9,7 @@ import { migrate } from "../src/db/migrate.js";
 import { createTenant } from "../src/db/store.js";
 import { enqueueJob, JobWorker, STOPPED_ERROR, type JobRow } from "../src/knowledge/jobs.js";
 import { createLogger } from "../src/lib/log.js";
+import { putJobBack } from "./fixtures/finishedJob.js";
 
 const DB = process.env.TEST_DATABASE_URL;
 const log = createLogger(process.env.TEST_LOG ?? "silent");
@@ -162,7 +163,7 @@ describe.skipIf(!DB)("job worker (postgres)", () => {
     await crawl;
     expect(await state(id)).toEqual({ status: "succeeded", attempts: 1 });
     // Not after it ended (each job would leave a query a minute behind): even on a row that looks running.
-    await sql`UPDATE jobs SET status = 'running' WHERE id = ${id}`;
+    await putJobBack(sql, id, "running");
     await longAgo(id);
     await sleep(200);
     expect((await sql`SELECT 1 FROM jobs WHERE id = ${id} AND locked_at > now() - interval '1 minute'`).length).toBe(0);
