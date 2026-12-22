@@ -246,6 +246,7 @@
   & [data-slot="input"][data-variant="otp"] {
     padding-inline: 1.125rem;
     text-indent: 0.42em;
+    font-size: 1.875rem;
     letter-spacing: 0.42em;
     &::placeholder {
       font-weight: 300;
