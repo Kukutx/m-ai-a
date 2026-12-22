@@ -30,6 +30,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@m-
 import { Input } from "@m-ai-a/ui/components/input";
 import { Label } from "@m-ai-a/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@m-ai-a/ui/components/radio-group";
+import { RowAction, RowActions, RowMenu } from "@m-ai-a/ui/components/row-actions";
 import { Separator } from "@m-ai-a/ui/components/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@m-ai-a/ui/components/sheet";
 import {
@@ -54,7 +55,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@m-ai-a/ui/components/t
 import { msg, useI18n } from "@m-ai-a/ui/i18n";
 import { PortalContainer } from "@m-ai-a/ui/lib/portal";
 import { currentThemeName, setThemeName } from "@m-ai-a/ui/lib/theme";
-import { AlertCircle, ArrowLeft, Bold, Bot, Inbox, LayoutGrid, Plus, Settings, SquareMousePointer } from "lucide-react";
+import { AlertCircle, ArrowLeft, Bold, Bot, FileText, Inbox, LayoutGrid, Pencil, Plus, RefreshCw, Settings, SquareMousePointer, Trash2 } from "lucide-react";
 import { useSession } from "../session/session";
 import { AppShell } from "../shell/AppShell";
 import { PrefsMenu } from "../shell/PrefsMenu";
@@ -643,6 +644,9 @@ function Components({ scheme }: { scheme: Scheme }) {
           </Sheet>
         </Row>
       </Group>
+      <Group title="RowActions · RowAction · RowMenu">
+        <GalleryRowActions />
+      </Group>
       <SharedPieces />
       <Group title="Sidebar">
         <div className="overflow-hidden rounded-lg border">
@@ -687,6 +691,30 @@ function Components({ scheme }: { scheme: Scheme }) {
         </div>
       </Group>
     </>
+  );
+}
+
+/** What a row of a list has at its end: its actions, one done just now, and the others behind «⋯». */
+function GalleryRowActions() {
+  const { t } = useI18n();
+  const [busy, setBusy] = React.useState(false);
+  const [done, setDone] = React.useState(false);
+  return (
+    <RowActions>
+      <RowAction icon={RefreshCw} name={t("Sync")} busy={busy} onClick={() => setBusy(!busy)} />
+      <RowAction icon={FileText} name={t("Documents")} />
+      <RowAction icon={Plus} name={t("Add")} done={done ? t("Done") : null} onClick={() => setDone(true)} />
+      <RowAction icon={Trash2} name={t("Delete")} danger />
+      <RowMenu
+        label={t("More actions for {0}", "RowMenu")}
+        actions={[
+          { id: "sync", icon: RefreshCw, name: t("Sync"), disabled: busy, onSelect: () => setBusy(true) },
+          { id: "documents", icon: FileText, name: t("Documents"), onSelect: () => undefined },
+          { id: "edit", icon: Pencil, name: t("Edit"), onSelect: () => undefined },
+          { id: "delete", icon: Trash2, name: t("Delete"), danger: true, onSelect: () => undefined },
+        ]}
+      />
+    </RowActions>
   );
 }
 

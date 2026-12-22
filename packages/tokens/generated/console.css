@@ -5,6 +5,10 @@
   --focus-halo: 3px;
   --target-min: 1.5rem;
   --target-touch: 2.75rem;
+  --float-tooltip: 66%;
+  --float-menu: 80%;
+  --float-edge: 45%;
+  --float-enter: 120ms;
   --sidebar-width: 16rem;
   --sidebar-width-icon: 3rem;
   --sidebar-width-mobile: 18rem;
@@ -96,6 +100,9 @@
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
+  --popover-muted: #53686b;
+  --popover-destructive: #b3261e;
+  --float-filter: blur(14px) contrast(0.4) brightness(1.4) saturate(1.8);
 }
 
 .dark {
@@ -167,6 +174,9 @@
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 22%, transparent);
+  --popover-muted: #9ab0b2;
+  --popover-destructive: #f27a6e;
+  --float-filter: blur(14px) contrast(0.4) brightness(0.45) saturate(1.8);
 }
 
 /* The "institutional" theme. */
@@ -277,6 +287,9 @@
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
+  --popover-muted: #546576;
+  --popover-destructive: #9d283d;
+  --float-filter: blur(14px) contrast(0.4) brightness(1.4) saturate(1.8);
 }
 
 [data-console-theme="institutional"].dark,
@@ -349,6 +362,9 @@
   --tint-fill: linear-gradient(var(--gradient-angle), var(--tint-from), var(--tint-to));
   --glow-fill: radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%), radial-gradient(50% 60% at 95% 10%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%);
   --button-shadow: 0 0 #0000;
+  --popover-muted: #a1a1a1;
+  --popover-destructive: #ff6467;
+  --float-filter: blur(14px) contrast(0.4) brightness(0.45) saturate(1.8);
 }
 
 @theme {

@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+// A row's actions: an icon each with its name, the menu of the others, and the tooltip they show it in.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FLOAT } from "@m-ai-a/tokens";
+import { RowAction, RowActions, RowMenu, type RowMenuAction } from "../src/components/ui/row-actions";
+import { TooltipProvider } from "../src/components/ui/tooltip";
+
+const button = (name: string) => screen.getByRole("button", { name });
+const tip = () => screen.queryByRole("tooltip")?.textContent ?? null;
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const over = (name: string) => fireEvent.pointerMove(button(name), { pointerType: "mouse" });
+const away = (name: string) => fireEvent.pointerLeave(button(name), { pointerType: "mouse" });
+/** The browser shows the focus only when it came from the keyboard. */
+const focusShown = (shown: boolean) => {
+  const real = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, s: string) {
+    return s === ":focus-visible" ? shown && this === document.activeElement : real.call(this, s);
+  });
+};
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("a row's action", () => {
+  const row = (
+    <RowActions>
+      <RowAction icon={RefreshCw} name="Sync" />
+      <RowAction icon={Pencil} name="Edit" aria-label="Edit: Opening hours" />
+    </RowActions>
+  );
+
+  it("is a button named by its tooltip's words, or by more of them, and says them once", () => {
+    render(row);
+    focusShown(true);
+    act(() => button("Sync").focus());
+    expect(tip()).toBe("Sync");
+    expect(button("Sync").getAttribute("aria-describedby")).toBeNull();
+    expect(button("Edit: Opening hours").textContent).toBe("");
+    expect(button("Sync").getAttribute("type")).toBe("button");
+  });
+
+  it("waits before the first tooltip under the pointer, and shows the neighbour's at once", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    over("Sync");
+    wait(FLOAT.delay - 1);
+    expect(tip()).toBeNull();
+    wait(1);
+    expect(tip()).toBe("Sync");
+    away("Sync");
+    // Off the way from the button to its tooltip, where the pointer may still be going to read it.
+    fireEvent.pointerMove(document.body, { pointerType: "mouse", clientX: 500, clientY: 500 });
+    over("Edit: Opening hours");
+    expect(tip()).toBe("Edit");
+  });
+
+  it("shows it at once on the keyboard's focus, and Escape takes it away", () => {
+    render(row);
+    focusShown(true);
+    act(() => button("Sync").focus());
+    expect(tip()).toBe("Sync");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(tip()).toBeNull();
+    expect(document.activeElement).toBe(button("Sync"));
+  });
+
+  it("does not show it on a focus the page gives back (a menu or a dialog closed with the pointer)", () => {
+    render(row);
+    focusShown(false);
+    act(() => button("Sync").focus());
+    expect(tip()).toBeNull();
+  });
+
+  it("says while it is under way, and once done, on the same button, in words", () => {
+    const click = vi.fn();
+    const at = (props: object) => <RowAction icon={Pencil} name="Write the answer" onClick={click} {...props} />;
+    const { rerender } = render(at({}));
+    const first = button("Write the answer");
+    act(() => first.focus());
+    fireEvent.click(first);
+    expect(click).toHaveBeenCalledTimes(1);
+    rerender(at({ busy: true }));
+    expect(first.getAttribute("aria-busy")).toBe("true");
+    rerender(at({ done: "Answer written" }));
+    expect(document.activeElement).toBe(first);
+    expect(button("Answer written")).toBe(first);
+    expect(first.textContent).toBe("Answer written");
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(first);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(tip()).toBeNull();
+  });
+});
+
+describe("a row's other actions", () => {
+  const actions = (onSelect = vi.fn()): RowMenuAction[] => [
+    { id: "sync", icon: RefreshCw, name: "Sync", onSelect },
+    { id: "edit", icon: Pencil, name: "Edit", disabled: true, onSelect },
+    { id: "delete", icon: Trash2, name: "Delete", danger: true, onSelect },
+  ];
+  const open = () => fireEvent.keyDown(button("More actions for Site"), { key: "Enter" });
+
+  it("are in a menu whose button names the row and shows only that there are more", () => {
+    render(<RowMenu label="More actions for Site" actions={actions()} />);
+    focusShown(true);
+    act(() => button("More actions for Site").focus());
+    expect(tip()).toBe("More actions");
+    expect(button("More actions for Site").getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("have an icon and a word each, and a delete is apart, last", () => {
+    const run = vi.fn();
+    render(<RowMenu label="More actions for Site" actions={actions(run)} />);
+    open();
+    const menu = screen.getByRole("menu");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Sync", "Edit", "Delete"]);
+    for (const i of items) expect(i.querySelectorAll("svg[aria-hidden=true]")).toHaveLength(1);
+    expect(within(menu).getByRole("separator").nextElementSibling).toBe(items[2]);
+    expect(items[1]!.getAttribute("aria-disabled")).toBe("true");
+    expect(items[2]!.getAttribute("data-variant")).toBe("destructive");
+    fireEvent.click(items[2]!);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("have no line over a delete that is alone, and no button when there are none", () => {
+    const { rerender, container } = render(<RowMenu label="More actions for Site" actions={actions().slice(2)} />);
+    open();
+    expect(screen.queryByRole("separator")).toBeNull();
+    rerender(<RowMenu label="More actions for Site" actions={[]} />);
+    expect(container.innerHTML).toBe("");
+  });
+});
