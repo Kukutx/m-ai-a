@@ -9,7 +9,7 @@ import { handoffWidget } from "./handoff-widget.js";
 // nothing offers a person: outside the hours with only the contacts, the person button shows them at once; within the
 // hours with nobody online, the card says so and offers the contacts and leaving the request, in the visitor's language.
 
-const YES = "Sì, parla con un operatore";
+const YES = "Sì, parlare con un operatore";
 const THANKS = "Grazie: il team risponderà qui o al recapito indicato, quando qualcuno sarà disponibile.";
 /** A laptop, and a 390 px phone with its text at 125 % (the page then lays out 312 px). */
 const SCREENS = [
@@ -118,14 +118,14 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     await w.admin("PATCH", `/widgets/${w.widget.id}`, { features: { ...current.features, contactForm: true }, theme: { ...current.theme, privacyUrl: "https://www.comune.example.it/privacy" } });
     await w.admin("PUT", "/operator-hours", { hours: closedNow() });
     const { panel } = await askOutside(page, w.widget.id);
-    const form = panel.getByRole("form", { name: "Lascia un recapito" });
+    const form = panel.getByRole("form", { name: "Recapito per essere ricontattati" });
     await expect(form).toBeVisible();
-    await expect(form.getByText("Useremo questi dati solo per rispondere alla tua richiesta.")).toBeVisible();
+    await expect(form.getByText("Questi dati servono solo per rispondere alla richiesta.")).toBeVisible();
     await expect(form.getByRole("link", { name: /Informativa/ })).toHaveAttribute("href", "https://www.comune.example.it/privacy");
     await expectAccessible(page);
     // Sent empty: the error is said and the focus goes to the e-mail field.
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(form.getByRole("alert")).toHaveText("Inserisci un indirizzo e-mail o un numero di telefono.");
+    await expect(form.getByRole("alert")).toHaveText("Inserire un indirizzo e-mail o un numero di telefono.");
     const email = form.getByRole("textbox", { name: "E-mail" });
     await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("aria-invalid", "true");

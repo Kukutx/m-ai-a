@@ -17,7 +17,7 @@ for (const mode of [undefined, "new", "ask", "continue"]) {
     try {
       await signIn(page);
       await page.goto(`/admin/#/widgets?open=${widget.id}&section=privacy`);
-      const dialog = page.getByRole("dialog", { name: `Edit Resume ${mode ?? "unset"}` });
+      const dialog = page.getByRole("dialog", { name: `Edit widget: Resume ${mode ?? "unset"}` });
       const select = dialog.getByRole("combobox", { name: "When the chat is opened again", exact: true });
       await expect(select).toHaveValue(mode ?? "");
       // The default's name says what it does.

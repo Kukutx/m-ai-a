@@ -60,8 +60,11 @@ export function firstSentence(text: string, max = 240): string {
   return `${first.slice(0, cut > max / 2 ? cut : max)}…`;
 }
 
-/** What went wrong, in words for the visitor. */
-export function errorText(t: Strings, err: unknown): string {
+/**
+ * What went wrong, in words for the visitor. `retry`: a Retry button is beside it (a failed answer), so an error with no
+ * cause of its own says what happened alone; elsewhere it also says to try again.
+ */
+export function errorText(t: Strings, err: unknown, retry = false): string {
   if (err instanceof ApiError) {
     if (err.status === 0) return t.errorNetwork;
     if (err.code === "busy") return t.errorBusy;
@@ -73,7 +76,7 @@ export function errorText(t: Strings, err: unknown): string {
     // The server's text is technical and in English.
     if (err.code === "conflict") return t.errorConflict;
   }
-  return t.errorGeneric;
+  return retry ? t.errorGeneric : t.errorTryAgain;
 }
 
 /** Why the server did not take a file, by error code. */

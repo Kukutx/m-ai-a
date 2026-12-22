@@ -185,13 +185,40 @@ describe("acknowledgement of the privacy notice", () => {
     button.click();
     expect(shown(w)).toBe(false);
     expect(window.localStorage.getItem("m-ai-a:wgt_1:privacyAck")).toMatch(/^v1,\d+$/);
-    expect(w.root.activeElement).toBe(input);
-    // The first question of the conversation: the acknowledgement goes first, then the question.
-    w.$<HTMLButtonElement>(".ga-send")!.click();
+    // Acknowledged: the question that waited goes by itself (1.0.55), the acknowledgement first, then the question.
     await until(() => w.$(".ga-msg-assistant .ga-actions"));
+    expect(w.$(".ga-msg-user")!.textContent).toContain("Orari?");
+    expect(input.value).toBe("");
+    expect(w.root.activeElement).toBe(input);
     expect(s.sent.filter((r) => r.path.endsWith("/privacy-ack")).map((r) => r.body)).toEqual([{ version: "v1" }]);
     expect(runs(s)).toHaveLength(1);
     expect(s.sent.findIndex((r) => r.path.endsWith("/privacy-ack"))).toBeLessThan(s.sent.findIndex((r) => r.path.endsWith("/runs")));
+  });
+
+  it("acknowledged with the box emptied meanwhile, or without a question sent: nothing goes by itself", async () => {
+    const s = server(ACK);
+    const w = mount();
+    w.handle.open();
+    await until(() => w.$(".ga-suggestion"));
+    const input = w.$<HTMLTextAreaElement>(".ga-input")!;
+    input.value = "Orari?";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(input.value).toBe("Orari?");
+    // Changed their mind: the box emptied before acknowledging.
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    w.$<HTMLButtonElement>(".ga-ack-btn")!.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(shown(w)).toBe(false);
+    expect(runs(s)).toEqual([]);
+    expect(w.$(".ga-msg-user")).toBeNull();
+  });
+
+  it("the button says what it does without repeating the line above it (Italian: «Confermo» under «Ho letto l'informativa privacy»)", () => {
+    expect(IT.privacyAckButton).toBe("Confermo");
+    expect(IT.privacyAckText.startsWith(IT.privacyAckButton)).toBe(false);
   });
 
   it("is remembered with the visitor's other data: no block on the next visit", async () => {

@@ -61,7 +61,10 @@ export interface Strings {
   searching: string;
   noConversations: string;
   deleteConversation: string;
+  /** The general error: one sentence, where a Retry button beside it says the rest (a failed answer). */
   errorGeneric: string;
+  /** The general error with what to do next, where nothing beside it offers a retry (banners). */
+  errorTryAgain: string;
   errorRateLimited: string;
   errorBusy: string;
   /** Shown in place of personal data the server masked ("[tax id]"). */
