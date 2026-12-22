@@ -1,6 +1,6 @@
 // The #257 review's fixes in Actions, Vendor details, Knowledge, Operator hours and Channels (1.0.56): a format said
 // under its field, not only in an error; «All optional» in sight; one size for adding and editing a source; examples
-// that say so («es.» in Italian too); one line on what the hours apply to, after the legend that names them; a range and
+// that say so («ad es.» in Italian too); one line on what the hours apply to, after the legend that names them; a range and
 // its remove button on one line on a phone with larger text; button names that start with what they show; the time
 // zone picker shared (lib/timezones.js); typographic quotes; Save at the foot of the channel dialog, and no link to
 // Channels inside Channels. Operator hours are answered here (page.route): nothing changes the server's schedule.
@@ -152,17 +152,17 @@ test("Knowledge: adding and editing a source open at one size, whatever its type
   }
 });
 
-test("Knowledge: Test search's examples say they are examples, «es.» in Italian", async ({ page }) => {
+test("Knowledge: Test search's examples say they are examples, «ad es.» in Italian", async ({ page }) => {
   await signIn(page, { lang: "it" });
   await openPage(page, "knowledge");
   const card = shownPage(page).locator(".card", { has: page.locator("input[name=q]") });
-  await expect(card.locator("input[name=q]")).toHaveAttribute("placeholder", /^es\. /);
-  await expect(card.locator("input[name=access]")).toHaveAttribute("placeholder", /^es\. /);
+  await expect(card.locator("input[name=q]")).toHaveAttribute("placeholder", /^ad es\. /);
+  await expect(card.locator("input[name=access]")).toHaveAttribute("placeholder", /^ad es\. /);
   expect.soft(await audit(card, { only: "fields" })).toEqual([]);
-  // The Italian examples of these pages (Knowledge, Test sets) start with «es.», as every other one.
+  // The Italian examples of these pages (Knowledge, Test sets) start with «ad es.», as every other one.
   const it = JSON.parse(readFileSync(join(import.meta.dirname, "../apps/server/static/admin/i18n/it.json"), "utf8"));
   const keys = ["e.g. What are the opening hours?", "e.g. Offices: opening hours, addresses, phone numbers and e-mail addresses", "e.g. customers, staff"];
-  expect(keys.map((k) => it[k]).filter((v) => !/^es\. /.test(v))).toEqual([]);
+  expect(keys.map((k) => it[k]).filter((v) => !/^ad es\. /.test(v))).toEqual([]);
 });
 
 test("Operator hours: one line on what they apply to, button names that start with what they show, the zone picker shared", async ({ page }) => {
