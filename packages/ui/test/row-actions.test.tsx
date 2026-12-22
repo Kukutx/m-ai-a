@@ -10,8 +10,10 @@ import { TooltipProvider } from "../src/components/ui/tooltip";
 const button = (name: string) => screen.getByRole("button", { name });
 const tip = () => screen.queryByRole("tooltip")?.textContent ?? null;
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const words = () => document.querySelector('[data-slot="tooltip-content"]')!;
 const over = (name: string) => fireEvent.pointerMove(button(name), { pointerType: "mouse" });
-const away = (name: string) => fireEvent.pointerLeave(button(name), { pointerType: "mouse" });
+/** The pointer leaves one thing for another, in one jump. */
+const go = (from: Element, to: Element | null) => fireEvent.pointerLeave(from, { pointerType: "mouse", relatedTarget: to });
 /** The browser shows the focus only when it came from the keyboard. */
 const focusShown = (shown: boolean) => {
   const real = Element.prototype.matches;
@@ -52,11 +54,86 @@ describe("a row's action", () => {
     expect(tip()).toBeNull();
     wait(1);
     expect(tip()).toBe("Sync");
-    away("Sync");
-    // Off the way from the button to its tooltip, where the pointer may still be going to read it.
-    fireEvent.pointerMove(document.body, { pointerType: "mouse", clientX: 500, clientY: 500 });
+    go(button("Sync"), button("Edit: Opening hours"));
+    // Never the name of the button just left over the one now under the pointer.
+    expect(tip()).toBeNull();
     over("Edit: Opening hours");
     expect(tip()).toBe("Edit");
+    // However long the pointer stays on one, the next comes at once; away for a while, the first waits again.
+    wait(FLOAT.skip * 3);
+    go(button("Edit: Opening hours"), button("Sync"));
+    over("Sync");
+    expect(tip()).toBe("Sync");
+    go(button("Sync"), document.body);
+    wait(FLOAT.skip);
+    over("Sync");
+    expect(tip()).toBeNull();
+  });
+
+  it("keeps it while the pointer is on its words, and closes it anywhere else or with a press on it", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    over("Sync");
+    wait(FLOAT.delay);
+    go(button("Sync"), words());
+    wait(FLOAT.skip * 2);
+    expect(tip()).toBe("Sync");
+    go(words(), button("Sync"));
+    expect(tip()).toBe("Sync");
+    go(button("Sync"), words());
+    go(words(), document.body);
+    expect(tip()).toBeNull();
+    // Back on the same button, it opens again.
+    over("Sync");
+    wait(FLOAT.delay);
+    expect(tip()).toBe("Sync");
+    fireEvent.pointerDown(words());
+    expect(tip()).toBeNull();
+  });
+
+  it("gives way to what can be pressed under it: it goes, and the name of that one shows", () => {
+    render(
+      <TooltipProvider>
+        <RowAction icon={Pencil} name="Above" />
+        <p>Words</p>
+        <RowAction icon={Pencil} name="Below" />
+      </TooltipProvider>,
+    );
+    over("Below");
+    wait(FLOAT.delay);
+    go(button("Below"), words());
+    const under = (el: Element) => (document.elementsFromPoint = () => [words(), words().parentElement!, el, document.body]);
+    // Nothing to press there, or its own button: it stays.
+    for (const el of [screen.getByText("Words"), button("Below")]) {
+      under(el);
+      fireEvent.pointerMove(words(), { pointerType: "mouse" });
+      expect(tip()).toBe("Below");
+    }
+    // The icon drawn in the button above.
+    under(button("Above").querySelector("svg")!);
+    fireEvent.pointerMove(words(), { pointerType: "mouse" });
+    expect(tip()).toBe("Above");
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+  });
+
+  it("does not open again after Escape while the pointer stays on the button", () => {
+    render(<TooltipProvider>{row}</TooltipProvider>);
+    over("Sync");
+    wait(FLOAT.delay);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(tip()).toBeNull();
+    over("Sync");
+    wait(FLOAT.delay * 2);
+    expect(tip()).toBeNull();
+  });
+
+  it("keeps the name of the button the keyboard is on while the pointer passes over it", () => {
+    render(row);
+    focusShown(true);
+    act(() => button("Sync").focus());
+    go(button("Sync"), document.body);
+    expect(tip()).toBe("Sync");
+    act(() => button("Sync").blur());
+    expect(tip()).toBeNull();
   });
 
   it("shows it at once on the keyboard's focus, and Escape takes it away", () => {

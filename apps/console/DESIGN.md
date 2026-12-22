@@ -313,8 +313,11 @@ Other changes to shadcn's components, each marked `m-ai-a:` in the code:
 - `table.tsx`: cells wrap (no sideways scrolling at large text) and the outer ones keep off the frame.
 - `sidebar.tsx`: a menu button with its menu open keeps the selected colour.
 - `tooltip.tsx`: on the light floating surface, without an arrow (a blurred one shows its seam). One provider for the
-  page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once; it stays
-  while the pointer is on it and goes with Escape. It does not come up on a focus the page gives back.
+  page: the first tooltip waits 400 ms under the pointer, the neighbour's and the keyboard's come at once. It stays
+  while the pointer is on its button or on it, and goes at once anywhere else, with Escape and with a press, so the only
+  name shown is that of the button under the pointer. Where it covers something that can be pressed (a button of the row
+  above), that comes first: the tooltip goes, and that one's name and press count
+  (`e2e/console-next-float.spec.js`, `console-next-rows.spec.js`). It does not come up on a focus the page gives back.
 - `dropdown-menu.tsx`: on the same surface; its list scrolls inside it, with a shade at the edge that hides more.
 - `badge.tsx`: the default badge turns `primary-hover` under the pointer; a destructive one is solid in both schemes.
 - Menus, dialogs, drawers and tooltips open inside a `PortalContainer` when there is one (`packages/ui/src/lib/portal.ts`),

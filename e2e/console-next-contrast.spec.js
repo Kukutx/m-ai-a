@@ -350,6 +350,8 @@ test("a contrast theme: a tooltip and the box of a chart's day have an edge", as
   test.setTimeout(120_000);
   const blank = await reader(context);
   await signIn(page, "/console/gallery");
+  // A tooltip opens on the keyboard's focus only, not on one given back after a press.
+  await page.keyboard.press("Tab");
   const wrong = [];
   for await (const { panel, where } of panels(page))
     // Each opens on the keyboard's focus.

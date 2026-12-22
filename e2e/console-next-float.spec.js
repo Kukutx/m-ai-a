@@ -2,7 +2,8 @@
 // e2e/preview.js), read on the screen in the kit's gallery: the page shows through it a little, evened out, and what is
 // written on it keeps 4.5:1 over anything behind it, in every theme, light and dark; it is solid for a person who asks
 // for less transparency, more contrast or a contrast theme. And how it comes and goes: at once on the keyboard's focus,
-// away with Escape, there while the pointer is on it, not again on the focus a closed menu gives back.
+// away with Escape, there while the pointer is on it, not again on the focus a closed menu gives back; and always the
+// name of the button under the pointer, however the pointer came to it.
 import { clearSignInLimits, expect, seed, test } from "./helpers.js";
 import { preview } from "./preview.js";
 
@@ -197,6 +198,70 @@ test("a row's name comes at once on the keyboard's focus, goes with Escape, and 
   await expect(tooltip(page)).toHaveText(/^Sync/);
   await page.mouse.move(5, 5, { steps: 4 });
   await expect(tooltip(page)).toHaveCount(0);
+});
+
+/** The names shown 100 ms after the pointer has come to rest. */
+const namesShown = async (page) => {
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  return tooltip(page).allTextContents();
+};
+const middle = async (button) => {
+  const { x, y, width, height } = await button.boundingBox();
+  return [x + width / 2, y + height / 2];
+};
+
+test("the only name shown is that of the button under the pointer: in one jump, slowly, and back", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openGallery(page);
+  const stops = [
+    ["Documents", icon(page, "light", "Documents")],
+    ["Delete", icon(page, "light", "Delete")],
+    ["More actions", more(page, "light")],
+  ];
+  const [documents, bin, others] = stops;
+  await documents[1].hover();
+  await expect(tooltip(page)).toHaveText("Documents");
+  // In one jump, as a quick hand; and in a few steps.
+  for (const steps of [1, 5])
+    for (const [name, button] of [bin, documents, others, bin, others, documents]) {
+      await page.mouse.move(...(await middle(button)), { steps });
+      expect(await namesShown(page), `to ${name}, ${steps} steps`).toEqual([name]);
+      // The next comes at once however long the pointer has been on this one.
+      if (button === documents[1]) await page.waitForTimeout(600);
+    }
+  // Slowly, there and back: at every point the name of what is under the pointer, or none between two buttons.
+  const [from, y] = await middle(documents[1]);
+  const [to] = await middle(others[1]);
+  const wrong = [];
+  const path = Array.from({ length: Math.floor((to - from) / 4) + 1 }, (_, i) => from + i * 4);
+  for (const x of [...path, ...path.toReversed()]) {
+    await page.mouse.move(x, y);
+    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? null, [x, y]);
+    const names = await namesShown(page);
+    const right = under === null ? [] : [under.startsWith("More actions") ? "More actions" : under];
+    if (JSON.stringify(names) !== JSON.stringify(right)) wrong.push(`${x - from} px: ${names} over ${under}`);
+  }
+  expect(wrong).toEqual([]);
+  // In one jump to a place with no button.
+  await page.mouse.move(5, 5);
+  expect(await namesShown(page)).toEqual([]);
+});
+
+test("Escape takes a name away under a still pointer, and it does not come back until the pointer has left", async ({ page }) => {
+  await openGallery(page);
+  const documents = icon(page, "light", "Documents");
+  await documents.scrollIntoViewIfNeeded();
+  const [x, y] = await middle(documents);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Documents");
+  await page.keyboard.press("Escape");
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(x + 2, y + 1);
+  await page.waitForTimeout(600);
+  expect(await namesShown(page)).toEqual([]);
+  await page.mouse.move(5, 5);
+  await page.mouse.move(x, y);
+  await expect(tooltip(page)).toHaveText("Documents");
 });
 
 test("a menu closed with the pointer gives the focus back without the button's name over the page", async ({ page }) => {

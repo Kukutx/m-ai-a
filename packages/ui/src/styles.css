@@ -79,14 +79,36 @@
     backdrop-filter: none;
   }
 }
+/* The gap between a tooltip and its button (--float-gap, tooltip.tsx) is the tooltip's too: the pointer crosses it. */
 @utility float-tooltip {
   --float-share: var(--float-tooltip);
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  &[data-side="top"]::before {
+    bottom: calc(var(--float-gap) * -1);
+  }
+  &[data-side="bottom"]::before {
+    top: calc(var(--float-gap) * -1);
+  }
+  &[data-side="left"]::before {
+    right: calc(var(--float-gap) * -1);
+  }
+  &[data-side="right"]::before {
+    left: calc(var(--float-gap) * -1);
+  }
 }
 
-/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. */
+/* float-in: it comes in from a little lower, and is gone at once; still for people who ask for less motion. No movement
+   once closed: Radix would keep what closes in its first moment until that ended, and a press there would be lost. */
 @utility float-in {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: float-in var(--float-enter) ease-out;
+  &:not([data-state="closed"]) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: float-in var(--float-enter) ease-out;
+    }
   }
 }
 @keyframes float-in {
