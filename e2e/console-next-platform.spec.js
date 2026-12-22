@@ -460,7 +460,7 @@ test.describe("the provider console's customers", () => {
       const seen = await page.locator("main table").first().evaluate((table) => {
         const lines = (el) => {
           const words = document.createRange();
-          words.selectNodeContents(el);
+          words.selectNodeContents([...el.childNodes].findLast((node) => node.nodeType === Node.TEXT_NODE) ?? el);
           return new Set([...words.getClientRects()].filter((r) => r.width > 2).map((r) => Math.round(r.top))).size;
         };
         const far = [...table.querySelectorAll("dl > div")]
