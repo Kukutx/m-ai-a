@@ -97,8 +97,10 @@ curl -X PATCH $BASE/v1/admin/assistants/ast_... -H "authorization: Bearer $KEY" 
   stays available for answers. `ga_official_searches_total` counts the searches of visitors (not of previews and
   evaluations) by `outcome`: `searched`, `no_results`, `failed`, `limit`. Previews and evaluations search too, on a daily count of their own, so tests never use up the
   visitors' searches.
-- **Which models.** Models with a web search (today Anthropic's, also when connected in the console); with none, the
-  tool is not offered. Never for the `private` alias: the search words would reach a search engine. Its tokens count
+- **Which models.** Models with a web search (today Anthropic's own API, also when connected in the console; not Claude
+  on AWS Bedrock, which has no web search tool); with none, the tool is not offered, and the readiness check gives
+  advice while the setting is on (`official_sources`). Whether another search engine (one in the EU, say) takes its
+  place there is for whoever runs the service to decide. Never for the `private` alias: the search words would reach a search engine. Its tokens count
   in the run's totals and the daily budget like a helper call's.
 - **Cost.** A search is one short call of the searching model plus the provider's search fee (Anthropic: 10 USD per
   1,000 searches at the time of writing), and the passages are read by the answer as tokens (about 2,500 at most).
@@ -359,7 +361,7 @@ Everything goes through the API, so a helpdesk or chat tool can carry the conver
 | Receive the visitor's messages | `message.received` webhook |
 | Hand back or resolve | `POST /v1/admin/conversations/{id}/release` `{ resolve }` |
 
-Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
+Widgets and custom UIs follow `GET /v1/conversations/{id}/events` (Server-Sent Events: `conversation.updated`, `message.created`; resume with the last frame's `id:`, an opaque position since 1.0.55, see [api.md](api.md#compatibility)) and, in `human` mode, send messages with `POST /v1/conversations/{id}/messages` instead of starting runs (`POST /runs` returns `409` with `details.reason = "human_mode"` and `details.mode = "human"`). Messages written by people carry `author: { type: "human", name }`.
 
 #### The name visitors see
 

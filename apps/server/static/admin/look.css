@@ -136,7 +136,7 @@ table.stacked>tbody>tr>td[data-label]:not([data-label=""])::before{text-transfor
 dialog{border-radius:calc(var(--radius-base) * 1.6);border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xl)}
 dialog::backdrop{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 dialog>.top{padding:var(--space-5) var(--space-6) var(--space-4)}
-.dlg-body{padding:var(--space-5) var(--space-6) var(--space-6)}
+.dlg-body{--dlg-pad-x:var(--space-6);--dlg-pad-b:var(--space-6);padding:var(--space-5) var(--dlg-pad-x) var(--dlg-pad-b)}
 
 /* ---------------------------------------------------------------- Inbox (on inbox.css) */
 .ib{border-color:color-mix(in srgb,var(--border) 85%,transparent);box-shadow:var(--shadow-xs),0 6px 16px -10px color-mix(in srgb,var(--ink) 16%,transparent)}
@@ -236,15 +236,15 @@ table.fit>*>tr>td.small{white-space:nowrap}
 table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-child(3){white-space:normal}
 /* ---------------------------------------------------------------- wide screens (1.0.54)
    Settings: each card in its own area, so no card leaves a hole beside a taller one and the reading and Tab order stays
-   the page's (Data, Console look, Theme, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the erase form
-   side by side at the end; three from 2200 px, read column by column. A taller Theme card (more sign-in languages) grows
+   the page's (Data, Console look, Theme, Sign-in page, Vendor, API keys, Erase). Two columns from 1600 px, the keys and the
+   erase form side by side at the end; three from 2200 px, read column by column. A taller Sign-in page card (more languages) grows
    into the last row, which is flexible, instead of pushing the others apart. */
 @media (min-width:1600px){
   .page[data-route^="#/settings"]>.content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto;
-    grid-template-areas:"data brand" "theme brand" "theme vendor" "theme ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
+    grid-template-areas:"data brand" "theme brand" "signin vendor" "signin ." "keys erase";gap:var(--space-5) var(--space-4);align-items:start}
   .page[data-route^="#/settings"]>.content>.card{margin-bottom:0}
-  .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
-  .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
+  .page[data-route^="#/settings"]>.content>:not(.set-data,.set-brand,.set-theme,.set-signin,.set-vendor,.set-keys,.set-erase){grid-column:1/-1}
+  .set-data{grid-area:data}.set-brand{grid-area:brand}.set-theme{grid-area:theme}.set-signin{grid-area:signin}.set-vendor{grid-area:vendor}.set-keys{grid-area:keys}.set-erase{grid-area:erase}
   /* A table's row actions take their buttons' width right after the data, instead of the width left over. */
   td.row:last-child,table:has(td.row)>thead>tr>th:last-child{width:1%}
   /* A list this wide does not scroll sideways: its actions stay in their place, and the line under the column names runs
@@ -273,7 +273,7 @@ table.fit[data-wrap="2"]>*>tr>:nth-child(2),table.fit[data-wrap="3"]>*>tr>:nth-c
 }
 @media (min-width:2200px){
   .page[data-route^="#/settings"]>.content{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto auto 1fr;
-    grid-template-areas:"data theme vendor" "brand theme vendor" "brand theme keys" "brand theme erase" "brand theme ."}
+    grid-template-areas:"data theme vendor" "brand signin vendor" "brand signin keys" "brand signin erase" "brand signin ."}
 }
 /* A help line's «?» right after its last word, not at the end of its longest line, and never alone on a line of its own
    (1.0.55): the text keeps the «?»'s room at its end (its gap and width), which goes to the next line with the last word,

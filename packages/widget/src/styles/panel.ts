@@ -75,6 +75,9 @@ export const PANEL = /* css */ `
 .ga-avatar.ga-avatar-img{background:var(--ga-bg);border-radius:var(--ga-avatar-radius);padding:4px;box-shadow:0 0 0 1px var(--ga-border)}
 .ga-avatar.ga-avatar-own{width:32px;height:32px}
 .ga-avatar-own .ga-look-img{width:100%;height:100%}
+/* A mark made to take the site's colour, drawn on the panel's colour (the header's disc, beside the answers, the start
+   screen): in the accent made to reach 3:1 on it, in either scheme (a dark brand colour stays visible on the dark theme). */
+.ga-avatar-img .ga-look-img,.ga-msg-icon,.ga-welcome-img{--ga-mark-colour:var(--ga-accent-ui)}
 .ga-look-icon{display:grid;place-items:center}
 .ga-look-img{display:block;object-fit:contain}
 .ga-icon-btn{width:36px;height:36px;border:0;background:transparent;color:var(--ga-muted);border-radius:var(--ga-radius-control);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
@@ -94,9 +97,11 @@ export const PANEL = /* css */ `
 button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ga-focus);outline-offset:2px}
 /* "More" menu in the header (new conversation, history): as wide as its longest item, so items keep one line ("Nuova
    conversazione"), at least 260px and at most 300px or the room left of the button on a phone (the close button and the
-   padding after it); a line under an item wraps there. Above the button to the newest content (the header's z-index). */
+   padding after it); a line under an item wraps there. Above the button to the newest content (the header's z-index).
+   Taller than the room under the header (many languages, larger text), it scrolls: app.ts openMenu sets its max-height. */
 .ga-menu-wrap{position:relative;flex:none;display:flex}
 .ga-menu{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:3;width:max-content;min-width:min(260px,calc(100vw - 64px));max-width:min(300px,calc(100vw - 64px));padding:4px;
+  overflow-y:auto;overscroll-behavior:contain;
   background:var(--ga-bg);color:var(--ga-fg);border:1px solid var(--ga-border);border-radius:var(--ga-radius-sm);box-shadow:0 8px 28px rgba(16,24,40,.18)}
 .ga-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:none;color:inherit;font:inherit;text-align:start;
   border-radius:max(0px,calc(var(--ga-radius-sm) - 2px));cursor:pointer}
@@ -130,6 +135,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,[tabindex="0"]:focus
 .ga-history{display:flex;flex-direction:column;gap:2px}
 .ga-history-item{display:flex;align-items:center;gap:4px;border-radius:var(--ga-radius-md)}
 .ga-history-item:hover{background:var(--ga-surface-2)}
+.ga-history-del{margin-inline-start:12px}
 .ga-history-open{flex:1;min-width:0;text-align:start;font:inherit;color:var(--ga-fg);background:none;border:0;padding:10px 12px;cursor:pointer;border-radius:var(--ga-radius-md)}
 .ga-history-open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ga-history-open small{display:block;color:var(--ga-faint);font-size:var(--ga-fs-xs)}
@@ -166,7 +172,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-viewer-x:focus-visible{outline:2px solid #fff;outline-offset:2px}
 
 .ga-memory{border-top:1px solid var(--ga-border);margin-top:16px;padding-top:12px}
-.ga-memory h3{font-size:calc(14px * var(--ga-text-scale));margin:0 0 4px}
+.ga-memory h3{font-size:calc(14px * var(--ga-text-scale) * var(--ga-reader,1));margin:0 0 4px}
 .ga-memory-hint{color:var(--ga-muted);font-size:var(--ga-fs-xs);margin:0 0 8px}
 .ga-memory-list{list-style:none;margin:0 0 8px;padding:0}
 .ga-memory-item{display:flex;align-items:center;gap:6px;justify-content:space-between;padding-block:4px;padding-inline:2px 0;font-size:var(--ga-fs-sm);border-radius:var(--ga-radius-sm)}
@@ -200,6 +206,11 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-resume-q{margin:0;font-weight:600}
 .ga-resume .ga-confirm-row{flex-wrap:wrap}
 .ga-resume .ga-btn{min-height:36px}
+/* The same card above the input at the first close (1.0.55): whether to keep the conversation on this device. */
+.ga-keep-ask{flex:none;gap:8px;margin:6px 12px 0;max-height:60vh;overflow:hidden}
+.ga-keep-text{display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto}
+.ga-keep-ask .ga-confirm-row{flex:none}
+.ga-keep-d{margin:0;color:var(--ga-muted);font-size:var(--ga-fs-sm);line-height:1.4}
 
 /* help center tabs (Home, Messages, Help) */
 .ga-tabs{display:flex;flex:none;border-top:1px solid var(--ga-border);padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px));background:var(--ga-bg)}
@@ -235,7 +246,7 @@ a.ga-signin-btn{padding:10px 22px;font-size:var(--ga-fs);font-weight:600;text-de
 .ga-more{align-self:center;margin-top:10px}
 .ga-loading{justify-content:center;padding:28px 0}
 .ga-article{padding:4px 4px 12px}
-.ga-article h2{margin:0 0 4px;font-size:calc(20px * var(--ga-text-scale));line-height:1.3;font-weight:650;letter-spacing:-.01em}
+.ga-article h2{margin:0 0 4px;font-size:calc(20px * var(--ga-text-scale) * var(--ga-reader,1));line-height:1.3;font-weight:650;letter-spacing:-.01em}
 .ga-article h2:focus{outline:none}
 .ga-article-date{color:var(--ga-faint);font-size:var(--ga-fs-xs);margin-bottom:12px}
 .ga-article .ga-content{margin-top:10px}

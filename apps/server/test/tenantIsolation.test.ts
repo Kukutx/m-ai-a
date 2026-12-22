@@ -87,6 +87,7 @@ const FIELD: Record<string, Kind> = {
   "PUT /v1/admin/saved-replies/order ids": "reply",
   "PUT /v1/admin/team-order ids": "team",
   "PUT /v1/admin/sources/{id}/answers id": "answer",
+  "POST /v1/sessions/end conversationId": "conversation",
   subjectId: "subject",
 };
 
@@ -115,6 +116,7 @@ const PUBLIC: Record<string, string> = {
   "GET /v1/widgets/{widgetId}/config": "a widget's settings, given only to the sites the widget allows",
   "GET /v1/widgets/{widgetId}/logo": "a widget's icon, given only to the sites the widget allows",
   "POST /v1/sessions": "starts a visitor's session, only from a site the widget allows",
+  "POST /v1/sessions/end": "ends an anonymous id, only from a site the widget allows and for a conversation of that id",
   "GET /v1/channels/{widgetId}/webhook": "a messaging provider's handshake, answered only to the channel's own verification",
   "POST /v1/channels/{widgetId}/webhook": "a messaging provider's messages, taken only with the channel's own signature",
 };
@@ -147,6 +149,9 @@ const NO_CONTROL: Record<string, string> = {
   "POST /v1/admin/widgets/{id}/channel/register": "calls the provider",
   "POST /v1/admin/widgets/{id}/channel/check": "calls the provider",
   "POST /v1/runs/{id}/tool-results": "needs a question waiting for the visitor's answer (covered in agent.test.ts and mcpApproval.test.ts)",
+  "POST /v1/conversations/{id}/close-identity": "A's visitor is signed in, whose id is never closed (403; covered in closedIdentity.test.ts)",
+  "POST /v1/conversations/{id}/revoke-identity": "A's visitor is signed in, whose id is never ended (403; covered in closedIdentity.test.ts)",
+  "POST /v1/sessions/end": "ends an anonymous id of a conversation of that id; A's visitor is signed in, so A has none (covered in closedIdentity.test.ts)",
 };
 
 /**
@@ -470,12 +475,17 @@ describe.skipIf(!DB)("one tenant never reaches another (postgres)", () => {
     return OF[of];
   }
 
-  /** What a query or body field names; null when it names nothing of an organisation's (NOT_AN_OBJECT). */
+  /**
+   * What a query or body field names; null when it names nothing of an organisation's (NOT_AN_OBJECT). A name with a
+   * word before a known one names the same (`fromTeamId`, `proposedTeamId`: a team), unless listed otherwise.
+   */
   function fieldKind(r: WalkedRoute, f: IdField): Kind | null | undefined {
     const place = f.at.join(".");
+    const known = /^[a-z]+([A-Z]\w*Ids?)$/.exec(f.name);
     const kind = FIELD[`${r.key} ${place}`] ?? FIELD[place] ?? FIELD[f.name];
     if (kind) return kind;
-    return NOT_AN_OBJECT[place] || NOT_AN_OBJECT[f.name] ? null : undefined;
+    if (NOT_AN_OBJECT[place] || NOT_AN_OBJECT[f.name]) return null;
+    return known ? FIELD[known[1]!.charAt(0).toLowerCase() + known[1]!.slice(1)] : undefined;
   }
 
   /** Whether a kind names an object of an organisation (not a key within the caller's own, not the provider's). */

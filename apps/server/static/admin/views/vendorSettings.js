@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ settings: vendor details (one set for the installation)
 import { LANG, tx } from "../lib/i18n.js";
-import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, notice, helpLine } from "../lib/ui.js";
-import { field, narrow, row, setHint } from "../lib/form.js";
+import { api, busySubmit, errorNotice, fmtDate, guardUnsaved, h, helpLine } from "../lib/ui.js";
+import { field, narrow, row, saveBar, setHint } from "../lib/form.js";
 
 /** A country by its name in the console's language (the code when the browser has no name for it). */
 function countryName(code) {
@@ -78,7 +78,8 @@ export function vendorCard(view) {
             });
             done();
             showSaved(next);
-            msg.replaceChildren(notice(tx("Saved.")));
+            msg.replaceChildren();
+            actions?.saved();
           } catch (err) {
             msg.replaceChildren(errorNotice(err, form));
           }
@@ -95,9 +96,9 @@ export function vendorCard(view) {
     row(field(tx("Hosting provider"), f.hostingProvider, tx("Who hosts the server: a cloud provider, a data centre or the organization itself.")), countryField),
     narrow(field(tx("Support period (months)"), f.supportPeriodMonths, tx("Security updates for each version."))),
     saved,
-    msg,
-    ro ? null : h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
   );
+  const actions = ro ? null : saveBar(form, h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg });
+  form.append(actions?.el ?? msg);
   const done = guardUnsaved(form);
   // A named region, so assistive technology (and tests) find it by its title.
   return h("section", { class: "card set-vendor", "aria-labelledby": "vendor-title" }, h("h2", { id: "vendor-title", text: tx("Vendor details") }), form);

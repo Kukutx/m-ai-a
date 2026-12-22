@@ -39,7 +39,8 @@ export const seesSite = (actor: Pick<Actor, "widgetScope">, widgetId: string): b
 
 const SECURITY = new Set(["keys", "settings", "users", "sso", "audit-log"]);
 const ANALYTICS = new Set(["insights", "usage", "overview", "capacity"]);
-const ANY = new Set(["me", "logout", "session"]);
+// The console's help (the user guide and its assistant) reads nothing of the organisation: every role.
+const ANY = new Set(["me", "logout", "session", "help"]);
 
 /**
  * Permission needed for `method path` (OpenAPI `{id}` or Hono `:id` style, with
@@ -50,6 +51,8 @@ export function routePermission(method: string, path: string): Permission | null
   const segs = rel.split("/").filter(Boolean);
   const first = segs[0] ?? "";
   const read = method.toUpperCase() === "GET";
+  // Alerts on a computer (1.0.55) are for those who answer requests; reading their state is for everyone.
+  if (first === "me" && segs[1] === "alerts" && !read) return "conversations:reply";
   if (ANY.has(first)) return null;
   if (SECURITY.has(first)) return "security:manage";
   // Starting a topic analysis spends model tokens; it finds articles to write, like knowledge work.
