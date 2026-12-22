@@ -153,6 +153,7 @@ test("on a phone with large text (390 px at 125 %) the character is 96 px above 
 });
 
 test("the console: Style → Mascot starts on the welcome page; back to another style, the start it had is put back and saved", async ({ page, request }) => {
+  await pictures(page);
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const w = await town.widget(request, { preset: "institutional", welcomeStyle: "bubble" }, { name: "Mascot console" });
   const theme = async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers })).json()).theme;
