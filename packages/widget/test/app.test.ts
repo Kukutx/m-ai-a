@@ -5573,12 +5573,36 @@ describe("the end of a conversation, the AI notice folded, the sideways suggesti
     expect(w.$(".ga-end")).toBeNull();
   });
 
-  it("an answer left alone: the row comes once IDLE_MS have passed since it", async () => {
-    const w = mount(undefined, {}, answeredAt(Date.now() - IDLE_MS + 300));
+  it("an answer left alone: the row comes IDLE_MS after this page had it, whatever time the server's clock gave it", async () => {
+    // The server dates the answer long ago (a visitor's clock ahead of it): no row yet.
+    const w = mount(undefined, {}, answeredAt(Date.now() - 10 * IDLE_MS));
     await ask(w);
+    await new Promise((r) => setTimeout(r, 50));
     expect(w.$(".ga-end")).toBeNull();
+    // IDLE_MS later by the visitor's clock (a vote looks again): the row, last.
+    const real = Date.now.bind(Date);
+    const later = vi.spyOn(Date, "now").mockImplementation(() => real() + IDLE_MS + 1000);
+    try {
+      w.$<HTMLButtonElement>(".ga-actions button[data-rating=down]")!.click();
+      await until(() => w.$(".ga-end"));
+      expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+    } finally {
+      later.mockRestore();
+    }
+  });
+
+  it("the row's label follows a language switch, the conversation staying on screen", async () => {
+    const languages = { mainLocale: "it", texts: { en: { name: "Town office", greeting: "Good morning", suggestions: [], links: [] } }, languages: { it: { name: "Italiano" }, en: { name: "English" } } };
+    const w = mount(undefined, {}, (path, method, body, init) => (path.endsWith("/config") ? json({ ...config(), ...languages }) : answeredAt(Date.now())(path, method, body, init)));
+    await ask(w);
+    w.$<HTMLButtonElement>(".ga-actions button[data-rating=up]")!.click();
     await until(() => w.$(".ga-end"));
-    expect(w.$(".ga-body")!.lastElementChild).toBe(w.$(".ga-end"));
+    expect(w.$(".ga-end-btn")!.textContent).toBe(IT.newChat);
+    w.$<HTMLButtonElement>("[aria-haspopup=menu]")!.click();
+    w.$$<HTMLButtonElement>("[role=menuitemradio]")[1]!.click();
+    await until(() => w.$(".ga-panel")!.lang === "en");
+    await until(() => w.$(".ga-end-btn")?.textContent === STRINGS.en.newChat);
+    expect(w.$$(".ga-msg-assistant")).toHaveLength(1);
   });
 
   it("the AI notice longer than a line: whole until the first answer; then a short line of the widget's own, which shows the whole text again with the focus", async () => {

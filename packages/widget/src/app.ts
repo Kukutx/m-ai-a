@@ -50,7 +50,7 @@ import {
 import { Nav, tabsOn, type Env, type Screen, type Tab } from "./state.js";
 import { STYLES, UNREAD_STYLES } from "./styles.js";
 import { applyTheme, resolveTheme, resolveVariants, setStyle } from "./theme.js";
-import { endRow, overAt } from "./views/end.js";
+import { IDLE_MS, endRow, overAt } from "./views/end.js";
 import { HelpView } from "./views/help.js";
 import { showHistory } from "./views/history.js";
 import { linkList, welcome, type HomeDeps } from "./views/home.js";
@@ -131,6 +131,8 @@ class App {
   private readonly note = new TitleNote(() => this.env.t.titleReply);
   /** When «Nuova conversazione» comes at the end of an answered conversation left alone (views/end.ts). */
   private endTimer = 0;
+  /** The last answer whole, and when this page first had it so (Date.now()), for the idle time of syncEnd. */
+  private endSince: [string, number] = ["", 0];
 
   // Built on first open
   private composer!: Composer;
@@ -284,6 +286,7 @@ class App {
     if (v === "home") this.showHome();
     else if (v === "chat") {
       if (!this.chat.messages.length && !this.chat.running) this.renderChat();
+      else this.syncEnd();
     } else if (v === "signin") this.showSignIn(true);
     else if (v === "paused") this.showPaused(true);
     else if (v === "history") void showHistory(this.screen, this.chat, false);
@@ -1659,10 +1662,17 @@ class App {
     const { human } = chat;
     const row = body.querySelector(":scope > .ga-end");
     const busy = this.nav.view !== "chat" || this.deciding || chat.isHeld || !!chat.running || chat.sendWaiting || human.pending || human.mode === "human";
-    const at = overAt(this.env.t, chat.messages, busy);
     const now = Date.now();
-    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), at - now);
+    const last = chat.messages[chat.messages.length - 1];
+    const key = last?.status === "complete" ? `${last.id}|${last.createdAt}` : "";
+    if (key !== this.endSince[0]) this.endSince = [key, now];
+    const at = overAt(this.env.t, chat.messages, busy, this.endSince[1]);
+    // Looked at again then, never later than IDLE_MS (a timer longer than 2^31 ms would run at once, again and again).
+    if (at !== null && at > now) this.endTimer = window.setTimeout(() => this.syncEnd(), Math.min(at - now, IDLE_MS));
     if (at === null || at > now) return void row?.remove();
+    // The label in the language now shown (a switch keeps the conversation on screen).
+    const label = row?.querySelector(".ga-end-btn > span");
+    if (label) label.textContent = this.env.t.newChat;
     // Last in the conversation, also when something came under it (a notice).
     if (row !== body.lastElementChild) body.appendChild(row ?? endRow(this.env.t, () => this.newChat()));
   }

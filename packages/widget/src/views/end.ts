@@ -12,18 +12,17 @@ export const IDLE_MS = 5 * 60_000;
 /**
  * When the conversation counts as over: now (0), at a later time (ms since the epoch, to look again then), or never
  * (null) while it is not. `busy`: an answer is written or waited for, a person handles it or was asked for, or the
- * question whether to continue is on screen.
+ * question whether to continue is on screen. `since`: when this page first had the last answer whole, by the visitor's
+ * own clock (the server's time of the answer is another clock, which can be minutes or days apart).
  */
-export function overAt(t: Pick<Strings, "handoffClosed" | "handoffClosedPaused">, messages: readonly ViewMessage[], busy: boolean): number | null {
+export function overAt(t: Pick<Strings, "handoffClosed" | "handoffClosedPaused">, messages: readonly ViewMessage[], busy: boolean, since: number): number | null {
   const last = messages[messages.length - 1];
   if (busy || !last) return null;
   // The team closed the request: its notice is the last word.
   if (last.role === "notice") return last.content === t.handoffClosed || last.content === t.handoffClosedPaused ? 0 : null;
   // An answer of the assistant, whole, with nothing left to answer in it (an offer of a person, an approval).
   if (last.role !== "assistant" || last.author || last.status !== "complete" || last.error || last.confirm || last.proposal?.open) return null;
-  if (last.feedback === "up") return 0;
-  const at = Date.parse(last.createdAt);
-  return Number.isNaN(at) ? null : at + IDLE_MS;
+  return last.feedback === "up" ? 0 : since + IDLE_MS;
 }
 
 /** The row with the button, under the conversation. */
