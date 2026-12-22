@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LANGUAGES } from "../src/i18n/languages/index.js";
 import { messages } from "../src/i18n/messages.js";
 import { buildSystemPrompt } from "../src/runs/prompt.js";
-import { handoffResult, handoffToolDef, handoffToolFor, proposeToolDef } from "../src/runs/tools.js";
+import { handoffResult, handoffToolDef, handoffToolFor, proposalResult, proposeToolDef } from "../src/runs/tools.js";
 import { checkById, setPrivacyReviewMode } from "../src/readiness/checks.js";
 import { toSector } from "../src/lib/sector.js";
 import { DEFAULT_LAW_SOURCES, DEFAULT_OFFICIAL_SOURCES } from "@m-ai-a/protocol";
@@ -103,14 +103,43 @@ describe("model rules by sector", () => {
 
   it("the handoff tool: public or absent as before, general in neutral words", () => {
     expect(handoffToolFor(true)).toBe(proposeToolDef);
-    expect(handoffToolFor(false, "public")).toBe(handoffToolDef);
-    const offer = handoffToolFor(true, "general").description;
-    const hand = handoffToolFor(false, "general").description;
+    expect(handoffToolFor(false, [], "public")).toBe(handoffToolDef);
+    const offer = handoffToolFor(true, [], "general").description;
+    const hand = handoffToolFor(false, [], "general").description;
     expect(offer).toContain("when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve");
     expect(hand).toContain("When they ask for the organization, or one of its offices or services, or you cannot solve");
     expect(offer).not.toContain("write to an office or");
     expect(hand).not.toContain("ask for an office,");
-    expect(handoffToolFor(true, "general").parameters).toEqual(proposeToolDef.parameters);
+    expect(handoffToolFor(true, [], "general").parameters).toEqual(proposeToolDef.parameters);
+  });
+
+  it("while nobody from the team can answer: general names the organization, public is as before", () => {
+    const tools = { search: true, handoff: true, actions: false };
+    const OFFICE = ["an office or service", "the official contacts", "its official contacts", "the office's contacts", "A question about an office"];
+    for (const handoffAway of [undefined, "recorded", "closed"] as const) {
+      for (const handoffConfirm of [false, true]) {
+        const p = { ...base, tools, handoffConfirm, handoffAway };
+        const general = buildSystemPrompt({ ...p, sector: "general" });
+        for (const w of OFFICE) expect(general, `${handoffAway} ${handoffConfirm} ${w}`).not.toContain(w);
+        expect(general).toContain("the organization, or one of its offices or services");
+        expect(buildSystemPrompt({ ...p, sector: "public" })).toBe(buildSystemPrompt(p));
+        expect(buildSystemPrompt(p)).toContain(handoffAway === "closed" ? "give the official contacts from the sources" : "official contacts");
+      }
+    }
+    expect(proposalResult("Italian", true, "public")).toBe(proposalResult("Italian", true));
+    expect(proposalResult("Italian", true)).toContain("with the office's contacts");
+    expect(proposalResult("Italian", true, "general")).toContain("with the organization's contacts");
+    expect(proposalResult("Italian", false, "general")).toBe(proposalResult("Italian", false));
+  });
+
+  it("the handoff tool with groups: the same groups, in the organization's words", () => {
+    const groups = [{ name: "Anagrafe", description: "certificati" }, { name: "Tributi", description: "" }];
+    expect(handoffToolFor(true, groups, "public")).toEqual(handoffToolFor(true, groups));
+    const general = handoffToolFor(true, groups, "general");
+    expect(general.parameters).toEqual(handoffToolFor(true, groups).parameters);
+    expect(general.description).toBe(handoffToolFor(true, [], "general").description);
+    for (const d of [general.description, handoffToolFor(false, [], "general").description]) expect(d).not.toContain("the office's contacts");
+    expect(handoffToolFor(false, groups, "general")).toBe(handoffToolFor(false, [], "general"));
   });
 
   it("the result of a request outside hours names the office for public, the organization for general", () => {

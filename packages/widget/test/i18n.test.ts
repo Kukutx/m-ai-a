@@ -239,6 +239,13 @@ describe("texts of a language", () => {
     expect(cfg.theme.links).toHaveLength(2);
   });
 
+  it("the texts of the question at the first close (1.0.55): the version's, else the main ones", () => {
+    const cfg = base();
+    cfg.theme = { ...cfg.theme, keepAskQuestion: "Teniamo la chat per {n} giorni?", keepAskYes: "Tienila", keepAskNo: "Lascia" };
+    cfg.texts = { ...cfg.texts, en: { ...cfg.texts!.en, keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone." } };
+    expect(localized(cfg, "en").theme).toMatchObject({ keepAskQuestion: "Keep the chat for {n} days?", keepAskText: "Only on your own phone.", keepAskYes: "Tienila", keepAskNo: "Lascia" });
+  });
+
   it("suggestions only from the version: none without its own list", () => {
     expect(localized(base(), "en").assistant.suggestions).toEqual([]);
     expect(localized(base(), "de").assistant.suggestions).toEqual(["Öffnungszeiten"]);

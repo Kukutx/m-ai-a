@@ -25,6 +25,19 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement | null;
+/**
+ * Waits for `check` to give something, at most `ms`: the panel's steps wait for the Markdown renderer's import first,
+ * which takes a moment more or less on a busy machine, so a fixed number of turns is not enough.
+ */
+async function until<T>(check: () => T, what: string, ms = 5000): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = check();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`not within ${ms} ms: ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 
 beforeAll(async () => {
   localStorage.setItem("m-ai-a-admin-lang", "en");
@@ -87,11 +100,10 @@ async function askAndAnswer(question: string, answer: unknown) {
   const box = $("#help-q") as HTMLTextAreaElement;
   box.value = question;
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await settle();
-  const ask = sent.find((r) => r.url.endsWith("/help/ask"))!;
+  const ask = await until(() => sent.find((r) => r.url.endsWith("/help/ask")), "the question sent");
   expect(ask.body).toMatchObject({ question, lang: "en", page: "Widgets" });
   ask.answer(200, answer);
-  await settle();
+  await until(() => $(".help-panel .help-out") && !$(".help-panel .help-waiting") && $(".help-panel .help-question"), "the answer drawn");
 }
 
 describe("the Help panel and whoever signs in next", () => {
@@ -127,8 +139,7 @@ describe("the Help panel and whoever signs in next", () => {
     const box = $("#help-q") as HTMLTextAreaElement;
     box.value = "Where are the settings?";
     box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await settle();
-    expect(sent.some((r) => r.url.endsWith("/help/ask"))).toBe(true);
+    await until(() => sent.some((r) => r.url.endsWith("/help/ask")), "the question sent");
     session.changeIdentity();
     await settle();
     drawShell();
@@ -221,10 +232,7 @@ describe("the notice of what changed", () => {
   const showNotice = async () => {
     auto = { ...auto, "/me/whats-new": { version: "1.0.55", current: notes, unseen: [notes] }, "/me/whats-new/seen": null };
     help.mountHelp();
-    await settle();
-    const bar = $(".whats-new")!;
-    expect(bar).not.toBeNull();
-    return bar;
+    return await until(() => $(".whats-new"), "the notice shown");
   };
 
   it("closed, leaves the focus on the page rather than at the start of the document", async () => {
@@ -242,14 +250,11 @@ describe("the notice of what changed", () => {
     const read = [...bar.querySelectorAll("button")].find((b) => b.textContent === "What's new")!;
     read.focus();
     read.click();
-    await settle();
-    const dlg = $("dialog.notes-dialog") as HTMLDialogElement;
-    expect(dlg).not.toBeNull();
+    const dlg = (await until(() => $("dialog.notes-dialog"), "the notes open")) as HTMLDialogElement;
     // Its button is still there while the notes are open, for the dialog to give the focus back to.
     expect($(".whats-new")).not.toBeNull();
     dlg.close();
-    await settle();
-    expect($(".whats-new")).toBeNull();
+    await until(() => !$(".whats-new"), "the notice gone");
     expect(document.activeElement).toBe($("#main"));
   });
 });

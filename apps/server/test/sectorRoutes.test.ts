@@ -159,8 +159,8 @@ describe.skipIf(!DB)("the organization's sector through the API (postgres)", () 
       expect(asked.sector).toBe(sector);
       expect(asked.system).toContain(sector === "general" ? "Names of products, services, offices and documents" : "Names of services, offices and documents");
       // The handoff tool as a widget run of the same organization has it.
-      expect(asked.tools?.find((t) => t.name === HANDOFF_TOOL)).toEqual(handoffToolFor(false, sector));
-      expect(handoffToolFor(false, "general")).not.toEqual(handoffToolFor(false, "public"));
+      expect(asked.tools?.find((t) => t.name === HANDOFF_TOOL)).toEqual(handoffToolFor(false, [], sector));
+      expect(handoffToolFor(false, [], "general")).not.toEqual(handoffToolFor(false, [], "public"));
       // Quotes only (no language model): «nothing found» as the organization's wording has it.
       const quotes = await json(req("POST", "/v1/admin/assistants", o.key, { name: "Quotes", mainLanguage: "it" }), 201);
       const r = await json(req("POST", "/v1/admin/assistants/preview", o.key, { assistantId: quotes.id, question: "Quali sono gli orari dello sportello?" }));

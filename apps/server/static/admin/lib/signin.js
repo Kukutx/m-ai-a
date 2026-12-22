@@ -150,15 +150,6 @@ function initials(email) {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? domain[0] ?? "")).toUpperCase();
 }
 
-/** Where this browser keeps that someone signed in here before (no name or address: only that it happened). */
-export const RETURNING_KEY = "m-ai-a-admin-returning";
-const returning = () => {
-  try {
-    return localStorage.getItem(RETURNING_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
 
 /** An installation's image on the sign-in page; one that does not load is left out, with what it belongs to. */
 function pageImage(src, props, onMissing) {
@@ -198,7 +189,8 @@ export function signInIntro(b = currentBrand()) {
     h(
       "div",
       { class: "login-text" },
-      h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }),
+      // What this page is, once: the product's own mark already says it under its name.
+      page.logo || b.subtitle ? h("p", { class: "login-eyebrow", text: b.subtitle || tx("Admin console") }) : null,
       h("p", { class: "login-title", text: texts.title || tx("Manage your digital assistant") }),
       h("p", { class: "login-lead", text: texts.text || tx("Sign in to set up the assistant and follow its work.") }),
     ),
@@ -219,21 +211,22 @@ function signInOrganization(b = currentBrand()) {
 }
 
 /**
- * The picture beside the form with its greeting (decorative): the step's own (`bubble`), else a welcome, back for a
- * browser that signed in here before. None without a picture, and none when it does not load.
+ * The panel beside the form (decorative): the installation's picture, still, on its background (signInDecor). None
+ * without either; a picture that does not load leaves the background, or takes the panel away.
  */
-function signInMascot(b = currentBrand(), bubble = null) {
-  const src = b.page?.mascot;
-  if (!src) return null;
-  const aside = h(
-    "div",
-    { class: "login-mascot", "aria-hidden": "true" },
-    h("p", { class: "login-bubble", text: bubble || (returning() ? tx("Welcome back!") : tx("Welcome!")) }),
-    pageImage(src, { alt: "" }, () => {
+function signInMascot(b = currentBrand()) {
+  const { mascot: src, background } = b.page ?? {};
+  if (!src && !background) return null;
+  const aside = h("div", { class: "login-mascot", "aria-hidden": "true" });
+  if (src) {
+    const img = pageImage(src, { alt: "" }, () => {
+      img.remove();
+      if (background) return;
       aside.closest(".login")?.classList.remove("has-mascot");
       aside.remove();
-    }),
-  );
+    });
+    aside.append(img);
+  }
   return aside;
 }
 
@@ -255,7 +248,7 @@ const languageMenu = () => h("label", { class: "login-lang" }, icon("globe"), la
 /** Applies the installation's background and picture to the page (`main.login`), or takes them away. */
 export function signInDecor(main, b = currentBrand()) {
   const page = b.page ?? {};
-  main.classList.toggle("has-mascot", !!page.mascot);
+  main.classList.toggle("has-mascot", !!(page.mascot || page.background));
   if (page.background) {
     main.classList.add("has-background");
     main.style.setProperty("--login-background", `url("${page.background.replace(/["\\]/g, "")}")`);
@@ -266,9 +259,8 @@ export function signInDecor(main, b = currentBrand()) {
 }
 
 /**
- * A step's head: its heading (`title`), and optionally "Back to sign-in" above it (`back`), its picture (`pic`, an
- * icon name, with `tone` "ok" or "warn"), what to do under it (`lead`: text, or parts from sentence()) and the
- * greeting beside the mascot (`bubble`). A plain title is a head with a heading only.
+ * A step's head: its heading (`title`), and optionally "Back to sign-in" above it (`back`) and what to do under it
+ * (`lead`: text, or parts from sentence()). A plain title is a head with a heading only.
  */
 export const stepHead = (head) => (head && typeof head === "object" ? head : { title: head });
 
@@ -277,11 +269,11 @@ export const stepHead = (head) => (head && typeof head === "object" ? head : { t
  * picker under it. The head's title is the step's heading and the page's h1 ("Sign in" without one).
  */
 export function signInCard(head, ...content) {
-  const { title, back = null, pic = null, tone = "", lead = null, bubble = null } = stepHead(head);
+  const { title, back = null, lead = null } = stepHead(head);
   const heading = h("h1", { class: "step", id: "login-step", tabindex: "-1", text: title ?? tx("Sign in") });
   const main = h(
     "main",
-    { class: "login", "data-bubble": bubble || undefined },
+    { class: "login" },
     signInIntro(),
     h(
       "section",
@@ -291,14 +283,13 @@ export function signInCard(head, ...content) {
         { class: "login-card" },
         signInOrganization(),
         back,
-        pic ? h("div", { class: `login-state${tone ? ` ${tone}` : ""}`, "aria-hidden": "true" }, icon(pic)) : null,
         heading,
         lead ? h("p", { class: "login-sub" }, ...[lead].flat()) : null,
         ...content,
       ),
       h("footer", { class: "login-foot" }, supportLine(), h("div", { class: "login-foot-row" }, poweredBy(), languageMenu())),
     ),
-    signInMascot(undefined, bubble),
+    signInMascot(),
   );
   signInDecor(main);
   return main;
@@ -324,7 +315,7 @@ function redrawSignIn() {
   if (was && org) was.replaceWith(org);
   else if (was) was.remove();
   else if (org) main.querySelector(".login-card")?.prepend(org);
-  const mascot = signInMascot(undefined, main.dataset.bubble);
+  const mascot = signInMascot();
   const old = main.querySelector(".login-mascot");
   if (old && mascot) old.replaceWith(mascot);
   else if (old) old.remove();
@@ -408,7 +399,7 @@ export async function continueSignIn(step, flow = PAGE) {
       recoveryCodeUsed(step.recoveryCodesLeft);
     };
     // Right after setting up a second factor: the recovery codes first, shown this once.
-    if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes"), pic: "shield", tone: "ok", bubble: tx("Almost done") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
+    if (step.recoveryCodes?.length) return flow.show({ title: tx("Recovery codes") }, recoveryCodesPanel(step.recoveryCodes, step.user?.email, finish, { heading: false }));
     return finish();
   }
   if (step.next === "second-factor") return secondFactorView(step, flow);
@@ -563,7 +554,7 @@ function secondFactorView(step, flow) {
     passkey,
     toggleRow,
   );
-  flow.show({ title: tx("Two-step verification"), back, pic: step.methods.includes("totp") ? "phone" : "shield", lead, bubble: tx("One more step") }, account, form);
+  flow.show({ title: tx("Two-step verification"), back, lead }, account, form);
   // Without an authenticator app, a passkey is the first way offered.
   if (passkey && !step.methods.includes("totp")) {
     codeField.hidden = recoveryField.hidden = true;
@@ -608,7 +599,7 @@ function setupView(step, flow) {
       })
     : null;
   flow.show(
-    { title: tx("Set up two-step verification"), back, pic: "shield", lead: tx("Owners and admins must use two-step verification when they sign in with a password."), bubble: tx("One more step") },
+    { title: tx("Set up two-step verification"), back, lead: tx("Owners and admins must use two-step verification when they sign in with a password.") },
     // After an owner or admin reset it, say why it is asked again.
     step.afterReset ? notice(tx("Your two-step verification was reset: set it up again.")) : null,
     msg,
@@ -705,7 +696,7 @@ function passkeySetupView(step, flow) {
     },
     { ended: (err, msg) => setupFailed(err, msg, back) },
   );
-  flow.show({ title: tx("Passkey"), back, pic: "key", bubble: tx("One more step") }, form);
+  flow.show({ title: tx("Passkey"), back }, form);
   focus();
 }
 
@@ -759,7 +750,7 @@ function totpSetupView(step, setup, flow) {
   const { panel, focus } = totpSetupPanel(setup, async (code) => continueSignIn(await authPost("/auth/setup/totp/confirm", { pending: step.pending, code }), flow), {
     ended: (err, msg) => setupFailed(err, msg, back),
   });
-  flow.show({ title: tx("Authenticator app"), back, pic: "phone", bubble: tx("One more step") }, panel);
+  flow.show({ title: tx("Authenticator app"), back }, panel);
   focus();
 }
 
@@ -891,7 +882,7 @@ function forgotView(prefill) {
     field(tx("E-mail"), email),
     h("button", { class: "btn primary block", type: "submit", text: tx("Send the link") }),
   );
-  showStep({ title: tx("Forgot password?"), back, pic: "lock", lead: tx("Enter your account's e-mail: we send you a link to choose a new password."), bubble: tx("Let me help") }, form);
+  showStep({ title: tx("Forgot password?"), back, lead: tx("Enter your account's e-mail: we send you a link to choose a new password.") }, form);
   email.focus();
 }
 
@@ -905,10 +896,7 @@ function sentView(address) {
     {
       title: tx("Check your e-mail"),
       back,
-      pic: "mail",
-      tone: "ok",
       lead: sentence(tx("If {0} belongs to an account with a password, we sent a link there to choose a new password. It works for 30 minutes."), strong(address)),
-      bubble: tx("Let me help"),
     },
     notice(tx("Can't find the e-mail? Check the spam folder, or ask for a new link.")),
     h("button", { class: "btn block", type: "button", text: tx("Send the link again"), onclick: () => forgotView(address) }),
@@ -958,10 +946,7 @@ function linkInvalidView(leave) {
     {
       title: tx("This link no longer works"),
       back: backLink(() => leave(render)),
-      pic: "unlink",
-      tone: "warn",
       lead: tx("It has expired, was already used or was replaced by a newer one."),
-      bubble: tx("No problem"),
     },
     next,
     h("p", { class: "login-links", text: tx("If it was an invitation, ask whoever invited you to send a new one.") }),
@@ -1059,11 +1044,9 @@ export async function setPasswordView() {
       ? {
           title: tx("Activate your account"),
           back: back(),
-          pic: "account",
           lead: org ? sentence(tx("You have access to the console of {0}. Choose the password for your first sign-in."), strong(org)) : tx("You have access to the console. Choose the password for your first sign-in."),
-          bubble: tx("Hello!"),
         }
-      : { title: tx("Choose a new password"), back: back(), pic: "lock", lead: org ? sentence(tx("For the account {0} of {1}."), strong(info.email), strong(org)) : sentence(tx("For the account {0}."), strong(info.email)), bubble: tx("Almost done") },
+      : { title: tx("Choose a new password"), back: back(), lead: org ? sentence(tx("For the account {0} of {1}."), strong(info.email), strong(org)) : sentence(tx("For the account {0}."), strong(info.email)) },
     form,
   );
   password.focus();

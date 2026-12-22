@@ -237,7 +237,7 @@ export async function answerOnce(base: AnswerDeps, p: AnswerInput): Promise<Answ
   const language = answerLanguage(question, p.locale);
   // Whom the organization serves (1.0.55): the prompt, the handoff tool and the built-in texts, as in a widget run.
   const sector = await cachedSector(deps.sql, p.tenantId);
-  const handoffDef = handoffToolFor(false, sector);
+  const handoffDef = handoffToolFor(false, [], sector);
   // For texts written per language (handoff message, refusals): the language of the visitor's latest messages, as written.
   const latest = [p.question, ...(p.history ?? []).filter((t) => t.role === "user").slice(-2).reverse().map((t) => t.content)];
   const spoken = { language, found: visitorLanguage(latest, p.locale).found };

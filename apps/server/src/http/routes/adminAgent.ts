@@ -25,6 +25,8 @@ import {
   TenantSettingsPatch,
   UsageExport,
   UsageExportQuery,
+  ConsoleFramePatch,
+  ConsoleFrameView,
   ConsoleThemePatch,
   ConsoleThemeView,
   SignInPagePatch,
@@ -65,6 +67,7 @@ import { readVendor, tenantMayChangeVendor, vendorView, writeVendor } from "../.
 import { readSignInPage, signInPageView, writeSignInPage } from "../../lib/signInPage.js";
 import { mascotPictures } from "../../lib/mascotLook.js";
 import { consoleThemeView, forgetConsoleTheme, readConsoleTheme, writeConsoleTheme } from "../../lib/consoleTheme.js";
+import { consoleFrameView, EMPTY_FRAME, frameShownTo, readConsoleFrame, readyFrame, writeConsoleFrame } from "../../lib/consoleFrame.js";
 import {
   createWebhook,
   deleteWebhook,
@@ -79,7 +82,7 @@ import {
 } from "../../webhooks/webhooks.js";
 import { fewAtATime, REPORT_QUERY_WIDTH } from "../../insights/fewAtATime.js";
 import { newId } from "../../lib/ids.js";
-import { AUDIT_SEARCH_WINDOW, listAudit, toAuditEvent } from "../../lib/audit.js";
+import { AUDIT_SEARCH_WINDOW, auditSubjectKey, listAudit, toAuditEvent } from "../../lib/audit.js";
 import { forgetLogo, mergeBrand, readBrand, toBrand, writeBrand } from "../../lib/brand.js";
 import { forgetSector, toSector } from "../../lib/sector.js";
 import { actorName, issueDetail, param, REVISION_CHECK, route } from "../define.js";
@@ -524,7 +527,41 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       return c.json(consoleThemeView(saved, true, tid(c)));
     });
 
+  // The frame around both consoles (not the sign-in page): one for the installation (same rules again).
+  route(app, {
+      method: "get", path: "/v1/admin/settings/console-frame", tag: A, summary: "The consoles' frame",
+      description:
+        "A band on top, the content in a box on a background picture and a footer, around both consoles (1.0.55; the sign-in page never shows it); off " +
+        "until `enabled`. Pictures are addresses on this server (GET /auth/frame/{slot}); `limits` gives their largest sizes. `editable` as for the sign-in page. " +
+        "Another organization's frame (saved while it was the only one, or by one since deleted) is answered as the empty frame, with no author.",
+      auth: "admin", response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c) => {
+      const stored = await readConsoleFrame(sql);
+      const editable = await tenantMayChangeVendor(sql, platformApi);
+      if (frameShownTo(stored, tid(c))) return c.json(consoleFrameView(readyFrame(stored), editable, tid(c)));
+      // Nothing of another organization's frame: not its texts, nor its pictures' addresses (which serve them while it is off).
+      return c.json(consoleFrameView(readyFrame({ frame: EMPTY_FRAME, updatedAt: null, updatedBy: null, updatedByTenant: null }), editable, tid(c)));
+    });
+
+  route(app, {
+      method: "patch", path: "/v1/admin/settings/console-frame", tag: A, summary: "Change the consoles' frame",
+      description:
+        "Fields left out stay as they are; `null` clears one. Pictures are PNG, JPEG or WebP `data:` URLs: the background ones up to 512 KB, " +
+        "logos up to 100 KB once decoded (400, `reason`: `image_type`, `image_size`, `image_invalid`). `bandColor` must carry white text at 4.5:1 " +
+        "(`band_contrast`); a logo needs its name (`logo_name`). 403 with `reason: \"platform_operator\"` or `\"shared_installation\"` as for the sign-in page.",
+      auth: "admin", body: ConsoleFramePatch, response: { status: 200, schema: ConsoleFrameView },
+    },
+    async (c, { body }) => {
+      if (platformApi) throw forbidden("the platform operator manages the frame of this installation", { reason: "platform_operator" });
+      const saved = await writeConsoleFrame(sql, body, { name: actorName(c), tenantId: tid(c) });
+      if (!saved) throw forbidden("the frame is shared by every organisation on this installation: its operator sets it", { reason: "shared_installation" });
+      return c.json(consoleFrameView(readyFrame(saved), true, tid(c)));
+    });
+
   // ----------------------------------------------------------------- audit log
+  // Entries recorded under a former SECRET_KEY are found while it is in SECRET_KEY_PREVIOUS.
+  const subjectKeys = [s.cfg.SECRET_KEY, ...s.cfg.SECRET_KEY_PREVIOUS].map(auditSubjectKey);
   const AuditQuery = z.object({
     limit: z.coerce.number().int().min(1).max(500).default(100),
     cursor: z.string().max(64).optional(),
@@ -546,7 +583,7 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
       auth: "admin", query: AuditQuery, response: { status: 200, schema: AuditEventList },
     },
     async (c, { query }) => {
-      const page = await listAudit(sql, tid(c), query);
+      const page = await listAudit(sql, tid(c), query, subjectKeys);
       return c.json({ items: page.items.map(toAuditEvent), nextCursor: page.nextCursor });
     });
 
@@ -580,6 +617,10 @@ export function adminAgentRoutes(app: Hono<AppEnv>, s: Services): void {
           // Its incoming and outgoing rows go with it (cascade).
           thread ? await tx`DELETE FROM channel_threads WHERE tenant_id = ${tid(c)} AND id = ${thread} RETURNING id` : [],
         ] as const;
+        // An anonymous id closed to a conversation or ended (1.0.55): nothing of it is left to protect.
+        await tx`DELETE FROM closed_identities WHERE tenant_id = ${tid(c)} AND subject_id = ${subjectId}`;
+        // Its links to the other ids of its tab (1.0.55), either way.
+        await tx`DELETE FROM visitor_links WHERE tenant_id = ${tid(c)} AND (subject_id = ${subjectId} OR root_subject_id = ${subjectId})`;
         if (person) await keepErasure(tx, s.cfg, { id: person.widget_id, tenant_id: tid(c) }, person.address);
         return erased;
       });

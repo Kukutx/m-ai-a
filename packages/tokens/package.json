@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./console.css": "./generated/console.css",
     "./fonts.css": "./fonts/fonts.css",
+    "./frame.css": "./frame/frame.css",
     "./fonts/*": "./fonts/*"
   },
   "scripts": {

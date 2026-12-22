@@ -92,28 +92,39 @@ export const searchToolDef: ToolDef = {
   },
 };
 
+/** The handoff tool's one required argument. */
+const REASON = { type: "string", maxLength: 500, description: "One sentence: what the user needs help with." };
+
 export const handoffToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Hand the conversation over to a human from the team. Use it right away when the user explicitly asks for a person. " +
-    "When they ask for an office, or you cannot solve their problem and a person could, offer it first and use it only if they accept. " +
-    "The team receives the transcript, and the user sees a confirmation in the chat: do not repeat or paraphrase it. " +
+    "Pass the user's request to the team. Use it right away when the user explicitly asks for a person. " +
+    "When they ask for an office, or you cannot solve their problem and the team could, offer it first and use it only if they accept. " +
+    "A request passed on reaches the team with the transcript; the user sees in the chat what became of it (and the office's contacts when nobody from the team can answer now): do not repeat or paraphrase it. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: {
     type: "object",
-    properties: { reason: { type: "string", maxLength: 500, description: "One sentence: what the user needs help with." } },
+    properties: { reason: REASON },
     required: ["reason"],
     additionalProperties: false,
   },
 };
 
+/** A text with each phrase replaced; a phrase it no longer has is an error, so a changed text is never left half neutral. */
+function neutral(text: string, swaps: [string, string][]): string {
+  return swaps.reduce((t, [from, to]) => {
+    if (!t.includes(from)) throw new Error(`neutral wording: "${from}" is not in the text`);
+    return t.replace(from, to);
+  }, text);
+}
+
 /** handoffToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
 export const handoffToolDefGeneral: ToolDef = {
   ...handoffToolDef,
-  description: handoffToolDef.description.replace(
-    "When they ask for an office, or you cannot solve",
-    "When they ask for the organization, or one of its offices or services, or you cannot solve",
-  ),
+  description: neutral(handoffToolDef.description, [
+    ["When they ask for an office, or you cannot solve", "When they ask for the organization, or one of its offices or services, or you cannot solve"],
+    ["(and the office's contacts when", "(and the organization's contacts when"],
+  ]),
 };
 
 /**
@@ -123,9 +134,9 @@ export const handoffToolDefGeneral: ToolDef = {
 export const proposeToolDef: ToolDef = {
   name: HANDOFF_TOOL,
   description:
-    "Offer the user a person from the team: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
-    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and a person could. " +
-    "Do not ask them yourself whether they want a person, and do not write the card's question. " +
+    "Offer the user a person from the team, or, when nobody from the team can answer now, show them that with the office's contacts: the chat shows them a card where they choose, and nothing reaches the team unless they accept. " +
+    "Use it right away when the user asks for a person, and when they ask to talk to or write to an office or you cannot solve their problem and the team could. " +
+    "Do not ask them yourself whether they want a person, and do not write the card's text. " +
     "Afterwards, answer only what else the user asked, if anything, in the language of their question.",
   parameters: handoffToolDef.parameters,
 };
@@ -133,29 +144,55 @@ export const proposeToolDef: ToolDef = {
 /** proposeToolDef in neutral words (1.0.55): for an organization whose sector is not `public`. */
 export const proposeToolDefGeneral: ToolDef = {
   ...proposeToolDef,
-  description: proposeToolDef.description.replace(
-    "when they ask to talk to or write to an office or you cannot solve",
-    "when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve",
-  ),
+  description: neutral(proposeToolDef.description, [
+    ["when they ask to talk to or write to an office or you cannot solve", "when they ask to talk to or write to the organization, or one of its offices or services, or you cannot solve"],
+    ["with the office's contacts", "with the organization's contacts"],
+  ]),
 };
 
 /**
- * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. `sector`
- * (1.0.55): `general` in neutral words; `public`, or absent, in the words of before 1.0.55.
+ * The handoff tool for an assistant: offering a person when it asks the visitor first, else handing over. With groups
+ * (1.0.55, asking first only) it may name the group that handles the request, from each group's sentence: the card then
+ * proposes it, and the visitor chooses. `sector` (1.0.55): `general` in neutral words; `public`, or absent, as before.
  */
-export const handoffToolFor = (confirm: boolean, sector?: OrganizationSector): ToolDef =>
-  sector === "general" ? (confirm ? proposeToolDefGeneral : handoffToolDefGeneral) : confirm ? proposeToolDef : handoffToolDef;
+export function handoffToolFor(confirm: boolean, groups: { name: string; description: string }[] = [], sector?: OrganizationSector): ToolDef {
+  const general = sector === "general";
+  if (!confirm) return general ? handoffToolDefGeneral : handoffToolDef;
+  const propose = general ? proposeToolDefGeneral : proposeToolDef;
+  if (!groups.length) return propose;
+  const list = groups.map((g) => (g.description.trim() ? `${g.name}: ${g.description.trim()}` : g.name)).join("; ");
+  return {
+    ...propose,
+    parameters: {
+      type: "object",
+      properties: {
+        reason: REASON,
+        team: {
+          type: "string",
+          enum: groups.map((g) => g.name),
+          description: `The group of the team that handles what the user needs, only when one clearly fits; leave it out when unsure. The groups: ${list}.`,
+        },
+      },
+      required: ["reason"],
+      additionalProperties: false,
+    },
+  };
+}
 
 /**
  * The result of proposeToolDef: the user sees the card (its question and buttons, in their language); nothing was sent
  * to the team, so the model must not say so, nor repeat the question. Anything else it writes is in the question's
- * language (`answerIn`, when known).
+ * language (`answerIn`, when known). `away` (1.0.54): nobody from the team can answer now, and the card says so.
+ * `sector` (1.0.55): `general` names the organization's contacts; `public`, or absent, the office's.
  */
-export function proposalResult(answerIn: string | undefined): string {
+export function proposalResult(answerIn: string | undefined, away = false, sector?: OrganizationSector): string {
   const language = answerIn ? `in ${answerIn}, the language of their question` : "in the language of their question";
   return (
-    "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
-    "do not say that the team was notified or that someone will reply, and do not repeat the card's question. " +
+    (away
+      ? `The user now sees a card in the chat saying that nobody from the team is available right now, with ${sector === "general" ? "the organization's" : "the office's"} contacts and a button to leave their request to the team. Nothing has been sent to the team: ` +
+        "do not say that the team was notified or that someone will reply, do not offer a person yourself, and do not repeat the card's text or contacts. "
+      : "The user now sees a card in the chat asking whether they want to talk to a person from the team. Nothing has been sent to the team: " +
+        "do not say that the team was notified or that someone will reply, and do not repeat the card's question. ") +
     `If the user asked only for a person, write nothing more. If they also asked something else, answer only that, ${language}.`
   );
 }
@@ -190,7 +227,13 @@ export function handoffResult(...args: [HandoffOutcome, string | undefined, bool
         : `If the sources give the office's own contacts or opening hours, give them, ${language}. `) +
       `If the user also asked something else, answer only that, ${language}.`
     );
-  const later = r.recorded && r.available === false ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. " : "";
+  // Outside the hours, the message says when the team is back; within them, nobody is online now (1.0.54).
+  const later =
+    r.recorded && r.available === false
+      ? r.opensAt
+        ? "Nobody can reply before the team is back (the message says when): do not promise a quick reply. "
+        : "Nobody from the team is online right now: do not promise a reply or say when one will come. "
+      : "";
   return (
     later +
     `The team has been notified. The user already sees this confirmation in the chat: "${message}"${url ? `, with a link to ${url}` : ""}. ` +
@@ -212,6 +255,8 @@ export function handoffEventData(r: HandoffResult): Extract<RunEvent, { type: "h
     ...(r.available !== undefined ? { available: r.available } : {}),
     ...(r.recorded !== undefined ? { recorded: r.recorded } : {}),
     ...(r.opensAt !== undefined ? { opensAt: r.opensAt } : {}),
+    // A group request's own contacts (1.0.55), as the visitor's own request answers: shown at the end of its wait.
+    ...(r.contacts ? { contacts: r.contacts } : {}),
   };
 }
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ErrorCode } from "@m-ai-a/protocol";
 import { configWarnings, type Config } from "./config.js";
 import { SessionSigner } from "./auth/session.js";
 import { createSql, type Sql } from "./db/pool.js";
@@ -12,6 +13,7 @@ import { deriveKey, keyring, previousKeys } from "./lib/crypto.js";
 import { createLogger, type Logger } from "./lib/log.js";
 import { metrics } from "./lib/metrics.js";
 import { RateLimiter } from "./lib/rateLimit.js";
+import { ApiError } from "./lib/errors.js";
 import { createMailer, type Mailer } from "./lib/mail.js";
 import { commonPasswords, PasswordHasher } from "./auth/password.js";
 import { setPasskeyHost } from "./auth/console.js";
@@ -109,6 +111,7 @@ export function createServices(
     deriveKey(cfg.SECRET_KEY, "widget-secret-encryption"),
     cfg.SECRET_KEY_PREVIOUS.map((k) => deriveKey(k, "widget-secret-encryption")),
   );
+  const limiter = new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys"));
   const services: Services = {
     cfg,
     version: serverVersion(),
@@ -126,8 +129,19 @@ export function createServices(
       perIpMax: cfg.MAX_ACTIVE_RUNS_PER_IP,
       ...(overrides.officialReader ? { officialReader: overrides.officialReader } : {}),
       ...(overrides.inputTimeoutMs !== undefined ? { inputTimeoutMs: overrides.inputTimeoutMs } : {}),
+      // The person button's limits (chat.ts), for the assistant's own requests for a person.
+      handoffAllowed: async ({ widgetId, subject, address }) => {
+        try {
+          await limiter.hit(`handoff:sub:${subject}`, 10, 3600);
+          await limiter.hit(`handoff:ip:${widgetId}:${address}`, cfg.HANDOFFS_PER_HOUR_IP, 3600);
+          return true;
+        } catch (err) {
+          if (err instanceof ApiError && err.code === ErrorCode.RateLimited) return false;
+          throw err;
+        }
+      },
     }),
-    limiter: new RateLimiter(sql, deriveKey(cfg.SECRET_KEY, "rate-limit-keys")),
+    limiter,
     sessions: new SessionSigner(
       deriveKey(cfg.SECRET_KEY, "session-token"),
       cfg.SESSION_TTL_SECONDS,

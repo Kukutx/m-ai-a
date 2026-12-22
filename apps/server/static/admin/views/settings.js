@@ -8,6 +8,7 @@ import { secretBox } from "./widgets.js";
 import { brandCard } from "./brandSettings.js";
 import { vendorCard } from "./vendorSettings.js";
 import { appearanceCards } from "./appearanceSettings.js";
+import { frameCard } from "./frameSettings.js";
 import { installation } from "../lib/languages.js";
 import { check, field, row, saveBar, setHint } from "../lib/form.js";
 import { toast } from "../lib/saving.js";
@@ -20,12 +21,13 @@ const SCOPE_TEXT = () => ({ mcp: tx("Reads the knowledge chosen below, from an A
 const ownerOnly = (scopes) => scopes.includes("admin") && !isOwner();
 
 export async function settings(main) {
-  const [st, keys, vendor, theme, signInPage] = await Promise.all([
+  const [st, keys, vendor, theme, signInPage, frame] = await Promise.all([
     api("GET", "/settings"),
     api("GET", "/keys"),
     api("GET", "/settings/vendor"),
     api("GET", "/settings/console-theme"),
     api("GET", "/settings/sign-in-page"),
+    api("GET", "/settings/console-frame"),
     // The installation's language: the sign-in page's texts are in it when the page names none.
     installation(),
   ]);
@@ -123,6 +125,7 @@ export async function settings(main) {
     brandCard(st.brand),
     ...appearanceCards(theme, signInPage),
     vendorCard(vendor),
+    frameCard(frame),
     keysCard(keys),
     eraseCard(),
   );
