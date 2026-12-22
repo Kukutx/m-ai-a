@@ -2,6 +2,7 @@ import { allowed } from "../lib/auth.js";
 import { plural, tx } from "../lib/i18n.js";
 import { accessLabel, address, api, asMessage, busy, busySubmit, confirmAction, csv, deleteItem, errorNotice, fmtBytes, fmtDate, fmtNumber, guardUnsaved, h, headRow, modal, notice, opener, parseJson, present, readItem, rowMenu, safely, savedMeanwhile, technicalDetails, accessChooser, helpLine, formActions, ask, rowDetails } from "../lib/ui.js";
 import { rowAction } from "../lib/ui.js";
+import { cardColumns } from "../lib/columns.js";
 import { advanced, field, narrow, row, setHint } from "../lib/form.js";
 import { clock, toast } from "../lib/saving.js";
 import { refreshLater, route } from "../lib/nav.js";
@@ -57,6 +58,9 @@ export async function knowledge(main) {
     if (held) return h("span", { class: "badge warn", text: held });
     return h("span", { class: `badge ${s === "succeeded" ? "ok" : s === "failed" ? "bad" : s === "idle" ? "" : "warn"}`, text: SOURCE_STATUS[s] ?? s });
   };
+  // Test search and the search glossary side by side on a wide screen (lib/columns.js), the sources' list across the
+  // page above them: only these two cards go in columns.
+  const tools = h("div", {}, ...present(list.length ? await searchTester() : null, await glossaryCard()));
   main.append(...present(
     canEdit() ? h("div", { class: "row", style: "margin-bottom:12px" }, h("button", { class: "btn primary", type: "button", onclick: () => sourceForm(() => route()), text: tx("Add knowledge") })) : null,
     h(
@@ -102,10 +106,11 @@ export async function knowledge(main) {
           )
         : h("p", { class: "muted", text: tx("No knowledge yet. Add a website, a sitemap, or push documents through the API.") }),
     ),
-    list.length ? await searchTester() : null,
-    // The organization's, with or without sources: a change typed before the last source is removed stays on screen.
-    await glossaryCard(),
+    // The glossary is the organization's, with or without sources: a change typed before the last source is removed stays
+    // on screen.
+    tools.childElementCount ? tools : null,
   ));
+  cardColumns(tools);
   if (list.some((s) => s.status === "queued" || s.status === "running")) {
     // Not while the search glossary has unsaved changes or is saving: the redraw would show the saved one instead.
     const again = () => (glossaryHeld() ? refreshLater(again, 3000) : route());
@@ -415,7 +420,7 @@ function acceptShorterList(s) {
  * latest of another period, with a line that says which period it covers.
  */
 export async function topicsCard(days) {
-  const card = h("div", { class: "card", style: "margin-bottom:16px" });
+  const card = h("div", { class: "card" });
   const draw = async () => {
     const { items } = await api("GET", "/insights/topics").catch(() => ({ items: [] }));
     const latest = items[0];
@@ -593,7 +598,7 @@ async function searchTester() {
     });
   return h(
     "div",
-    { class: "card", style: "margin-top:16px" },
+    { class: "card" },
     h("h2", { text: tx("Test search") }),
     h("p", { class: "muted small", text: tx("The passages the assistant would read for this question.") }),
     h(
@@ -760,7 +765,7 @@ async function glossaryCard() {
   const done = guardUnsaved(form);
   const card = h(
     "div",
-    { class: "card", style: "margin-top:16px", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
+    { class: "card", "data-keep": "search-glossary", "data-revision": String(saved.revision) },
     h("h2", { text: tx("Search glossary") }),
     helpLine(
       tx("Words visitors use and the words on your pages for the same thing: one group per box, one word or phrase per line. Only names of the same office or service, never another office or a whole other area."),
