@@ -9,9 +9,11 @@ const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
 const shown = (page) => page.locator("section.page:not(.pending)");
 const heads = 'button.row-head[aria-expanded="false"]';
 
+/** The text size a person set in the browser: 16 as it comes, 20 for 125 %. */
+const textSize = async (page, standard) => (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard, fixed: Math.round(standard * 0.8) } });
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 20, fixed: 16 } });
+  await textSize(page, 20);
 });
 
 /** The page drawn again in place, as after a poll or an action. */
@@ -30,8 +32,11 @@ test("every list shows a row as its head only, tall enough for a finger, and no 
     const views = await page.locator(".nav [data-view]").evaluateAll((els) => els.map((el) => el.dataset.view));
     const wrong = [];
     let closed = 0;
-    for (const view of views) {
-      await goTo(page, view);
+    // At the usual text size too, where a line of text is less than a finger tall.
+    for (const [view, size] of views.flatMap((v) => [[v, 20], [v, 16]])) {
+      if (size === 20) await goTo(page, view);
+      await textSize(page, size);
+      await expect.poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBe(size);
       const rows = await shown(page).evaluate((root, heads) => {
         const out = [];
         for (const row of root.querySelectorAll("table.stacked:not(.cmp,.cv-list)>tbody>tr")) {
@@ -46,7 +51,7 @@ test("every list shows a row as its head only, tall enough for a finger, and no 
       for (const r of rows) {
         if (r.height !== null) closed++;
         // The head is drawn 6 px into the card's edge, for the finger and the ring of the focus.
-        if (r.name === "no head" || (r.height !== null && r.height < 44) || r.also.length || r.wide > 6) wrong.push({ view, ...r });
+        if (r.name === "no head" || (r.height !== null && r.height < 44) || r.also.length || r.wide > 6) wrong.push({ view, size, ...r });
       }
     }
     expect(wrong).toEqual([]);
