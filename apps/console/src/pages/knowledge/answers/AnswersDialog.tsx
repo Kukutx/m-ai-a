@@ -289,7 +289,7 @@ function AnswerList({
                 <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:gap-1">
                   <div className="flex flex-wrap items-center gap-2 self-center sm:self-auto">
                     {/* A visitor's words, maybe: a long one (an address) breaks anywhere, within the window. */}
-                    <span className="line-clamp-2 min-w-0 font-medium wrap-anywhere text-heading" dir="auto">
+                    <span className="line-clamp-3 min-w-0 font-medium sm:line-clamp-2 wrap-anywhere text-heading" dir="auto">
                       {main}
                     </span>
                     {a.questionFromVisitor ? <Badge variant="warning">{t("A visitor's words")}</Badge> : null}

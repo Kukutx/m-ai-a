@@ -483,7 +483,7 @@ function Lists({ ins, f, assistant }: { ins: Insights; f: Formats; assistant?: s
             return (
               <li key={d.messageId} className={ROW}>
                 <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1">
-                  <p dir="auto" className="line-clamp-2 font-medium wrap-anywhere" title={asked?.slice(0, 1000)}>
+                  <p dir="auto" className="line-clamp-3 font-medium wrap-anywhere @lg/list:line-clamp-2" title={asked?.slice(0, 1000)}>
                     {asked ?? t("(question not found)")}
                   </p>
                   <p dir="auto" className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
