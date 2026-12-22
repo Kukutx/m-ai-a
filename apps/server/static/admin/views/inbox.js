@@ -199,6 +199,10 @@ const elsewhere = (e) => e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
 let carried = null;
 /** The conversation on screen: the page drawn again on the same request, whatever the reason, takes from it what is written and where it is read. */
 let paneNow = null;
+// Left, even while the page it was left for is read: what was given up there does not come back with it.
+addEventListener("hashchange", () => {
+  if (paneNow && new URLSearchParams(location.hash.split("?")[1] ?? "").get("c") !== paneNow.id) paneNow = null;
+});
 // A request just resolved from its page (redraw): said once above the list the person is back in, with a way to it.
 let resolvedNote = null;
 /**

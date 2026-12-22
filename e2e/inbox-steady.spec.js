@@ -78,13 +78,28 @@ const late = (page, path, ms) =>
     await route.continue().catch(() => {});
   });
 
-/** What the server did with a POST is heard on the page before its answer arrives, `ms` later. */
-const heardFirst = (page, path, ms) =>
-  page.route(path, async (route) => {
+/**
+ * What POST `what` changes on the request `cid` (now `mode`) is heard on its events before the POST is answered. The event
+ * is told here: the server's own comes when no other transaction is open, sooner or later than the answer.
+ */
+async function heardFirst(page, cid, what, mode) {
+  let done;
+  const changed = new Promise((go) => (done = go));
+  let told = false;
+  await page.route(`**/v1/admin/conversations/${cid}/events*`, async (route) => {
+    if (told) return route.continue().catch(() => {});
+    told = true;
+    await changed;
+    const event = { id: `evt_${cid}`, conversationId: cid, type: "conversation.updated", ts: new Date().toISOString(), data: { conversation: { id: cid, mode } } };
+    await route.fulfill({ contentType: "text/event-stream", body: `: ready\nid: 1\n\nid: 2\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n` }).catch(() => {});
+  });
+  await page.route(`**/v1/admin/conversations/${cid}/${what}`, async (route) => {
     const response = await route.fetch();
-    await new Promise((go) => setTimeout(go, ms));
+    done();
+    await new Promise((go) => setTimeout(go, 600));
     await route.fulfill({ response }).catch(() => {});
   });
+}
 
 /** From now on, on every painted frame: the place of each of `what` (a selector on the page shown), or its text (`text`). */
 const watch = (page, what) =>
@@ -155,15 +170,9 @@ test("a request transferred by whoever handles it, and one taken over with a rep
   await moved(shown, "asked before");
 
   // The change is heard before the server answers.
-  for (const path of ["transfer", "reply"]) await heardFirst(page, `**/v1/admin/conversations/*/${path}`, 600);
-  /** The request open, its events listened to. */
-  const listening = async (cid) => {
-    const events = page.waitForResponse(`**/v1/admin/conversations/${cid}/events*`);
-    const at = await open(page, cid);
-    await events;
-    return at;
-  };
-  shown = await listening(await add("Ricevuta non arrivata", 29, taken));
+  const two = await add("Ricevuta non arrivata", 29, taken);
+  await heardFirst(page, two, "transfer", "assistant");
+  shown = await open(page, two);
   send = await choose(shown);
   const countDrawn = () =>
     page.evaluate(() => {
@@ -177,7 +186,9 @@ test("a request transferred by whoever handles it, and one taken over with a rep
   const drawn = () => page.evaluate(() => window.__drawn);
   expect(await drawn(), "times the page was drawn again").toBe(1);
 
-  shown = await listening(await add("Cambio di residenza", 28));
+  const three = await add("Cambio di residenza", 28);
+  await heardFirst(page, three, "reply", "human");
+  shown = await open(page, three);
   await countDrawn();
   await shown.locator(".ib-input").fill("Buongiorno, la aiuto io.");
   await watch(page, { notice, thread: PLACES.thread });
