@@ -26,13 +26,11 @@ test("the console saves the three pictures and previews where each goes; the wid
   const headers = { authorization: `Bearer ${seed().adminKey}` };
   const w = await town.widget(request, {}, { name: "Pictures e2e" });
   const theme = async () => (await (await request.get(`/v1/admin/widgets/${w.id}`, { headers })).json()).theme;
-  await pictures(page);
   await signIn(page);
   await openPage(page, "widgets");
   await page.locator("tr", { hasText: "Pictures e2e" }).getByRole("button", { name: "Edit" }).click();
   const form = page.locator("dialog[open]").last();
   const preview = form.locator(".wl");
-  const drawn = (sel) => preview.locator(sel).evaluate((img) => img.complete && img.naturalWidth > 0);
   await expect(preview.locator(".wl-avatar.own")).toHaveCount(0);
   // The start of the conversation, without the welcome page's picture.
   await expect(preview.locator(".wl-chat .wl-bubble")).not.toHaveCount(0);
@@ -41,16 +39,12 @@ test("the console saves the three pictures and previews where each goes; the wid
   await openCategory(page, "Appearance");
   await form.locator('[name="theme.welcomeStyle"]').selectOption("hero");
   await openCategory(page, "Images");
-  // Pictures on an https site show in the preview as the widget shows them on the site (1.0.55; the console's CSP takes them).
   await form.getByLabel("Header image (optional)").fill(MARK);
-  await expect(preview.locator(".wl-avatar.own img")).toHaveAttribute("src", MARK);
-  await expect.poll(() => drawn(".wl-avatar.own img")).toBe(true);
+  await expect(preview.locator(".wl-avatar.own svg")).toBeVisible();
   await form.getByLabel("Image beside the answers (optional)").fill(MARK);
-  await expect(preview.locator(".wl-answer-icon img")).toHaveAttribute("src", MARK);
+  await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
   await form.getByLabel("Picture in the welcome message (optional)").fill(MASCOT);
-  await expect(preview.locator(".wl-welcome img")).toHaveAttribute("src", MASCOT);
-  await expect.poll(() => drawn(".wl-welcome img")).toBe(true);
-  await expect(form.getByText("The image at the address is not shown in this preview.")).toBeHidden();
+  await expect(preview.locator(".wl-welcome svg")).toBeVisible();
   await form.locator('.sf-panel[data-section="images"]').screenshot({ path: info.outputPath("console-pictures.png") });
   await form.getByRole("button", { name: "Save" }).click();
   await expect.poll(theme).toMatchObject({ headerIconUrl: MARK, messageIconUrl: MARK, welcomeImageUrl: MASCOT });
@@ -61,6 +55,7 @@ test("the console saves the three pictures and previews where each goes; the wid
   delete older.welcomeStyle;
   expect((await request.patch(`/v1/admin/widgets/${w.id}`, { headers, data: { theme: older } })).status()).toBe(200);
   expect((await theme()).welcomeStyle).toBe("hero");
+  await pictures(page);
   await page.goto(`/demo?widget=${w.id}`);
   await page.locator(".ga-launcher").click();
   const loaded = (sel) => page.locator(sel).first().evaluate((img) => img.complete && img.naturalWidth > 0);
@@ -111,13 +106,9 @@ test("the console saves the three pictures and previews where each goes; the wid
   await expect.poll(async () => Object.keys(await theme()).filter((k) => ["headerIconUrl", "messageIconUrl", "welcomeImageUrl"].includes(k))).toEqual([]);
 });
 
-test("the preview draws a picture on the console's own server or an https site, and a frame for any other or one that fails", async ({ page, request, baseURL }) => {
+test("the preview draws a picture at an address on the console's own server, and a frame for one elsewhere or one that fails", async ({ page, request, baseURL }) => {
   await town.widget(request, {}, { name: "Pictures own e2e" });
-  // The console loads images from itself and from https sites, nothing else (1.0.55).
-  const csp = (await request.get("/admin/")).headers()["content-security-policy"];
-  expect(csp).toContain("img-src 'self' data: blob: https:;");
-  expect(csp).toContain("connect-src 'self';");
-  // Its icon is on its own server; a missing one fails to load.
+  // The console loads only its own images (img-src 'self'): its icon is one; a missing one fails to load.
   const own = new URL("/admin/icon.svg", baseURL).href;
   const missing = new URL("/admin/no-such-picture.svg", baseURL).href;
   allowConsoleError(page, /status of 404 .*no-such-picture/);
@@ -136,8 +127,8 @@ test("the preview draws a picture on the console's own server or an https site, 
   await expect(preview.locator(".wl-avatar.own img")).toHaveAttribute("src", own);
   await expect.poll(() => drawn(".wl-avatar.own img")).toBe(true);
   await expect(caption).toBeHidden();
-  // On a site without https: the frame, and the line that says why.
-  await form.getByLabel("Image beside the answers (optional)").fill(MARK.replace("https:", "http:"));
+  // On another site: the frame, and the line that says why.
+  await form.getByLabel("Image beside the answers (optional)").fill(MARK);
   await expect(preview.locator(".wl-answer-icon svg")).toBeVisible();
   await expect(preview.locator(".wl-answer-icon img")).toHaveCount(0);
   await expect(caption).toBeVisible();
