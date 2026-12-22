@@ -12,7 +12,7 @@ import { generateAdminKey } from "../src/auth/adminKey.js";
 import { loadConfig } from "../src/config.js";
 import { createSql, type Sql } from "../src/db/pool.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
-import { createTenant, insertAdminKey } from "../src/db/store.js";
+import { createTenant, insertAdminKey, linkVisitor, revokeIdentity } from "../src/db/store.js";
 import { createApp } from "../src/http/app.js";
 import type { Services } from "../src/http/env.js";
 import { auditSubjectKey, subjectRef } from "../src/lib/audit.js";
@@ -219,6 +219,16 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
       expect((await json(button(v, address()), 429)).error.code).toBe("rate_limited");
     });
 
+    it("one answer past the address's limit counts once against the visitor's own: their next nine requests go through", async () => {
+      const ip = address();
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      expect((await ask(ip)).events).toContain("handoff.requested");
+      // Refused by the address after counting one of the visitor's 10: decided once for the answer, not per call.
+      const v = await visitor(ip, { widget: site });
+      expect((await ask(ip, { v, c: await conversation(v.token, ip) }, "Passatemi a una persona, due volte")).events).toContain("handoff.proposed");
+      for (let i = 0; i < 9; i++) expect((await ask(address(), { v, c: await conversation(v.token, address()) })).events, String(i)).toContain("handoff.requested");
+    });
+
     it("one answer that hands over twice uses one of the address's requests", async () => {
       const ip = address();
       expect((await ask(ip, undefined, "Passatemi a una persona, due volte")).events).toContain("handoff.requested");
@@ -313,6 +323,65 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     expect(await rootOf(next.subjectId)).toBeNull();
     const later = await visitor(address(), { previousSession: next.token });
     expect(await rootOf(later.subjectId)).toBe(next.subjectId);
+    // An id ended after it was linked loses its own link too.
+    const follower = await visitor(address(), { previousSession: next.token });
+    const followerIn = await conversation(follower.token, address());
+    expect(await rootOf(follower.subjectId)).toBe(next.subjectId);
+    expect(await end(follower.anonymousId, followerIn)).toBe(204);
+    expect(await rootOf(follower.subjectId)).toBeNull();
+    // An id already ended is not linked, whatever checked it before.
+    const own = (subjectId: string) => ({ tenantId, widgetId, subjectId });
+    const gone = await visitor(address());
+    await revokeIdentity(sql, own(gone.subjectId), await conversation(gone.token, address()));
+    await linkVisitor(sql, own(gone.subjectId), next.subjectId);
+    expect(await rootOf(gone.subjectId)).toBeNull();
+    // A root that moves while a link waits for its locks, and ends meanwhile: the link is read again under the new
+    // root's lock and goes to the id it names, never to the ended one.
+    const first = await visitor(address());
+    const firstIn = await conversation(first.token, address());
+    const waiting = await visitor(address());
+    const middle = await visitor(address());
+    const lock = (subjectId: string) => `owner:${tenantId}:${widgetId}:${subjectId}`;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let releaseHold!: () => void;
+    const hold = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lock(waiting.subjectId)}, 0))`;
+      await new Promise<void>((r) => (releaseHold = r));
+    });
+    await sleep(300);
+    const link = linkVisitor(sql, own(waiting.subjectId), middle.subjectId);
+    await sleep(300);
+    await linkVisitor(sql, own(middle.subjectId), first.subjectId);
+    expect(await rootOf(middle.subjectId)).toBe(first.subjectId);
+    let releaseEnd!: () => void;
+    const ending = sql.begin(async (tx) => {
+      await revokeIdentity(tx as never, own(first.subjectId), firstIn);
+      await new Promise<void>((r) => (releaseEnd = r));
+    });
+    await sleep(300);
+    releaseHold();
+    await hold;
+    await Promise.race([link, sleep(1000)]);
+    releaseEnd();
+    await ending;
+    await link;
+    expect(await rootOf(middle.subjectId)).toBeNull();
+    expect(await rootOf(waiting.subjectId)).toBe(middle.subjectId);
+    // The id itself ending at the same moment: the link waits for that end, then sees it.
+    const racing = await visitor(address());
+    const racingIn = await conversation(racing.token, address());
+    let releaseRace!: () => void;
+    const endingRace = sql.begin(async (tx) => {
+      await revokeIdentity(tx as never, own(racing.subjectId), racingIn);
+      await new Promise<void>((r) => (releaseRace = r));
+    });
+    await sleep(300);
+    const racingLink = linkVisitor(sql, own(racing.subjectId), next.subjectId);
+    await Promise.race([racingLink, sleep(500)]);
+    releaseRace();
+    await endingRace;
+    await racingLink;
+    expect(await rootOf(racing.subjectId)).toBeNull();
     // Nor through an id past its days: a link to it stays (counted once already), none is made through it.
     await sql`INSERT INTO closed_identities (tenant_id, widget_id, subject_id, conversation_id, until) VALUES (${tenantId}, ${widgetId}, ${next.subjectId}, ${newId("conv")}, now() - interval '1 day')`;
     const past = await visitor(address(), { previousSession: later.token });
@@ -368,15 +437,18 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
     // Found by the visitor's id, as an erasure request names it.
     const found = await admin("GET", `/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, undefined, 200);
     expect(found.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
+    // And by the search box.
+    const searched = await admin("GET", `/audit-log?q=${encodeURIComponent(v.subjectId)}`, undefined, 200);
+    expect(searched.items.map((e: { action: string }) => e.action).sort()).toEqual(["memories.erase", "subjects.erase"]);
     // The same id in another organisation has another name.
     expect(subjectRef(key, "tnt_other", v.subjectId)).not.toBe(ref);
 
     // After a rotation of SECRET_KEY, still found by the id while the former key is in SECRET_KEY_PREVIOUS.
-    const rotated = async (previous: string) => {
+    const rotated = async (previous: string, by = "targetId") => {
       const cfg = loadConfig({ SECRET_KEY: `${SECRET}-rotated`, SECRET_KEY_PREVIOUS: previous, DATABASE_URL: DB, LOG_LEVEL: "silent", SERVE_WIDGET: "false", SERVE_CONSOLE: "false" });
       const s2 = createServices(cfg, { sql, log: createLogger("silent"), models: new ModelRegistry({ deployments: [], aliases: { standard: [] } }) });
       try {
-        const r = await createApp(s2).request(`/v1/admin/audit-log?targetId=${encodeURIComponent(v.subjectId)}`, { headers: { authorization: `Bearer ${adminKey}` } });
+        const r = await createApp(s2).request(`/v1/admin/audit-log?${by}=${encodeURIComponent(v.subjectId)}`, { headers: { authorization: `Bearer ${adminKey}` } });
         expect(r.status).toBe(200);
         return ((await r.json()) as { items: { action: string }[] }).items.map((e) => e.action).sort();
       } finally {
@@ -384,6 +456,8 @@ describe.skipIf(!DB)("a new anonymous id for each conversation (postgres)", () =
       }
     };
     expect(await rotated(SECRET)).toEqual(["memories.erase", "subjects.erase"]);
+    expect(await rotated(SECRET, "q")).toEqual(["memories.erase", "subjects.erase"]);
     expect(await rotated("")).toEqual([]);
+    expect(await rotated("", "q")).toEqual([]);
   });
 });

@@ -1580,6 +1580,17 @@ describe("operator hours (1.0.49)", () => {
       expect(form.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(false);
     });
 
+    it("past the limits of requests for a person (429): the form says so, not that it failed, and keeps what was typed", async () => {
+      const { w, sent } = await askOutside(true, (path, method) =>
+        path === CONTACT && method === "POST" ? json({ error: { code: "rate_limited", message: "slow down" } }, 429) : undefined,
+      );
+      fill(w);
+      await until(() => w.$<HTMLElement>(".ga-contact-error")?.hidden === false);
+      const form = w.$<HTMLFormElement>(".ga-contact-form")!;
+      expect(sent()).toHaveLength(1);
+      expect([form.querySelector(".ga-contact-error")!.textContent, form.querySelector<HTMLInputElement>("input[type=email]")!.value]).toEqual([IT.handoffLimited, "mario.rossi@example.com"]);
+    });
+
     it("a person joined meanwhile (409 handoff_taken): no thanks, the visitor is told to write to them", async () => {
       const { w } = await askOutside(true, (path, method) =>
         path === CONTACT && method === "POST" ? json({ error: { code: "conflict", message: "taken", details: { reason: "handoff_taken" } } }, 409) : undefined,
