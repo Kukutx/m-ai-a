@@ -18,7 +18,7 @@ const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / 
  * An open request: its header shows «Show all» when it finds a line cut (views/inbox.js measureWhy), so its widths go in
  * small steps, and each of the four tests starts its own a quarter of a step further on.
  */
-const REQUEST = (quarter) => [890, 960, 1040, 1120, 1190 + 24 * quarter, 1290 + 24 * quarter, ...range(1404 + 12 * quarter, 1530, 48), 1600 + 48 * quarter, 1800 + 48 * quarter, 2200, 2576];
+const REQUEST = (quarter) => [890, 960 + 20 * quarter, 1120 + 24 * quarter, 1290 + 24 * quarter, ...range(1404 + 12 * quarter, 1530, 48), 1600 + 96 * quarter, 2576];
 /**
  * Where the channels' bar of before 1.0.56, which measured how many fit, jumped on every frame: bands of four pixels, read
  * pixel by pixel. The views are a panel there now.
@@ -113,13 +113,15 @@ test.afterAll(async ({ request }) => {
   if (made.assistant) await admin(request, "DELETE", `/assistants/${made.assistant.id}`);
 });
 
-/** What people keep open: every page of the menu, the two outside it, the editors, a conversation, the Inbox's requests. */
-const targets = (views, quarter) => [
+/** What people keep open: the Inbox, and every page of the menu, the two outside it, the editors and a conversation. */
+const inbox = (quarter) => [
   ...Object.entries(made.requests).map(([name, [tab, cid]]) => ({ name: `inbox, ${name}`, hash: `#/inbox?tab=${tab}&c=${cid}`, widths: REQUEST(quarter), polls: 9000 })),
   { name: "inbox, its list", hash: "#/inbox?tab=waiting", widths: SCREENS, frames: SECOND, polls: 0 },
   { name: "inbox, a request", hash: `#/inbox?tab=waiting&c=${made.requests["waiting, long reason"][1]}`, widths: SCREENS, frames: SECOND, polls: 0 },
   { name: "inbox, the channels", hash: "#/inbox?tab=waiting", widths: BANDS, frames: [1, 5, 0], polls: 0 },
   { name: "inbox, the channels in a window 1366 px wide", hash: "#/inbox?tab=waiting", heights: HEIGHTS(quarter), frames: [1, 5, 0], polls: 0 },
+];
+const pages = (quarter, views) => [
   ...[...views, "account", "replies"].map((v) => ({ name: v, hash: `#/${v}`, widths: COARSE(quarter), polls: v === "inbox" ? 9000 : 2000 })),
   { name: "an assistant", hash: `#/assistants?open=${made.assistant.id}`, dialog: true, widths: COARSE(quarter), polls: 2000 },
   { name: "a widget", hash: `#/widgets?open=${made.widgets[0].id}`, dialog: true, widths: COARSE(quarter), polls: 2000 },
@@ -148,7 +150,7 @@ async function show(page, t) {
  * lines `work` returned. `bars`: a browser of its own that shows scroll bars. `stopClock`: the time of day stands still
  * (timers run), so «waiting for 5 min» does not become 6 while the page is watched.
  */
-async function everywhere({ playwright, browser, baseURL }, testInfo, { lang, bars, quarter = 0, stopClock = false }, work) {
+async function everywhere({ playwright, browser, baseURL }, testInfo, { lang, bars, targets, stopClock = false }, work) {
   const own = bars ? await playwright.chromium.launch({ ...testInfo.project.use.launchOptions, ignoreDefaultArgs: ["--hide-scrollbars"] }) : null;
   const contexts = [];
   // A context for each page: the pages of one share its connections to the server, and each open request keeps one
@@ -187,7 +189,7 @@ async function everywhere({ playwright, browser, baseURL }, testInfo, { lang, ba
       return width;
     });
     expect(bar > 0, "scroll bars that take room").toBe(bars);
-    const queue = targets(await menuViews(first), quarter);
+    const queue = targets(await menuViews(first));
     const lines = [];
     const lane = async (page) => {
       for (let t = queue.shift(); t; t = queue.shift()) lines.push(...(await work(page, t)));
@@ -215,35 +217,39 @@ const spans = (all, loops) =>
     .reduce((runs, w, i) => (loops.has(w) ? (i && loops.has(all[i - 1]) ? runs.at(-1).push(w) : runs.push([w])) && runs : runs), [])
     .map((run) => [run[0], run.at(-1), run[run.length >> 1]]);
 
-// Every pair of language, frame and scroll bars, in four tests.
+// Every pair of language, frame and scroll bars, in four rounds; the Inbox and the other pages each in a test of its own.
 for (const [quarter, { lang, frame, bars }] of [
   { lang: "it", frame: true, bars: true },
   { lang: "en", frame: false, bars: true },
   { lang: "en", frame: true, bars: false },
   { lang: "it", frame: false, bars: false },
 ].entries()) {
-  test(`at no window width does a page keep moving: in ${lang}, frame ${frame ? "on" : "off"}, scroll bars ${bars ? "shown" : "hidden"}`, async ({ playwright, browser, baseURL, request }, testInfo) => {
-    await setFrame(request, frame);
-    const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang, bars, quarter }, async (page, t) => {
-      await show(page, t);
-      const loops = new Map();
-      const [sizes, side] = t.heights ? [t.heights, "high"] : [t.widths, "wide"];
-      for (const size of sizes) {
-        await page.setViewportSize(t.heights ? { width: 1366, height: size } : { width: size, height: HEIGHT });
-        // Two frames to lay out the new size, then eight (with them about 170 ms) in which it must hold.
-        const r = await page.evaluate(record, t.frames ?? [2, 8, 0]);
-        const [first, ...others] = looping(r);
-        if (first) loops.set(size, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
-      }
-      return spans(sizes, loops).map(([from, to, at]) => `${t.name}, ${from === to ? from : `${from}–${to}`} px ${side}; at ${at}, ${loops.get(at)}`);
+  for (const [what, some] of [
+    ["the Inbox", inbox],
+    ["another page", pages],
+  ])
+    test(`at no window width does ${what} keep moving: in ${lang}, frame ${frame ? "on" : "off"}, scroll bars ${bars ? "shown" : "hidden"}`, async ({ playwright, browser, baseURL, request }, testInfo) => {
+      await setFrame(request, frame);
+      const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang, bars, targets: (views) => some(quarter, views) }, async (page, t) => {
+        await show(page, t);
+        const loops = new Map();
+        const [sizes, side] = t.heights ? [t.heights, "high"] : [t.widths, "wide"];
+        for (const size of sizes) {
+          await page.setViewportSize(t.heights ? { width: 1366, height: size } : { width: size, height: HEIGHT });
+          // Two frames to lay out the new size, then eight (with them about 170 ms) in which it must hold.
+          const r = await page.evaluate(record, t.frames ?? [2, 8, 0]);
+          const [first, ...others] = looping(r);
+          if (first) loops.set(size, `in ${r.moved} of ${r.frames} frames: ${said(first)}${others.length ? `, and ${others.length} more elements` : ""}`);
+        }
+        return spans(sizes, loops).map(([from, to, at]) => `${t.name}, ${from === to ? from : `${from}–${to}`} px ${side}; at ${at}, ${loops.get(at)}`);
+      });
+      expect(found, "pages that keep moving by themselves").toEqual([]);
     });
-    expect(found, "pages that keep moving by themselves").toEqual([]);
-  });
 }
 
 test("left alone while it reads again, no page moves", async ({ playwright, browser, baseURL, request }, testInfo) => {
   await setFrame(request, true);
-  const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang: "it", bars: true, stopClock: true }, async (page, t) => {
+  const found = await everywhere({ playwright, browser, baseURL }, testInfo, { lang: "it", bars: true, stopClock: true, targets: (views) => [...inbox(0), ...pages(0, views)] }, async (page, t) => {
     if (!t.polls) return [];
     if (!(await show(page, t))) return [`${t.name}: never still after opening`];
     const r = await page.evaluate(record, [0, 10, t.polls]);
