@@ -4,6 +4,7 @@ import type { SignInStep, TotpSetup } from "@m-ai-a/protocol";
 import { Button } from "@m-ai-a/ui/components/button";
 import { useI18n } from "@m-ai-a/ui/i18n";
 import { api } from "../session/api";
+import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "./AuthLayout";
 import { CodeField } from "./CodeField";
 import { hasEnded } from "./errors";
@@ -49,7 +50,9 @@ export function TotpEnrolment({
     setBusy(true);
     setError(null);
     try {
-      await onAnswer(await api<SignInStep>("/auth/setup/totp/confirm", { method: "POST", body: { pending, code } }));
+      const answer = await api<SignInStep>("/auth/setup/totp/confirm", { method: "POST", body: { pending, code } });
+      codeUsed(code);
+      await onAnswer(answer);
     } catch (err) {
       setError(refusal(err, t));
       setEnded(hasEnded(err));

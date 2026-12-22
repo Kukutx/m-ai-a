@@ -214,7 +214,7 @@ export function consoleSessionRoutes(app: Hono<AppEnv>, s: Services): void {
         "the browser's cookie. Send the exact request it is about to repeat (`method`, `path` with its query, `body` as JSON, or none) with one " +
         "proof: `code` (a person with an authenticator app), `password` (a person without a second factor) or `key` (a key's session: the " +
         "same key). The proof is kept for that session and that exact request for two minutes, once; then repeat the request. " +
-        "`403 step_up` for a wrong or missing proof (with `methods`); `409 confirm_unavailable` when this session has no proof it can give " +
+        "`403 step_up` for a wrong or missing proof (with `methods`, and `cause` `code_wrong` or `code_used` for a code); `409 confirm_unavailable` when this session has no proof it can give " +
         "in this version; `409 cookie_only` in Authorization (nothing is asked there); `429` past the limit per address. " + PREVIEW,
       auth: "admin", body: ConfirmInput, response: { status: 204 },
     },

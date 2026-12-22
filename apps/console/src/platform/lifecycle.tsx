@@ -28,8 +28,8 @@ import { useQueryKey } from "../session/session";
 import { ErrorNotice, LoadError } from "../shell/ErrorNotice";
 import { FactList, type Fact } from "../shell/FactList";
 import { Section } from "../shell/Section";
+import { CodeInput, showProblem, useCodeCall } from "./codeStep";
 import { type Customer, SUSPENSION_REASON, StatusBadge } from "./health";
-import { CODE_HEADER, CodeInput } from "./management";
 import { usePlatformCan } from "./platformSession";
 import { day, fullTime } from "./words";
 
@@ -56,17 +56,22 @@ const REFUSALS: Record<string, string> = {
   not_open: msg("This recovery is no longer open: reload the page."),
 };
 
-/** A refused step: its own sentence when there is one, else the console's usual notice. */
+/** A refused step, brought into view: its own sentence when there is one, else the console's usual notice. */
 function StepError({ error }: { error: unknown }) {
   const { t } = useI18n();
   const own = error instanceof ApiError && error.reason ? REFUSALS[error.reason] : undefined;
-  if (!own) return <ErrorNotice error={error} />;
   return (
-    <Alert variant="destructive">
-      <AlertDescription>
-        <p role="alert">{t(own)}</p>
-      </AlertDescription>
-    </Alert>
+    <div ref={showProblem}>
+      {own ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{t(own)}</p>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <ErrorNotice error={error} />
+      )}
+    </div>
   );
 }
 
@@ -282,13 +287,24 @@ function useStep<T>(fn: () => Promise<T>, onClose: () => void) {
   });
 }
 
+/** The same for a step confirmed with the operator's code: the code goes in its header. */
+function useCodeStep<T>(send: (headers: Readonly<Record<string, string>>) => Promise<T>, onClose: () => void) {
+  const refresh = useRefresh();
+  return useCodeCall({
+    send,
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+  });
+}
+
 export function SuspendDialog({ customer: c, onClose }: { customer: Customer; onClose: () => void }) {
   const { t } = useI18n();
   const [category, setCategory] = React.useState<SuspensionCategory>("non_payment");
   const [text, setText] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } }, headers: { [CODE_HEADER]: code } }),
+  const save = useCodeStep(
+    (headers) => api<Customer>(path(c), { method: "PATCH", body: { status: "suspended", suspensionReason: { category, text: text.trim() } }, headers }),
     onClose,
   );
   return (
@@ -298,9 +314,9 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
       description={t("Its sites stop answering at once, answers in progress end, its people cannot sign in and its keys stop working. Its data is kept, and you can reactivate it at any time.")}
       onClose={onClose}
       submit={t("Suspend")}
-      ready={code.length === 6}
+      ready={save.complete}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <RadioGroup value={category} onValueChange={(v) => setCategory(v as SuspensionCategory)} aria-label={t("Reason")}>
         {SUSPENSION_CATEGORIES.map((v) => (
@@ -315,7 +331,7 @@ export function SuspendDialog({ customer: c, onClose }: { customer: Customer; on
         <Textarea id="suspend-text" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} aria-describedby="suspend-text-hint" />
         <FieldDescription id="suspend-text-hint">{t("Optional: the ticket, the contract, what was agreed. The customer reads it in its audit log.")}</FieldDescription>
       </Field>
-      <CodeInput id="suspend-code" value={code} onChange={setCode} />
+      <CodeInput id="suspend-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
@@ -344,13 +360,12 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
   const { t } = useI18n();
   const [name, setName] = React.useState("");
   const [reason, setReason] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () => api<void>(path(c), { method: "DELETE", body: { confirmName: name, reason: reason.trim() }, headers: { [CODE_HEADER]: code } }),
+  const save = useCodeStep(
+    (headers) => api<void>(path(c), { method: "DELETE", body: { confirmName: name, reason: reason.trim() }, headers }),
     onClose,
   );
   // Exactly the name, as the server checks it: no trimming, no case folding.
-  const ready = name === c.name && reason.trim().length > 0 && code.length === 6;
+  const ready = name === c.name && reason.trim().length > 0 && save.complete;
   return (
     <StepFrame
       id="delete-form"
@@ -361,7 +376,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
       ready={ready}
       pending={save.isPending}
       destructive
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <Field>
         <Label htmlFor="delete-name">{t("Type the customer's name to confirm")}</Label>
@@ -373,7 +388,7 @@ export function DeleteDialog({ customer: c, onClose }: { customer: Customer; onC
         <Textarea id="delete-reason" rows={2} maxLength={1000} required value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="delete-reason-hint" />
         <FieldDescription id="delete-reason-hint">{t("Kept with the deletion and written in the platform log.")}</FieldDescription>
       </Field>
-      <CodeInput id="delete-code" value={code} onChange={setCode} />
+      <CodeInput id="delete-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
@@ -574,17 +589,16 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
   const [written, setWritten] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [ticket, setTicket] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const save = useStep(
-    () =>
+  const save = useCodeStep(
+    (headers) =>
       api<Recovery>(path(c, "/recoveries"), {
         method: "POST",
         body: { email: email.trim(), reason: reason.trim(), ticket: ticket.trim(), ...(fresh ? { newAddress: { writtenRequest: written.trim() } } : {}) },
-        headers: { [CODE_HEADER]: code },
+        headers,
       }),
     onClose,
   );
-  const ready = /^\S+@\S+\.\S+$/.test(email.trim()) && reason.trim().length > 0 && ticket.trim().length > 0 && (!fresh || written.trim().length > 0) && code.length === 6;
+  const ready = /^\S+@\S+\.\S+$/.test(email.trim()) && reason.trim().length > 0 && ticket.trim().length > 0 && (!fresh || written.trim().length > 0) && save.complete;
   return (
     <StepFrame
       id="recovery-form"
@@ -594,7 +608,7 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
       submit={t("Start the recovery")}
       ready={ready}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <Field>
         <Label htmlFor="recovery-email">{t("E-mail address")}</Label>
@@ -622,16 +636,15 @@ export function StartRecoveryDialog({ customer: c, onClose }: { customer: Custom
         <Label htmlFor="recovery-ticket">{t("Ticket")}</Label>
         <Input id="recovery-ticket" maxLength={200} value={ticket} onChange={(e) => setTicket(e.target.value)} />
       </Field>
-      <CodeInput id="recovery-code" value={code} onChange={setCode} />
+      <CodeInput id="recovery-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );
 }
 
-function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; onClose: () => void }) {
+export function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; onClose: () => void }) {
   const { t } = useI18n();
-  const [code, setCode] = React.useState("");
-  const save = useStep(() => api<Recovery>(`/v1/platform/recoveries/${encodeURIComponent(r.id)}/approve`, { method: "POST", headers: { [CODE_HEADER]: code } }), onClose);
+  const save = useCodeStep((headers) => api<Recovery>(`/v1/platform/recoveries/${encodeURIComponent(r.id)}/approve`, { method: "POST", headers }), onClose);
   return (
     <StepFrame
       id="approve-form"
@@ -639,12 +652,12 @@ function ApproveRecoveryDialog({ recovery: r, onClose }: { recovery: Recovery; o
       description={t("Only an operator other than the one who started it approves. The wait starts now; then the address becomes an owner and gets its link.")}
       onClose={onClose}
       submit={t("Approve")}
-      ready={code.length === 6}
+      ready={save.complete}
       pending={save.isPending}
-      onSubmit={() => save.mutate()}
+      onSubmit={() => save.submit()}
     >
       <p className="text-sm text-muted-foreground wrap-anywhere">{t("Written request: {0}", r.writtenRequest ?? "")}</p>
-      <CodeInput id="approve-code" value={code} onChange={setCode} />
+      <CodeInput id="approve-code" {...save.field} />
       {save.error ? <StepError error={save.error} /> : null}
     </StepFrame>
   );

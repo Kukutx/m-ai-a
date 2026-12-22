@@ -12,9 +12,11 @@ Indice: [Come si apre](#come-si-apre) · [Clienti](#clienti) · [La pagina di un
 ## Come si apre
 
 Accedi dalla solita pagina di accesso della console con il tuo account da operatore: la **Console del fornitore** si
-apre su **Clienti**. Se ti chiede prima di configurare un'app di autenticazione (una passkey da sola non basta: entrare nella console di un
-cliente e cambiarne la gestione ne chiedono il codice), fallo in **Il mio account** e poi torna. Il menu mostra solo le pagine che il tuo ruolo può aprire; in fondo al menu trovi il tuo nome, l'e-mail, il
-ruolo ed **Esci**.
+apre su **Clienti**. La prima volta apri il link dell'invito (vale 72 ore): scegli la password, configuri l'app di
+autenticazione, salvi i codici di recupero e arrivi su **Clienti**. L'app di autenticazione serve a tutti gli operatori
+(una passkey da sola non basta: entrare nella console di un cliente e cambiarne la gestione ne chiedono il codice); se
+non l'hai ancora, la configuri lì, subito dopo l'accesso. Il menu mostra solo le pagine che il tuo ruolo può aprire; in
+fondo al menu trovi il tuo nome e il tuo ruolo, con **Esci**.
 
 | Ruolo | Può |
 | --- | --- |
@@ -28,8 +30,9 @@ ruolo ed **Esci**.
 
 Tutte le organizzazioni che servi, 50 alla volta (**Mostra altri** per le successive). Di norma le vedi come schede,
 in due colonne: **Gestito da noi** e **Solo stato** (vedi [Gestito da noi o solo stato](#gestito-da-noi-o-solo-stato));
-con **Elenco** le vedi in una tabella. Puoi cercare per nome, mostrare solo quelle attive o sospese e solo quelle
-gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni riga dell'elenco, riporta:
+con **Elenco**, accanto al titolo (su un telefono tra i filtri), le vedi in una tabella. Puoi cercare per nome,
+mostrare solo quelle attive o sospese e solo quelle gestite da noi o di cui vediamo solo lo stato. Ogni scheda, e ogni
+riga dell'elenco, riporta:
 
 - **Stato**: attivo, sospeso (con il motivo, se indicato) o eliminazione programmata.
 - **Ultima attività**: l'ultima conversazione e l'ultimo accesso alla console. Un cliente fermo da settimane su

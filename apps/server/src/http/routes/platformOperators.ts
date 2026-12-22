@@ -20,7 +20,7 @@ import {
   type PlatformRole,
 } from "@m-ai-a/protocol";
 import { LINK_SECONDS } from "../../auth/limits.js";
-import { issueLink, linkUrl } from "../../auth/links.js";
+import { issueLink, linkFor } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
 import { platformCan, platformRolePermissions, requirePlatform } from "../../auth/permissions.js";
 import { badRequest, conflictBecause, notFound, unauthorized } from "../../lib/errors.js";
@@ -96,7 +96,8 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
       method: "post", path: "/v1/platform/operators", confirm: { action: "platform.operator", when: "on-change" }, tag: O, summary: "Invite an operator",
       description:
         "An account in the platform organization with the role given, and an invitation link (72 hours): e-mailed when the server can send e-mail " +
-        "(`send`, default true), `url` only when it was not. Needs `platform:operators.manage`; the shared token may invite a `platform_owner` " +
+        "(`send`, default true), `url` only when it was not. The link opens the new console where it is served to operators (`CONSOLE_PREVIEW`), " +
+        "else the classic one. Needs `platform:operators.manage`; the shared token may invite a `platform_owner` " +
         "only while the platform has no enabled one (the first operator). `409 email_taken` when an operator has the address, " +
         "`409 address_in_customer` when a customer organization has it (an operator holds no customer membership). The operator signs in to " +
         "the console like anyone else and sets up a second factor before using the platform. Confirmed again (every invitation gives access), " +
@@ -119,7 +120,7 @@ export function platformOperatorRoutes(app: Hono<AppEnv>, s: Services): void {
         await recordPlatformLog(tx, c, { action: "operators.invite", status: 201, tenantId: null, target: { type: "operator", id: row.id }, changes: { email: body.email, role: body.role } });
         return { operator: row, link };
       });
-      const url = linkUrl(cfg.PUBLIC_BASE_URL, link.token);
+      const url = await linkFor(sql, cfg, { tenantId: platform.id }, link.token);
       const send = body.send ?? s.mailer.configured;
       const text = mailText({ kind: "invite", organisation: platform.name, inviter: op.kind === "operator" ? op.name : null, url, hours: LINK_SECONDS.invite / 3600 });
       const sent = send && (await trySend(s.mailer, s.log, "invite", { to: operator.email, ...text }));

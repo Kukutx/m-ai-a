@@ -525,15 +525,22 @@ function secondFactorView(step, flow) {
             }),
         })
       : null;
-  // After the password on this page: whose account this is, and a way to another one.
+  // After the password on this page: whose account this is, its address whole, and a way to another one.
+  const at = Math.max(0, typedEmail.lastIndexOf("@"));
   const account =
     flow === PAGE && typedEmail
       ? h(
           "div",
           { class: "login-account" },
           h("span", { class: "login-avatar", "aria-hidden": "true", text: initials(typedEmail) }),
-          h("div", {}, h("strong", { dir: "auto", text: typedEmail }), h("span", { text: tx("Password correct") })),
-          h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          h(
+            "div",
+            {},
+            // An address longer than the line goes on under it from its "@".
+            h("strong", { dir: "auto" }, typedEmail.slice(0, at), h("wbr"), typedEmail.slice(at)),
+            h("span", { text: tx("Password correct") }),
+            h("button", { class: "login-link", type: "button", text: tx("Change account"), onclick: () => ((typedEmail = ""), flow.back()) }),
+          ),
         )
       : null;
   const form = h(

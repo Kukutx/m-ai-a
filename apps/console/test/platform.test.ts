@@ -22,10 +22,10 @@ const menuOf = (role: PlatformRole) =>
 describe("the platform roles' names", () => {
   it("are the ones the customers read in the classic console, in Italian too", () => {
     const classic = join(import.meta.dirname, "../../server/static/admin");
-    const line = /const ROLE_NAME = .*/.exec(readFileSync(join(classic, "views/supportAccess.js"), "utf8"))![0];
+    const line = /export const platformRoleName = .*/.exec(readFileSync(join(classic, "lib/ui.js"), "utf8"))![0];
     const there = [...line.matchAll(/(\w+): tx\("([^"]+)"\)/g)].map((m) => ({ role: m[1] as PlatformRole, name: m[2]! }));
-    expect(there.map((x) => x.role)).toContain("platform_owner");
-    const italian = { classic: JSON.parse(readFileSync(join(classic, "i18n/it.json"), "utf8")), here: JSON.parse(readFileSync(join(import.meta.dirname, "../src/i18n/it/platform.json"), "utf8")) };
+    expect(there.map((x) => x.role).sort()).toEqual([...PlatformRole.options].sort());
+    const italian = { classic: JSON.parse(readFileSync(join(classic, "i18n/it.json"), "utf8")), here: Object.assign({}, ...["shell", "platform"].map((f) => JSON.parse(readFileSync(join(import.meta.dirname, `../src/i18n/it/${f}.json`), "utf8")))) };
     for (const { role, name } of there) {
       expect(PLATFORM_ROLE[role]).toBe(name);
       expect(italian.here[name]).toBe(italian.classic[name]);

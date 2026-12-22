@@ -1,5 +1,6 @@
 /** What a refused sign-in step says to the person: by the server's stable reason, never its raw text. */
 import { ApiError } from "../session/api";
+import { CODE_WORDS } from "../shell/codes";
 
 type T = (text: string, ...args: unknown[]) => string;
 
@@ -14,9 +15,11 @@ export function signInMessage(err: unknown, t: T): string {
     case "passwords_off":
       return t("Your organization does not allow passwords: sign in with single sign-on, or ask an owner.");
     case "code_wrong":
-      return t("The code is wrong. Check that your phone's time is correct.");
+      return t(CODE_WORDS.wrong);
     case "code_used":
-      return t("This code was already used. Wait for the next code (at most 30 seconds).");
+      return t(CODE_WORDS.used);
+    case "code_limit":
+      return t(CODE_WORDS.limit);
     case "too_many_codes":
       return t("Too many wrong codes. For your safety, sign in again from the start.");
     case "pending_expired":

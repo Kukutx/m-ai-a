@@ -153,13 +153,13 @@ const CUSTOMERS = [
     status: "suspended",
     suspendedAt: at(6 * DAY),
     suspensionReason: { category: "contract_ended", text: "Contratto scaduto il 30 novembre" },
-    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY) }),
+    health: health({ tokensToday: 0, budgetUsedToday: 0, lastConversationAt: at(7 * DAY), lastSignInAt: at(29 * DAY) }),
   }),
   tenant(6, "Consorzio di esempio per i servizi sociali con un nome molto lungo", {
     status: "suspended",
     suspendedAt: at(2 * DAY),
     deletion: { scheduledFor: at(-5 * DAY), requestedAt: at(2 * DAY), requestedBy: "Operatrice di esempio", reason: "Richiesta del cliente" },
-    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null }),
+    health: health({ tokensToday: 0, budgetUsedToday: null, sites: { total: 0, paused: 0, notReady: 0, blockingSteps: 0 }, lastConversationAt: null, lastSignInAt: at(40 * DAY) }),
   }),
 ];
 
@@ -327,6 +327,10 @@ async function fits(page, label) {
   expect(over, `${label}: wider than the screen by ${over}px; sticking out: ${out.join(" | ")}`).toBeLessThanOrEqual(0);
 }
 
+/** What moves on the page has arrived (a loading sign, which never ends, aside). */
+const settled = (page) =>
+  page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+
 /** A dialog's alert is in view whole: inside the dialog's box and above its footer, which stays at the foot while the rest scrolls. */
 async function alertInView(dialog) {
   const hidden = () =>
@@ -390,7 +394,14 @@ for (const [size, use] of SHOTS ? SIZES : SIZES.filter(([s]) => s === "1366" || 
         }
         if (use.isMobile) {
           await page.getByRole("button", { name: /^(Open the menu|Apri il menu)$/ }).click();
-          await expect(page.getByRole("dialog")).toBeVisible();
+          const menu = page.getByRole("dialog");
+          await expect(menu).toBeVisible();
+          // Once it has come in, the menu starts at the screen's edge: nothing of it is cut.
+          await settled(page);
+          const box = await menu.boundingBox();
+          test.info().annotations.push({ type: "the menu's left edge", description: `${box.x} px, ${box.width} px wide` });
+          expect(Math.round(box.x), "the menu's left edge").toBe(0);
+          await fits(page, "the menu");
           if (dir) await page.screenshot({ path: join(dir, "menu.png") });
         }
       });
@@ -403,7 +414,7 @@ const step = async (page, name) => {
   if (!SHOTS) return;
   mkdirSync(join(SHOTS, "steps"), { recursive: true });
   // What is still fading in would be photographed half-transparent.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  await settled(page);
   await page.screenshot({ path: join(SHOTS, "steps", `${name}.png`) });
 };
 
@@ -616,6 +627,40 @@ for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920", "25
   });
 }
 
+for (const [size, use] of [...SIZES.filter(([s]) => ["1093", "1366", "1920"].includes(s)), ["1366, text at 125 %", { viewport: { width: 1366, height: 768 }, textScale: 1.25 }]]) {
+  test.describe(`the customers' page, ${size}`, () => {
+    test.use({ ...use, locale: "it-IT" });
+
+    test("the view is chosen at the end of the title's row, and the last activity takes two lines", async ({ page }) => {
+      await asOperator(page);
+      await signIn(page, "/console/");
+      const title = await page.getByRole("heading", { level: 1, name: "Clienti" }).locator("xpath=../..").boundingBox();
+      const views = page.locator('[data-slot="toggle-group"][aria-label="Vista"]').filter({ visible: true });
+      await expect(views).toHaveCount(1);
+      const box = await views.boundingBox();
+      expect(Math.round(title.x + title.width - box.x - box.width), "from the switch to the end of the title's row").toBe(0);
+      expect(box.y + box.height, "the switch, above the end of the title's row").toBeLessThanOrEqual(title.y + title.height + 1);
+      const search = await page.getByRole("searchbox").boundingBox();
+      expect(search.y, "the search, below the title's row").toBeGreaterThan(title.y + title.height);
+      await page.getByRole("radio", { name: "Elenco" }).click();
+      await expect(page).toHaveURL(/view=list/);
+      // Each of the two in few words on a line of its own; read out, and under the mouse, the whole sentence.
+      const rows = page.getByRole("row").or(page.getByRole("listitem"));
+      const row = rows.filter({ hasText: "Azienda sanitaria di esempio" });
+      const never = rows.filter({ hasText: "Camera di commercio di esempio" });
+      const longest = rows.filter({ hasText: "Consorzio di esempio" });
+      const words = [[row, "2 ore fa"], [row, "accesso: ieri"], [never, "mese scorso"], [never, "accesso: mai"], [longest, "Ancora nessuna"], [longest, "accesso: mese scorso"]];
+      for (const line of words.map(([of, text]) => of.getByText(text, { exact: true }))) {
+        await expect(line).toBeVisible();
+        expect(await line.evaluate((el) => el.getClientRects().length), "lines").toBe(1);
+      }
+      await expect(row.getByTitle(/^Ultima conversazione 2 ore fa · /)).toBeVisible();
+      await expect(row.getByTitle(/^Ultimo accesso alla console ieri · /)).toBeVisible();
+      await expect(row.getByText("Ultimo accesso alla console ieri", { exact: true })).toHaveCount(1);
+    });
+  });
+}
+
 test.describe("the provider's pages once settled", () => {
   test.use({ viewport: { width: 1526, height: 780 }, locale: "it-IT" });
 
@@ -656,9 +701,12 @@ test.describe("the customers on a phone, text at 125 %", () => {
     const filters = page.getByRole("button", { name: /^Filtri/ });
     const statusOnly = page.getByRole("radio", { name: "Solo stato" });
     await expect(statusOnly).toBeHidden();
+    // Cards or list too: it waits with the filters, and takes no row under the title.
+    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(0);
     await step(page, "phone-customers");
     await filters.click();
     await expect(filters).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("radio", { name: "Elenco" })).toHaveCount(1);
     await statusOnly.click();
     await expect(page).toHaveURL(/management=status_only/);
     await expect(filters).toHaveAccessibleName("Filtri (1)");
@@ -803,6 +851,8 @@ test.describe("how the provider looks after each customer", () => {
     const closed = tab.waitForEvent("close");
     await banner.getByRole("button", { name: "Esci" }).click();
     await closed;
+    // What the closed tab still asked for ends with this test, not in the next one.
+    await context.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("a tab ready before the server answers still gets its session, and lets go of the provider console's tab", async ({ page, context }) => {
@@ -895,6 +945,99 @@ test.describe("how the provider looks after each customer", () => {
   });
 });
 
+test.describe("a refused code, on a phone with the text at 125 %", () => {
+  test.use(SIZES.find(([s]) => s === "phone-390-125")[1]);
+  const REFUSALS = {
+    wrong: { reason: "step_up", cause: "code_wrong", methods: ["totp"] },
+    used: { reason: "step_up", cause: "code_used", methods: ["totp"] },
+    right: { reason: "platform_permission", permission: "platform:tenants.write", role: "viewer" },
+  };
+  const LANGS = [
+    {
+      locale: "it-IT", code: "Codice dell'app di autenticazione", change: "Cambia gestione", managed: "Gestito da noi", save: "Salva",
+      said: { wrong: "Il codice è errato.", used: "Questo codice è già stato usato. Attendi il codice successivo", right: "Il tuo ruolo (Visualizzatore) non consente questa operazione." },
+    },
+    {
+      locale: "en-GB", code: "Code from your authenticator app", change: "Change management", managed: "Managed by us", save: "Save",
+      said: { wrong: "The code is wrong.", used: "This code was already used. Wait for the next code", right: "Your role (Viewer) does not allow this." },
+    },
+  ];
+  /** Every call that carries a code is refused as the test says; how many were. */
+  const refusing = async (page) => {
+    allowConsoleError(page, /status of 403 .*\/v1\/platform\/tenants\//);
+    const now = { why: "wrong", calls: 0 };
+    await page.route("**/v1/platform/tenants/**", (route) => {
+      if (!route.request().headers()["x-m-ai-a-code"]) return route.fallback();
+      now.calls += 1;
+      return route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "refused", details: REFUSALS[now.why] } } });
+    });
+    return now;
+  };
+  const open = async (page, path, button) => {
+    await signIn(page, "/console/");
+    await go(page, path);
+    await page.getByRole("button", { name: button, exact: true }).click();
+    return page.getByRole("dialog");
+  };
+
+  for (const { locale, code, change, managed, save, said } of LANGS) {
+    test.describe(locale, () => {
+      test.use({ locale });
+      test("changing the management: wrong, used or no right, each is read above the buttons", async ({ page }) => {
+        await asOperator(page);
+        const now = await refusing(page);
+        const dialog = await open(page, "/console/platform/customers/ten_e2e_2/overview", change);
+        await dialog.getByRole("radio", { name: managed }).click();
+        const field = dialog.getByLabel(code);
+        for (const [why, typed] of [["wrong", "000000"], ["used", "123456"], ["right", "123457"]]) {
+          now.why = why;
+          await field.fill(typed);
+          await dialog.getByRole("button", { name: save }).click();
+          await expect(dialog.getByRole("alert")).toContainText(said[why]);
+          await alertInView(dialog);
+          if (why === "right") await expect(field).not.toHaveAttribute("aria-invalid");
+          else {
+            await expect(field).toBeFocused();
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+          }
+          await step(page, `code-${locale.slice(0, 2)}-${why}`);
+        }
+        // The code the server called used is not sent again.
+        const calls = now.calls;
+        await field.fill("123456");
+        await dialog.getByRole("button", { name: save }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.used);
+        await alertInView(dialog);
+        expect(now.calls).toBe(calls);
+      });
+    });
+  }
+
+  test.describe("the other dialogs", () => {
+    test.use({ locale: "it-IT" });
+    const [{ code, said }] = LANGS;
+    for (const [name, path, button, submit, fill] of [
+      ["entering a customer's console", "ten_e2e_1/overview", "Entra nella console", "Entra", {}],
+      ["suspending", "ten_e2e_2/settings", "Sospendi", "Sospendi", {}],
+      ["scheduling a deletion", "ten_e2e_5/settings", "Programma l'eliminazione", "Programma l'eliminazione", { "Scrivi il nome del cliente per confermare": "Ente parco di esempio", Motivo: "Contratto terminato" }],
+      ["starting a recovery", "ten_e2e_2/people", "Avvia un recupero", "Avvia il recupero", { "Indirizzo e-mail": "proprietaria@example.org", Motivo: "Nessun proprietario riesce ad accedere", Ticket: "T-1" }],
+    ]) {
+      test(`${name}: a wrong code is read above the buttons`, async ({ page }) => {
+        await asOperator(page);
+        await refusing(page);
+        const dialog = await open(page, `/console/platform/customers/${path}`, button);
+        for (const [label, value] of Object.entries(fill)) await dialog.getByLabel(label, { exact: true }).fill(value);
+        await dialog.getByLabel(code).fill("000000");
+        await dialog.getByRole("button", { name: submit, exact: true }).click();
+        await expect(dialog.getByRole("alert")).toContainText(said.wrong);
+        await alertInView(dialog);
+        await expect(dialog.getByLabel(code)).toBeFocused();
+        await step(page, `code-${path.replace("/", "-")}`);
+      });
+    }
+  });
+});
+
 test.describe("a customer's lifecycle", () => {
   test.use({ locale: "it-IT" });
   const CODE = "Codice dell'app di autenticazione";
@@ -907,7 +1050,7 @@ test.describe("a customer's lifecycle", () => {
         if (!SHOTS) return;
         const dir = join(SHOTS, `lifecycle-${size}`);
         mkdirSync(dir, { recursive: true });
-        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+        await settled(page);
         await page.screenshot({ path: join(dir, `${name}.png`), fullPage: !(await page.getByRole("dialog").count()) });
       };
 

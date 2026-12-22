@@ -2,7 +2,7 @@
 // same places; a landmark of its own whose lists have their group's name; names that wrap; a drawer that opens on the page
 // open now.
 import AxeBuilder from "@axe-core/playwright";
-import { clearSignInLimits, expect, expectAccessible, seed, test } from "./helpers.js";
+import { clearSignInLimits, expect, expectAccessible, nextKeyField, seed, test } from "./helpers.js";
 import { APP, CLASSIC, asPersonAnswering, entryPlaces, expectCardWhole, expectFocusInSight, expectHelpAtEnd, expectMovesWithPage, expectNothingMoves, expectOnePiece, expectSameCardAway, expectShortPageHoldsMenu, expectStill, goBack, longPage, menuLook, watchBack } from "./menu-place.js";
 import { preview } from "./preview.js";
 
@@ -14,10 +14,7 @@ async function setFrame(request, enabled) {
 }
 async function signIn(page) {
   await page.goto(`${origin}/console/overview`);
-  const field = page.locator("#signin-key");
-  const keyWay = page.getByRole("button", { name: /^(Sign in with the admin key|Accedi con la chiave di amministrazione)$/ });
-  await expect(field.or(keyWay).first()).toBeVisible();
-  if (!(await field.isVisible())) await keyWay.click();
+  const field = await nextKeyField(page);
   await field.fill(key());
   await field.press("Enter");
   await expect(field).toBeHidden();

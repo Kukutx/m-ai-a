@@ -753,6 +753,13 @@ account, Team, Audit and Settings, and they act on customers through the
 platform API only. A new role, disabling or removing an operator ends their
 sessions at once.
 
+Every link made for an operator (the invitation, a new link or a reset sent by
+an administrator, the command line's `password-link`) opens the new console
+where it is served to them (`CONSOLE_PREVIEW` `platform` or `true`): the
+password, the authenticator app, the recovery codes, then their customers. A
+reset asked for on a sign-in page opens the console it was asked from. With
+`false` every link opens the classic console.
+
 **Platform keys** (`ga_platform_…`) are for automation: one role
 (`operations`, `billing` or `viewer`), 90 days by default (at most 365),
 revoked at once. They open `/v1/platform` only. Prefer them, and operators'

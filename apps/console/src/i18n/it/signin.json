@@ -117,6 +117,7 @@
   "Later (due by {0})": "Più tardi (scadenza {0})",
   "Scan the QR code with your authenticator app, or type this key:": "Inquadra il codice QR con l'app di autenticazione, oppure digita questa chiave:",
   "The code is wrong. Check that your phone's time is correct.": "Il codice è errato. Controlla che l'ora del telefono sia giusta.",
+  "Too many codes in a short time. Wait a few minutes and try again.": "Troppi codici in poco tempo. Attendi qualche minuto e riprova.",
   "This code was already used. Wait for the next code (at most 30 seconds).": "Questo codice è già stato usato. Attendi il codice successivo (al massimo 30 secondi).",
   "Too many attempts from this network. Wait a few minutes and try again.": "Troppi tentativi da questa rete. Attendi qualche minuto e riprova.",
   "Two-step verification is required now: set it up.": "Ora la verifica in due passaggi è obbligatoria: attivala.",

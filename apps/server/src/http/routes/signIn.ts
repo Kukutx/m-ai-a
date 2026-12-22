@@ -13,7 +13,7 @@ import type { Context, Hono } from "hono";
 import { AuthMethods, CONSOLE_HEADER, ErrorCode, ForgotPassword, PasswordLinkCheck, PasswordLinkInfo, PasswordLinkUse, PasswordSignIn, SignInStep } from "@m-ai-a/protocol";
 import { enabledSsoTenants } from "../../auth/console.js";
 import { PER_IP, LINK_SECONDS, FORGOT_PER_ACCOUNT } from "../../auth/limits.js";
-import { findLink, issueLink, linkUrl, useLink } from "../../auth/links.js";
+import { findLink, issueLink, linkFor, useLink } from "../../auth/links.js";
 import { mailText } from "../../auth/mailTexts.js";
 import { passwordRule } from "../../auth/password.js";
 import { qualifies, requestMeta, SignIns, type AccountRow, type RequestMeta } from "../../auth/signIn.js";
@@ -146,13 +146,13 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "Always `202`, at once: whether an account exists, and the e-mail, are dealt with after the answer. A link (30 minutes, single use) " +
         "goes only to accounts that have a password, are enabled and whose organization allows passwords, at most 3 an hour each. " +
-        "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) while its preview (CONSOLE_PREVIEW) is on; " +
-        "otherwise, and without it, the classic console (`/admin/#/set-password`).",
+        "`console: \"new\"` (1.0.55): the link opens the new console (`/console/#/set-password`) where that one is served to the person: to everyone " +
+        "with `CONSOLE_PREVIEW=true`, to the provider's staff with `platform` (1.0.56); otherwise, and without it, the classic console (`/admin/#/set-password`).",
       auth: "none", body: ForgotPassword, response: { status: 202 },
     },
     async (c, { body }) => {
       const meta = requestMeta(c);
-      const opens = body.console === "new" && cfg.CONSOLE_PREVIEW ? "new" : "classic";
+      const askedFrom = body.console ?? "classic";
       // Per address before the answer (the same for every e-mail), so no address piles up work; 202 all the same.
       const allowed = await s.limiter.hit(`auth:forgot:${meta.ipKey}`, PER_IP.forgot.limit, PER_IP.forgot.seconds).then(
         () => true,
@@ -169,7 +169,7 @@ export function signInRoutes(app: Hono<AppEnv>, s: Services): void {
             const link = await issueLink(sql, a.id, "reset", "forgot-password");
             await accounts.audit(sql, a, "auth.password-reset-requested", null, meta).catch((err) => accounts.logAuditError(err));
             const organisation = await organizationForPeople(sql, { id: a.tenant_id, name: a.tenant_name }, cfg);
-            const text = mailText({ kind: "reset", organisation, url: linkUrl(cfg.PUBLIC_BASE_URL, link.token, opens), minutes: LINK_SECONDS.reset / 60 });
+            const text = mailText({ kind: "reset", organisation, url: await linkFor(sql, cfg, { tenantId: a.tenant_id }, link.token, askedFrom), minutes: LINK_SECONDS.reset / 60 });
             await trySend(s.mailer, s.log, "reset", { to: a.email, ...text });
           }
         });

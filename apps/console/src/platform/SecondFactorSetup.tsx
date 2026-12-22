@@ -15,6 +15,7 @@ import { useI18n } from "@m-ai-a/ui/i18n";
 import { ExternalLink } from "lucide-react";
 import { ApiError, api } from "../session/api";
 import { useQueryKey, useSession } from "../session/session";
+import { codeUsed } from "../shell/codes";
 import { AuthLayout } from "../signin/AuthLayout";
 import { FormError, PasswordInput, refusal } from "../signin/parts";
 import { RecoveryCodesView } from "../signin/RecoveryCodes";
@@ -64,6 +65,7 @@ export function SecondFactorSetup({ me, onDone }: { me: Me; onDone: () => Promis
     run(
       async () => {
         const { recoveryCodes } = await api<{ recoveryCodes?: string[] }>("/v1/admin/me/totp/confirm", { method: "POST", body: { code } });
+        codeUsed(code);
         if (recoveryCodes?.length) setStep({ kind: "codes", codes: recoveryCodes });
         else await onDone();
       },

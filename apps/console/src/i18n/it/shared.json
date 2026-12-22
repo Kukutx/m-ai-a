@@ -263,6 +263,8 @@
   "Your password was changed meanwhile (in another tab, or with a link): sign in again with the new one.": "Nel frattempo la password è stata cambiata (in un'altra scheda o con un link): accedi di nuovo con quella nuova.",
   "Your role ({0}) does not allow this. Ask an administrator.": "Il tuo ruolo ({0}) non consente questa operazione. Rivolgiti a un amministratore.",
   "Your role does not allow this. Ask an administrator.": "Il tuo ruolo non consente questa operazione. Rivolgiti a un amministratore.",
+  "The server refused this step. The technical details say why.": "Il server ha rifiutato questa operazione. I dettagli tecnici dicono perché.",
+  "The current password or code is wrong.": "La password attuale o il codice sono errati.",
   "Your session ended or the key was revoked: sign in again, then try again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo, poi riprova.",
   "Your session ended or the key was revoked: sign in again.": "La sessione è terminata o la chiave è stata revocata: accedi di nuovo.",
   "Your session has ended: sign in again, then add the passkey.": "La sessione è terminata: accedi di nuovo, poi aggiungi la passkey."

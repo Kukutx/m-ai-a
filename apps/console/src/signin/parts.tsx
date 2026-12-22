@@ -91,25 +91,29 @@ export function initials(email: string): string {
   return `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? domain[0] ?? ""}`.toUpperCase() || "?";
 }
 
-/** Whose account the step is for, after the password, with a way to another one while the sign-in goes on. */
+/** Whose account the step is for, after the password, its address whole, with a way to another one while the sign-in goes on. */
 export function AccountChip({ email, onChange }: { email: string; onChange?: () => void }) {
   const { t } = useI18n();
+  const at = Math.max(0, email.lastIndexOf("@"));
   return (
     <div className="signin-account border">
       <Avatar className="size-9" aria-hidden="true">
         <AvatarFallback variant="brand">{initials(email)}</AvatarFallback>
       </Avatar>
       <div>
-        <strong dir="auto" title={email} className="block truncate font-semibold text-heading">
-          {email}
+        {/* An address longer than the line goes on under it from its "@". */}
+        <strong dir="auto" className="font-semibold text-heading">
+          {email.slice(0, at)}
+          <wbr />
+          {email.slice(at)}
         </strong>
         <span className="text-muted-foreground">{t("Password correct")}</span>
+        {onChange ? (
+          <Button type="button" variant="link" size="inline" onClick={onChange}>
+            {t("Change account")}
+          </Button>
+        ) : null}
       </div>
-      {onChange ? (
-        <Button type="button" variant="link" size="inline" onClick={onChange}>
-          {t("Change account")}
-        </Button>
-      ) : null}
     </div>
   );
 }

@@ -4,6 +4,11 @@
   addresses, is at the list of customers. Without an authenticator app, its set-up comes first, in the same console:
   the password again, the QR code, a code, the recovery codes, then the customers. Before, the platform's pages stayed
   closed until the app had been set up in the classic console.
+- **Provider console: an operator's link opens it.** The invitation, a new link or a password reset sent by an
+  administrator, and the command line's `password-link`, open the new console for the provider's operators where it is
+  served to them (`CONSOLE_PREVIEW` `platform` or `true`): from the link to the customers without the classic console. A
+  reset asked for on a sign-in page opens the console it was asked from, now with `platform` too. Everyone else's links,
+  and every link with `false`, open the classic console, as before; links sent before the update still work.
 - **New console: the sign-in looks and works like the classic one.** The same panel, words, fields with their icons,
   "Show" inside the password field, and the admin key under "Other ways to sign in"; the same steps after the password:
   the code, the authenticator app's first set-up with its recovery codes, a forgotten password. The last try says so,
@@ -15,6 +20,11 @@
 - **Sign-in page, both consoles: a plain panel for the picture beside the form.** The panel is one light tint of the
   theme's colour, as tall as the form's card, with the picture centred in it and larger. The background picture no longer
   shows behind it: it fills the panel only when no picture is set.
+- **Provider console: cards or list, chosen beside the title.** The choice stood alone on a row under the filters on a
+  1366-pixel screen. In the list, "Last activity" takes two short lines instead of five: when the last conversation was,
+  and when somebody last signed in.
+- **Sign-in code step, both consoles: the account's address is whole.** A long one was cut with dots; it now goes on
+  under itself.
 - **Provider console: wide screens are used.** From 1600 pixels its pages take the width the other pages take, with short
   cards side by side.
 - **Provider console: the operator's name and platform role in the menu.** The card named the e-mail address and the
@@ -24,6 +34,12 @@
 
 ### Fixes
 
+- **Provider console: a refused code is told as such.** Changing a customer's management, entering its console, suspending
+  or deleting it and recovering its access answered a wrong code with "Your role does not allow this", and so a right
+  code just used to sign in. The dialog now says whether the code is wrong or was already used, at its field, in view and
+  with the focus in it; a code used a moment ago is refused before anything is sent. Only a missing right speaks of the
+  role. On a phone the message stood behind the buttons. In the API a refused code keeps `403 step_up` and adds `cause`
+  (`code_wrong`, `code_used`); the limit of 10 checks in 15 minutes answers `429` with `code_limit`.
 - **New console: a wrong code while adding the authenticator app no longer ends the session.** The step stays open and
   says what is wrong.
 - **New console: a part of it that does not download no longer leaves an empty screen.** A file the server refuses is

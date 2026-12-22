@@ -42,6 +42,9 @@ export function signals({ t, plural }: Pick<I18n, "t" | "plural">, h: TenantHeal
   return out;
 }
 
+/** One under the other: from the left in a table's cell, from the right where the row is a block with its values there. */
+const STACKED = "flex flex-col items-end gap-1 @4xl/rows:items-start";
+
 /**
  * Active, suspended or about to be deleted, as a badge; a suspension's reason in it when the server gives one. `stacked`,
  * in a table's column: the badge says one word, and the reason or the deletion's day stands under it.
@@ -50,7 +53,7 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
   const { t, lang } = useI18n();
   if (customer.deletion)
     return stacked ? (
-      <span className="flex flex-col items-start gap-1">
+      <span className={STACKED}>
         <Badge variant="attention">
           <BadgeDot />
           {t("Deletion")}
@@ -66,7 +69,7 @@ export function StatusBadge({ customer, stacked = false }: { customer: Customer;
   if (customer.status === "suspended") {
     const reason = customer.suspensionReason ? t(SUSPENSION_REASON[customer.suspensionReason.category]) : null;
     return (
-      <span className={stacked ? "flex flex-col items-start gap-1" : "contents"}>
+      <span className={stacked ? STACKED : "contents"}>
         <Badge variant="neutral">
           <BadgeDot />
           {reason && !stacked ? `${t("Suspended")}: ${reason}` : t("Suspended")}
