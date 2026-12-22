@@ -70,6 +70,8 @@ const sameKey = (sub, key) => {
 /** The worker's registration, once it is active (its scope holds no page, so `ready` would never come). */
 async function worker() {
   const reg = await navigator.serviceWorker.register(WORKER, { scope: SCOPE, updateViaCache: "none" });
+  // Registering a worker the browser already has asks the server for nothing: after an update it would keep the old one.
+  if (reg.active) reg.update().catch(() => {});
   const w = reg.installing ?? reg.waiting ?? reg.active;
   if (w && w.state !== "activated") {
     await new Promise((resolve, reject) => {

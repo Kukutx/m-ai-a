@@ -192,6 +192,60 @@ export async function expectFocusInSight(page, where, { label }) {
   }
   await expect(page.locator(where.entries).first()).toBeFocused();
   expect(seen.filter((s) => !s.whole), label).toEqual([]);
+  // The menu looks at the last one again for a moment (a page still moving): from then on the page is the test's to scroll.
+  await page.waitForTimeout(400);
+}
+
+/**
+ * Tab pressed while the page still moves smoothly, after End, Page Down or the wheel: once the page rests, the entry with the
+ * focus is whole in sight. `page` is of a browser that scrolls smoothly, as a person's does (the tests' own one jumps).
+ */
+export async function expectFocusWhileMoving(page, where) {
+  await page.setViewportSize({ width: 1093, height: 614 });
+  await longPage(page, where);
+  await page.mouse.move(700, 300);
+  // From here on the keyboard is in use.
+  await page.keyboard.press("Tab");
+  const place = () =>
+    page.evaluate(() => {
+      const r = document.activeElement.getBoundingClientRect();
+      return { name: document.activeElement.textContent.trim(), top: Math.round(r.top), whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, y: Math.round(scrollY) };
+    });
+  const lost = [];
+  let moving = 0;
+  for (const gesture of ["End", "PageDown", "wheel"])
+    for (const wait of [20, 70])
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.evaluate(() => {
+          document.activeElement.blur();
+          scrollTo({ top: 0, behavior: "instant" });
+        });
+        await page.waitForTimeout(100);
+        await page.locator(where.entries).nth(1).evaluate((el) => el.focus({ preventScroll: true }));
+        await page.waitForTimeout(100);
+        if (gesture === "wheel") await page.mouse.wheel(0, 600);
+        else await page.keyboard.press(gesture);
+        await page.waitForTimeout(wait);
+        const [from, later] = await page.evaluate(async () => {
+          const y = scrollY;
+          await new Promise(requestAnimationFrame);
+          return [y, scrollY];
+        });
+        if (from !== later) moving++;
+        await page.keyboard.press(key);
+        await page.waitForTimeout(800);
+        const at = await place();
+        if (!at.whole) lost.push(`${gesture} +${wait} ms, ${key}: ${JSON.stringify(at)}`);
+      }
+  // Tab, and at once the wheel: the page goes where the person takes it, and is not brought back to the entry.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Tab");
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(900);
+  expect((await place()).y, "the wheel right after Tab").toBeGreaterThan(1500);
+  expect(moving, "tries in which the page was moving when the key came").toBeGreaterThan(3);
+  expect(lost).toEqual([]);
 }
 
 /**
@@ -304,7 +358,7 @@ export const watchBack = (page) =>
   });
 export const goBack = (page) => page.evaluate(() => window.lastWatcher.requestClose());
 
-/** The menu's look, light and dark: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
+/** The menu's look, light, dark and in a contrast theme: every entry's icon, the menu's ground, the entry of the page open now, one under the pointer. */
 export async function menuLook(page, where) {
   const look = {};
   for (const colorScheme of ["light", "dark"]) {
@@ -323,7 +377,16 @@ export async function menuLook(page, where) {
       };
     }, where);
   }
-  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
+  // A contrast theme drops the tints: the page open now is told by the theme's own highlight colour.
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null, forcedColors: "active" });
+  look.contrast = await page.evaluate(async (at) => {
+    await new Promise((done) => setTimeout(done, 400));
+    const entries = [...document.querySelectorAll(at.entries)];
+    const seen = (el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color, getComputedStyle(el.querySelector(at.icon)).color];
+    const current = seen(entries.find((el) => el.getAttribute("aria-current") === "page"));
+    return { current, told: current[0] !== seen(entries[3])[0] };
+  }, where);
+  await page.emulateMedia({ forcedColors: null });
   look.icons = await page.locator(where.entries).evaluateAll(
     (els, icon) => els.map((el) => [el.querySelector("span").textContent.trim(), el.querySelector(`${icon} path`).getAttribute("d"), el.querySelector(icon).getBoundingClientRect().width]),
     where.icon,

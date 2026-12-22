@@ -1,7 +1,7 @@
 // The filters above a list on a phone (1.0.56, static/admin/lib/filters.js): each filter's name stands over its field,
 // every field is as wide as the list below, and no placeholder is cut; with the text as it comes, at 125 % and at 200 %.
 // The audit log's two days stand side by side where both show whole. A wider screen keeps the filters on a row.
-import { expect, seed, signIn, test } from "./helpers.js";
+import { expect, fromSources, seed, signIn, test } from "./helpers.js";
 import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
 /** A document in the source, so its list and the filter over it are there. */
@@ -177,6 +177,8 @@ test("an entry of the audit log says its day without being opened, the time when
   const at = days.map((d) => new Date(Date.now() - d * 86_400_000).toISOString());
   const entry = (i) => ({ id: `aud_${i}`, at: at[i], action: "playbooks.update", status: 200, ip: null, actor: { type: "user", id: "usr_1", name: "Anna Example" }, target: { type: "playbooks", id: `pb_${i}`, name: `School canteen ${i}` }, changes: { title: `School canteen ${i}` } });
   await page.route(/\/v1\/admin\/audit-log\?/, (route) => route.fulfill({ json: { items: days.map((_, i) => entry(i)), nextCursor: null } }));
+  // Reads one of the console's modules below.
+  await fromSources(page);
   await signIn(page);
   await textSize(page, 20);
   await goTo(page, "audit");

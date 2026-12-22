@@ -2,7 +2,7 @@
 // is its name, its state and one value; a tap anywhere on that opens the rest under it. By touch, by keyboard and for a
 // screen reader; open rows stay open when the page draws itself again, and nothing moves by itself. A wider screen shows
 // every column as before.
-import { expect, seed, signIn, test } from "./helpers.js";
+import { expect, fromSources, seed, signIn, test } from "./helpers.js";
 import { goTo, openRow, pressInRow, rowSources } from "./dialog-actions.js";
 
 const headers = () => ({ authorization: `Bearer ${seed().adminKey}` });
@@ -214,6 +214,8 @@ test("a name that is a link keeps its link, and a wider screen shows the table a
 });
 
 test("what a row opens reads as pairs: a label by its value, a long name and its state whole, one left edge", async ({ page }) => {
+  // Reads one of the console's modules below.
+  await fromSources(page);
   await signIn(page);
   await goTo(page, "knowledge");
   // A list drawn by the console's own helpers, with a value of each kind.
