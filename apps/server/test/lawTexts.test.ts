@@ -496,6 +496,15 @@ describe("the check of an answer that relies on law texts", () => {
     expect(r.dropped).toHaveLength(1);
   });
 
+  it("takes out an article of «la legge» that names no act, even when an act read has an article of that number", () => {
+    const art25 = law(7, "legge:241:1990", "25", ["1"], "1. Il diritto di accesso si esercita mediante esame ed estrazione di copia dei documenti amministrativi. L'esame dei documenti è gratuito.");
+    const sentence = "Secondo l'art. 25 della legge, l'esame dei documenti è gratuito [7].";
+    expect(check(sentence, [OWN_OFFICE, art25]).dropped).toEqual([sentence]);
+    expect(check(`La legge regionale 5/2010 rinvia al regolamento comunale. ${sentence}`, [OWN_OFFICE, art25]).dropped).toContain(sentence);
+    const joined = "Secondo l'art. 25 della legge e il regolamento comunale, l'esame dei documenti è gratuito [7].";
+    expect(check(joined, [OWN_OFFICE, art25]).dropped).toEqual([joined]);
+  });
+
   it("keeps a sentence on a read article that names its act by its common name", () => {
     const sources = [
       law(1, "dpr:223:1989", "13", ["1"], "1. Le dichiarazioni anagrafiche da rendersi dai responsabili riguardano il trasferimento di residenza."),
