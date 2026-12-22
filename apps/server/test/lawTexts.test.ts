@@ -1035,6 +1035,9 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} il ricorso, l'amministrazione lo può limitare e l'accesso pure [7].`, ART25],
     [`${P} il rifiuto, il Comune lo può differire o limitare l'accesso [7].`, ART25],
     [`${P} il ricorso, l'amministrazione può limitarlo, anche l'accesso [7].`, ART25],
+    // «lo», «la», «-lo» … stay unknown with a noun phrase after them: it may be the subject.
+    [`${P} il dirigente, lo può convocare il richiedente [9].`, line("l'ufficio può convocare il richiedente.")],
+    [`${P} il Comune può rifiutarlo, l'accesso [7].`, ART25],
     [`${P} l'amministrazione può limitare il differimento [9].`, line("L'amministrazione lo può limitare, come il differimento, nei casi previsti dall'articolo 24.")],
     // «lo consente»: what it permits is the pronoun; «il rifiuto» is who permits it.
     [`${P} il rifiuto lo consente [7].`, ART25],
@@ -1074,7 +1077,6 @@ describe("what may or must be done, said of what the article says it of (one cas
     [`${P} il Comune gli può rifiutare l'accesso [7].`, ART25],
     [`${P} il Comune può rifiutargli l'accesso [7].`, ART25],
     [`${P} il Comune ne può rifiutare l'accesso [7].`, ART25],
-    [`${P} il Comune può rifiutarlo, l'accesso [7].`, ART25],
     [`${P} l'amministrazione è tenuta a motivare il rifiuto [7].`, ART25],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, a pena di inammissibilità e decadenza, presentata per iscritto.")],
     [`${P} la domanda deve essere presentata per iscritto [9].`, line("la domanda va, di regola, presentata per iscritto.")],

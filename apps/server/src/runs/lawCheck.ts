@@ -164,6 +164,8 @@ const deonticAt = (ws: string[], j: number) => {
 };
 /** An infinitive with its object pronoun («limitarlo», «differirla»): an object not named. */
 const CLITIC_INFINITIVE = /^\p{L}{3,}(?:ar|er|ir|rr)(?:lo|la|li|le|ne|gli)$/u;
+/** The pronoun on such an infinitive that stands for its object («limitarlo», «differirle»; not «rifiutargli»). */
+const DIRECT_PRONOUN = /(?:[^g]li|lo|la|le)$/;
 const GOES = /^(?:va|vanno|andrà|andra|andranno)$/;
 /** Verbs that permit, oblige or ban, which an object pronoun may go before («lo può differire», «lo consente»). */
 const DEONTIC_VERB = /^(?:può|puo|possono|potrà|potra|potranno|deve|devono|debbono|devi|dovrà|dovra|dovranno|consente|consentono|permette|permettono|ammette|ammettono|vieta|vietano|proibisce|proibiscono|obbliga|obbligano)$/;
@@ -403,8 +405,12 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
       const verbs = verb ? [verb] : [];
       let object: string[] = [];
       let unresolved = DEONTIC_VERB.test(ws[at]!) && /^(?:lo|la|li|le|ne|gli|l)$/.test(ws[at - 1] ?? "");
+      // «lo», «la», «li», «le» stand for the object itself: a noun phrase after the verb may be its subject («lo può
+      // convocare il richiedente»), so they stay unknown; «gli», «ne» leave the object to the noun phrase.
+      let direct = unresolved && /^(?:lo|la|li|le|l)$/.test(ws[at - 1] ?? "");
       if (modal && !passive && verb) {
         unresolved ||= CLITIC_INFINITIVE.test(ws[v]!);
+        direct ||= CLITIC_INFINITIVE.test(ws[v]!) && DIRECT_PRONOUN.test(ws[v]!);
         // «può rifiutare o limitare l'accesso»: both verbs, one object; «può limitare, nei casi previsti, il rifiuto»: the
         // first noun phrase on in the clause.
         for (; JOIN.test(ws[v + 1] ?? "") && INFINITIVE.test(ws[v + 2] ?? ""); v += 2) {
@@ -416,7 +422,7 @@ function turnsIn(t: string): { words: Set<string>; deontic: Deontic[] } {
         // With its object named right after its own verb («gli può rifiutare l'accesso», «può rifiutarlo, l'accesso»), a
         // pronoun leaves nothing unknown; never past «come», «e», «pure» …, nor with a second verb («lo può differire o
         // limitare l'accesso»: the pronoun is the first one's).
-        if (ARTICLES.has(ws[first + 1] ?? "") && objectAt(ws, first).length) unresolved = false;
+        if (!direct && ARTICLES.has(ws[first + 1] ?? "") && objectAt(ws, first).length) unresolved = false;
       }
       const heads = modal ? (passive ? subject : []) : [...subject, ...objectAt(ws, at, !before.length, of)];
       deontic.push({ cls, verb, passive, subject, heads, verbs, object, of, unresolved, orphan: nounBefore(ws, at) < 0 });
