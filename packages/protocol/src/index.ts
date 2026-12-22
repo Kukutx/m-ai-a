@@ -639,10 +639,22 @@ export const Conversation = z.object({
    */
   handoffContactLeft: z.boolean().optional(),
   /**
-   * The latest request moved to another group while a person of the team had it (1.0.55): when, and the group's name
-   * (null: the general queue). The visitor waits for that group; a client says so once. Absent otherwise.
+   * The latest request moved to another group by a person of the team (1.0.55): when, and the group's name (null: the
+   * general queue). The visitor waits for that group; a client says so once. Absent otherwise. On the event of the move
+   * only, while nobody of that group can answer: `available` false, `opensAt` when someone is back (null: not within 400
+   * days, or only nobody online), `url` the group's page and `contacts` its phone and e-mail (absent: the assistant's),
+   * shown as for a request passed on while nobody can answer (HandoffResult).
    */
-  handoffTransfer: z.object({ at: Timestamp, team: z.string().nullable() }).optional(),
+  handoffTransfer: z
+    .object({
+      at: Timestamp,
+      team: z.string().nullable(),
+      available: z.boolean().optional(),
+      opensAt: Timestamp.nullable().optional(),
+      url: z.string().nullable().optional(),
+      contacts: z.object({ phone: z.string().nullable(), email: z.string().nullable() }).optional(),
+    })
+    .optional(),
   /**
    * `assistant`: questions go to POST /runs. `human`: a person on the team is handling the
    * conversation; send messages with POST /messages and follow GET /events for replies.

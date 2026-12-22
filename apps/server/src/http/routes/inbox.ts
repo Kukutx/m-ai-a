@@ -12,7 +12,7 @@
  */
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type ConversationEvent } from "@m-ai-a/protocol";
+import { AdminConversation, AgentDraft, AgentReplyRequest, AssignRequest, DraftQuery, ErrorCode, Message, ReleaseRequest, TeamEvent, TransferInput, type Conversation, type ConversationEvent } from "@m-ai-a/protocol";
 import { z } from "zod";
 import { can, type Actor } from "../../auth/permissions.js";
 import type { Sql } from "../../db/pool.js";
@@ -20,10 +20,10 @@ import { adminGetConversation, assignmentOf, channelProvider, getAssistant, hand
 import { endWait } from "../../runs/handoffWaits.js";
 import type { StoredConversationEvent } from "../../runs/events.js";
 import { draftReply, DraftUnavailable } from "../../runs/draft.js";
-import { operatorName } from "../../runs/handoff.js";
+import { operatorName, teamNow } from "../../runs/handoff.js";
 import { eventCursor, lateEvents, newestEventId } from "../../inbox/eventCursor.js";
 import { greetingFor } from "../../inbox/greeting.js";
-import { heldTeam, logTeamEvent, teamEvents } from "../../inbox/teams.js";
+import { contactsOfTeam, heldTeam, logTeamEvent, teamEvents, type TeamRow } from "../../inbox/teams.js";
 import { queueOperatorAlert } from "../../inbox/alerts.js";
 import { preferredLanguage } from "../../i18n/messages.js";
 import { ApiError, badRequest, conflictBecause, notFound } from "../../lib/errors.js";
@@ -124,8 +124,22 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
     }
   }
 
-  async function announce(row: ConversationRow): Promise<void> {
-    await s.bus.appendConversation(row.id, "conversation.updated", { conversation: toConversation(row) });
+  async function announce(row: ConversationRow, moved?: Partial<NonNullable<Conversation["handoffTransfer"]>>): Promise<void> {
+    const conversation = toConversation(row);
+    if (moved && conversation.handoffTransfer) Object.assign(conversation.handoffTransfer, moved);
+    await s.bus.appendConversation(row.id, "conversation.updated", { conversation });
+  }
+
+  /**
+   * A request just moved to `team` (null: the general queue), while nobody of it can answer now (1.0.55): told to the
+   * visitor with the move, as a request made then is: nobody can answer now, when they are back, and the group's page and
+   * contacts (none: the assistant's). Nothing while someone of it can.
+   */
+  async function movedTo(row: ConversationRow, team: TeamRow | null) {
+    const now = await teamNow(sql, row.tenant_id, new Date(), team, row.widget_id);
+    if (!now || now.status.open) return undefined;
+    const own = team ? contactsOfTeam(team) : null;
+    return { available: false, opensAt: now.status.opensAt?.toISOString() ?? null, url: own?.url ?? null, ...(own ? { contacts: { phone: own.phone, email: own.email } } : {}) };
   }
 
   /** Take over the locked conversation (409 when someone else handles it, unless `force`). */
@@ -419,14 +433,15 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
       description:
         "1.0.55. The open request (waiting, or handled by a person) goes to group `teamId` (null: the general queue) with an optional note, kept in its " +
         "history (`/teams`) for the next group to read. It waits in that group's queue without a limit (a person handling it leaves it; a limit set " +
-        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation), not that it was handed back. 409 `not_open` without an open request, " +
+        "before no longer ends it), and the visitor reads that it moved (`handoffTransfer` on the conversation; on the move's event, while nobody of the new group can answer, " +
+        "also `available` false, `opensAt`, `url` and `contacts`), not that it was handed back. 409 `not_open` without an open request, " +
         "400 `same_team` to the group it is in, 404 for a group that is not there; with `ifHandledBy`, 409 `already_handled` when someone else handles it now; " +
         "with `fromTeamId`, 409 `changed` (with `team`, where it is now) when someone moved it since. Both are checked under the row's lock.",
       auth: "admin", body: TransferInput, response: { status: 200, schema: AdminConversation },
     },
     async (c, { body }) => {
       const actor = c.get("actor");
-      const { conv, row } = await locked(c, async (tx, conv) => {
+      const { conv, row, team } = await locked(c, async (tx, conv) => {
         // Checked under the row's lock, as release does: a colleague took it since the caller looked.
         if (body.ifHandledBy !== undefined && conv.mode === "human" && (conv.assignee_id ?? "") !== body.ifHandledBy) throw busy(conv);
         // Moved by a colleague since the caller looked: their move stands; the caller reads where it is now.
@@ -464,11 +479,12 @@ export function inboxRoutes(app: Hono<AppEnv>, s: Services): void {
           actor: { id: actor.type === "user" ? actor.id : null, name: actor.name ?? actor.email ?? actor.id },
           note: body.note?.trim() || null,
         });
-        return { conv, row: row! };
+        return { conv, row: row!, team };
       });
       if (conv.mode === "human") await stopRuns(row.id);
-      // The visitor reads that it was passed on, and that the wait has no limit now.
-      await announce(row);
+      // The visitor reads that it was passed on, and that the wait has no limit now; while nobody of the new group can
+      // answer, also that, with its contacts (the widget's leave-a-contact form follows them).
+      await announce(row, await movedTo(row, team));
       // The new group's members are alerted, as for a new request (not the one who moved it); not once it is taken meanwhile.
       await queueOperatorAlert(sql, row, "request", s.log, { entry: assignmentOf(row), except: actor.id });
       return c.json(toAdminConversation(row, can(actor.role, "conversations:reply")));
