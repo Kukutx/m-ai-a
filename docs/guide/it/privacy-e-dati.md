@@ -90,6 +90,8 @@ Solo se l'assistenza tecnica li ha configurati:
 
 **Dettatura vocale** (disattivata per impostazione predefinita): se il widget offre il microfono, il parlato viene riconosciuto dal browser del visitatore; Chrome ed Edge inviano l'audio al servizio online del produttore. Il server riceve solo il testo risultante. L'ascolto si ferma quando il visitatore preme Fatto o Annulla, dopo 8 secondi di silenzio, dopo 2 minuti o quando la domanda viene inviata.
 
+**Lettura ad alta voce delle risposte** (impostazione del widget, attiva di base con lo stile Istituzionale): la risposta viene letta da una voce installata sul dispositivo del visitatore; il widget non la invia altrove e, se il dispositivo ha solo voci online, il pulsante non compare. La dimensione del testo scelta dal visitatore nel menu della chat resta nel suo browser con gli altri dati del widget.
+
 Per sapere quale fornitore risponde: pagina **Modelli di IA** della console, sezione **Ordine dei modelli**. I modelli contrassegnati «configurazione del server» sono impostati dall'assistenza tecnica, che può indicarti fornitore e regione. Ogni modello mostra dove tratta i dati (**UE**, **fuori dall'UE**, **area non nota**): ricavato dal suo indirizzo, oppure impostato da un amministratore in base al contratto del fornitore.
 
 ## Tempi di conservazione

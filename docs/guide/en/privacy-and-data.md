@@ -90,6 +90,8 @@ Only if technical support has configured them:
 
 **Voice input** (off by default): if the widget offers the microphone, speech is recognized by the visitor's browser; Chrome and Edge send the audio to their maker's online service. The server receives only the resulting text. Listening stops when the visitor presses Done or Cancel, after 8 seconds of silence, after 2 minutes, or when the question is sent.
 
+**Answers read aloud** (a widget setting, on by default with the Institutional style): the answer is read by a voice installed on the visitor's device; the widget sends it nowhere, and where the device has only online voices no button shows. The text size a visitor chooses in the chat's menu is kept in their browser with the widget's other data.
+
 To see which model provider answers: **AI models** in the console, section **Model order**. Models marked "server configuration" are set by technical support, who can tell you the provider and region. Each model shows where it processes the data (**EU**, **outside the EU**, **region not known**): read from its address, or set by an administrator from the provider's contract.
 
 ## Retention
