@@ -201,6 +201,13 @@ it("says what waits before a neutral mark, and a mark with its column's name in 
   expect(head(two!).querySelector(".row-head-mark")!.textContent).toBe("Allowed websites: none");
 });
 
+it("says in red what is used up, in a list folded inside the page's own details too", async () => {
+  page = ui.h("details", { open: true });
+  document.body.replaceChildren(page);
+  const table = await draw(["Widget", "Used today", "At this pace", "Last 7 days, on average"], tr(td("Widget", ui.h("strong", { text: "Example website" })), td("Used today", "512 of 500 (102%)"), td("At this pace", ui.h("span", { class: "bad", text: "Used up until 22:00" })), td("Last 7 days, on average", "420")));
+  expect(head(table.querySelector("tbody tr")!).querySelector(".row-head-trouble.bad")!.textContent).toBe("Used up until 22:00");
+});
+
 it("knows a row by the id its view gives it: another list of the page never shows another row open", async () => {
   const entry = (id: string | null, name: string) => {
     const row = person(name);

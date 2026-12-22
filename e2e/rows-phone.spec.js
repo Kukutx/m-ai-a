@@ -275,4 +275,19 @@ test("what a row opens reads as pairs: a label by its value, a long name and its
   expect(seen.scope).toEqual({ lines: 2, ground: "rgba(0, 0, 0, 0)" });
   expect(seen.mark.tall).toBeGreaterThan(seen.mark.corner * 3);
   expect(seen.edges).toEqual([0, 0]);
+
+  // A figure longer than its row goes on under it, instead of past the card.
+  await shown(page).evaluate(async (section) => {
+    const { h, headRow } = await import("/admin/lib/ui.js");
+    const cells = [["Widget", h("strong", { text: "The portal" })], ["Used today", "1,512,000 of 1,500,000 (101%) for every site"], ["Last 7 days, on average", "420,000"]];
+    section.append(h("div", { class: "card" }, h("table", { class: "stacked", id: "figures" }, headRow(...cells.map(([name]) => name)), h("tbody", {}, h("tr", {}, cells.map(([name, value]) => h("td", { "data-label": name }, value)))))));
+  });
+  const figure = page.locator("#figures .row-head-facts");
+  await expect(figure).toHaveText("Used today: 1,512,000 of 1,500,000 (101%) for every site");
+  const ends = await figure.evaluate((el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    return { words: Math.max(...[...words.getClientRects()].map((r) => r.right)), row: el.closest("tr").getBoundingClientRect().right };
+  });
+  expect(ends.words).toBeLessThanOrEqual(ends.row);
 });

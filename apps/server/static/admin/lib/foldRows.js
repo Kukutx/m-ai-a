@@ -168,7 +168,7 @@ function glance(row, cells, nameCell, name, kinds) {
   }
   if (facts.length) line.push(h("span", { class: "row-head-facts" }, facts.flatMap((f, i) => (i ? [h("span", { text: " · " }), f] : [f]))));
   // What the row says is wrong, or waits, in words, unless its badge says so.
-  const tell = (selector) => [...row.querySelectorAll(selector)].find((el) => !el.closest(".row-head,details") && !el.matches("td,.badge") && textOf(el));
+  const tell = (selector) => [...row.querySelectorAll(selector)].find((el) => !el.closest(".row-head,tr details") && !el.matches("td,.badge") && textOf(el));
   const trouble = state?.matches(".badge.bad") ? null : (tell(".bad,.notice.error") ?? tell(".warn,.notice"));
   if (trouble) once(trouble.closest("td,th"), trouble);
   // What the name's line says after it: its element goes with the name, on the line under it.

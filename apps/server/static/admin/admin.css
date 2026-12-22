@@ -1325,6 +1325,8 @@ body:has(.save-bar.sticky):not(:has(dialog[open])) .toast-host{bottom:calc(var(-
   .row-head-facts{display:flex;min-width:0;max-width:100%;white-space:pre}
   .row-head-facts>*{flex:none}
   .row-head-facts>.row-head-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* Beside a word, which gives way, the others stay on its line; figures alone wrap where they do not fit. */
+  .row-head-facts:not(:has(>.row-head-word)){display:block;white-space:normal;overflow-wrap:anywhere}
   .row-head-trouble{font-size:var(--text-xs)}
   tr.row-fold:not(.open) .row-head-trouble{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
   /* Open, the head says its words whole: they are not said again below. */
