@@ -477,6 +477,7 @@ describe("the check of an answer that relies on law texts", () => {
     // The same name linked to another address, and a law named outside the link, are still checked.
     // (Cited, the official page whose title names the law backs it: then it stays, as any law a cited page names.)
     expect(check(`Vedi [Accesso documentale - Legge 241/1990](https://example.org/altro).`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
+    expect(check(`Vedi [Accesso documentale - Legge 241/1990](https://example.org/altro) [3].`, [OWN_OFFICE, page]).dropped).toEqual([]);
     expect(check(`Secondo l'art. 22 della legge 241/1990 ([Accesso documentale](${url})) hai 30 giorni [3].`, [OWN_OFFICE, page]).dropped).toHaveLength(1);
   });
 
@@ -815,6 +816,17 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     gone("Secondo il decreto 241/1990 hai dieci giorni per presentare le osservazioni [2].", SOURCES);
   });
 
+  it("checks an article of a decree written «decreto N/YYYY» as the same article of its kind's name is checked", () => {
+    const page = own(1, "Per le autocertificazioni si applica il D.P.R. 445/2000.");
+    const art46 = law(5, "dpr:445:2000", "46", ["1"], "1. Sono comprovati con dichiarazioni sottoscritte dall'interessato i seguenti stati, qualità personali e fatti: a) data e luogo di nascita; b) residenza.");
+    // The page names the decree, not its article 5: neither spelling stands on it, whatever article was read.
+    for (const read of [art46, READ_10BIS])
+      for (const claim of ["l'autocertificazione vale sei mesi", "l'autocertificazione non è ammessa per i cittadini stranieri"])
+        for (const kind of ["decreto", "D.P.R."]) gone(`Secondo l'art. 5 del ${kind} 445/2000 ${claim} [1].`, [page, read]);
+    // The decree itself, with no article, is the one the page names.
+    for (const read of [art46, READ_10BIS]) kept("Per le autocertificazioni si applica il decreto 445/2000 [1].", [page, read]);
+  });
+
   it("takes a counting word for a number unless it counts the things it names after an article", () => {
     for (const claim of [
       "puoi presentare al massimo tre osservazioni",
@@ -869,6 +881,26 @@ describe("what the check keeps that release kept, and what it takes out", () => 
     const banned = law(8, "legge:241:1990", "26", ["1"], "1. È vietato il rifiuto dell'accesso fuori dai casi stabiliti dall'articolo 24.");
     kept("Fuori dai casi previsti dall'art. 24 della legge 241/1990 il Comune non può rifiutare l'accesso [8].", [OWN_OFFICE, banned]);
     kept("Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è consentito e deve essere motivato [7].", [OWN_OFFICE, ART25]);
+    // What a word that permits is said of: the article allows the refusal of access, not access; «facoltativa» is no
+    // permission, and the article makes the reasons a duty.
+    for (const other of [
+      "Nei casi previsti dall'art. 24 della legge 241/1990 l'accesso è consentito [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 l'accesso è ammesso [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 è consentito l'accesso [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990, nonostante il rifiuto, l'accesso è ammesso [7].",
+      // «facoltativo» says more than «ammesso»: no duty either way.
+      "Nei casi previsti dall'art. 24 della legge 241/1990 il rifiuto dell'accesso è facoltativo [7].",
+      "Nei casi previsti dall'art. 24 della legge 241/1990 la motivazione del rifiuto è facoltativa [7].",
+    ])
+      gone(other, [OWN_OFFICE, ART25]);
+    kept("Nei casi previsti dall'art. 24 della legge 241/1990 è ammesso il rifiuto dell'accesso [7].", [OWN_OFFICE, ART25]);
+    kept("Nei casi previsti dall'art. 24 della legge 241/1990 il differimento dell'accesso è consentito [7].", [OWN_OFFICE, ART25]);
+    // What a modal of the line governs is what it says may be done: «può essere differito» of the deferral.
+    const deferred = law(10, "legge:241:1990", "25", ["4"], "4. L'accesso ai documenti può essere differito fino alla conclusione del procedimento, nei casi previsti dall'articolo 24.");
+    kept("Nei casi previsti dall'art. 24 della legge 241/1990 il differimento dell'accesso è ammesso [10].", [OWN_OFFICE, deferred]);
+    const optional = law(9, "legge:241:1990", "27", ["1"], "1. La presentazione delle osservazioni di cui all'articolo 10 è facoltativa.");
+    kept("La presentazione delle osservazioni di cui all'art. 10 della legge 241/1990 è facoltativa [9].", [OWN_OFFICE, optional]);
+    gone("La presentazione delle osservazioni di cui all'art. 10 della legge 241/1990 è obbligatoria [9].", [OWN_OFFICE, optional]);
     // An act named by its shape in an article read: the same.
     const before = law(3, "legge:99:2009", "18", ["1"], "1. Gli impianti realizzati prima del decreto ministeriale 22 gennaio 2008, n. 37, restano validi.");
     kept("Gli impianti realizzati prima del D.M. 37/2008 restano validi [3].", [OWN_OFFICE, before]);

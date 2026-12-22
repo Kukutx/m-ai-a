@@ -136,11 +136,15 @@ const QUALIFIER_CLASSES: [RegExp, string][] = [
   [/^(?:oneros[oaie]|apagamento)$/, "paid"],
   [/^(?:non|mai|né|senza|entro|oltre|dopo|prima|sempre|anche|fuori|chiunque|qualsiasi|qualunque)$/, ""],
 ];
-/** What may, must or must not be done, whatever the words («può», «è ammesso», «è consentito» alike). */
-const DEONTIC_CLASSES: [RegExp, "may" | "must" | "forbid"][] = [
-  [/^(?:può|puo|possono|potrà|potra|potranno|ammess[oaie]|ammette|ammettono|consentit[oaie]|consente|consentono|permess[oaie]|permette|permettono|facoltà|facolta|facoltativ[oaie]|lecit[oaie])$/, "may"],
+/**
+ * What may, must or must not be done, whatever the words («può», «è ammesso», «è consentito» alike), and what is left to
+ * whoever does it («facoltativo»: neither a duty nor only a permission).
+ */
+const DEONTIC_CLASSES: [RegExp, "may" | "must" | "forbid" | "optional"][] = [
+  [/^(?:può|puo|possono|potrà|potra|potranno|ammess[oaie]|ammette|ammettono|consentit[oaie]|consente|consentono|permess[oaie]|permette|permettono|facoltà|facolta|lecit[oaie])$/, "may"],
   [/^(?:deve|devono|debbono|devi|dovrà|dovra|dovranno|obblig\p{L}*)$/u, "must"],
   [/^(?:vietat[oaie]|vieta|vietano|divieto|divieti|proibit[oaie]|proibisce|proibiscono)$/, "forbid"],
+  [/^facoltativ(?:[oaie]|amente)$/, "optional"],
 ];
 /** Modal verbs: what they say is of the verb that follows («deve rifiutare», «può essere rifiutato»). */
 const MODALS = /^(?:può|puo|possono|potrà|potra|potranno|deve|devono|debbono|devi|dovrà|dovra|dovranno)$/;
@@ -165,15 +169,57 @@ const governedStem = (words: string[], from: number): string | null => {
   }
   return null;
 };
+/** Articles that start a noun phrase; after a preposition one starts a complement («del rifiuto», «per il Comune»). */
+const ARTICLES = new Set(["il", "lo", "la", "i", "gli", "le", "l", "un", "uno", "una"]);
+const PREPOSITIONS = new Set(["di", "a", "ad", "da", "in", "con", "su", "per", "tra", "fra", "secondo", "dopo", "prima", "oltre", "entro", "verso", "contro", "senza", "presso", "fino", "tramite", "mediante", "nonostante"]);
+/** Words between what a word permits, obliges or bans and that word («l'accesso non è mai ammesso», «il Comune lo consente»). */
+const SUBJECT_GAP = /^(?:è|e|sono|viene|vengono|venga|vengano|risulta|risultano|resta|restano|rimane|rimangono|sia|siano|essere|stat[oaie]|sempre|mai|non|anche|solo|comunque|pure|si|lo|la|li|le|gli|ne|ci)$/;
+/** Words that end its subject, going back («… che l'accesso è consentito»). */
+const SUBJECT_STOP = /^(?:che|quando|se|perché|perche|poiché|poiche|dove|mentre|ma|qualora|purché|purche|affinché|affinche)$/;
+const OBJECT_GAP = /^(?:di|a|ad|anche|sempre|solo|soltanto|comunque|essere|stat[oaie])$/;
+const headStem = (w: string | undefined): string | null => {
+  const f = w ? fold(w) : "";
+  return f.length >= 4 && !LINK_WORDS.has(f) && !deonticOf(w!) ? f.slice(0, 5) : null;
+};
+/**
+ * What a word that permits, obliges or bans (`ws[k]`) is said of: the heads of the noun phrases before it, never their
+ * complements («il rifiuto, il differimento e la limitazione dell'accesso sono ammessi»: rifiuto, differimento,
+ * limitazione, not accesso), and the noun or the verb right after it («è vietato il rifiuto», «è obbligatorio
+ * presentare», «consente l'accesso»), as stems.
+ */
+function headsAt(ws: string[], k: number): string[] {
+  const out: string[] = [];
+  let i = k - 1;
+  while (i >= 0 && SUBJECT_GAP.test(ws[i]!)) i--;
+  for (let j = i - 1; j >= 0 && !SUBJECT_STOP.test(ws[j]!); j--) {
+    if (!ARTICLES.has(ws[j]!) || (j > 0 && PREPOSITIONS.has(ws[j - 1]!))) continue;
+    const h = headStem(ws[j + 1]);
+    if (h) out.push(h);
+  }
+  let j = k + 1;
+  while (j < ws.length && OBJECT_GAP.test(ws[j]!)) j++;
+  if (j < ws.length && /(?:are|ere|ire|rre)(?:lo|la|li|le|ne|si|gli)?$/.test(ws[j]!)) {
+    const h = headStem(ws[j]);
+    if (h) out.push(h);
+  }
+  // «il rifiuto e il differimento», «il rifiuto, il differimento» (the comma is not among the words).
+  while (j < ws.length && ARTICLES.has(ws[j]!)) {
+    const h = headStem(ws[j + 1]);
+    if (h) out.push(h);
+    j += 2;
+    if (/^(?:e|ed|o|oppure)$/.test(ws[j] ?? "")) j++;
+  }
+  return out;
+}
 /**
  * The words of a text that turn or narrow what it says: the qualifiers (`words`, each word's class or the word), and
  * what may, must or must not be done (`deontic`), with the verb a modal governs («deve rifiutare»: must, «rifiu»).
  * «non» before what may be done is what must not («non può», «non è ammesso»), before what must not be done it is what
  * may, and before a modal of duty it is what must not («non deve»).
  */
-function turnsIn(t: string): { words: Set<string>; deontic: { cls: string; verb: string | null }[] } {
+function turnsIn(t: string): { words: Set<string>; deontic: { cls: string; verb: string | null; heads: string[] }[] } {
   const words = new Set<string>();
-  const deontic: { cls: string; verb: string | null }[] = [];
+  const deontic: { cls: string; verb: string | null; heads: string[] }[] = [];
   const ws = qualifierWords(t);
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i]!;
@@ -192,7 +238,7 @@ function turnsIn(t: string): { words: Set<string>; deontic: { cls: string; verb:
     }
     if (cls) {
       words.add(cls);
-      deontic.push({ cls, verb: MODALS.test(ws[at]!) ? governedStem(ws, at + 1) : null });
+      deontic.push({ cls, verb: MODALS.test(ws[at]!) ? governedStem(ws, at + 1) : null, heads: headsAt(ws, at) });
       continue;
     }
     const c = QUALIFIER_CLASSES.find(([re]) => re.test(w));
@@ -204,10 +250,11 @@ type Turns = ReturnType<typeof turnsIn> & { clauses: string[] };
 const turnsOf = (unit: string): Turns => ({ ...turnsIn(unit), clauses: unit.split(CLAUSE_BREAK) });
 /**
  * Whether a line says every word that turns or narrows a sentence (`unit`), and what may, must or must not be done of
- * the same thing: in one of its clauses, with the verb a modal governs, or else with a word the sentence's own clause
- * says («Il Comune può rifiutare» on «Il rifiuto … sono ammessi»; not «deve rifiutare» on «… e debbono essere motivati»).
- * A line that says none of them sets what may be done by its limits («può essere limitato» on «nel rispetto dei
- * limiti»), never a duty or a ban.
+ * the same thing: in one of its clauses, with the verb a modal governs («Il Comune può rifiutare» on «Il rifiuto … sono
+ * ammessi»; not «deve rifiutare» on «… e debbono essere motivati»), or else of what the word is said of in both (`headsAt`:
+ * «il rifiuto dell'accesso è consentito» on «Il rifiuto … dell'accesso sono ammessi»; not «l'accesso è consentito»).
+ * When the sentence's words show no such thing, a word its own clause says is enough. A line that says none of them
+ * sets what may be done by its limits («può essere limitato» on «nel rispetto dei limiti»), never a duty or a ban.
  */
 const qualifiedAs = (unit: Turns, line: string) => {
   const own = turnsIn(line);
@@ -215,11 +262,23 @@ const qualifiedAs = (unit: Turns, line: string) => {
   if (![...unit.words].every((w) => own.words.has(w) || (w === "may" && !deontic.size))) return false;
   if (!unit.deontic.length) return true;
   if (!deontic.size) return unit.deontic.every((d) => d.cls === "may");
-  const clauses = line.split(CLAUSE_BREAK).map((c) => ({ turns: turnsIn(c).words, stems: new Set(contentStems(c)) }));
+  const clauses = line.split(CLAUSE_BREAK).map((c) => {
+    const t = turnsIn(c);
+    return { turns: t.words, deontic: t.deontic, stems: new Set(contentStems(c)) };
+  });
   return unit.deontic.every((d, n) => {
     const mine = unit.clauses.find((c) => turnsIn(c).deontic.some((x) => x.cls === d.cls)) ?? unit.clauses[n] ?? "";
-    const near = d.verb ? [d.verb] : contentStems(mine);
-    return clauses.some((c) => c.turns.has(d.cls) && near.some((s) => c.stems.has(s)));
+    if (d.verb) return clauses.some((c) => c.turns.has(d.cls) && c.stems.has(d.verb!));
+    const heads = turnsIn(mine).deontic.find((x) => x.cls === d.cls && !x.verb)?.heads ?? [];
+    if (!heads.length) {
+      const near = contentStems(mine);
+      return clauses.some((c) => c.turns.has(d.cls) && near.some((s) => c.stems.has(s)));
+    }
+    return clauses.some((c) => {
+      if (!c.turns.has(d.cls)) return false;
+      const theirs = c.deontic.filter((x) => x.cls === d.cls).flatMap((x) => (x.verb ? [...x.heads, x.verb] : x.heads));
+      return theirs.length ? heads.some((h) => theirs.includes(h)) : heads.some((h) => c.stems.has(h));
+    });
   });
 };
 
@@ -572,8 +631,10 @@ function lawContext(o: CheckInput) {
       const titled = r.unknownAct ? titledIn(r, cited) : [];
       const all = [...found[i]!, ...named, ...quoted, ...titled];
       if (!all.length) {
-        // «decreto 37/2008» named as the organisation's page («D.M. 37/2008») or an article it relies on names it.
-        const shape = looseShape(written[i]!);
+        // «decreto 37/2008» that fits no decree the run read or the pages name, named as the organisation's page
+        // («D.M. 37/2008») or an article it relies on names it. One that fits a decree is that decree: its article not
+        // read fails («art. 5 del decreto 445/2000», as «art. 5 del D.P.R. 445/2000»).
+        const shape = r.actKey === written[i]!.actKey ? looseShape(written[i]!) : null;
         if (shape && shapedIn(shape, { start: r.start, end: r.end }, bare, words, anchors, marks)) {
           loose.push(shape);
           continue;
