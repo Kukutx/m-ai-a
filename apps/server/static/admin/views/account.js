@@ -259,8 +259,8 @@ function passkeysPart(sec, keepLast, showCodes) {
         h(
           "div",
           { class: "row" },
-          rowAction("edit", tx("Rename"), { onclick: () => rename(p) }),
-          keepLast ? null : h("button", { class: "btn danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
+          rowAction("edit", tx("Rename"), { class: "small", onclick: () => rename(p) }),
+          keepLast ? null : h("button", { class: "btn small danger", type: "button", text: tx("Remove"), onclick: () => remove(p) }),
         ),
       ),
     ),

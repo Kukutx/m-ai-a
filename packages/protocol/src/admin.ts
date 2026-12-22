@@ -4665,6 +4665,8 @@ export const Me = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   role: Role,
+  /** Only for an operator of the platform organization (1.0.56): their platform role; `role` is always `viewer` for them. */
+  platformRole: z.enum(PLATFORM_ROLES).optional(),
   permissions: z.array(Permission),
   tenantId: Id,
   /** The organization's name (1.0.51), shown in the console so people with several organizations know where they are. */

@@ -223,8 +223,7 @@ function teamForm(t, list, onSaved) {
     members,
     hours,
     contacts,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: t ? tx("Save") : tx("Add") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: t ? tx("Save") : tx("Add") }), { msg }),
   );
   const saved = guardUnsaved(form);
   return form;
@@ -369,8 +368,7 @@ export async function transferDialog(conv, done) {
     ),
     field(tx("Note (optional)"), note, tx("For the people who get it, e.g. what was already checked. People who write do not see it.")),
     conv.mode === "human" ? notice(tx("The request leaves you and waits in that queue. The person who wrote is told it was passed on.")) : null,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Transfer") }), { msg }),
   );
   const saved = guardUnsaved(form);
   const dlg = modal(tx("Transfer the request"), form);

@@ -161,8 +161,7 @@ export async function quickStart(signal) {
     // (GOV.UK's question pages); the optional one says so in its label.
     step(2, field(tx("Address of your website (optional)"), f.website, tx("The assistant reads the site's pages."), tx("Up to 200 pages, updated every week, and the chat is allowed on the site. Empty: add knowledge later."))),
     step(3, field(tx("Name of the assistant"), f.name, tx("The chat's title."))),
-    msg,
-    formActions(submit),
+    formActions(submit, { msg }),
   );
   if (signal?.aborted) return;
   const clean = guardUnsaved(form);

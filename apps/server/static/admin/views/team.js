@@ -116,8 +116,7 @@ function scopeDialog(u, widgets) {
     h("label", { class: "check" }, all, tx("Every site")),
     h("label", { class: "check" }, some, tx("Only these sites")),
     list,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Save") }), { msg }),
   );
   const dlg = modal(tx("Sites of {0}", who), form);
 }
@@ -239,10 +238,11 @@ export async function team(main) {
         h(
           "td",
           { "data-label": tx("Role") },
-          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone.
+          // An operator's platform role is set in the provider's console, never here (the server refuses it): its name alone,
+          // without sites, which never limit an operator.
           u.platformRole ? platformRoleName(u.platformRole) : role,
           // Sites (1.0.51): only with more than one, and only for roles that change no settings (the server refuses the others).
-          (widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope
+          !u.platformRole && ((widgets.length > 1 && SCOPED_ROLES.has(u.role)) || u.widgetScope)
             ? h("div", {}, locked || !SCOPED_ROLES.has(u.role)
                 ? h("span", { class: "small muted", text: scopeText(u) })
                 : h("button", { class: "btn small tm-scope", type: "button", "aria-label": tx("Sites of {0}: {1}", who, scopeText(u)), onclick: () => scopeDialog(u, widgets) }, icon("widgets"), h("span", { text: scopeText(u) })))
@@ -417,8 +417,7 @@ function inviteForm({ mail, passwords, sso, firstOwner }) {
       field(tx("Name (optional)"), name),
     ),
     roleField,
-    msg,
-    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") })),
+    formActions(h("button", { class: "btn primary", type: "submit", text: tx("Invite") }), { msg }),
   );
   const saved = guardUnsaved(form);
   return form;
@@ -430,7 +429,7 @@ function ssoCard(sso, { passwords }) {
   const owner = isOwner();
   // With passwords off it is the only way people sign in: it stays on, with the same provider.
   const kept = sso.updatedAt && !passwords;
-  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048, placeholder: tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0") });
+  const issuer = h("input", { ...NOT_SIGN_IN, name: "issuer", value: sso.issuer, required: true, maxlength: 2048 });
   const clientId = h("input", { ...NOT_SIGN_IN, name: "clientId", value: sso.clientId, required: true });
   // A stored secret shows as dots, and its hint says what an empty box does (as channels' secrets do).
   const clientSecret = secretInput({ name: "clientSecret", placeholder: sso.hasClientSecret ? "••••••••" : "" });
@@ -491,7 +490,8 @@ function ssoCard(sso, { passwords }) {
           }
         }),
     },
-    field(tx("Issuer URL"), issuer),
+    // The example under the box, where it wraps: on a phone the box cut the part a person has to replace.
+    field(tx("Issuer URL"), issuer, owner && !kept ? address(tx("e.g. {0}", "https://login.microsoftonline.com/<tenant-id>/v2.0")) : null),
     row(field(tx("Client id"), clientId), secretField),
     field(tx("Allowed e-mail domains (optional)"), domains, tx("Comma-separated. Empty: any domain.")),
     field(tx("Create accounts on first sign-in"), auto),
@@ -524,7 +524,7 @@ function ssoCard(sso, { passwords }) {
     h("h2", { text: tx("Single sign-on (OpenID Connect)") }),
     helpLine(tx("People sign in with their work account."), tx("Ask your identity provider's administrators to require multi-factor authentication: after single sign-on the console does not ask for two-step verification."), ""),
     helpLine(tx("Redirect address to register with your provider:"), tx("Works with Microsoft Entra ID, Google Workspace, Okta, Auth0, Keycloak, Authentik, Zitadel and any OpenID Connect provider: create a web application there with this address.")),
-    h("div", { class: "row readout-value", style: "margin-bottom:12px" }, h("code", { class: "mono", text: sso.redirectUri }), copyButton(sso.redirectUri)),
+    h("div", { class: "row", style: "margin-bottom:12px" }, h("code", { class: "mono", style: "overflow-wrap:anywhere", text: sso.redirectUri }), copyButton(sso.redirectUri)),
     // Nothing to keep yet: without a provider the rest of the form is for an Owner.
     sso.updatedAt || owner ? form : ownerNote(tx("Only an Owner can set up single sign-on.")),
   );
