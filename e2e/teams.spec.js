@@ -96,7 +96,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     const visitor = await visitorContext.newPage();
     const { panel, person } = await openChat(visitor, w.widget.id);
     await person.click();
-    const card = panel.getByRole("group", { name: "Vuoi parlare con un operatore?" });
+    const card = panel.getByRole("group", { name: "Parlare con un operatore?" });
     await expect(card.getByText(PICK)).toBeVisible();
     await expect(card.getByRole("button", { name: /^Tributi/ })).toBeVisible();
     await expect(card.getByRole("button", { name: /^Anagrafe/ })).toBeVisible();
@@ -122,7 +122,7 @@ test("a visitor picks an office, the operator moves it with a note, the other of
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await call("GET", `/conversations/${id}`)).team?.name).toBe("Anagrafe");
     // The visitor reads where it went, and still waits, now for the other office, with no limit.
-    await expect(panel.getByText("La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.")).toBeVisible();
+    await expect(panel.getByRole("log").getByText("La richiesta è stata passata a: Anagrafe. La risposta arriverà qui appena possibile.")).toBeVisible();
     await expect(panel.locator(".ga-wait")).toBeVisible();
 
     // Aldo opens it from his offices: the note and the history, with who moved it. His Inbox was open before the

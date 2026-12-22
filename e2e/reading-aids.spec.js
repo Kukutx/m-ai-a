@@ -313,7 +313,8 @@ test("console: the reading aids follow the style chosen until changed there; onl
     const checked = page.waitForResponse((r) => r.url().includes(`/v1/admin/widgets/${w.widget.id}/readiness`));
     await dialog.getByRole("button", { name: "Save" }).click();
     await checked;
-    const readiness = page.getByRole("dialog", { name: /^Readiness of / });
+    // One widget: "Readiness check: <its name>" (the title short, the name under it).
+    const readiness = page.getByRole("dialog", { name: /^Readiness check(: |$)/ });
     if (await readiness.count()) await readiness.getByRole("button", { name: "Close" }).first().click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     // The untouched one stays unsaved, so on the site it keeps following the style the page shows (data-preset).

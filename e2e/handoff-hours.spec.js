@@ -127,9 +127,9 @@ test("the leave-a-contact form, on: by keyboard, errors on the field, the privac
     const phone = form.getByRole("textbox", { name: "Telefono" });
     await phone.fill("chiamatemi");
     await form.getByRole("button", { name: "Invia" }).click();
-    await expect(form.getByRole("alert")).toHaveText("Controllare il numero di telefono.");
+    await expect(form.getByRole("alert")).toHaveText("Verificare il numero di telefono.");
     await expect(phone).toBeFocused();
-    await expect(phone).toHaveAccessibleDescription("Controllare il numero di telefono.");
+    await expect(phone).toHaveAccessibleDescription("Verificare il numero di telefono.");
     const below = await form.evaluate((f) => {
       const alert = f.querySelector('[role="alert"]').getBoundingClientRect();
       const field = f.querySelector('input[type="tel"]').getBoundingClientRect();
@@ -212,13 +212,13 @@ test("within the hours with nobody online: the card says so, the office's contac
     expect(box.height).toBeGreaterThan(view.height);
     expect(box.y).toBeGreaterThanOrEqual(view.y);
     await expect(card.locator(".ga-propose-q")).toHaveText("Al momento non c'è nessuno del team disponibile.");
-    await expect(card).not.toContainText("Vuoi parlare con un operatore?");
+    await expect(card).not.toContainText("Parlare con un operatore?");
     await expect(card.getByRole("link")).toHaveCount(3);
     await expect(card.getByRole("button")).toHaveText(["Lasciare la richiesta al team", "Continuare con l'assistente"]);
     await expectAccessible(page);
     await card.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
     await expect(panel.locator(".ga-handoff").last()).toContainText("Ho inoltrato la richiesta al team. Al momento non c'è nessuno disponibile. Il team risponderà qui quando qualcuno sarà disponibile.");
-    await expect(panel.getByText("Richiesta lasciata al team.")).toBeVisible();
+    await expect(panel.getByRole("log").getByText("Richiesta lasciata al team.")).toBeVisible();
     // The office's contacts follow the notice, in the card's look; the card itself gave way to the answer chosen.
     await expect(panel.locator(".ga-handoff").last().locator(".ga-contacts .ga-link-card")).toHaveCount(3);
     await expect(panel.locator(".ga-propose")).toHaveCount(0);
@@ -232,7 +232,7 @@ test("within the hours with nobody online: the card says so, the office's contac
     expect([conv.handoffExpiresAt, conv.waitingSince === null]).toEqual([null, false]);
     await expectAccessible(page);
     // A contact left with the form after it, then a reload: the thanks again under the request, not an empty form.
-    const form = panel.getByRole("form", { name: "Lascia un recapito" });
+    const form = panel.getByRole("form", { name: "Recapito per essere ricontattati" });
     await form.getByRole("textbox", { name: "E-mail" }).fill("mario.rossi@example.com");
     await form.getByRole("button", { name: "Invia" }).click();
     await expect(panel.locator(".ga-contact-sent")).toBeVisible();
@@ -280,7 +280,7 @@ for (const [mode, hours] of [
         if (hours === openNow) await panel.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
         const notice = panel.locator(hours === openNow ? ".ga-handoff" : ".ga-busy").last();
         await expect(notice).toBeVisible();
-        await expect(panel.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
+        await expect(panel.getByRole("form", { name: "Recapito per essere ricontattati" })).toBeVisible();
         await page.waitForTimeout(300);
         await test.step(screen, () => inView(panel, notice.locator("> span").first()));
       }
@@ -403,14 +403,14 @@ test("a contact left in one tab: the other tab shows the thanks too, not an empt
     const a = page.locator(".ga-panel");
     await a.locator('button[aria-label^="Parla con un operatore. Al momento non c\'è nessuno"]').click();
     await a.getByRole("button", { name: "Lasciare la richiesta al team" }).click();
-    await expect(a.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
+    await expect(a.getByRole("form", { name: "Recapito per essere ricontattati" })).toBeVisible();
     // A second tab on the same conversation, with the form under the request's notice.
     const other = await page.context().newPage();
     await other.goto(`/demo?widget=${w.widget.id}&locale=it`);
     await other.getByRole("button", { name: "Assistente virtuale" }).click();
     const b = other.locator(".ga-panel");
-    await expect(b.getByRole("form", { name: "Lascia un recapito" })).toBeVisible();
-    const form = a.getByRole("form", { name: "Lascia un recapito" });
+    await expect(b.getByRole("form", { name: "Recapito per essere ricontattati" })).toBeVisible();
+    const form = a.getByRole("form", { name: "Recapito per essere ricontattati" });
     await form.getByRole("textbox", { name: "E-mail" }).fill("mario.rossi@example.com");
     await form.getByRole("button", { name: "Invia" }).click();
     // The tab that sent it names where the answer goes; the other, which never had the contact, says it without.
@@ -454,10 +454,10 @@ test("within the hours with someone of the team online: the card offers a person
     const panel = page.locator(".ga-panel");
     await panel.locator('button[aria-label^="Parla con un operatore. Una persona del team è disponibile"]').click();
     const card = panel.locator(".ga-propose");
-    await expect(card.locator(".ga-propose-q")).toHaveText("Vuoi parlare con un operatore?");
+    await expect(card.locator(".ga-propose-q")).toHaveText("Parlare con un operatore?");
     await expect(card).not.toContainText("nessuno");
     await expect(card.getByRole("link")).toHaveCount(0);
-    await expect(card.getByRole("button")).toHaveText([YES, "No, continua con l'assistente"]);
+    await expect(card.getByRole("button")).toHaveText([YES, "No, continuare con l'assistente"]);
     await card.getByRole("button", { name: YES }).click();
     await expect(panel.locator(".ga-wait-text")).toHaveText("In attesa di un operatore");
   } finally {
