@@ -77,9 +77,10 @@ management is confirmed with its code, which a passkey alone cannot give.
 The customer stays in charge: its support rule `off` refuses every entry (`403 support_off`) and ends open sessions;
 its **What the provider can see and when** section in Settings lists every grant, the management's included, and keeps its history in every mode; a
 suspended customer is never entered (`409 tenant_suspended`). A customer that is `status_only` answers
-`409 not_managed`. When an owner or admin revokes an entry of the management, the management pauses: entering answers
-`409 management_paused` until an owner chooses **Allow entries again** (`POST /v1/admin/support/management/allow`) or
-the provider sets `status_only` and then `managed` again; the owners are e-mailed each time.
+`409 not_managed`. When an owner or admin revokes an entry of the management, the management pauses: every other
+entry of the management ends with it, of any operator, with its sessions, and entering answers `409 management_paused`
+until an owner chooses **Allow entries again** (`POST /v1/admin/support/management/allow`). Setting `status_only` and
+then `managed` again does not lift the pause: the owners' e-mail then says that entries stay stopped.
 
 ## Health
 

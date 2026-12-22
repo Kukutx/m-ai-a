@@ -409,10 +409,13 @@ export function endManagedSupport(tx: Tx, tenantId: string, by: Party, all: bool
 
 /**
  * An owner or an admin ends an active grant at once (`revoked`); its sessions end with it. A grant the management
- * approved also pauses the management (`paused`): no new entry is approved by it until an owner allows it again
- * (allowManagement) or the provider sets the mode again, so the operator cannot simply enter again.
+ * approved also pauses the management (`paused`): no entry is approved by it until an owner allows it again
+ * (allowManagement), so the operator cannot simply enter again; and every other open grant the management approved, of
+ * any operator, ends with it (`ended`, `management_paused`), with its sessions.
  */
-export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by: Party }): Promise<{ grant: GrantRow; paused: boolean }> {
+export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by: Party }): Promise<{ grant: GrantRow; paused: boolean; ended: GrantRow[] }> {
+  // The customer first, then the grant, in the order an entry takes them (managedGrant): never waiting on each other.
+  await tx`SELECT 1 FROM tenants WHERE id = ${p.tenantId} FOR NO KEY UPDATE`;
   const g = await getGrant(tx, p.grantId, { tenantId: p.tenantId, lock: true });
   if (!g) throw notFound("support grant");
   if (statusOf(g) !== "active") throw conflictBecause("only an active grant can be revoked (deny a request)", "not_active", { status: statusOf(g) });
@@ -421,12 +424,13 @@ export async function revoke(tx: Tx, p: { tenantId: string; grantId: string; by:
       end_reason = 'revoked', extension_hours = NULL, extension_reason = NULL, extension_requested_at = NULL
     WHERE id = ${g.id}`;
   await closeSessions(tx, [g.id]);
+  if (approvedByOf(g) !== "management") return { grant: (await getGrant(tx, g.id))!, paused: false, ended: [] };
   const paused =
-    approvedByOf(g) === "management" &&
     (await tx`
       UPDATE tenants SET management_paused_at = now(), management_paused_by = ${p.by.name}
       WHERE id = ${g.tenant_id} AND management = 'managed' AND management_paused_at IS NULL RETURNING 1`).length > 0;
-  return { grant: (await getGrant(tx, g.id))!, paused };
+  const ended = await endOpen(tx, tx`g.tenant_id = ${g.tenant_id} AND g.instruction->>'by' = 'management'`, p.by, "management_paused");
+  return { grant: (await getGrant(tx, g.id))!, paused, ended };
 }
 
 // ------------------------------------------------------------------ the management, as the customer sees it
@@ -454,12 +458,10 @@ export async function managementOf(tx: Tx, tenantId: string): Promise<SupportMan
 
 /**
  * The provider set the mode (the route changed tenants.management in this transaction): who and when, for the
- * customer's page, its owners' e-mail and the grants approved from now on. A new setting starts unpaused.
+ * customer's page, its owners' e-mail and the grants approved from now on. A pause stays: only an owner lifts it.
  */
 export async function recordManagementSet(tx: Tx, tenantId: string, by: string): Promise<void> {
-  await tx`
-    UPDATE tenants SET management_set_by = ${by}, management_set_at = now(), management_paused_at = NULL, management_paused_by = NULL
-    WHERE id = ${tenantId}`;
+  await tx`UPDATE tenants SET management_set_by = ${by}, management_set_at = now() WHERE id = ${tenantId}`;
 }
 
 /** An owner allows entries by the management again after a revoke paused them; false when nothing was paused. */
@@ -553,8 +555,11 @@ export async function managedGrant(
 export async function enterable(tx: Tx, rules: SupportRules, p: { grantId: string; operatorId: string }): Promise<GrantRow> {
   const g = await ownGrant(tx, p.grantId, p.operatorId);
   if (statusOf(g) !== "active") throw conflictBecause("this grant is not active", "not_active", { status: statusOf(g) });
-  const [t] = await tx<{ status: string }[]>`SELECT status FROM tenants WHERE id = ${g.tenant_id}`;
+  const [t] = await tx<{ status: string; paused: boolean }[]>`SELECT status, management_paused_at IS NOT NULL AS paused FROM tenants WHERE id = ${g.tenant_id}`;
   if (t?.status !== "active" && !rules.SUPPORT_WHEN_SUSPENDED) throw conflictBecause("support access is refused while the organization is suspended", "tenant_suspended");
   if ((await policyOf(tx, g.tenant_id)).mode === "off") throw forbidden("this organization does not allow support access", { reason: "support_off" });
+  if (t?.paused && approvedByOf(g) === "management") {
+    throw conflictBecause("the customer's owners stopped entries by the management: ask them for support access", "management_paused");
+  }
   return g;
 }

@@ -78,10 +78,13 @@ function draw(v, history, reload) {
     live ? (v.active.length ? activeTable(v.active, reload) : h("p", { class: "muted small", text: tx("None.") })) : null,
     h("h3", { text: tx("History") }),
     history.length ? historyTable(history) : h("p", { class: "muted small", text: tx("No request yet.") }),
-    h("h3", { text: tx("Who can ask") }),
-    v.operators.length
-      ? h("ul", { class: "small" }, v.operators.map((o) => h("li", {}, h("span", { dir: "auto", text: o.name }), ` · ${ROLE_NAME()[o.role] ?? o.role}`)))
-      : h("p", { class: "muted small", text: tx("Nobody yet.") }),
+    // Who may ask only while support access reaches the organization (the server lists nobody otherwise).
+    live ? h("h3", { text: tx("Who can ask") }) : null,
+    !live
+      ? null
+      : v.operators.length
+        ? h("ul", { class: "small" }, v.operators.map((o) => h("li", {}, h("span", { dir: "auto", text: o.name }), ` · ${ROLE_NAME()[o.role] ?? o.role}`)))
+        : h("p", { class: "muted small", text: tx("Nobody yet.") }),
     h("h3", { text: tx("The provider") }),
     providerFacts(v.provider),
   ];
@@ -317,7 +320,7 @@ function activeTable(list, reload) {
       : null;
     const question =
       g.approvedBy === "management"
-        ? tx("Revoke the access of {0}? It ends now, with every session open on it, and the provider no longer enters without asking until an owner allows it again.")
+        ? tx("Revoke the access of {0}? It ends now, with every session open on it, and so does every other entry of the provider without asking: none is made again until an owner allows it.")
         : tx("Revoke the access of {0}? It ends now, with every session open on it.");
     const revoke = h("button", {
       class: "btn danger",
